@@ -20,5 +20,6 @@
 | 组件与状态 | 上游语义与实测 | 处理决定与回归 |
 | --- | --- | --- |
 | Popover 默认收起态，深色 Nova 描边触发器 | 上游用 `dark:bg-input/30`。默认 `input` 是 15% 白色，取 30% 后以 4.5% 白色叠到 `#0A0A0A`。Chromium 156 中等价的 RGBA 表达式和 shadcn 样式均输出 `#141414`，透明画布取样得到 8 位 alpha 为 11。旧 iOS 实拍输出 `#151515`。 [上游样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L157-L159) · [iOS 基准](https://github.com/csdog/compose-foundation-baselines/blob/2a915c196e0bf69ab65c00f736c96e3727655210/mobile/swiftui/popover/Index.md) | 接受跨平台渲染的一个灰阶差。SwiftUI 使用 `input.opacity(0.3)`，保留主题可配置性。iOS 仍与已发布的 iOS 基准比对。 [修正 PR](https://github.com/csdog/compose-foundation/pull/6) · [专项回归](https://github.com/csdog/compose-foundation/actions/runs/46134149600) |
+| Tabs 默认态，Nova 横向轨道 | 上游 Nova 默认轨道为 32 CSS px，标签用 `text-sm`。iPhone 17 Pro（iOS 26.2）默认字号下，修复前后的 Home / Disabled 浅色和深色截图逐像素一致。 [上游样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css) | SwiftUI 让默认 14 pt 文字按 Dynamic Type 缩放，轨道随标签增高。标签背景外的触控区域至少为 44 × 44 pt。 |
 
 新增记录时标明组件和状态、固定的参考来源、同一采样区域的实测值、已确认的原因和处理决定。复核时只在证据支持的范围内确认差异。
