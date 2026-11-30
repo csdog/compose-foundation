@@ -92,9 +92,11 @@ iPhone 17 Pro（iOS 26.2）的六张深浅色截图与复拍逐字节一致，�
 
 ### Alert 成功与错误、Card 登录与小尺寸
 
-对照 shadcn Base UI / Nova 的 `alert-basic.tsx`、`alert-destructive.tsx`、`card-demo.tsx` 和 `card-small.tsx`。Alert 保留完整标题、说明及状态图标。可见外边界与参考相差最多 1 pt。两行说明的换行位置和原生 SF Symbols 图标仍有差异。Card 保留完整登录表单和小尺寸报告卡的操作区。以浅暗两种主题抽样，输入框、底部描边按钮和底部背景与 shadcn 的六处填色一致。登录卡和小尺寸卡的底部仍分别低 45–46 pt 和 32–33 pt，原生输入控件和按钮保留 44 pt 操作高度。
+对照 shadcn Base UI / Nova 的 `alert-basic.tsx`、`alert-destructive.tsx`、`card-demo.tsx` 和 `card-small.tsx`。Alert 保留完整标题、说明及状态图标。可见外边界与参考相差最多 1 pt。两行说明的换行位置和原生 SF Symbols 图标仍有差异。Card 保留完整登录表单和小尺寸报告卡的操作区。登录卡和小尺寸卡的底部仍分别低 45–46 pt 和 32–33 pt，原生输入控件和按钮保留 44 pt 操作高度。
 
 Alert 在 iPad mini（iPadOS 26.2）以 720 × 520 画布容纳 448 pt 宽的参考布局。Card 在 iPhone 17 Pro（iOS 26.2）以 402 × 520 画布采集。两种主题共八张新图，复拍逐字节一致，原有 100 张图也与上一轮逐字节一致。macOS 实际窗口通过 AppKit 鼠标事件验证卡片正文和底部的控件可以独立操作，且禁用底部按钮后正文仍能响应。Alert 操作区和 RTL、Card 边缘布局、iOS 触控、硬件键盘及 VoiceOver 待单独验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46039710034/artifacts/15220152607) · [macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46039710034/job/140644135876)
+
+Card 后续统一了暗色控件填充。Card 使用 `card`，Footer 将当前配色中的 `secondary` 作为 `muted` 的对应值，按 50% 不透明度叠加。未选中 Checkbox、Input 和描边 Button 共用 `input.opacity(0.3)`，在所在表面上合成。浅色 Nova 描边按钮使用 `background`。复验时在同一 Card 正文和 Footer 放置这三个控件，在默认深色、修改 `card` 和 `secondary` 后、修改 `input` 后分别比较控件内部无文字的取样点，再重跑 Card 两种尺寸的深浅色 Review 和 macOS 点击回归。历史报告早于本次填充调整。 [Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css) · [审查意见](https://github.com/csdog/compose-foundation/pull/20#discussion_r4722214856)
 
 ### Accordion 默认、禁用、多开与 RTL
 
@@ -107,6 +109,8 @@ iPad mini（iPadOS 26.2）以 720 × 520 画布采集十张新截图，每张都
 macOS 实际窗口通过 AppKit 点击验证整行命中、单开时替换原面板、多开时独立关闭、单项与整组禁用，以及每次有效操作只写一次绑定。iOS 实际触控、键盘、VoiceOver 和动态过程待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46045617662/job/140664093584)
 
 日常 iOS 回归仍报告 `popover-default-initial-dark.png` 与已发布原生基准有 3,107 个像素不同。父 PR #20 的同一用例也是 3,107，Accordion 新用例因等待发布基准而标为待验。[日常 iOS 回归](https://github.com/csdog/compose-foundation/actions/runs/46042899384/job/140654967723) · [父 PR 的回归](https://github.com/csdog/compose-foundation/actions/runs/46042184550/job/140652502470)
+
+Nova 多行标题的箭头与首行对齐。单项禁用只作用于触发按钮，调用方通过 `expanded` 打开的面板仍可操作。macOS 回归新增外部打开禁用项目的面板后点击其按钮，再禁用整组验证按钮停止响应。该回归和窄布局多行标题的深浅色复拍待在当前提交上运行。 [上游触发器与面板](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/accordion.tsx) · [多行标题审查意见](https://github.com/csdog/compose-foundation/pull/21#discussion_r4722501498) · [禁用面板审查意见](https://github.com/csdog/compose-foundation/pull/21#discussion_r4722501516)
 
 ### Collapsible 订单详情
 
@@ -208,7 +212,7 @@ SwiftUI iOS 的计划包含默认态的收起、展开、键盘聚焦和键盘�
 
 采集程序将触发器和弹层窗口绘制到同一张 PNG。它按 1 pt 对 1 CSS px 对照参考图。RTL 按计划内的原点裁切 Web 画布，完整保留两排触发器和弹层。键盘截图使用预设状态和原生输入框焦点，实际发送硬件按键的行为由下文焦点脚本独立验收。[shadcn Popover 截图及来源](https://github.com/csdog/compose-foundation-baselines/tree/main/shadcn/popover)
 
-在 iPhone 17 Pro（iOS 26.2）上，两轮各 24 张 PNG 逐文件一致。展开图同时保留触发器、背景和完整面板。默认 Nova 深色按钮中部实测为 `#141414`。Web 和 iOS 的文字光栅化、圆角与阴影仍有像素差异，逐项差异图收录在审核附件。macOS Swift Package 构建通过。[验证运行](https://github.com/csdog/compose-foundation/actions/runs/45988767609) · [24 张实拍与 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/45988767609/artifacts/15192533031)
+在 iPhone 17 Pro（iOS 26.2）上，两轮各 24 张 PNG 逐文件一致。展开图同时保留触发器、背景和完整面板。当时的候选图使用固定深色填充。当前描边触发器使用 `input.opacity(0.3)`，与 shadcn 的 `input/30` 配方一致。Web 和 iOS 的文字光栅化、圆角与阴影仍有像素差异，逐项差异图收录在审核附件。macOS Swift Package 构建通过。[验证运行](https://github.com/csdog/compose-foundation/actions/runs/45988767609) · [24 张实拍与 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/45988767609/artifacts/15192533031)
 
 ## 复现
 
