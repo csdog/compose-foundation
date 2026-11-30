@@ -374,7 +374,13 @@ def resume_combined(process, expected_label, expected_selection):
     return resumed
 
 
-def probe_combined_fka(name, month_day, date):
+def assert_snapshot_pid(name, expected):
+    elements = json.loads((screenshots / f"{name}.json").read_text(encoding="utf-8"))
+    app = next(item for item in elements if item.get("type") == "Application")
+    assert app.get("pid") == expected, (name, app.get("pid"), expected)
+
+
+def probe_combined_fka(name, month_day, date, *, process=None):
     target = f"UIKit grid control, {month_day}"
     for tabs in range(5):
         if tabs:
@@ -383,8 +389,12 @@ def probe_combined_fka(name, month_day, date):
         before = calendar_routing(snapshot(step))
         if focus_highlight(step, target) is not True:
             continue
+        if process is not None:
+            assert_snapshot_pid(step, process)
         key(44)
         after = calendar_routing(snapshot(f"{step}-space"))
+        if process is not None:
+            assert_snapshot_pid(f"{step}-space", process)
         for counter in ("date", "primary", "touch", "uiax"):
             assert int(after[counter]) == int(before[counter]) + 1, (counter, before, after)
         assert before["keys"] == after["keys"] and after["day"] == date, (before, after)
@@ -392,6 +402,24 @@ def probe_combined_fka(name, month_day, date):
         print(f"INPUT combined FKA: system-focused UIKit button activated the date once: {after}", flush=True)
         return
     raise CalendarFocusUnavailable(f"Did not verify Full Keyboard Access focus on {target}")
+
+
+def probe_resumed_fka_previous_month(process):
+    step = "combined-fka-same-process-previous-month"
+    before = calendar_routing(snapshot(step))
+    assert_snapshot_pid(step, process)
+    if focus_highlight(step, "Previous month") is not True:
+        raise CalendarFocusUnavailable("Did not verify the Previous month FKA highlight")
+
+    assert before["selection"] == "2025-01-31,2025-02-01", before
+    key(44)
+    assert wait_for("January 2025"), labels()
+    after = calendar_routing(snapshot(f"{step}-space"))
+    assert_snapshot_pid(f"{step}-space", process)
+    assert after == before, (before, after)
+    print("INPUT combined FKA: same-process Space went to January with the selection and counters unchanged",
+          flush=True)
+    probe_combined_fka("combined-fka-same-process-january", "January 31, 2025", "2025-01-31", process=process)
 
 
 launch("Selected: 2025-01-31", "--fka-calendar-no-preferred-focus")
@@ -418,12 +446,20 @@ if mode == "combined":
 enable_full_keyboard_access()
 if mode == "combined":
     same_process = resume_combined(combined_process, "Selected: 2025-02-01", "2025-01-31,2025-02-01")
+    remaining_date = "2025-01-31"
     if same_process:
         try:
-            probe_combined_fka("combined-fka-same-process", "February 1, 2025", "2025-02-01")
+            probe_combined_fka("combined-fka-same-process", "February 1, 2025", "2025-02-01",
+                               process=combined_process)
         except CalendarFocusUnavailable as error:
-            print(f"INPUT combined routing: same-process trial could not verify FKA focus: {error}", flush=True)
-            same_process = False
+            print(f"INPUT combined routing: same-process February trial did not pass: {error}", flush=True)
+            try:
+                probe_resumed_fka_previous_month(combined_process)
+                remaining_date = "2025-02-01"
+            except CalendarFocusUnavailable as january_error:
+                print(f"INPUT combined routing: same-process January trial could not verify FKA focus: {january_error}",
+                      flush=True)
+                same_process = False
     if same_process:
         try:
             open_full_keyboard_access_settings()
@@ -431,8 +467,8 @@ if mode == "combined":
         except (AssertionError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             print(f"INPUT combined routing: could not verify switching FKA off again: {error}", flush=True)
         else:
-            if resume_combined(combined_process, "Selected: 2025-01-31", "2025-01-31"):
-                probe_combined_ordinary("combined-ordinary-restored", "2025-01-31", "February 2, 2025", "2025-02-02")
+            if resume_combined(combined_process, f"Selected: {remaining_date}", remaining_date):
+                probe_combined_ordinary("combined-ordinary-restored", remaining_date, "February 2, 2025", "2025-02-02")
     else:
         print("INPUT combined routing: FKA trial uses an independent app launch", flush=True)
         launch("Selected: 2025-01-31", *combined_flags)
