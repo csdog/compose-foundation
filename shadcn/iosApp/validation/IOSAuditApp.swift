@@ -135,22 +135,25 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         guard names.isSubset(of: fixtures.keys) else {
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "Unknown audit component"])
         }
+        if #available(iOS 16, *), names.contains("button") {
+            try ButtonTypographyProbe.verifyDynamicType()
+        }
 
         let outputDirectory = try prepareOutputDirectory()
         let comparisonFixtures: [String: () -> AnyView] = [
-            "badge": { AnyView(BadgeInitialScreenshotFixture()) },
+            "tabs": { AnyView(TabsInitialScreenshotFixture()) },
             "button": { AnyView(ButtonInitialScreenshotFixture()) },
+            "badge": { AnyView(BadgeInitialScreenshotFixture()) },
             "separator": { AnyView(SeparatorInitialScreenshotFixture()) },
             "kbd": { AnyView(StatusInitialScreenshotFixture(example: .kbd)) },
             "skeleton": { AnyView(StatusInitialScreenshotFixture(example: .skeleton)) },
             "spinner": { AnyView(StatusInitialScreenshotFixture(example: .spinner)) },
             "progress": { AnyView(StatusInitialScreenshotFixture(example: .progress)) },
-            "tabs": { AnyView(TabsInitialScreenshotFixture()) },
         ]
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
-        let useComparisonFixtures = (names.contains("switch") || !names.isDisjoint(with: comparisonFixtures.keys))
+        let useSwitchCases = names.contains("switch")
             && Bundle.main.url(forResource: "geist_medium", withExtension: "ttf") != nil
-        if useComparisonFixtures || !popoverCases.isEmpty {
+        if useSwitchCases || !popoverCases.isEmpty {
             try registerParityFonts()
         }
         var count = 0
@@ -167,12 +170,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             }
             guard let fixture = fixtures[name] else { continue }
             let captures: [(filename: String, content: (() -> AnyView)?)]
-            if useComparisonFixtures, name == "switch" {
+            if useSwitchCases, name == "switch" {
                 captures = SwitchScreenshotFixture.Example.allCases.map { example in
                     ("switch-\(example.rawValue)", { AnyView(SwitchScreenshotFixture(example: example)) })
                 }
             } else {
-                captures = [(name, useComparisonFixtures ? comparisonFixtures[name] : nil)]
+                captures = [(name, comparisonFixtures[name])]
             }
             for (filename, comparisonFixture) in captures {
                 for dark in [false, true] {
@@ -196,6 +199,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     format.scale = 1
                     var bounds = root.view.bounds
                     if comparison != nil {
+                        // Compare the shared viewport at one pixel per layout point.
                         bounds.size.height = min(bounds.height, 520)
                         format.preferredRange = .standard
                         format.opaque = true
@@ -411,24 +415,39 @@ private struct PopoverScreenshotFixture: View {
         let shape = RoundedRectangle(cornerRadius: radius)
         let mutedTrigger = open.wrappedValue && (item.variant != .default || item.status != .open)
         let fill = dark ? (mutedTrigger ? grey(28) : palette.novaDarkOutlineFill) : (open.wrappedValue ? grey(245) : .white)
-        return Button {
-            open.wrappedValue.toggle()
-        } label: {
-            Text(title)
-                .font(rightToLeft ? .system(size: 14) : .custom("Geist-Medium", size: compact ? 12.8 : 14))
-                .foregroundColor(dark ? palette.foreground : .black)
-                .padding(.horizontal, 11)
-                .frame(minWidth: minimumTriggerWidth)
-                .frame(height: height)
-                .background(shape.fill(fill))
-                .overlay(shape.strokeBorder(focus && !dark ? grey(161) : dark ? grey(46) : grey(229)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: radius + 1.5)
-                        .strokeBorder(focus ? (dark ? grey(63) : grey(208)) : .clear, lineWidth: 3)
-                        .padding(-3).allowsHitTesting(false)
-                )
+        return Group {
+            if item.variant == .default && item.status == .initial {
+                Button {
+                    open.wrappedValue.toggle()
+                } label: {
+                    Text(title)
+                        .font(.custom("Geist-Medium", size: 14, relativeTo: .subheadline))
+                        .foregroundColor(dark ? palette.foreground : .black)
+                }
+                .buttonStyle(FoundationButtonStyle(.outline))
+                // Position the visual border, centered within the 44-point hit target, at the canvas inset.
+                .padding(.top, -(44 - 32) / 2)
+            } else {
+                Button {
+                    open.wrappedValue.toggle()
+                } label: {
+                    Text(title)
+                        .font(rightToLeft ? .system(size: 14) : .custom("Geist-Medium", size: compact ? 12.8 : 14))
+                        .foregroundColor(dark ? palette.foreground : .black)
+                        .padding(.horizontal, 11)
+                        .frame(minWidth: minimumTriggerWidth)
+                        .frame(height: height)
+                        .background(shape.fill(fill))
+                        .overlay(shape.strokeBorder(focus && !dark ? grey(161) : dark ? grey(46) : grey(229)))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: radius + 1.5)
+                                .strokeBorder(focus ? (dark ? grey(63) : grey(208)) : .clear, lineWidth: 3)
+                                .padding(-3).allowsHitTesting(false)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
         .modifier(PopoverAuditTriggerFocus(requestFocus: focus))
         .modifier(FoundationPopover(isPresented: open, arrowEdge: edge, alignment: alignment, width: width) {
             panel()
@@ -561,14 +580,13 @@ private struct TabsInitialScreenshotFixture: View {
     @State private var selection = "home"
 
     var body: some View {
-        let theme = novaTheme
+        let theme = FoundationTheme(preset: .nova)
         FoundationTabs([
             FoundationChoice("Home", value: "home"),
             FoundationChoice("Disabled", value: "settings", isEnabled: false),
         ], selection: $selection) { _ in
             EmptyView()
         }
-        .environment(\.font, .custom("Geist-Medium", size: 14))
         .foundationTheme(theme)
         .padding(.horizontal, 24)
         // The 32-point rail is centered inside its 44-point touch targets.
@@ -577,11 +595,82 @@ private struct TabsInitialScreenshotFixture: View {
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
+}
 
-    private var novaTheme: FoundationTheme {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        return FoundationTheme(preset: .nova, light: light)
+@available(iOS 16, *)
+private struct ButtonTypographyProbe: View {
+    @Environment(\.font) private var font
+    let report: (Font?) -> Void
+
+    var body: some View {
+        report(font)
+        return Text("Button")
+    }
+
+    static func verifyDynamicType() throws {
+        let sizes: [(FoundationButtonStyle.Size, CGFloat)] = [
+            (.extraSmall, 12), (.small, 12.8), (.regular, 14), (.large, 14),
+        ]
+        for (size, points) in sizes {
+            let standard = try font(for: size, category: .large)
+            let expectedFont = Font.system(size: points, weight: .medium)
+            guard let expectedWidth = labelWidth(font: expectedFont),
+                  let standardWidth = labelWidth(font: standard), standardWidth == expectedWidth else {
+                throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                    NSLocalizedDescriptionKey: "Button size \(size) did not preserve its default label width",
+                ])
+            }
+            var previousWidth = standardWidth
+            for category: DynamicTypeSize in [.xLarge, .xxLarge, .accessibility5] {
+                let enlarged = try font(for: size, category: category)
+                guard let enlargedWidth = labelWidth(font: enlarged), enlargedWidth > previousWidth else {
+                    throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                        NSLocalizedDescriptionKey: "Button size \(size) did not grow at \(category) (previous width \(previousWidth) px)",
+                    ])
+                }
+                previousWidth = enlargedWidth
+            }
+        }
+
+        guard let standardButtonWidth = paddedWidth(category: .large),
+              let enlargedButtonWidth = paddedWidth(category: .xLarge),
+              enlargedButtonWidth > standardButtonWidth else {
+            throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                NSLocalizedDescriptionKey: "Button horizontal padding did not grow at xLarge",
+            ])
+        }
+    }
+
+    private static func font(for size: FoundationButtonStyle.Size, category: DynamicTypeSize) throws -> Font {
+        var measured: Font?
+        let button = Button {} label: { ButtonTypographyProbe { measured = $0 } }
+            .buttonStyle(FoundationButtonStyle(size: size))
+            .dynamicTypeSize(category)
+            .fixedSize()
+        guard ImageRenderer(content: button).cgImage != nil, let measured else {
+            throw CocoaError(.coderValueNotFound, userInfo: [
+                NSLocalizedDescriptionKey: "Could not measure the Button font for size \(size)",
+            ])
+        }
+        return measured
+    }
+
+    private static func labelWidth(font: Font) -> Int? {
+        renderedWidth(of: Text("Button").font(font))
+    }
+
+    private static func paddedWidth(category: DynamicTypeSize) -> Int? {
+        let button = Button {} label: { Color.clear.frame(width: 80, height: 16) }
+            .buttonStyle(FoundationButtonStyle(size: .regular))
+            .dynamicTypeSize(category)
+            .fixedSize()
+        return renderedWidth(of: button)
+    }
+
+    private static func renderedWidth(of view: some View) -> Int? {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 3
+        return renderer.cgImage?.width
     }
 }
 
@@ -589,10 +678,8 @@ private struct ButtonInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return HStack(spacing: 2) {
+        let theme = FoundationTheme(preset: .nova)
+        HStack(spacing: 2) {
             Button("Button") {}
                 .buttonStyle(FoundationButtonStyle(.outline))
             Button {} label: {
@@ -609,7 +696,6 @@ private struct ButtonInitialScreenshotFixture: View {
             .buttonStyle(FoundationButtonStyle(.outline, size: .icon))
             .accessibilityLabel("Arrow up")
         }
-        .environment(\.font, .custom("Geist-Medium", size: 14))
         .foundationTheme(theme)
         .padding(.horizontal, 24)
         .padding(.top, 18)
@@ -623,17 +709,13 @@ private struct BadgeInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.primary = .black
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = FoundationTheme(preset: .nova)
         return HStack(spacing: 8) {
             FoundationBadge { Text("Badge") }
             FoundationBadge(.secondary) { Text("Secondary") }
             FoundationBadge(.destructive) { Text("Destructive") }
             FoundationBadge(.outline) { Text("Outline") }
         }
-        .environment(\.font, .custom("Geist-Medium", size: 12))
         .foundationTheme(theme)
         .padding(.top, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -648,24 +730,22 @@ private struct SeparatorInitialScreenshotFixture: View {
     var body: some View {
         let theme = FoundationTheme(preset: .nova)
         let palette = theme.palette(for: scheme)
-        let foreground: Color = scheme == .light ? .black : palette.foreground
         return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("shadcn/ui")
-                    .font(.custom("Geist-Medium", size: 14))
-                    .foregroundColor(foreground)
-                    .frame(height: 14)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(palette.foreground)
                 Text("The Foundation for your Design System")
                     .foregroundColor(palette.mutedForeground)
-                    .frame(height: 20)
+                    .frame(minHeight: 20)
             }
             FoundationSeparator()
             Text("A set of beautifully designed components that you can customize, extend, and build on.")
-                .foregroundColor(foreground)
+                .foregroundColor(palette.foreground)
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.custom("Geist-Regular", size: 14))
+        .font(.system(size: 14))
         .frame(width: 384, alignment: .leading)
         .foundationTheme(theme)
         .padding(.leading, 18)
@@ -718,25 +798,21 @@ private struct StatusInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = FoundationTheme(preset: .nova)
         let palette = theme.palette(for: scheme)
         return Group {
             switch example {
             case .kbd:
-                VStack(spacing: 18) {
+                VStack(spacing: 16) {
                     HStack(spacing: 4) {
                         ForEach(["⌘", "⇧", "⌥", "⌃"], id: \.self) { FoundationKbd($0) }
                     }
                     HStack(spacing: 4) {
                         FoundationKbd("Ctrl")
-                        Text("+").font(.custom("Geist-Regular", size: 14))
+                        Text("+").font(.system(size: 14))
                         FoundationKbd("B")
                     }
                 }
-                .environment(\.font, .custom("Geist-Medium", size: 12))
                 .frame(maxWidth: .infinity)
             case .skeleton:
                 HStack(spacing: 16) {
@@ -753,14 +829,14 @@ private struct StatusInitialScreenshotFixture: View {
                 HStack(spacing: 10) {
                     FoundationSpinner(accessibilityLabel: "Processing payment", animates: false)
                     Text("Processing payment...")
-                        .font(.custom("Geist-Medium", size: 14))
+                        .font(.system(size: 14, weight: .medium))
                     Spacer(minLength: 0)
                     Text("$100.00")
-                        .font(.custom("Geist-Regular", size: 14).monospacedDigit())
+                        .font(.system(size: 14).monospacedDigit())
                 }
                 .padding(.horizontal, 13)
                 .frame(width: 320, height: 42)
-                .background(RoundedRectangle(cornerRadius: 16).fill(palette.secondary.opacity(0.5)))
+                .background(RoundedRectangle(cornerRadius: 16).fill(palette.muted.opacity(0.5)))
             }
         }
         .foregroundColor(palette.foreground)
