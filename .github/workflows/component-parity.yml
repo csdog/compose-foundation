@@ -100,6 +100,31 @@ jobs:
           done
           nc -z 127.0.0.1 "$port"
           bash shadcn/iosApp/validation/probe_nova_drawer_motion.sh "$output" "$device" "127.0.0.1:$port"
+      - name: Verify Nova, Rhea and legacy Drawer focus in macOS windows
+        if: ${{ !cancelled() }}
+        run: |
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          app="$RUNNER_TEMP/PresentationFocusAudit.app"
+          output="$RUNNER_TEMP/swiftui-nova-drawer-motion"
+          mkdir -p "$app/Contents/MacOS" "$output/macos"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string PresentationFocusAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.presentation-focus-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$sources"/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog,Sheet}.swift \
+            "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/PresentationFocusAudit"
+          failed=0
+          for mode in drawer drawer-nova drawer-rhea; do
+            args=("$mode")
+            log="$output/macos/$mode.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
+            cat "$log"
+            test "$(grep -c '^PASS:' "$log")" -eq 2 || failed=1
+          done
+          exit "$failed"
       - name: Upload Nova Drawer motion evidence
         if: always()
         uses: actions/upload-artifact@v7
