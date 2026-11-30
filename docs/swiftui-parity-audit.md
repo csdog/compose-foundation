@@ -316,6 +316,8 @@ macOS 实际窗口通过了 Navigation Menu 和 Menubar 各自的 LTR、RTL 按�
 
 iPad mini（A17 Pro，iOS 26.2）的 4 张 720 × 520 候选图复拍逐字节一致。浅色画布与参考同为 `#FFFFFF`，深色同为 `#0A0A0A`。iOS 使用系统字形和 44 pt 触控行，RTL 内容在该截图中比参考右移约 9 pt。审计应用以 iOS 14 模拟器部署目标编译。[iOS 截图与 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/46087089785/artifacts/15239234065)
 
+`FoundationNavigationMenu(items:)` 让分组按钮与原生链接共用方向键顺序。焦点从已打开的分组移到独立链接时关闭面板，Return 打开链接。从链接可继续移动到下一分组。已补充 macOS 和 iOS 的 LTR／RTL 回归入口，覆盖禁用链接跳过、Return、触控打开链接、Escape 和选中后的焦点归还。该混排用例的 macOS 与 iPhone／iPad 实测、VoiceOver 和更新后的默认配色截图待验。
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
@@ -360,7 +362,7 @@ iPad mini（A17 Pro，iOS 26.2）的 4 张 720 × 520 候选图复拍逐字节�
 | menubar | 分组入口支持共享打开状态、键盘移动、跳过禁用项、Return 执行和 Escape 关闭。Nova 菜单栏覆盖默认和阿拉伯语 RTL。展开面板对照、子菜单、复选和单选项待补齐。 |
 | message | 收发对齐、作者、时间和内容。没有 Compose 的头像、消息组、独立 header/footer slots。 |
 | message-scroller | 内容更新时跟随末尾、触摸拖动暂停、恢复跟随和到达顶部回调。缺少 Compose 的任意锚点寻址、可见 ID，以及对桌面滚轮的完整跟随判定。 |
-| navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。Nova 初始态覆盖默认和阿拉伯语 RTL。展开面板对照、共享 viewport 和 indicator，以及分组与独立链接间的方向键导航待补齐。 |
+| navigation-menu | 支持横向内容 slot、分组触发器、独立链接和关联弹层。新版混排方向键回归待运行。Nova 初始态覆盖默认和阿拉伯语 RTL。展开面板对照、共享 viewport 和 indicator 待补齐。 |
 | pagination | 支持前后页图标或文字、纯页码布局、标准和紧凑窗口、省略及当前页绑定。独立的首末按钮和自定义内容 slots 待对齐。 |
 | popover | iOS 和 macOS 使用锚定的无箭头圆角面板，默认居中显示在触发器下方，间距 4 pt，并根据可用空间翻转或调整位置。`arrowEdge` 指定首选方向，`onDismiss` 在窗口关闭后调用。iOS 模拟器已验证面板内键盘焦点、Return、Escape、触控关闭和跨窗口还原触发器焦点。 |
 | progress | 支持范围归一化、动画、减少动态效果与百分比无障碍语义。Compose 可插入 label、value、track 和 indicator。 |
@@ -506,7 +508,7 @@ iPhone 紧凑布局在原生 sheet 的关闭回调里归还焦点。模拟器回
 
 macOS 15.6.1 上，触发器栏和打开的菜单面板各持有自己的键盘焦点。两者记录方向键选定的活动项，按该项绘制焦点环并处理 Return。Menubar 和 Navigation Menu 都通过了 AppKit 完整回归。Down 跳过禁用项并执行 Save。Right 跳过禁用组切到 Edit，Escape 关闭后 Down 重开 Edit 并执行 Copy。在面板中切回 File 后可直接按 Return 执行 New。
 
-使用 `validation/MacMenuKeyboardAudit.swift` 可独立复验。下例编译 macOS 14 及以上运行的审计应用，完整用例也检查整组禁用时关闭已打开的菜单，以及禁用期间的方向键和 Return。传入 `--actions-only` 可单独运行菜单内的禁用项跳过用例。
+使用 `validation/MacMenuKeyboardAudit.swift` 可独立复验。下例编译 macOS 14 及以上运行的审计应用，完整用例也检查整组禁用时关闭已打开的菜单，以及禁用期间的方向键和 Return。传入 `--actions-only` 可单独运行菜单内的禁用项跳过用例。传入 `--mixed-navigation` 可运行分组与链接混排用例，可和 `--rtl` 一起使用。
 
 ```sh
 mkdir -p build/shadcn-audit

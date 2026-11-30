@@ -28,15 +28,49 @@ public struct FoundationMenuGroup: Identifiable {
     }
 }
 
+public enum FoundationNavigationMenuItem: Identifiable {
+    case group(FoundationMenuGroup)
+    case link(id: String, title: String, destination: URL, isEnabled: Bool = true)
+
+    public var id: String {
+        switch self {
+        case .group(let group): group.id
+        case .link(let id, _, _, _): id
+        }
+    }
+
+    var isEnabled: Bool {
+        switch self {
+        case .group(let group): group.isEnabled
+        case .link(_, _, _, let isEnabled): isEnabled
+        }
+    }
+
+    var group: FoundationMenuGroup? {
+        if case .group(let group) = self { return group }
+        return nil
+    }
+}
+
 enum FoundationMenuTriggerStyle {
     case standard, novaMenubar, novaNavigation
 }
 
 struct FoundationMenuGroups: View {
     @Environment(\.foundationTheme) private var theme
-    let groups: [FoundationMenuGroup]
+    let items: [FoundationNavigationMenuItem]
     let spacing: CGFloat
-    var novaStyle: FoundationMenuTriggerStyle = .standard
+    let novaStyle: FoundationMenuTriggerStyle
+
+    init(groups: [FoundationMenuGroup], spacing: CGFloat, novaStyle: FoundationMenuTriggerStyle = .standard) {
+        self.init(items: groups.map { .group($0) }, spacing: spacing, novaStyle: novaStyle)
+    }
+
+    init(items: [FoundationNavigationMenuItem], spacing: CGFloat, novaStyle: FoundationMenuTriggerStyle) {
+        self.items = items
+        self.spacing = spacing
+        self.novaStyle = novaStyle
+    }
 
     var body: some View {
         let style = theme.preset == .nova ? novaStyle : .standard
@@ -46,16 +80,21 @@ struct FoundationMenuGroups: View {
         case .novaNavigation: 0
         }
         if #available(iOS 17, macOS 14, *) {
-            FoundationKeyboardMenuGroups(groups: groups, spacing: triggerSpacing, style: style)
+            FoundationKeyboardMenuGroups(items: items, spacing: triggerSpacing, style: style)
         } else {
             HStack(spacing: triggerSpacing) {
-                ForEach(groups) { group in
-                    Menu(group.title) {
-                        ForEach(group.actions) { action in
-                            Button(action.title, action: action.perform).disabled(!action.isEnabled)
+                ForEach(items) { item in
+                    switch item {
+                    case .group(let group):
+                        Menu(group.title) {
+                            ForEach(group.actions) { action in
+                                Button(action.title, action: action.perform).disabled(!action.isEnabled)
+                            }
                         }
+                        .disabled(!group.isEnabled)
+                    case .link(_, let title, let destination, let enabled):
+                        FoundationMenuLink(title: title, destination: destination, enabled: enabled, focused: false, style: style)
                     }
-                    .disabled(!group.isEnabled)
                 }
             }
         }
@@ -66,6 +105,7 @@ struct FoundationMenuGroups: View {
 private struct FoundationKeyboardMenuGroups: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
@@ -79,16 +119,16 @@ private struct FoundationKeyboardMenuGroups: View {
     @State private var entryActionID: String?
     @State private var returnID: String?
 
-    let groups: [FoundationMenuGroup]
+    let items: [FoundationNavigationMenuItem]
     let spacing: CGFloat
     let style: FoundationMenuTriggerStyle
 
-    private var enabledGroups: [FoundationMenuGroup] { isEnabled ? groups.filter(\.isEnabled) : [] }
-    private var openGroup: FoundationMenuGroup? { enabledGroups.first { $0.id == openID } }
+    private var enabledItems: [FoundationNavigationMenuItem] { isEnabled ? items.filter(\.isEnabled) : [] }
+    private var openGroup: FoundationMenuGroup? { enabledItems.first { $0.id == openID }?.group }
 
     #if os(macOS)
-    private var activeTrigger: FoundationMenuGroup? {
-        enabledGroups.first { $0.id == activeTriggerID } ?? enabledGroups.first
+    private var activeTrigger: FoundationNavigationMenuItem? {
+        enabledItems.first { $0.id == activeTriggerID } ?? enabledItems.first
     }
     #endif
 
@@ -110,43 +150,56 @@ private struct FoundationKeyboardMenuGroups: View {
 
     private var triggers: some View {
         HStack(spacing: spacing) {
-            ForEach(groups) { group in
-                FoundationMenuGroupButton(title: group.title, enabled: group.isEnabled, focused: triggerIsFocused(group),
-                                          style: style, expanded: openID == group.id) {
-                    open(group)
-                }
-                .accessibilityValue(openID == group.id ? Text("Expanded") : Text("Collapsed"))
+            ForEach(items) { item in
+                trigger(item)
                 #if !os(macOS)
-                .focusable(isEnabled && group.isEnabled)
-                .focused($focus, equals: group.id)
+                .focusable(isEnabled && item.isEnabled)
+                .focused($focus, equals: item.id)
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space]) {
-                    handleTrigger($0, group: group)
+                    handleTrigger($0, item: item)
                 }
                 #endif
             }
         }
         #if os(macOS)
-        .focusable(!enabledGroups.isEmpty)
+        .focusable(!enabledItems.isEmpty)
         .focusEffectDisabled()
         .focused($triggersFocused)
         .defaultFocus($triggersFocused, true, priority: .userInitiated)
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space]) {
             guard let activeTrigger else { return .ignored }
-            return handleTrigger($0, group: activeTrigger)
+            return handleTrigger($0, item: activeTrigger)
         }
         #else
-        .defaultFocus($focus, enabledGroups.first?.id, priority: .userInitiated)
+        .defaultFocus($focus, enabledItems.first?.id, priority: .userInitiated)
         #endif
-        .onChange(of: enabledGroups.map(\.id)) { _, enabled in
-            if let openID, !enabled.contains(openID) { dismiss() }
+        .onChange(of: openGroup?.id) { _, visibleID in
+            if openID != nil, visibleID == nil { dismiss() }
         }
     }
 
-    private func triggerIsFocused(_ group: FoundationMenuGroup) -> Bool {
+    @ViewBuilder private func trigger(_ item: FoundationNavigationMenuItem) -> some View {
+        switch item {
+        case .group(let group):
+            FoundationMenuGroupButton(
+                title: group.title, enabled: group.isEnabled, focused: triggerIsFocused(group.id),
+                style: style, expanded: openID == group.id
+            ) {
+                open(group)
+            }
+            .accessibilityValue(openID == group.id ? Text("Expanded") : Text("Collapsed"))
+        case .link(let id, let title, let destination, let enabled):
+            FoundationMenuLink(
+                title: title, destination: destination, enabled: enabled, focused: triggerIsFocused(id), style: style
+            )
+        }
+    }
+
+    private func triggerIsFocused(_ id: String) -> Bool {
         #if os(macOS)
-        triggersFocused && activeTrigger?.id == group.id
+        triggersFocused && activeTrigger?.id == id
         #else
-        focus == group.id
+        focus == id
         #endif
     }
 
@@ -154,7 +207,7 @@ private struct FoundationKeyboardMenuGroups: View {
         if let group = openGroup {
             FoundationMenuGroupPanel(
                 group: group, entryID: entryActionID,
-                dismiss: dismiss, switchGroup: { key in switchGroup(key, from: group.id) }
+                dismiss: dismiss, moveAcrossTriggers: { key in moveAcrossTriggers(key, from: group.id) }
             )
             #if !os(macOS)
             .id(group.id)
@@ -174,8 +227,12 @@ private struct FoundationKeyboardMenuGroups: View {
     }
 
     private func dismiss() {
+        dismiss(returningTo: nil)
+    }
+
+    private func dismiss(returningTo id: String?) {
         guard let openID else { return }
-        returnID = openID
+        returnID = id ?? openID
         self.openID = nil
     }
 
@@ -184,9 +241,9 @@ private struct FoundationKeyboardMenuGroups: View {
         self.returnID = nil
         #if os(macOS)
         activeTriggerID = returnID
-        triggersFocused = !enabledGroups.isEmpty
+        triggersFocused = !enabledItems.isEmpty
         #else
-        focus = enabledGroups.first { $0.id == returnID }?.id ?? enabledGroups.first?.id
+        focus = enabledItems.first { $0.id == returnID }?.id ?? enabledItems.first?.id
         #endif
     }
 
@@ -201,11 +258,11 @@ private struct FoundationKeyboardMenuGroups: View {
         openID = group.id
     }
 
-    private func handleTrigger(_ press: KeyPress, group: FoundationMenuGroup) -> KeyPress.Result {
-        guard isEnabled, group.isEnabled, menuAccepts(press) else { return .ignored }
+    private func handleTrigger(_ press: KeyPress, item: FoundationNavigationMenuItem) -> KeyPress.Result {
+        guard isEnabled, item.isEnabled, menuAccepts(press) else { return .ignored }
         switch press.key {
         case .leftArrow, .rightArrow, .home, .end:
-            if let target = menuDestination(press.key, from: group.id, within: enabledGroups.map(\.id), layoutDirection: layoutDirection) {
+            if let target = menuDestination(press.key, from: item.id, within: enabledItems.map(\.id), layoutDirection: layoutDirection) {
                 #if os(macOS)
                 activeTriggerID = target
                 #else
@@ -213,17 +270,25 @@ private struct FoundationKeyboardMenuGroups: View {
                 #endif
             }
         case .upArrow, .downArrow, .return, .space:
-            if press.phase == .down { open(group, atEnd: press.key == .upArrow) }
+            switch item {
+            case .group(let group):
+                if press.phase == .down { open(group, atEnd: press.key == .upArrow) }
+            case .link(_, _, let destination, _):
+                guard press.key == .return else { return .ignored }
+                if press.phase == .down { openURL(destination) }
+            }
         default: return .ignored
         }
         return .handled
     }
 
-    private func switchGroup(_ key: KeyEquivalent, from id: String) {
-        let candidates = enabledGroups
-        if let target = menuDestination(key, from: id, within: candidates.map(\.id), layoutDirection: layoutDirection),
-           let next = candidates.first(where: { $0.id == target }) {
-            open(next)
+    private func moveAcrossTriggers(_ key: KeyEquivalent, from id: String) {
+        let candidates = enabledItems
+        guard let target = menuDestination(key, from: id, within: candidates.map(\.id), layoutDirection: layoutDirection),
+              let next = candidates.first(where: { $0.id == target }) else { return }
+        switch next {
+        case .group(let group): open(group)
+        case .link: dismiss(returningTo: target)
         }
     }
 }
@@ -244,7 +309,7 @@ private struct FoundationMenuGroupPanel: View {
     let group: FoundationMenuGroup
     let entryID: String?
     let dismiss: () -> Void
-    let switchGroup: (KeyEquivalent) -> Void
+    let moveAcrossTriggers: (KeyEquivalent) -> Void
 
     var body: some View {
         let palette = theme.palette(for: colorScheme)
@@ -339,7 +404,7 @@ private struct FoundationMenuGroupPanel: View {
                 #endif
             }
         case .leftArrow, .rightArrow:
-            switchGroup(press.key)
+            moveAcrossTriggers(press.key)
         default: return .ignored
         }
         return .handled
@@ -347,6 +412,43 @@ private struct FoundationMenuGroupPanel: View {
 }
 
 private struct FoundationMenuGroupButton: View {
+    let title: String
+    let enabled: Bool
+    let focused: Bool
+    var fillsWidth = false
+    var style: FoundationMenuTriggerStyle = .standard
+    var expanded = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            FoundationMenuTriggerLabel(
+                title: title, enabled: enabled, focused: focused, style: style, fillsWidth: fillsWidth,
+                showsChevron: style == .novaNavigation, expanded: expanded
+            )
+        }
+        .buttonStyle(PlainButtonStyle())
+        .disabled(!enabled)
+    }
+}
+
+private struct FoundationMenuLink: View {
+    let title: String
+    let destination: URL
+    let enabled: Bool
+    let focused: Bool
+    let style: FoundationMenuTriggerStyle
+
+    var body: some View {
+        Link(destination: destination) {
+            FoundationMenuTriggerLabel(title: title, enabled: enabled, focused: focused, style: style)
+        }
+        .buttonStyle(PlainButtonStyle())
+        .disabled(!enabled)
+    }
+}
+
+private struct FoundationMenuTriggerLabel: View {
     @Environment(\.isEnabled) private var ancestorEnabled
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -355,10 +457,10 @@ private struct FoundationMenuGroupButton: View {
     let title: String
     let enabled: Bool
     let focused: Bool
+    let style: FoundationMenuTriggerStyle
     var fillsWidth = false
-    var style: FoundationMenuTriggerStyle = .standard
+    var showsChevron = false
     var expanded = false
-    let action: () -> Void
 
     var body: some View {
         let palette = theme.palette(for: colorScheme)
@@ -380,27 +482,23 @@ private struct FoundationMenuGroupButton: View {
         } else {
             .clear
         }
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Text(title)
-                if style == .novaNavigation {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .medium))
-                        .frame(width: 12, height: 12)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
-                        .offset(y: 1)
-                        .accessibilityHidden(true)
-                }
+        HStack(spacing: 4) {
+            Text(title)
+            if showsChevron {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .medium))
+                    .frame(width: 12, height: 12)
+                    .rotationEffect(.degrees(expanded ? 180 : 0))
+                    .offset(y: 1)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, style == .novaMenubar ? 6 : 10)
-            .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: hitHeight, alignment: .leading)
-            .foregroundColor(enabled ? palette.foreground : palette.mutedForeground)
-            .background(shape.fill(activeFill))
-            .overlay(shape.strokeBorder(focused ? palette.ring : .clear, lineWidth: 2).allowsHitTesting(false))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(PlainButtonStyle())
-        .disabled(!enabled)
+        .padding(.horizontal, style == .novaMenubar ? 6 : 10)
+        .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: hitHeight, alignment: .leading)
+        .foregroundColor(enabled ? palette.foreground : palette.mutedForeground)
+        .background(shape.fill(activeFill))
+        .overlay(shape.strokeBorder(focused ? palette.ring : .clear, lineWidth: 2).allowsHitTesting(false))
+        .contentShape(Rectangle())
         .onHover { hovered = style != .standard && $0 }
     }
 }
