@@ -97,13 +97,75 @@ def diagnose(video):
     return report
 
 
+def diagnose_layer_trace(path):
+    if not path.is_file():
+        return {"observed": False, "reason": "The audit did not write a native layer trace"}
+    trace = json.loads(path.read_text())
+    trigger = trace["triggerSeconds"]
+    frames = trace["samples"]
+    opening = [frame for frame in frames if 0 <= frame["callbackSeconds"] - trigger <= 1]
+    report = {
+        "observed": False,
+        "opening_callbacks": len(opening),
+        "callbacks_with_model_y": sum(frame.get("modelY") is not None for frame in opening),
+        "callbacks_with_presentation_y": sum(frame.get("presentationY") is not None for frame in opening),
+    }
+    if len(opening) > 1:
+        pairs = list(zip(opening, opening[1:]))
+        gaps = [second["callbackSeconds"] - first["callbackSeconds"] for first, second in pairs]
+        report["callback_interval_ms"] = {"median": round(median(gaps) * 1000, 3),
+                                          "maximum": round(max(gaps) * 1000, 3)}
+    tail = [frame.get("presentationY") for frame in frames if frame["callbackSeconds"] - trigger >= 1.5]
+    if len(tail) < 5 or any(y is None for y in tail) or max(tail) - min(tail) > 0.5:
+        return {**report, "reason": "No stable presentation-layer endpoint was observed"}
+    endpoint = median(tail)
+    report["settled_y_pt"] = round(endpoint, 3)
+
+    longest = []
+    streak = []
+    for frame in opening:
+        y = frame.get("presentationY")
+        if y is None or y <= endpoint + 1:
+            streak = []
+            continue
+        if streak:
+            previous = streak[-1]
+            expected = max(item["targetSeconds"] - item["displaySeconds"] for item in (previous, frame))
+            display_gap = frame["displaySeconds"] - previous["displaySeconds"]
+            callback_gap = frame["callbackSeconds"] - previous["callbackSeconds"]
+            # A gap longer than 1.5 expected display intervals breaks consecutiveness.
+            if (previous["presentationY"] - y <= 0.25 or not 0 < display_gap <= expected * 1.5
+                    or not 0 < callback_gap <= expected * 1.5):
+                streak = []
+        streak.append(frame)
+        if len(streak) > len(longest):
+            longest = streak.copy()
+
+    report["intermediate_positions"] = [
+        {"ms_from_trigger": round((frame["callbackSeconds"] - trigger) * 1000, 3),
+         "y_pt": round(frame["presentationY"], 3)}
+        for frame in longest
+    ]
+    report["observed"] = len(longest) >= 3
+    if not report["observed"]:
+        report["reason"] = "Fewer than three consecutive moving presentation-layer samples were observed"
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video", type=Path)
+    parser.add_argument("--layer-trace", type=Path)
     args = parser.parse_args()
-    report = json.dumps(diagnose(args.video), indent=2) + "\n"
-    args.video.with_name("motion.json").write_text(report)
-    print(report, end="")
+    report = diagnose(args.video)
+    if args.layer_trace:
+        try:
+            report["layer_motion"] = diagnose_layer_trace(args.layer_trace)
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            report["layer_motion"] = {"observed": False, "reason": f"Invalid native layer trace: {error}"}
+    rendered = json.dumps(report, indent=2) + "\n"
+    args.video.with_name("motion.json").write_text(rendered)
+    print(rendered, end="")
 
 
 if __name__ == "__main__":

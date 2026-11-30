@@ -36,6 +36,7 @@ xcrun simctl install "$device" "$app"
 documents="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 mkdir -p "$documents"
 trigger="$documents/open-sheet"
+layer_trace="$documents/sheet-layer-trace.json"
 {
   git rev-parse HEAD
   xcodebuild -version
@@ -65,7 +66,7 @@ PY
 }
 
 launch_closed() {
-  rm -f "$trigger"
+  rm -f "$trigger" "$layer_trace"
   xcrun simctl launch --terminate-running-process "$device" "$bundle"
   wait_for_marker red "$1"
 }
@@ -95,5 +96,6 @@ for take in 1 2; do
   wait "$recording" || test "$?" -eq 130
   recording=
   wait_for_marker green "$run/after.png"
-  python3 "$swiftui/validation/report_sheet_motion.py" "$run/recording.mov"
+  if [[ -f "$layer_trace" ]]; then cp "$layer_trace" "$run/layer-trace.json"; fi
+  python3 "$swiftui/validation/report_sheet_motion.py" "$run/recording.mov" --layer-trace "$run/layer-trace.json"
 done
