@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+from statistics import median
 import subprocess
 
 
@@ -52,14 +53,22 @@ def diagnose(video):
         return {**report, "observation": "No red-to-green marker detected"}
 
     trigger = pts[index]
+    # Include an interval that crosses either bound even when its start is outside the window.
     nearby_intervals = [
         round(second - first, 3) for first, second in zip(pts, pts[1:])
-        if trigger - 100 <= first <= trigger + 768
+        if first <= trigger + 768 and second >= trigger - 100
     ]
     report.update({
         "trigger_pts_ms": trigger,
         "trigger_best_effort_ms": best_effort[index],
+        "trigger_sample_interval_ms_from_trigger": [round(pts[index - 1] - trigger, 3), 0.0],
         "near_trigger_intervals_ms": nearby_intervals,
+        "near_trigger_sampling": {
+            "interval_count": len(nearby_intervals),
+            "median_interval_ms": round(median(nearby_intervals), 3),
+            "max_interval_ms": max(nearby_intervals),
+            "intervals_over_50_ms": sum(interval > 50 for interval in nearby_intervals),
+        },
     })
 
     # Reduce each 210-pixel center row to one luminance sample. Exclude both audit markers.
@@ -71,10 +80,16 @@ def diagnose(video):
         rows = strip[sample_index * height:(sample_index + 1) * height]
         edge = next((row for row, light in enumerate(rows) if light >= rows[0] + 4), None)
         if edge is not None:
+            previous = round(pts[sample_index - 1] - trigger, 3)
+            visible = round(pts[sample_index] - trigger, 3)
+            previous_rows = strip[(sample_index - 1) * height:sample_index * height]
             report.update({
                 "first_visible_edge_row": edge,
-                "first_visible_edge_ms_from_trigger": round(pts[sample_index] - trigger, 3),
-                "previous_sample_ms_from_trigger": round(pts[sample_index - 1] - trigger, 3),
+                "first_visible_edge_ms_from_trigger": visible,
+                "previous_sample_ms_from_trigger": previous,
+                "edge_sample_interval_ms_from_trigger": [previous, visible],
+                "edge_visible_in_previous_sample": any(light >= previous_rows[0] + 4 for light in previous_rows),
+                "edge_visible_on_marker_frame": sample_index == index,
             })
             break
     else:
