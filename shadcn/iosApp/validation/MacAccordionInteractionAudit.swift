@@ -7,6 +7,7 @@ private final class AccordionResult: ObservableObject {
     @Published var allowsMultiple = false
     @Published var isEnabled = true
     private(set) var writes = 0
+    var panelActions: [Int] = []
 
     func update(_ values: Set<Int>) {
         writes += 1
@@ -27,7 +28,13 @@ private struct AccordionProbe: View {
             expanded: Binding(get: { result.expanded }, set: { result.update($0) }),
             allowsMultiple: result.allowsMultiple
         ) { value in
-            Text("Panel \(value)").frame(height: 30)
+            Button { result.panelActions.append(value) } label: {
+                Text("Panel \(value)")
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PlainButtonStyle())
         }
         .disabled(!result.isEnabled)
         .foundationTheme(FoundationTheme(preset: .nova))
@@ -75,10 +82,17 @@ enum MacAccordionInteractionAudit {
             await expect([1, 3], writes: 5, after: 172)
             await expect([3], writes: 6, after: 42)
 
+            result.expanded = [2]
+            try? await Task.sleep(for: .milliseconds(150))
+            await expect([2], writes: 6, after: 87)
+            await expect([2], writes: 6, after: 124)
+            require(result.panelActions == [2], "An externally expanded disabled item's panel should remain interactive")
+
             result.isEnabled = false
             try? await Task.sleep(for: .milliseconds(150))
-            await expect([3], writes: 6, after: 42)
-            await expect([3], writes: 6, after: 132)
+            await expect([2], writes: 6, after: 42)
+            await expect([2], writes: 6, after: 124)
+            require(result.panelActions == [2], "Disabling the whole Accordion should disable its panel controls")
             print("PASS: Nova Accordion opens and closes independently, respects disabled states, and writes once per action")
             exit(0)
         }
