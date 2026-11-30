@@ -103,22 +103,8 @@ public struct FoundationAlertDialog: ViewModifier {
                 .accessibilityHidden(isPresented)
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
-                .overlay(Group {
-                    if isPresented {
-                        GeometryReader { geometry in
-                            let wide = size == .regular && geometry.size.width >= 640
-                            ZStack {
-                                Color.black.opacity(0.10).accessibilityHidden(true)
-                                panel(wide: wide, equalActions: size == .small)
-                                    .frame(width: min(wide ? 384 : 320, max(1, geometry.size.width - 32)))
-                                    .padding(.vertical, 16)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        .transition(.opacity)
-                    }
-                })
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: isPresented)
+                .overlay(styledOverlay(size))
+                .animation(styledAnimation, value: isPresented)
                 .onChange(of: isPresented) { presented in
                     guard !presented, let panelDismissal else { return }
                     DispatchQueue.main.async {
@@ -138,6 +124,55 @@ public struct FoundationAlertDialog: ViewModifier {
                 )
             }
         }
+    }
+
+    private var styledAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return theme.preset == .nova
+            ? .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.10)
+            : .easeOut(duration: 0.10)
+    }
+
+    @ViewBuilder
+    private func styledOverlay(_ size: Size) -> some View {
+        if theme.preset == .nova {
+            GeometryReader { geometry in
+                // Keep the scrim and panel as separate transitions in a persistent stack.
+                ZStack {
+                    if isPresented {
+                        backdrop
+                            .transition(.opacity)
+                            .zIndex(1)
+                    }
+                    if isPresented {
+                        positionedPanel(size, availableWidth: geometry.size.width)
+                            .transition(.scale(scale: 0.95).combined(with: .opacity))
+                            .zIndex(2)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else if isPresented {
+            GeometryReader { geometry in
+                ZStack {
+                    backdrop
+                    positionedPanel(size, availableWidth: geometry.size.width)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .transition(.opacity)
+        }
+    }
+
+    private var backdrop: some View {
+        Color.black.opacity(0.10).accessibilityHidden(true)
+    }
+
+    private func positionedPanel(_ size: Size, availableWidth: CGFloat) -> some View {
+        let wide = size == .regular && availableWidth >= 640
+        return panel(wide: wide, equalActions: size == .small)
+            .frame(width: min(wide ? 384 : 320, max(1, availableWidth - 32)))
+            .padding(.vertical, 16)
     }
 
     private func panel(wide: Bool, equalActions: Bool) -> some View {
