@@ -207,7 +207,9 @@ python3 shadcn/validation/animation_baseline.py "$platform" sheet-open --strict 
 
 #### 发布动画基准
 
-审核并合入后，在源仓库的 `main` 手动运行 [Component baselines](../.github/workflows/component-baselines.yml)，选择 `update=publish`。保持 `platform=all`，`component` 留空时重采并发布试点 UI 截图和六个平台的 Sheet 入场动画，填 `sheet` 时只发布 Sheet 入场动画。选择其他组件或单个截图平台时，按所选范围发布 UI 截图。全量发布时，两类产物校验通过后写入同一个基准提交。发布提交记录采集源码 SHA 和 Actions run，Actions Summary 提供基准提交链接。
+审核候选帧后，在 PR 合入 `main` 前添加 `publish:sheet`，即可在合入时发布六个平台的 Sheet 入场动画。仅发布 SwiftUI iOS 动画时，添加 `publish:swiftui:sheet`。同时添加这两个标签时，按六个平台发布一次。也可以同时添加其他组件的截图发布标签，所选截图和动画都校验通过后写入同一个基准提交。
+
+手动发布时，在源仓库的 `main` 运行 [Component baselines](../.github/workflows/component-baselines.yml)，选择 `update=publish`。保持 `platform=all`，`component` 留空时发布试点 UI 截图和六个平台的 Sheet 入场动画，填 `sheet` 时只发布 Sheet 入场动画。选择截图组件或单个截图平台时，按所选范围发布 UI 截图。发布提交记录采集源码 SHA 和 Actions run，Actions Summary 提供基准提交链接。
 
 UI 截图和动画帧发布到同一个 [csdog/compose-foundation-baselines](https://github.com/csdog/compose-foundation-baselines) 仓库的 `main`。动画使用 `animations/<platform>/<case>/<frame>.png`，其中 `platform` 使用上表标识，`case` 使用动画采集计划里的用例名，例如 `sheet-open`。
 

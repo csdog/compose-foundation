@@ -19,12 +19,18 @@ on:
       review:
         type: boolean
         default: false
+      platform:
+        type: string
+        default: all
+      source_revision:
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: sheet-animation-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: sheet-animation-${{ github.workflow }}-${{ inputs.source_revision != '' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -38,6 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.source_revision || github.sha }}
           persist-credentials: false
       - name: Read the animation baseline commit
         id: resolve
@@ -59,20 +66,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: cmp-desktop
-            runner: ubuntu-24.04
-          - platform: cmp-web
-            runner: ubuntu-24.04
-          - platform: cmp-android
-            runner: ubuntu-24.04
-          - platform: jetpack-compose
-            runner: ubuntu-24.04
-          - platform: cmp-ios
-            runner: macos-15
-          - platform: swiftui-ios
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
+        platform: ${{ inputs.platform == 'swiftui-ios' && fromJSON('["swiftui-ios"]') || fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]') }}
+    runs-on: ${{ endsWith(matrix.platform, '-ios') && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 50
     env:
       PLATFORM: ${{ matrix.platform }}
@@ -80,6 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.source_revision || github.sha }}
           persist-credentials: false
       - uses: actions/setup-java@v4
         if: startsWith(matrix.platform, 'cmp-') || matrix.platform == 'jetpack-compose'

@@ -12,6 +12,7 @@ from report import copy_image
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=PLAN["cases"])
+    parser.add_argument("--platform", choices=["all", *PLAN["platforms"]], default="all")
     parser.add_argument("--candidates", type=Path, required=True)
     parser.add_argument("--baselines", type=Path, required=True)
     args = parser.parse_args()
@@ -19,7 +20,8 @@ def main():
     checkout = args.baselines.resolve(strict=True)
     candidates = args.candidates.resolve(strict=True)
     files_to_publish = []
-    for platform in PLAN["platforms"]:
+    platforms = PLAN["platforms"] if args.platform == "all" else [args.platform]
+    for platform in platforms:
         artifact = candidates / f"animation-candidate-{platform}-{args.case}"
         _, _, names = sampling_timeline(platform, args.case)
         expected = {f"{name}.png" for name in names}

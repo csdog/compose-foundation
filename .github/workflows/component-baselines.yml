@@ -79,7 +79,7 @@ jobs:
           COMPONENT: ${{ inputs.component }}
           CAPTURE_PLATFORM: ${{ inputs.platform }}
           ANIMATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.update == 'publish' && inputs.component == 'sheet' }}
-          INCLUDE_ANIMATION: ${{ github.event_name == 'workflow_dispatch' && inputs.update == 'publish' && inputs.platform == 'all' && (inputs.component == '' || inputs.component == 'sheet') }}
+          INCLUDE_ALL_ANIMATION: ${{ github.event_name == 'workflow_dispatch' && inputs.update == 'publish' && inputs.platform == 'all' && (inputs.component == '' || inputs.component == 'sheet') }}
         run: |
           if [[ "$ANIMATION_ONLY" == true ]]; then
             if [[ "$CAPTURE_PLATFORM" != all ]]; then
@@ -90,9 +90,11 @@ jobs:
           else
             python3 shadcn/validation/capture_scope.py >> "$GITHUB_OUTPUT"
           fi
-          printf 'animation=%s\n' "$INCLUDE_ANIMATION" >> "$GITHUB_OUTPUT"
+          if [[ "$INCLUDE_ALL_ANIMATION" == true ]]; then
+            echo 'animation=all' >> "$GITHUB_OUTPUT"
+          fi
       - name: Resolve the pinned commit or the latest main
-        if: steps.scope.outputs.has_scope == 'true' || steps.scope.outputs.animation == 'true'
+        if: steps.scope.outputs.has_scope == 'true' || steps.scope.outputs.animation != ''
         id: resolve
         env:
           UPDATE_MODE: ${{ github.event_name == 'pull_request_target' && 'publish' || inputs.update || 'no' }}
@@ -332,10 +334,12 @@ jobs:
   capture-animation:
     name: Capture animation candidates
     needs: baseline
-    if: github.ref == 'refs/heads/main' && needs.baseline.outputs.animation == 'true'
+    if: github.ref == 'refs/heads/main' && needs.baseline.outputs.animation != ''
     uses: ./.github/workflows/animation-baselines.yml
     with:
       review: true
+      platform: ${{ needs.baseline.outputs.animation }}
+      source_revision: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
   publish:
     name: Publish component baselines
@@ -345,7 +349,7 @@ jobs:
       needs.baseline.outputs.update == 'publish' &&
       needs.baseline.result == 'success' &&
       (needs.baseline.outputs.has_scope != 'true' || needs.capture.result == 'success') &&
-      (needs.baseline.outputs.animation != 'true' || needs.capture-animation.result == 'success')
+      (needs.baseline.outputs.animation == '' || needs.capture-animation.result == 'success')
     runs-on: ubuntu-24.04
     concurrency:
       group: component-baselines-write
@@ -383,7 +387,7 @@ jobs:
       - name: Stage validated baseline files
         id: stage
         env:
-          INCLUDE_ANIMATION: ${{ needs.baseline.outputs.animation }}
+          ANIMATION_PLATFORM: ${{ needs.baseline.outputs.animation }}
         run: |
           plan=shadcn/validation/plan.json
           published_paths="$RUNNER_TEMP/published-paths.txt"
@@ -400,8 +404,9 @@ jobs:
             python shadcn/validation/update_baseline_indexes.py --plan "$plan" --platform "$platform" \
               --baselines baseline-repository >> "$published_paths"
           done < <(jq -c '.include[]' <<< "$CAPTURE_MATRIX")
-          if [[ "$INCLUDE_ANIMATION" == true ]]; then
+          if [[ -n "$ANIMATION_PLATFORM" ]]; then
             python shadcn/validation/publish_animation_baselines.py sheet-open \
+              --platform "$ANIMATION_PLATFORM" \
               --candidates "$RUNNER_TEMP/animation-candidates" \
               --baselines baseline-repository >> "$published_paths"
           fi
@@ -491,7 +496,7 @@ jobs:
   report:
     name: Component parity report
     needs: [baseline, capture, capture-animation, cmp-behavior, swift-logic, publish]
-    if: always() && (needs.baseline.result == 'failure' || needs.baseline.outputs.has_scope == 'true' || needs.baseline.outputs.animation == 'true')
+    if: always() && (needs.baseline.result == 'failure' || needs.baseline.outputs.has_scope == 'true' || needs.baseline.outputs.animation != '')
     runs-on: ubuntu-24.04
     steps:
       - name: Summarize platform and interaction checks
