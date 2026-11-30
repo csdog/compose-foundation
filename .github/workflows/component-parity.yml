@@ -50,15 +50,41 @@ env:
   SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
-  cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
+  group: component-parity-${{ github.ref }}-${{ (inputs.component == 'spinner-motion-diagnostic' || inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
+  cancel-in-progress: ${{ inputs.component != 'spinner-motion-diagnostic' && inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  spinner-motion-ios:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'spinner-motion-diagnostic'
+    name: Verify live SwiftUI Spinner motion on iOS
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install Pillow==11.3.0
+      - run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Verify normal and system Reduce Motion
+        run: bash shadcn/iosApp/validation/probe_spinner_motion.sh "$RUNNER_TEMP/swiftui-spinner-ios-motion"
+      - name: Upload iOS Spinner motion evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-spinner-ios-motion
+          path: ${{ runner.temp }}/swiftui-spinner-ios-motion
+          retention-days: 7
+          if-no-files-found: ignore
+
   baseline:
     if: >-
-      github.event_name != 'pull_request_target' ||
+      inputs.component != 'spinner-motion-diagnostic' &&
+      (github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
-       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
+       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
