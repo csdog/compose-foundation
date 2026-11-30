@@ -19,7 +19,7 @@ on:
   workflow_dispatch:
     inputs:
       component:
-        description: Component slug to capture. Leave empty for the full pilot.
+        description: Component slug to capture, or navigation-menu-hid-iphone / navigation-menu-hid-ipad for the keyboard audit.
         type: string
       platform:
         description: Platform to capture. Select all for every supported platform.
@@ -50,12 +50,42 @@ env:
   SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
+  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || startsWith(inputs.component, 'navigation-menu-hid-') && inputs.component || 'check' }}
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  ios-menu-keyboard:
+    if: github.event_name == 'workflow_dispatch' && startsWith(inputs.component, 'navigation-menu-hid-')
+    name: SwiftUI menu hardware keyboard / ${{ inputs.component }}
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Run native simulator keyboard audit
+        env:
+          MENU_COMPONENT: ${{ inputs.component }}
+        run: bash shadcn/iosApp/validation/probe_menu_hid.sh "${MENU_COMPONENT#navigation-menu-hid-}" "$RUNNER_TEMP/menu-hid"
+      - name: Save simulator keyboard evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.component }}
+          retention-days: 7
+          path: ${{ runner.temp }}/menu-hid/
+          if-no-files-found: ignore
+
   baseline:
-    if: github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:'))
+    if: >-
+      (github.event_name != 'workflow_dispatch' || !startsWith(inputs.component, 'navigation-menu-hid-')) &&
+      (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:

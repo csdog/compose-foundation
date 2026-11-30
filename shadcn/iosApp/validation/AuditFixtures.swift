@@ -153,6 +153,9 @@ enum SwiftUIAuditFixtures {
 }
 
 struct MenuGroupsInteractionFixture: View {
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @State private var result = "No action"
     @State private var openedLinks = 0
     var rightToLeft = false
@@ -173,11 +176,19 @@ struct MenuGroupsInteractionFixture: View {
                     .init(id: "paste", title: "Paste") { result = "Paste" },
                 ]),
             ])
-            navigationMenu.environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+            navigationMenu
             Text("Result: \(result)")
+            #if os(iOS)
+            switch horizontalSizeClass {
+            case .compact: Text("Layout: compact")
+            case .regular: Text("Layout: regular")
+            default: Text("Layout: unknown")
+            }
+            #endif
             Spacer()
         }
         .padding()
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
     }
 
     @ViewBuilder private var navigationMenu: some View {

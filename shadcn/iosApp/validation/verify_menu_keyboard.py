@@ -12,6 +12,7 @@ def main():
     parser.add_argument("--bundle", required=True)
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
+    parser.add_argument("--size-class", choices=("compact", "regular"))
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
 
@@ -48,39 +49,42 @@ def main():
             timeout=15,
         )
 
-    launch()
-    expect("File", "Result: No action")
-    tap("File")
-    assert not expect("New file", "Locked file")["Locked file"]["enabled"]
-    press(81)  # Down
-    press(40)  # Return
-    expect("Result: Save file")
+    def verify_menubar(forward):
+        assert not expect("File", "Restricted menu", "Result: No action")["Restricted menu"]["enabled"]
+        tap("File")
+        assert not expect("New file", "Locked file")["Locked file"]["enabled"]
+        press(81)  # Down skips Locked file.
+        press(40)  # Return
+        expect("Result: Save file")
 
-    tap("File")
-    expect("New file")
-    press(79)  # Right
-    expect("Copy", "Paste")
-    press(41)  # Escape
-    expect("Result: Save file", "Edit", absent=("Copy", "Paste"))
-    press(81)  # Down must reopen Edit from its restored trigger.
-    expect("Copy", "Paste", absent=("New file",))
-    press(40)
-    expect("Result: Copy", "Edit", absent=("Copy", "Paste"))
+        tap("File")
+        expect("New file")
+        press(forward)  # Skip Restricted menu in either layout direction.
+        expect("Copy", "Paste")
+        press(41)  # Escape
+        expect("Result: Save file", "Edit", absent=("Copy", "Paste"))
+        press(81)  # Down must reopen Edit from its restored trigger.
+        expect("Copy", "Paste", absent=("New file",))
+        press(40)
+        expect("Result: Copy", "Edit", absent=("Copy", "Paste"))
 
-    for direction, modes, forward, backward, prior in (
-        ("LTR", (), 79, 80, "Copy"),
-        ("RTL", ("--menus-rtl",), 80, 79, "No action"),
+    for direction, modes, forward, backward in (
+        ("LTR", (), 79, 80),
+        ("RTL", ("--menus-rtl",), 80, 79),
     ):
-        if modes:
-            launch(*modes)
-        assert not expect("Restricted link", f"Result: {prior}")["Restricted link"]["enabled"]
+        launch(*modes)
+        if args.size_class:
+            expect(f"Layout: {args.size_class}")
+        verify_menubar(forward)
+        print(f"PASS: Menubar {direction} disabled action and group skipping, action execution and focus return")
+        assert not expect("Restricted link", "Result: Copy")["Restricted link"]["enabled"]
         tap("Project")
         expect("Overview", "Settings")
         press(forward)  # Move from the open group past the disabled link to Docs.
-        expect("Docs", f"Result: {prior}", absent=("Overview", "Settings"))
+        expect("Docs", "Result: Copy", absent=("Overview", "Settings"))
         for key in (82, 81, 44):  # Up, Down, Space must leave Docs focused without activating it.
             press(key)
-            expect("Docs", f"Result: {prior}", absent=("Overview", "Settings", "User guide"))
+            expect("Docs", "Result: Copy", absent=("Overview", "Settings", "User guide"))
         press(40)
         expect("Result: Docs 1")
         press(forward)
