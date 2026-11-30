@@ -146,6 +146,8 @@ iPhone 17 Pro（iOS 26.2）以 402 × 520 画布复拍八张深浅色图，全�
 
 异步 URL 初始化器使用系统 `AsyncImage`，适用于 iOS 15 和 macOS 12 起的版本。在 macOS 窗口分别验证本地图像、环回 HTTP 200 图像和 HTTP 404 后保留回退。iOS 实际远程加载、VoiceOver、RTL 和动态字体仍待单独验收。[macOS 验证](https://github.com/csdog/compose-foundation/actions/runs/46051515412/job/140683808277)
 
+新增 macOS 回归在同一个 Avatar 位置切换 URL，检查已加载的红图能替换为蓝图。环回服务器随后暂停旧红图的请求，等待新绿图显示再释放，以核对旧响应不会覆盖新图。URL 置空后检查回退图。该回归待在当前提交上运行。iOS 14 和 macOS 11 继续使用已有的本地图像和首字母回退。 [URL 切换审查意见](https://github.com/csdog/compose-foundation/pull/25#discussion_r4722874488)
+
 ### Item 默认、表面样式与尺寸
 
 对照 shadcn Base UI / Nova 的 `item-demo.tsx`、`item-variant.tsx` 和 `item-size.tsx`。默认示例保留单独操作以及整行可操作的验证提示，样式示例覆盖透明、描边和弱化背景。尺寸示例覆盖常规、小号和超小号。常规与小号的内边距在上游 Nova 中相同，超小号缩小内边距和说明字号。保留原有标题、说明、媒体和操作初始化器，显式 `variant` 可选择新表面样式。
