@@ -796,10 +796,7 @@ private struct EmptyScreenshotFixture: View {
     let outlined: Bool
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = FoundationTheme(preset: .nova)
         let palette = theme.palette(for: scheme)
 
         return FoundationEmpty(
