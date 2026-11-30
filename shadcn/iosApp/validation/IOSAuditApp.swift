@@ -848,9 +848,7 @@ private struct SliderScreenshotFixture: View {
     }
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = FoundationTheme(preset: .nova)
         return FoundationSlider("Value", value: $value, in: 0...100)
             .disabled(example == .disabled)
             .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
