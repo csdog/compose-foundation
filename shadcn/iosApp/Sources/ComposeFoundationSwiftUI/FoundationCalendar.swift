@@ -442,10 +442,8 @@ public struct FoundationCalendar: View {
     ) -> some View {
         #if CALENDAR_ROUTING_DIAGNOSTICS
         if let routingDiagnostics, routingDiagnostics.uiKitButtonDates.contains(calendar.startOfDay(for: date)) {
-            CalendarUIKitRoutingButton(title: title, label: "UIKit grid control, \(accessibilityLabel)",
-                                       enabled: enabled, diagnostics: routingDiagnostics,
-                                       activate: routingDiagnostics.combinesNativeAndOrdinaryRouting ? { activate(date) } : nil)
-                .frame(maxWidth: .infinity, minHeight: dayRowHeight)
+            routingDiagnosticDayButton(date, title: title, accessibilityLabel: accessibilityLabel,
+                                       enabled: enabled, diagnostics: routingDiagnostics)
         } else if let routingDiagnostics, let plainButtonDate = routingDiagnostics.plainButtonDate,
                   calendar.isDate(date, inSameDayAs: plainButtonDate) {
             Button {
@@ -465,6 +463,23 @@ public struct FoundationCalendar: View {
                   selection: selection, palette: palette, enabled: enabled)
         #endif
     }
+
+    #if CALENDAR_ROUTING_DIAGNOSTICS
+    private func routingDiagnosticDayButton(
+        _ date: Date, title: String, accessibilityLabel: String, enabled: Bool,
+        diagnostics: CalendarRoutingDiagnostics
+    ) -> some View {
+        let action: (@MainActor () -> Void)?
+        if diagnostics.combinesNativeAndOrdinaryRouting {
+            action = { self.activate(date) }
+        } else {
+            action = nil
+        }
+        return CalendarUIKitRoutingButton(title: title, label: "UIKit grid control, \(accessibilityLabel)",
+                                          enabled: enabled, diagnostics: diagnostics, activate: action)
+            .frame(maxWidth: .infinity, minHeight: dayRowHeight)
+    }
+    #endif
 
     private func dayButton(
         _ date: Date,
