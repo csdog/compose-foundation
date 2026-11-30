@@ -52,6 +52,21 @@ def main():
             check=True,
             timeout=60,
         )
+        entry_labels = {"File", "Result: No action"}
+        if args.size_class:
+            entry_labels.add(f"Layout: {args.size_class}")
+        deadline = time.monotonic() + 60
+        readiness = "accessibility service unavailable"
+        while time.monotonic() < deadline:
+            try:
+                elements = read_elements()
+                if entry_labels <= elements.keys():
+                    return
+                readiness = tuple(elements)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                readiness = type(error).__name__
+            time.sleep(0.5)
+        raise AssertionError(f"Menu audit did not become accessible: {readiness}")
 
     def diagnose_regular_menubar(modes):
         direction = "rtl" if "--menus-rtl" in modes else "ltr"
