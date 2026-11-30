@@ -28,6 +28,29 @@ def has_focus_highlight(image, frame, screen):
     return False
 
 
+def has_row_fill(image, frame, screen, *, gray=False):
+    """Inspect the row interior so the outline around an entire group cannot match."""
+    x_scale = image.width / screen["width"]
+    y_scale = image.height / screen["height"]
+    left = max(0, round((frame["x"] + frame["width"] / 4) * x_scale))
+    right = min(image.width, round((frame["x"] + frame["width"] * 3 / 4) * x_scale))
+    top = max(0, round((frame["y"] + 6) * y_scale))
+    bottom = min(image.height, round((frame["y"] + 11) * y_scale))
+    if right <= left or bottom <= top:
+        return False
+    pixels = image.crop((left, top, right, bottom)).getdata()
+    if gray:
+        filled = sum(210 <= red <= 240 and max(red, green, blue) - min(red, green, blue) <= 2
+                     for red, green, blue in pixels)
+    else:
+        filled = sum(blue >= 240 and blue - red >= 24 and green - red >= 10 for red, green, blue in pixels)
+    return filled >= (right - left) * (bottom - top) * 0.6
+
+
+def has_gray_row_fill(image, frame, screen):
+    return has_row_fill(image, frame, screen, gray=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", required=True)
@@ -154,7 +177,7 @@ def main():
                 tap_settings(toggle, offset=offset)
         raise AssertionError(f"Full Keyboard Access switch did not turn On: {toggle}")
 
-    def highlighted_labels(screenshot, labels):
+    def highlighted_labels(screenshot, labels, match=has_focus_highlight):
         from PIL import Image
 
         elements = read_elements()
@@ -166,10 +189,10 @@ def main():
             return [
                 label for label in labels
                 if label in elements and elements[label].get("frame")
-                and has_focus_highlight(rgb, elements[label]["frame"], screen)
+                and match(rgb, elements[label]["frame"], screen)
             ]
 
-    def launch(trigger, direction):
+    def launch(trigger, direction, *, navigation_fit=False):
         mode = {
             "File": "--menus-menubar-only",
             "Project": "--menus-navigation-only",
@@ -177,9 +200,10 @@ def main():
         }[trigger]
         result = "HID input: none" if trigger == "USB input" else "Result: No action"
         direction_args = ["--menus-rtl"] if direction == "RTL" else []
+        fit_args = ["--menus-navigation-fit"] if navigation_fit else []
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-             "--menus-interaction", mode, *direction_args, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+             "--menus-interaction", mode, *direction_args, *fit_args, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
             check=True,
             timeout=60,
         )
@@ -301,18 +325,45 @@ def main():
         expect(trigger, "Result: No action", absent=rows)
         press(activation)
         expect(*rows)
-        initial_focus = highlighted_labels(trace("menu-open"), rows)
-        print(f"FOCUS: on menu open {initial_focus or 'not confirmed'}", flush=True)
-        if not initial_focus:
-            initial_focus = highlighted_labels(press(43), rows)
-            print(f"FOCUS: after one panel Tab {initial_focus or 'not confirmed'}", flush=True)
-        assert initial_focus, "No visible focus on a menu action after opening and one Tab"
-        after_down = highlighted_labels(press(81), rows)
+        initial_focus = highlighted_labels(trace("menu-open"), rows, has_row_fill)
+        assert initial_focus == [rows[0]], f"Expected only {rows[0]} highlighted on open, got {initial_focus}"
+        print(f"FOCUS: on menu open {initial_focus}", flush=True)
+        after_down = highlighted_labels(press(81), rows, has_row_fill)
         expect(*rows)
         print(
             f"FOCUS: after Down {after_down or 'not confirmed'}. System routing is not inferred from the screenshot.",
             flush=True,
         )
+        assert after_down == [rows[-1]], f"Expected only {rows[-1]} highlighted after Down, got {after_down}"
+
+    def check_navigation_indicator(_layout, activation, fit):
+        labels = ("Project", "Docs", "Resources")
+        restricted = "Locked" if fit else "Restricted link"
+        elements = expect(*labels, restricted)
+        frame = elements["Compose Foundation Audit"]["frame"]
+        button_frames = [elements[label]["frame"] for label in (*labels, restricted)]
+        left = min(item["x"] for item in button_frames)
+        right = max(item["x"] + item["width"] for item in button_frames)
+        fitting = left >= 15.5 and right <= frame["width"] - 15.5
+        print(f"GEOMETRY: menu spans {left:.1f} to {right:.1f} pt, fits inset viewport={fitting}", flush=True)
+        assert not fit or fitting, "Short-label control still overflows the compact viewport"
+
+        before = highlighted_labels(trace("before-tab"), labels, has_gray_row_fill)
+        screenshot = press(43)
+        gray = highlighted_labels(screenshot, labels, has_gray_row_fill)
+        blue = highlighted_labels(screenshot, labels)
+        print(f"INDICATOR: before Tab gray={before}, after Tab gray={gray} blue={blue}", flush=True)
+        observed = blue if len(blue) == 1 else gray
+        assert len(observed) == 1, f"No single indicated trigger to activate: gray={gray}, blue={blue}"
+        target = observed[0]
+        press(activation)
+        if target == "Project":
+            expect("Overview", "Settings", absent=("User guide",))
+        elif target == "Resources":
+            expect("User guide", absent=("Overview", "Settings"))
+        else:
+            expect("Result: Docs 1", absent=("Overview", "Settings", "User guide"))
+        print(f"ACTIVATION: input {activation} reached indicated item {target}", flush=True)
 
     if args.full_keyboard_access:
         trace_folder = trace_root / "fka-settings"
@@ -324,6 +375,23 @@ def main():
             raise AssertionError("Full Keyboard Access setup could not be verified. Menu checks did not run.") from error
 
     failures = []
+
+    def run_case(direction, label, trigger, check, keys, *, navigation_fit=False):
+        nonlocal trace_folder, trace_step
+        name = f"{direction.lower()}-{label}"
+        trace_folder = trace_root / name
+        trace_folder.mkdir(parents=True, exist_ok=True)
+        trace_step = 0
+        try:
+            layout = launch(trigger, direction, navigation_fit=navigation_fit)
+            check(layout, *keys)
+        except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+            trace("failure")
+            failures.append(f"{name}: {error}")
+            print(f"FAIL: {failures[-1]}", flush=True)
+        else:
+            print(f"PASS: {name} ({layout})", flush=True)
+
     for direction, forward, backward in (("LTR", 79, 80), ("RTL", 80, 79)):
         cases = (
             ("menubar-touch-entry", "File", check_touch_entry, ()),
@@ -346,19 +414,12 @@ def main():
                 for key_name, key in (("space", 44), ("return", 40))
             )
         for label, trigger, check, keys in cases:
-            name = f"{direction.lower()}-{label}"
-            trace_folder = trace_root / name
-            trace_folder.mkdir(parents=True, exist_ok=True)
-            trace_step = 0
-            try:
-                layout = launch(trigger, direction)
-                check(layout, *keys)
-            except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
-                trace("failure")
-                failures.append(f"{name}: {error}")
-                print(f"FAIL: {failures[-1]}", flush=True)
-            else:
-                print(f"PASS: {name} ({layout})", flush=True)
+            run_case(direction, label, trigger, check, keys)
+        if args.full_keyboard_access:
+            for fit, width in ((False, "original"), (True, "fit")):
+                for key_name, key in (("space", 44), ("return", 40)):
+                    run_case(direction, f"fka-navigation-{width}-{key_name}", "Project",
+                             check_navigation_indicator, (key, fit), navigation_fit=fit)
     if failures:
         raise AssertionError("\n".join(failures))
 

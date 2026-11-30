@@ -58,7 +58,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 scope = .both
             }
             window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture(
-                rightToLeft: arguments.contains("--menus-rtl"), scope: scope
+                rightToLeft: arguments.contains("--menus-rtl"), scope: scope,
+                shortNavigationLabels: arguments.contains("--menus-navigation-fit")
             ))
             window.makeKeyAndVisible()
             return

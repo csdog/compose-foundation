@@ -163,6 +163,7 @@ struct MenuGroupsInteractionFixture: View {
     @State private var keyboardInput = ""
     var rightToLeft = false
     var scope: Scope = .both
+    var shortNavigationLabels = false
 
     private let docsURL = URL(string: "https://ui.shadcn.com/docs")!
 
@@ -212,7 +213,8 @@ struct MenuGroupsInteractionFixture: View {
                 .init(id: "overview", title: "Overview") { result = "Overview" },
                 .init(id: "settings", title: "Settings") { result = "Settings" },
             ])),
-            .link(id: "restricted", title: "Restricted link", destination: docsURL.appendingPathComponent("restricted"), isEnabled: false),
+            .link(id: "restricted", title: shortNavigationLabels ? "Locked" : "Restricted link",
+                  destination: docsURL.appendingPathComponent("restricted"), isEnabled: false),
             .link(id: "docs", title: "Docs", destination: docsURL),
             .group(.init(id: "resources", title: "Resources", actions: [
                 .init(id: "guide", title: "User guide") { result = "User guide" },
