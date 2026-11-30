@@ -14,7 +14,7 @@ SwiftUI registry 当前有 69 个条目。基准仓库为其中 63 个条目提�
 
 ### Tabs 和 Button 初始态
 
-Button 的字号由 `Size` 决定，省略尺寸时走主题字体，Sera 使用 caption / semibold。Nova Tabs 的组件字号随 Dynamic Type 缩放。祖先的 `.font` 不会改变 Button 或 Tabs 的主题排版。截图使用默认 Nova 配色和组件实际的 SwiftUI 字体，Web 侧保留 Geist。
+Button 的文字尺寸由 `Size` 设定基准字号，再随 Dynamic Type 缩放。省略尺寸时走主题字体，Sera 使用 caption / semibold。Nova Tabs 的组件字号也随 Dynamic Type 缩放。祖先的 `.font` 不会改变 Button 或 Tabs 的主题排版。截图使用默认 Nova 配色和组件实际的 SwiftUI 字体，Web 侧保留 Geist。
 
 
 - Tabs 使用 `tabs-disabled.tsx`。Home 为选中项，Disabled 保持禁用，方向键仍跳过禁用项。Web 的 Disabled 焦点环示例与这一规则不同，后续键盘视觉对照使用可聚焦项。

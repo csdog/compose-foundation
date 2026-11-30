@@ -135,6 +135,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         guard names.isSubset(of: fixtures.keys) else {
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "Unknown audit component"])
         }
+        if #available(iOS 16, *), names.contains("button") {
+            try ButtonTypographyProbe.verifyDynamicType()
+        }
 
         let outputDirectory = try prepareOutputDirectory()
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
@@ -566,6 +569,53 @@ private struct TabsInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
+    }
+}
+
+@available(iOS 16, *)
+private struct ButtonTypographyProbe: View {
+    @Environment(\.font) private var font
+    let report: (Font?) -> Void
+
+    var body: some View {
+        report(font)
+        return Text("Button")
+    }
+
+    static func verifyDynamicType() throws {
+        let sizes: [(FoundationButtonStyle.Size, CGFloat)] = [
+            (.extraSmall, 12), (.small, 12.8), (.regular, 14), (.large, 14),
+        ]
+        for (size, points) in sizes {
+            let standard = try font(for: size, category: .large)
+            let enlarged = try font(for: size, category: .accessibility5)
+            let expectedFont = Font.system(size: points, weight: .medium)
+            guard let expectedWidth = labelWidth(font: expectedFont),
+                  let standardWidth = labelWidth(font: standard), standardWidth == expectedWidth,
+                  let enlargedWidth = labelWidth(font: enlarged), enlargedWidth > standardWidth else {
+                throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                    NSLocalizedDescriptionKey: "Button size \(size) did not preserve its default font and scale with Dynamic Type",
+                ])
+            }
+        }
+    }
+
+    private static func font(for size: FoundationButtonStyle.Size, category: DynamicTypeSize) throws -> Font {
+        var measured: Font?
+        let button = Button {} label: { ButtonTypographyProbe { measured = $0 } }
+            .buttonStyle(FoundationButtonStyle(size: size))
+            .dynamicTypeSize(category)
+            .fixedSize()
+        guard ImageRenderer(content: button).cgImage != nil, let measured else {
+            throw CocoaError(.coderValueNotFound, userInfo: [
+                NSLocalizedDescriptionKey: "Could not measure the Button font for size \(size)",
+            ])
+        }
+        return measured
+    }
+
+    private static func labelWidth(font: Font) -> Int? {
+        ImageRenderer(content: Text("Button").font(font)).cgImage?.width
     }
 }
 

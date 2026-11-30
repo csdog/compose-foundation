@@ -4,6 +4,7 @@
 
 | 工作项 | 当前证据 | 待验收或交付 |
 | --- | --- | --- |
+| SwiftUI Button 动态字号 | iPhone 17 Pro（iOS 26.2）验证四种文字尺寸在默认字号下保持原始字宽，并在最大辅助功能字号下放大。iOS 审计应用每次采集 Button 时会执行该回归。日志位于 `build/shadcn-audit/button-dynamic-type/`。 | 审核字号缩放变更。 |
 | Nova Button / Tabs 初始态 | iPhone 17 Pro（iOS 26.2）使用默认配色重拍两轮，每轮四张深浅色截图，两轮逐文件一致。macOS 排版测试确认祖先 `.font` 不覆盖主题或尺寸设置。色差取样见对齐计划，本地证据位于 `build/shadcn-audit/pr7-review/`。 [PR #7](https://github.com/csdog/compose-foundation/pull/7) | 审核本轮截图并确认发布基准。 |
 | Nova Tabs 动态字号和触控 | iPhone 17 Pro（iOS 26.2）本地 UI 测试验证两个相邻单字标签的 44 × 44 pt 触控区域、边缘点击、禁用项及最大辅助功能字号。原生审计应用用系统字号采集深浅色，默认字号与该次修复前逐像素一致。日志和截图位于 `build/shadcn-audit/nova-tabs/`。 [修复提交](https://github.com/csdog/compose-foundation/commit/a250a6489d33534f32717214377b2fb1568af266) · [Component parity](https://github.com/csdog/compose-foundation/actions/runs/46321247275) | VoiceOver 待验。 |
 | Popover、Button / Tabs、Alert / Card 的深色描边 | 已移除默认页的固定 `#141414`，恢复 `input.opacity(0.3)`。一灰阶的跨平台差异已记入计划。 [Popover #6](https://github.com/csdog/compose-foundation/pull/6) · [Button / Tabs #7](https://github.com/csdog/compose-foundation/pull/7) · [Alert / Card #20](https://github.com/csdog/compose-foundation/pull/20) | 新提交的 PR 检查已触发。确认 SwiftUI Popover 专项日常回归与已发布 iOS 基准的结果。 [专项运行](https://github.com/csdog/compose-foundation/actions/runs/46134149600) |
