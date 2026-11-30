@@ -1,7 +1,7 @@
 """Compare animation keyframes and render a synchronized review GIF."""
 
 import argparse
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter
 import json
 from pathlib import Path
@@ -43,7 +43,7 @@ def find_trigger(video, times, marker):
     x, y = marker
     probe = subprocess.run(
         [
-            "ffmpeg", "-nostdin", "-v", "error", "-i", str(video),
+            "ffmpeg", "-nostdin", "-v", "error", "-i", str(video), "-map", "0:v:0",
             "-vf", f"format=rgb24,crop=1:1:{x}:{y},settb=1/600,setpts=N",
             "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
         ],
@@ -58,20 +58,21 @@ def find_trigger(video, times, marker):
         if red > 180 and max(green, blue) < 80:
             armed = True
         if armed and green > 180 and max(red, blue) < 80:
-            return index
+            return times[index]
     colors = Counter(pixels).most_common(6)
     raise ValueError(f"No red-to-green trigger at ({x}, {y}). Observed RGB colors: {colors}")
 
 
-def extract_frames(video, times, trigger, offsets, names, output, crop_top=0):
-    if trigger < 1 or crop_top < 0:
+def extract_frames(video, times, trigger_us, offsets, names, output, crop_top=0):
+    before = bisect_left(times, trigger_us) - 1
+    if before < 0 or crop_top < 0:
         raise ValueError("Recording needs a pre-trigger frame and a nonnegative crop")
-    required = [times[trigger] + offset * 1000 for offset in offsets]
+    required = [trigger_us + offset * 1000 for offset in offsets]
     if required[-1] > times[-1]:
         raise ValueError("Recording ends before the last required sample")
     # Each sample uses the frame actually on display at that time. Preserve
     # repeats rather than re-timestamping variable-rate simulator frames.
-    indices = [trigger - 1, trigger, *(bisect_right(times, time) - 1 for time in required[1:])]
+    indices = [before, *(bisect_right(times, time) - 1 for time in required)]
     unique = sorted(set(indices))
     select = "+".join(f"eq(n,{index})" for index in unique)
     filters = f"select='{select}',crop=iw:ih-{crop_top}:0:{crop_top},settb=1/600,setpts=N"
@@ -80,7 +81,7 @@ def extract_frames(video, times, trigger, offsets, names, output, crop_top=0):
         subprocess.run(
             [
                 "ffmpeg", "-nostdin", "-v", "error",
-                "-i", str(video), "-vf", filters, "-fps_mode", "passthrough",
+                "-i", str(video), "-map", "0:v:0", "-vf", filters, "-fps_mode", "passthrough",
                 "-frames:v", str(len(unique)), "-start_number", "0", str(scratch / "%03d.png"),
             ],
             check=True,
@@ -92,6 +93,8 @@ def extract_frames(video, times, trigger, offsets, names, output, crop_top=0):
         output.mkdir(parents=True, exist_ok=True)
         for index, name in zip(indices, names):
             (output / f"{name}.png").write_bytes(sources_by_index[index].read_bytes())
+    print(f"Display trigger at {(trigger_us - times[0]) / 1000:.3f} ms; "
+          f"previous display frame {(trigger_us - times[before]) / 1000:.3f} ms earlier")
 
 
 def load_frames(directory, names, crop_top=0):
@@ -188,12 +191,10 @@ def main():
             parser.error("Live recordings are for visual review. Use test-clock PNGs with --strict.")
         display_times = presentation_times(args.video)
         if args.trigger_marker is None:
-            trigger = bisect_right(display_times, display_times[0] + args.trigger_ms * 1000) - 1
+            trigger_us = display_times[0] + args.trigger_ms * 1000
         else:
-            trigger = find_trigger(args.video, display_times, args.trigger_marker)
-        extract_frames(args.video, display_times, trigger, times, names, actual_dir, args.crop_top)
-        print(f"Display trigger at {(display_times[trigger] - display_times[0]) / 1000:.3f} ms; "
-              f"previous display frame {(display_times[trigger] - display_times[trigger - 1]) / 1000:.3f} ms earlier")
+            trigger_us = find_trigger(args.video, display_times, args.trigger_marker)
+        extract_frames(args.video, display_times, trigger_us, times, names, actual_dir, args.crop_top)
     elif args.trigger_ms is not None or args.trigger_marker or args.crop_top or args.capture_only:
         parser.error("Recording options require --video")
     if args.capture_only:

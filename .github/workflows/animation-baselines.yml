@@ -179,7 +179,7 @@ jobs:
 
   gate:
     name: All platform animation baselines
-    if: ${{ always() && inputs.review != true }}
+    if: ${{ always() && inputs.review != true && (inputs.platform == '' || inputs.platform == 'all') }}
     needs: [reference, capture]
     runs-on: ubuntu-24.04
     steps:
