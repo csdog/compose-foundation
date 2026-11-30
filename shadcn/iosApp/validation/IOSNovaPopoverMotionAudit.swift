@@ -1,0 +1,129 @@
+import QuartzCore
+import SwiftUI
+import UIKit
+
+@main
+final class IOSNovaPopoverMotionAudit: NSObject, UIApplicationDelegate {}
+
+@objc(IOSAuditSceneDelegate)
+final class IOSNovaPopoverMotionScene: NSObject, UIWindowSceneDelegate {
+    var window: UIWindow?
+    private var markers: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .light
+        self.window = window
+
+        // Reuse the Sheet diagnostic's screen coordinates, RGB trigger and heartbeat.
+        let markers = UIWindow(windowScene: scene)
+        markers.rootViewController = UIViewController()
+        markers.rootViewController?.view.backgroundColor = .clear
+        // The Popover's production window is one level above the main window.
+        markers.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
+        markers.isUserInteractionEnabled = false
+        let signal = UIView(frame: CGRect(x: 0, y: 64, width: 16, height: 16))
+        signal.backgroundColor = .red
+        let heartbeat = UIView(frame: CGRect(x: 20, y: 64, width: 16, height: 16))
+        heartbeat.backgroundColor = .blue
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 0.2
+        pulse.toValue = 1
+        pulse.duration = 0.5
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        heartbeat.layer.add(pulse, forKey: "recordingHeartbeat")
+        markers.rootViewController?.view.addSubview(signal)
+        markers.rootViewController?.view.addSubview(heartbeat)
+        self.markers = markers
+
+        let state = NovaPopoverMotionState { signal.backgroundColor = $0 ? .green : .blue }
+        window.rootViewController = UIHostingController(rootView: NovaPopoverMotionFixture(state: state))
+        window.makeKeyAndVisible()
+        markers.isHidden = false
+    }
+}
+
+@MainActor
+private final class NovaPopoverMotionState: ObservableObject {
+    private struct Trace: Encodable {
+        var opened: Double?
+        var closed: Double?
+        var didDismiss: Double?
+        var reduceMotion: Bool
+    }
+
+    @Published var presented = false
+    private let markTrigger: (Bool) -> Void
+    private var trace = Trace(reduceMotion: false)
+    private var awaitingCommands = false
+
+    init(markTrigger: @escaping (Bool) -> Void) {
+        self.markTrigger = markTrigger
+    }
+
+    func open() {
+        guard trace.opened == nil else { return }
+        trace.opened = CACurrentMediaTime()
+        markTrigger(true)
+        presented = true
+    }
+
+    func dismissed() {
+        trace.didDismiss = CACurrentMediaTime()
+    }
+
+    func awaitCommands(reduceMotion: Bool) async {
+        guard !awaitingCommands else { return }
+        awaitingCommands = true
+        trace.reduceMotion = reduceMotion
+        do {
+            let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+            let opens = documents.appendingPathComponent("open-popover").path
+            let closes = documents.appendingPathComponent("close-popover").path
+            for _ in 0..<600 {
+                if FileManager.default.fileExists(atPath: opens) { open() }
+                if presented, FileManager.default.fileExists(atPath: closes) {
+                    trace.closed = CACurrentMediaTime()
+                    markTrigger(false)
+                    presented = false
+                    try await Task.sleep(nanoseconds: 650_000_000)
+                    try JSONEncoder().encode(trace).write(to: documents.appendingPathComponent("popover-trace.json"),
+                                                           options: .atomic)
+                    return
+                }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+        } catch {
+            print("Nova Popover motion trace: \(error)")
+        }
+    }
+}
+
+private struct NovaPopoverMotionFixture: View {
+    @ObservedObject var state: NovaPopoverMotionState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        Button("Open popover") { state.open() }
+            .padding(.vertical, 8)
+            .modifier(FoundationPopover(isPresented: $state.presented, onDismiss: { state.dismissed() }) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Dimensions").font(.headline)
+                    Text("Set the size of the layer.").font(.subheadline)
+                    Rectangle()
+                        .fill(Color(red: 1, green: 0, blue: 1))
+                        .frame(width: 48, height: 24)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityHidden(true)
+                }
+                .frame(width: 260, alignment: .leading)
+            })
+            .offset(y: -64)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(white: 0.78))
+            .foundationTheme(FoundationTheme(preset: .nova))
+            .onAppear { Task { await state.awaitCommands(reduceMotion: reduceMotion) } }
+    }
+}

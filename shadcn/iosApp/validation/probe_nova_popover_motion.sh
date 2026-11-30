@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+
+output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
+scratch="$(mktemp -d)"
+device=
+recording=
+cleanup() {
+  if [[ -n "$recording" ]]; then kill -INT "$recording" 2>/dev/null || true; fi
+  if [[ -n "$device" ]]; then xcrun simctl delete "$device" || true; fi
+  rm -rf "$scratch"
+}
+trap cleanup EXIT
+
+swiftui=shadcn/iosApp
+bundle=com.toutiaoyan.compose.foundation.audit
+app="$scratch/ComposeFoundationAudit.app"
+mkdir "$app"
+cp "$swiftui/validation/IOSAuditInfo.plist" "$app/Info.plist"
+sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
+  -target "$(uname -m)-apple-ios14.0-simulator" \
+  "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
+  "$swiftui/validation/IOSNovaPopoverMotionAudit.swift" -o "$app/ComposeFoundationAudit"
+device="$(xcrun simctl create 'Nova Popover Motion' com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro \
+  com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
+xcrun simctl boot "$device"
+xcrun simctl bootstatus "$device" -b
+xcrun simctl ui "$device" appearance light
+xcrun simctl install "$device" "$app"
+documents="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
+mkdir -p "$documents"
+{ git rev-parse HEAD; xcodebuild -version; xcrun simctl list devices booted; } >"$output/environment.txt"
+
+wait_for_marker() {
+  local channel="$1" screenshot="$2" attempt
+  for attempt in {1..30}; do
+    if xcrun simctl io "$device" screenshot "$screenshot" >/dev/null 2>&1 &&
+      python3 - "$screenshot" "$channel" <<'PYTHON'
+import sys
+from PIL import Image
+
+with Image.open(sys.argv[1]) as image:
+    colors = image.convert("RGB").getpixel((24, 216))
+channel = int(sys.argv[2])
+sys.exit(0 if colors[channel] > 180 and max(c for i, c in enumerate(colors) if i != channel) < 80 else 1)
+PYTHON
+    then return 0
+    fi
+    sleep 0.25
+  done
+  echo "The simulator did not render Popover marker channel $channel" >&2
+  return 1
+}
+
+record_cycle() {
+  local destination="$output" attempt
+  rm -f "$documents"/{open-popover,close-popover,popover-trace.json}
+  xcrun simctl launch --terminate-running-process "$device" "$bundle"
+  wait_for_marker 0 "$destination/before.png"
+  xcrun simctl io "$device" recordVideo --codec=h264 "$destination/recording.mov" >"$destination/recording.log" 2>&1 &
+  recording=$!
+  for attempt in {1..30}; do
+    if grep -q 'Recording started' "$destination/recording.log"; then break; fi
+    kill -0 "$recording"
+    sleep 0.25
+  done
+  grep -q 'Recording started' "$destination/recording.log"
+  sleep 0.75
+  touch "$documents/open-popover"
+  sleep 0.75
+  wait_for_marker 1 "$destination/opened.png"
+  touch "$documents/close-popover"
+  # Prove that the close trigger reached the display before stopping the recording.
+  wait_for_marker 2 "$destination/closed.png"
+  sleep 0.9
+  xcrun simctl io "$device" screenshot "$destination/closed.png"
+  kill -INT "$recording"
+  wait "$recording" || test "$?" -eq 130
+  recording=
+  cp "$documents/popover-trace.json" "$destination/"
+  python3 "$swiftui/validation/report_nova_popover_motion.py" "$destination"
+}
+
+record_cycle
