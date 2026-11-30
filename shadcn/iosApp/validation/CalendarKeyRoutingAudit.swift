@@ -17,8 +17,12 @@ final class CalendarKeyRoutingScene: NSObject, UIWindowSceneDelegate {
         } else if ProcessInfo.processInfo.arguments.contains("--fka-swiftui-control") {
             let scrolls = ProcessInfo.processInfo.arguments.contains("--fka-scroll")
             window.rootViewController = UIHostingController(rootView: CalendarSwiftUIControlProbe(scrolls: scrolls))
-        } else if #available(iOS 15, *), ProcessInfo.processInfo.arguments.contains("--calendar-priority-probe") {
-            window.rootViewController = CalendarPriorityProbeController()
+        } else if #available(iOS 15, *),
+                  CommandLine.arguments.contains("--calendar-priority-probe")
+                    || CommandLine.arguments.contains("--fka-calendar-combined-routing") {
+            window.rootViewController = CalendarPriorityProbeController(
+                combinesRoutes: CommandLine.arguments.contains("--fka-calendar-combined-routing")
+            )
         } else {
             let togglesSelection = ProcessInfo.processInfo.arguments.contains("--fka-calendar-toggle-date")
             window.rootViewController = UIHostingController(rootView: CalendarKeyRoutingFixture(
@@ -86,12 +90,16 @@ struct CalendarUIKitRoutingButton: UIViewRepresentable {
     let label: String
     let enabled: Bool
     let diagnostics: CalendarRoutingDiagnostics
+    var activate: (@MainActor () -> Void)? = nil
 
     func makeUIView(context: Context) -> CalendarUIKitRoutingButtonView {
         let button = CalendarUIKitRoutingButtonView(frame: .zero)
         button.setTitleColor(.systemBlue, for: .normal)
         button.isAccessibilityElement = true
-        button.addAction(UIAction { _ in diagnostics.uiKitPrimaryActivated() }, for: .primaryActionTriggered)
+        button.addAction(UIAction { [weak button] _ in
+            diagnostics.uiKitPrimaryActivated()
+            button?.onPrimaryActivation?()
+        }, for: .primaryActionTriggered)
         button.addAction(UIAction { _ in diagnostics.uiKitTouchActivated() }, for: .touchUpInside)
         button.onAccessibilityActivation = diagnostics.uiKitAccessibilityActivated
         return button
@@ -101,10 +109,12 @@ struct CalendarUIKitRoutingButton: UIViewRepresentable {
         button.setTitle(title, for: .normal)
         button.accessibilityLabel = label
         button.isEnabled = enabled
+        button.onPrimaryActivation = activate
     }
 }
 
 final class CalendarUIKitRoutingButtonView: UIButton {
+    var onPrimaryActivation: (@MainActor () -> Void)?
     var onAccessibilityActivation: (@MainActor () -> Void)?
 
     override func accessibilityActivate() -> Bool {
@@ -123,13 +133,23 @@ private struct CalendarKeyRoutingFixture: View {
     var togglesSelection = false
     @State private var selection: Date? = Self.date(1, 31)
     @State private var selectedDates: Set<Date> = [Self.date(1, 31)]
-    @StateObject private var routingDiagnostics = CalendarRoutingDiagnostics(
-        plainButtonDate: ProcessInfo.processInfo.arguments.contains("--fka-calendar-roving-stock-button")
-            ? Self.date(1, 31) : nil,
-        uiKitButtonDate: ProcessInfo.processInfo.arguments.contains("--fka-calendar-uikit-grid-button")
-            ? Self.date(1, 31) : nil,
-        usesAccessibilityTarget: ProcessInfo.processInfo.arguments.contains("--fka-calendar-roving-accessibility-target")
-    )
+    @StateObject private var routingDiagnostics: CalendarRoutingDiagnostics
+
+    init(probe: CalendarPriorityProbeState?, togglesSelection: Bool = false,
+         diagnostics: CalendarRoutingDiagnostics? = nil) {
+        self.probe = probe
+        self.togglesSelection = togglesSelection
+        _routingDiagnostics = StateObject(wrappedValue: diagnostics ?? CalendarRoutingDiagnostics(
+            plainButtonDate: CommandLine.arguments.contains("--fka-calendar-roving-stock-button") ? Self.date(1, 31) : nil,
+            uiKitButtonDates: CommandLine.arguments.contains("--fka-calendar-uikit-grid-button") ? [Self.date(1, 31)] : [],
+            usesAccessibilityTarget: CommandLine.arguments.contains("--fka-calendar-roving-accessibility-target")
+        ))
+    }
+
+    static func combinedDiagnostics() -> CalendarRoutingDiagnostics {
+        CalendarRoutingDiagnostics(plainButtonDate: nil, uiKitButtonDates: [date(1, 31), date(2, 1)],
+                                   usesAccessibilityTarget: false, combinesNativeAndOrdinaryRouting: true)
+    }
 
     private static var calendar: Calendar {
         var value = Calendar(identifier: .gregorian)
@@ -199,7 +219,8 @@ private struct CalendarRoutingDiagnosticLabel: View {
             .accessibilityLabel(Text(status
                 + " ax=\(state.accessibilityActions) keys=\(state.keyEvents) key=\(state.lastKey)"
                 + " primary=\(state.uiKitPrimaryActions) touch=\(state.uiKitTouchActions)"
-                + " uiax=\(state.uiKitAccessibilityActions)"))
+                + " uiax=\(state.uiKitAccessibilityActions)"
+                + " cursor=\(CalendarKeyRoutingFixture.dateLabel(state.ordinaryCursor))"))
     }
 }
 
@@ -214,22 +235,44 @@ private struct CalendarPriorityProbeLabel: View {
 @available(iOS 15, *)
 private final class CalendarPriorityProbeController: UIHostingController<CalendarKeyRoutingFixture> {
     private let probe: CalendarPriorityProbeState
+    private let routing: CalendarRoutingDiagnostics?
 
-    init() {
+    init(combinesRoutes: Bool) {
         let probe = CalendarPriorityProbeState()
         self.probe = probe
-        super.init(rootView: CalendarKeyRoutingFixture(probe: probe))
+        let routing = combinesRoutes ? CalendarKeyRoutingFixture.combinedDiagnostics() : nil
+        self.routing = routing
+        super.init(rootView: CalendarKeyRoutingFixture(probe: combinesRoutes ? nil : probe,
+                                                        togglesSelection: combinesRoutes, diagnostics: routing))
     }
 
     @MainActor required dynamic init?(coder: NSCoder) { nil }
 
+    override var canBecomeFirstResponder: Bool { routing != nil || super.canBecomeFirstResponder }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if routing != nil { becomeFirstResponder() }
+    }
+
     override var keyCommands: [UIKeyCommand]? {
-        let command = UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(receiveRight))
-        command.wantsPriorityOverSystemBehavior = true
-        return (super.keyCommands ?? []) + [command]
+        let right = UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(receiveRight))
+        right.wantsPriorityOverSystemBehavior = true
+        let commands = (super.keyCommands ?? []) + [right]
+        guard routing != nil else { return commands }
+        let confirm = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(receiveReturn))
+        return commands + [confirm]
     }
 
     @objc private func receiveRight() {
-        probe.pressed = "Right"
+        if let routing {
+            routing.receivedOrdinaryCommand(.right)
+        } else {
+            probe.pressed = "Right"
+        }
+    }
+
+    @objc private func receiveReturn() {
+        routing?.receivedOrdinaryCommand(.confirm)
     }
 }

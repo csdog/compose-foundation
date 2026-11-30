@@ -3,6 +3,11 @@ import SwiftUI
 #if CALENDAR_ROUTING_DIAGNOSTICS
 @MainActor
 final class CalendarRoutingDiagnostics: ObservableObject {
+    enum OrdinaryKey: String {
+        case right
+        case confirm = "return"
+    }
+
     @Published private(set) var dateActions = 0
     @Published private(set) var plainActions = 0
     @Published private(set) var lastDate: Date?
@@ -12,14 +17,19 @@ final class CalendarRoutingDiagnostics: ObservableObject {
     @Published private(set) var uiKitAccessibilityActions = 0
     @Published private(set) var keyEvents = 0
     @Published private(set) var lastKey = "none"
+    @Published var ordinaryCursor: Date?
     let plainButtonDate: Date?
-    let uiKitButtonDate: Date?
+    let uiKitButtonDates: Set<Date>
     let usesAccessibilityTarget: Bool
+    let combinesNativeAndOrdinaryRouting: Bool
+    var ordinaryKeyHandler: (@MainActor (OrdinaryKey) -> Void)?
 
-    init(plainButtonDate: Date?, uiKitButtonDate: Date?, usesAccessibilityTarget: Bool) {
+    init(plainButtonDate: Date?, uiKitButtonDates: Set<Date>, usesAccessibilityTarget: Bool,
+         combinesNativeAndOrdinaryRouting: Bool = false) {
         self.plainButtonDate = plainButtonDate
-        self.uiKitButtonDate = uiKitButtonDate
+        self.uiKitButtonDates = uiKitButtonDates
         self.usesAccessibilityTarget = usesAccessibilityTarget
+        self.combinesNativeAndOrdinaryRouting = combinesNativeAndOrdinaryRouting
     }
 
     func dateActivated(_ date: Date) {
@@ -45,6 +55,13 @@ final class CalendarRoutingDiagnostics: ObservableObject {
 
     func uiKitAccessibilityActivated() {
         uiKitAccessibilityActions += 1
+    }
+
+    func receivedOrdinaryCommand(_ key: OrdinaryKey) {
+        guard let ordinaryKeyHandler else { return }
+        lastKey = key.rawValue
+        keyEvents += 1
+        ordinaryKeyHandler(key)
     }
 
     @available(iOS 17, macOS 14, *)
@@ -197,6 +214,24 @@ public struct FoundationCalendar: View {
             }
         }
         .foundationOnChange(of: bounds) { _ in visibleDate = navigation.anchor(for: visibleDate) }
+        #if CALENDAR_ROUTING_DIAGNOSTICS
+        .onAppear {
+            guard let routingDiagnostics, routingDiagnostics.combinesNativeAndOrdinaryRouting else { return }
+            routingDiagnostics.ordinaryKeyHandler = { [weak routingDiagnostics] key in
+                guard let routingDiagnostics,
+                      let date = routingDiagnostics.ordinaryCursor ?? selection.value.navigationDate else { return }
+                switch key {
+                case .right:
+                    guard let destination = navigation.focusDestination(from: date, move: .offset(.day, 1)) else { return }
+                    visibleDate = navigation.anchor(containing: destination, from: visibleDate)
+                    routingDiagnostics.ordinaryCursor = destination
+                case .confirm:
+                    activate(date)
+                }
+            }
+        }
+        .onDisappear { routingDiagnostics?.ordinaryKeyHandler = nil }
+        #endif
     }
 
     private var isNova: Bool { theme.preset == .nova }
@@ -406,10 +441,10 @@ public struct FoundationCalendar: View {
         selection: FoundationCalendarSelection, palette: FoundationPalette, enabled: Bool
     ) -> some View {
         #if CALENDAR_ROUTING_DIAGNOSTICS
-        if let routingDiagnostics, let uiKitButtonDate = routingDiagnostics.uiKitButtonDate,
-           calendar.isDate(date, inSameDayAs: uiKitButtonDate) {
+        if let routingDiagnostics, routingDiagnostics.uiKitButtonDates.contains(calendar.startOfDay(for: date)) {
             CalendarUIKitRoutingButton(title: title, label: "UIKit grid control, \(accessibilityLabel)",
-                                       enabled: enabled, diagnostics: routingDiagnostics)
+                                       enabled: enabled, diagnostics: routingDiagnostics,
+                                       activate: routingDiagnostics.combinesNativeAndOrdinaryRouting ? { activate(date) } : nil)
                 .frame(maxWidth: .infinity, minHeight: dayRowHeight)
         } else if let routingDiagnostics, let plainButtonDate = routingDiagnostics.plainButtonDate,
                   calendar.isDate(date, inSameDayAs: plainButtonDate) {

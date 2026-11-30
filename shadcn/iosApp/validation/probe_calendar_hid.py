@@ -11,6 +11,8 @@ from PIL import Image
 
 client = [sys.argv[1], "--companion", "127.0.0.1:10882", "ui"]
 device = sys.argv[2]
+audit_bundle = "com.toutiaoyan.compose.foundation.audit"
+combined_flags = ("--fka-calendar-combined-routing", "--fka-calendar-native-grid")
 screenshots = Path(os.environ["RUNNER_TEMP"]) / "calendar-hid"
 screenshots.mkdir(exist_ok=True)
 
@@ -82,22 +84,27 @@ def enable_full_keyboard_access():
     tap(choose({"Keyboards & Typing", "Keyboards"}, scroll=True))
     tap(choose({"Full Keyboard Access", "Full Keyboard Access, Off", "Full Keyboard Access, On"}))
     capture("settings-full-keyboard-access.png")
+    set_full_keyboard_access(True)
+    capture("settings-enabled.png")
+    print("Enabled Full Keyboard Access in iPad Settings", flush=True)
+
+
+def set_full_keyboard_access(enables):
     options = {"Full Keyboard Access", "Full Keyboard Access, Off", "Full Keyboard Access, On"}
+    wanted = {"1", "on", "true"} if enables else {"0", "off", "false"}
     time.sleep(1.6)
     for offset in (32, 26, 36):
         toggle = choose(options, switch=True)
-        if str(toggle.get("AXValue")).lower() in {"1", "on", "true"}:
+        if str(toggle.get("AXValue")).lower() in wanted:
             break
         frame = toggle["frame"]
         x = round(frame["x"] + frame["width"] - offset)
         y = round(frame["y"] + frame["height"] / 2)
         subprocess.run([*client, "tap", str(x), str(y), "--duration", "0.12"], check=True, timeout=15)
         time.sleep(2)
-    enabled = choose(options, switch=True)
-    capture("settings-after-toggle.png")
-    assert str(enabled.get("AXValue")).lower() in {"1", "on", "true"}, enabled
-    capture("settings-enabled.png")
-    print("Enabled Full Keyboard Access in iPad Settings", flush=True)
+    toggle = choose(options, switch=True)
+    capture("settings-after-toggle.png" if enables else "settings-disabled.png")
+    assert str(toggle.get("AXValue")).lower() in wanted, toggle
 
 
 def wait_for(label, timeout=6):
@@ -140,11 +147,13 @@ def snapshot(name):
 
 
 def launch(label, *arguments):
-    subprocess.run(["xcrun", "simctl", "launch", "--terminate-running-process", device,
-                    "com.toutiaoyan.compose.foundation.audit", *arguments,
-                    "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
-                   check=True, timeout=50)
+    output = subprocess.check_output(["xcrun", "simctl", "launch", "--terminate-running-process", device,
+                                     audit_bundle, *arguments,
+                                     "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+                                    timeout=50, text=True).strip()
+    print(output, flush=True)
     assert wait_for(label, timeout=90), labels()
+    return output
 
 
 def probe(name, initial, accepted, *arguments):
@@ -255,6 +264,56 @@ def probe_calendar(name, *arguments, plain_control=False, ui_kit_target=None):
     return found_focus
 
 
+def probe_combined_ordinary(name, previous, date_label, expected_date, *, ui_kit_day=False):
+    before = calendar_routing(snapshot(f"{name}-before"))
+    key(79)
+    target = f"UIKit grid control, {date_label}" if ui_kit_day else date_label
+    assert wait_for(target), labels()
+    arrow = calendar_routing(snapshot(f"{name}-right"))
+    assert arrow["cursor"] == expected_date and arrow["selection"] == previous, arrow
+    assert int(arrow["keys"]) == int(before["keys"]) + 1 and arrow["key"] == "right", arrow
+    assert arrow["date"] == before["date"], arrow
+    key(40)
+    assert wait_for(f"Selected: {expected_date}"), labels()
+    commit = calendar_routing(snapshot(f"{name}-return"))
+    assert int(commit["date"]) == int(before["date"]) + 1 and commit["day"] == expected_date, commit
+    assert int(commit["keys"]) == int(arrow["keys"]) + 1 and commit["key"] == "return", commit
+    assert commit["primary"] == before["primary"] and commit["uiax"] == before["uiax"], commit
+    print(f"INPUT {name}: right moved cursor without selection; Return activated once: {commit}", flush=True)
+
+
+def resume_combined(process, expected):
+    try:
+        output = subprocess.check_output(["xcrun", "simctl", "launch", device, audit_bundle],
+                                         timeout=35, text=True).strip()
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        print(f"INPUT combined routing: could not resume the existing app: {error}", flush=True)
+        return False
+    resumed = output == process and wait_for(expected, timeout=10)
+    print(f"INPUT combined routing: same process and state restored={resumed}", flush=True)
+    return resumed
+
+
+def probe_combined_fka(month_day, date):
+    target = f"UIKit grid control, {month_day}"
+    for tabs in range(5):
+        if tabs:
+            key(43)
+        step = f"combined-fka-tab-{tabs:02}"
+        before = calendar_routing(snapshot(step))
+        if focus_highlight(step, target) is not True:
+            continue
+        key(44)
+        after = calendar_routing(snapshot(f"{step}-space"))
+        for counter in ("date", "primary", "touch", "uiax"):
+            assert int(after[counter]) == int(before[counter]) + 1, (counter, before, after)
+        assert before["keys"] == after["keys"] and after["day"] == date, (before, after)
+        assert date in before["selection"].split(",") and date not in after["selection"].split(","), after
+        print(f"INPUT combined FKA: system-focused UIKit button activated the date once: {after}", flush=True)
+        return
+    raise AssertionError(f"Did not verify Full Keyboard Access focus on {target}")
+
+
 launch("Selected: 2025-01-31", "--fka-calendar-no-preferred-focus")
 key(79)
 for _ in range(4):
@@ -271,19 +330,42 @@ if "February 1, 2025" in labels():
     assert wait_for("Selected: 2025-02-01")
     print("INPUT ordinary-no-preferred-focus: arrow moved independently; Return selected February 1", flush=True)
 
+mode = os.environ.get("CALENDAR_ROUTING_PROBE", "combined")
+if mode == "combined":
+    combined_process = launch("Selected: 2025-01-31", *combined_flags)
+    probe_combined_ordinary("combined-ordinary", "2025-01-31", "February 1, 2025", "2025-02-01", ui_kit_day=True)
+
 enable_full_keyboard_access()
-assert probe("uikit", "UIKit result: none", lambda current: selected("UIKit result: ", current),
-             "--fka-native-control"), "The UIKit control must receive focus and activation"
-for name, arguments in (
-    ("swiftui-plain", ("--fka-swiftui-control",)),
-    ("swiftui-scroll", ("--fka-swiftui-control", "--fka-scroll")),
-):
-    probe(name, "SwiftUI result: none", lambda current: selected("SwiftUI result: ", current), *arguments)
-if os.environ.get("CALENDAR_ROUTING_PROBE") == "swiftui":
+if mode == "combined":
+    same_process = resume_combined(combined_process, "Selected: 2025-02-01")
+    if same_process:
+        probe_combined_fka("February 1, 2025", "2025-02-01")
+        try:
+            subprocess.run(["xcrun", "simctl", "launch", device, "com.apple.Preferences"], check=True, timeout=35)
+            set_full_keyboard_access(False)
+        except (AssertionError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            print(f"INPUT combined routing: could not verify switching FKA off again: {error}", flush=True)
+        else:
+            if resume_combined(combined_process, "Selected: 2025-01-31"):
+                probe_combined_ordinary("combined-ordinary-restored", "2025-01-31", "February 2, 2025", "2025-02-02")
+    else:
+        print("INPUT combined routing: FKA trial uses an independent app launch", flush=True)
+        launch("Selected: 2025-01-31", *combined_flags)
+        probe_combined_fka("January 31, 2025", "2025-01-31")
+
+if mode != "combined":
+    assert probe("uikit", "UIKit result: none", lambda current: selected("UIKit result: ", current),
+                 "--fka-native-control"), "The UIKit control must receive focus and activation"
+    for name, arguments in (
+        ("swiftui-plain", ("--fka-swiftui-control",)),
+        ("swiftui-scroll", ("--fka-swiftui-control", "--fka-scroll")),
+    ):
+        probe(name, "SwiftUI result: none", lambda current: selected("SwiftUI result: ", current), *arguments)
+if mode == "swiftui":
     probe_calendar("calendar-roving")
     probe_calendar("calendar-roving-stock", "--fka-calendar-roving-stock-button", plain_control=True)
     probe_calendar("calendar-roving-accessibility", "--fka-calendar-roving-accessibility-target")
-else:
+elif mode == "uikit":
     grid_target = "UIKit grid control, January 31, 2025"
     native_focus = probe_calendar("calendar-uikit-native", "--fka-calendar-uikit-grid-button",
                                   "--fka-calendar-native-grid", ui_kit_target=grid_target)
