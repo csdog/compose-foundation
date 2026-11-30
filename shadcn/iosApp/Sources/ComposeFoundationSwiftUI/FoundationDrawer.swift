@@ -7,6 +7,9 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Binding private var isPresented: Bool
     @GestureState private var drag: CGFloat = 0
+    @GestureState private var novaDragActive = false
+    @State private var novaDrag: CGFloat = 0
+    @State private var novaPanelHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
 
@@ -73,7 +76,13 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
             .accessibilityHidden(isPresented)
         let palette = theme.palette(for: colorScheme)
 
-        if let styled {
+        if let styled, theme.preset == .nova {
+            background
+                .compositingGroup()
+                .blur(radius: isPresented && !reduceTransparency ? 4 * novaVisibleFraction : 0)
+                .overlay(novaOverlay(styled, palette: palette))
+                .animation(novaAnimation(opening: isPresented), value: isPresented)
+        } else if let styled {
             let rhea = theme.preset == .rhea
             let inset: CGFloat = rhea ? 8 : 0
             background
@@ -120,21 +129,120 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
             .accessibilityHidden(true)
     }
 
+    private func novaOverlay(_ styled: Styled, palette: FoundationPalette) -> some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .bottom) {
+                if isPresented {
+                    backdrop(opacity: 0.10)
+                        .opacity(Double(novaVisibleFraction))
+                        .transition(.asymmetric(
+                            insertion: .opacity.animation(novaAnimation(opening: true, backdrop: true)),
+                            removal: .opacity.animation(novaAnimation(opening: false, backdrop: true))
+                        ))
+                        .zIndex(1)
+                }
+                if isPresented {
+                    styledPanel(styled, palette: palette, rhea: false)
+                        .foregroundColor(palette.foreground)
+                        .frame(maxHeight: max(1, geometry.size.height - 96), alignment: .bottom)
+                        .background(GeometryReader { panel in
+                            Color.clear.preference(key: NovaDrawerPanelHeight.self, value: panel.size.height)
+                        })
+                        .offset(y: novaDrag)
+                        .transition(novaSlide)
+                        .zIndex(2)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityAction(.escape) { close() }
+                        .onDisappear {
+                            guard !isPresented else { return }
+                            DispatchQueue.main.async {
+                                guard !isPresented else { return }
+                                // Keep the released drag until the departing panel is gone.
+                                novaDrag = 0
+                                onDismiss()
+                            }
+                        }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+        }
+        .onPreferenceChange(NovaDrawerPanelHeight.self) { [measuredHeight = $novaPanelHeight] height in
+            if height > 0 { measuredHeight.wrappedValue = height }
+        }
+        .onChange(of: novaDragActive) { active in
+            guard !active else { return }
+            // A cancellation has no onEnded. Let a normal release choose dismissal first.
+            DispatchQueue.main.async {
+                if !novaDragActive && isPresented && novaDrag > 0 { settleNovaDrag() }
+            }
+        }
+        .onChange(of: isPresented) { presented in
+            if presented && novaDrag > 0 { settleNovaDrag() }
+        }
+    }
+
+    private var novaVisibleFraction: CGFloat {
+        guard novaPanelHeight > 0 else { return 1 }
+        return max(0, 1 - novaDrag / novaPanelHeight)
+    }
+
+    private func novaAnimation(opening: Bool, backdrop: Bool = false) -> Animation? {
+        guard !reduceMotion else { return nil }
+        let duration = opening ? 0.45 : 0.40
+        // Base UI uses separate curves for travel and backdrop opacity.
+        return backdrop ? .timingCurve(0.32, 0.72, 0, 1, duration: duration)
+                        : .timingCurve(0.22, 1, 0.36, 1, duration: duration)
+    }
+
+    private var novaSlide: AnyTransition {
+        .modifier(active: NovaDrawerSlide(progress: 1, releasedOffset: novaDrag),
+                  identity: NovaDrawerSlide(progress: 0, releasedOffset: novaDrag))
+    }
+
+    private func settleNovaDrag() {
+        withAnimation(novaAnimation(opening: true)) { novaDrag = 0 }
+    }
+
+    private var novaDragGesture: some Gesture {
+        DragGesture(coordinateSpace: .global)
+            .updating($novaDragActive) { _, active, _ in active = true }
+            .onChanged { value in
+                guard isPresented else { return }
+                novaDrag = max(0, value.translation.height)
+            }
+            .onEnded { value in
+                guard isPresented else { return }
+                // Project momentum with the native gesture on the older supported OS versions.
+                let projectedTravel = max(value.translation.height, value.predictedEndTranslation.height)
+                if novaPanelHeight > 0, value.translation.height > 0, projectedTravel > novaPanelHeight / 2 {
+                    close()
+                } else {
+                    settleNovaDrag()
+                }
+            }
+    }
+
+    @ViewBuilder
     private func handle(width: CGFloat, height: CGFloat, color: Color, inset: CGFloat) -> some View {
-        Capsule()
+        let target = Capsule()
             .fill(color)
             .frame(width: width, height: height)
             .padding(.top, inset)
             .frame(maxWidth: .infinity, minHeight: 24, alignment: inset > 0 ? .top : .center)
             .contentShape(Rectangle())
-            .gesture(
+            .accessibilityHidden(true)
+        if styled != nil && theme.preset == .nova {
+            target.gesture(novaDragGesture)
+        } else {
+            target.gesture(
                 DragGesture(coordinateSpace: .global)
                     .updating($drag) { value, offset, _ in offset = max(0, value.translation.height) }
                     .onEnded { value in
                         if value.predictedEndTranslation.height > 90 { close() }
                     }
             )
-            .accessibilityHidden(true)
+        }
     }
 
     private func presented<Body: View>(_ body: Body, palette: FoundationPalette) -> some View {
@@ -233,6 +341,31 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     }
 
     private func close() {
+        if styled != nil, theme.preset == .nova, !isPresented { return }
         isPresented = false
+    }
+}
+
+private struct NovaDrawerPanelHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct NovaDrawerSlide: GeometryEffect {
+    var progress: CGFloat
+    let releasedOffset: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        // The panel already carries the finger's offset when a swipe dismisses it.
+        let remaining = max(0, size.height - releasedOffset)
+        return ProjectionTransform(CGAffineTransform(translationX: 0, y: progress * remaining))
     }
 }
