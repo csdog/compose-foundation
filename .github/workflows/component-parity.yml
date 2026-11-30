@@ -71,8 +71,8 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
           python -m pip install Pillow==11.3.0
-      - name: Record the Nova Alert Dialog opening and closing on iOS
-        run: bash shadcn/iosApp/validation/probe_nova_modal_motion.sh "$RUNNER_TEMP/swiftui-nova-modal-motion" alert
+      - name: Verify Nova Alert Dialog with iOS system Reduce Motion
+        run: bash shadcn/iosApp/validation/probe_nova_modal_motion.sh "$RUNNER_TEMP/swiftui-nova-modal-motion" alert-reduced
       - name: Verify Alert Dialog keyboard and pointer dismissal on macOS
         if: ${{ !cancelled() }}
         timeout-minutes: 2

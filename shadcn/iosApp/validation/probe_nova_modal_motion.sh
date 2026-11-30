@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../../.."
 
 output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
 kind="${2:-dialog}"
-case "$kind" in dialog|alert|both|dialog-repeat) ;; *) echo "Use dialog, alert, both, or dialog-repeat" >&2; exit 2;; esac
+case "$kind" in dialog|alert|both|dialog-repeat|alert-reduced) ;; *) echo "Use dialog, alert, both, dialog-repeat, or alert-reduced" >&2; exit 2;; esac
 scratch="$(mktemp -d)"
 device=
 recording=
@@ -29,6 +29,12 @@ device="$(xcrun simctl create 'Nova Centered Modal Motion' com.apple.CoreSimulat
   com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
+if [[ "$kind" == alert-reduced ]]; then
+  xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool YES
+  xcrun simctl shutdown "$device"
+  xcrun simctl boot "$device"
+  xcrun simctl bootstatus "$device" -b
+fi
 xcrun simctl ui "$device" appearance light
 xcrun simctl install "$device" "$app"
 documents="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
@@ -99,6 +105,27 @@ record_cycle() {
 case "$kind" in
   dialog) record_cycle dialog ;;
   alert) record_cycle alert ;;
+  alert-reduced)
+    record_cycle alert
+    python3 - "$output/alert/motion.json" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+result = json.loads(Path(sys.argv[1]).read_text())
+trace = result["native_binding_trace"]
+if trace.get("reduceMotion") is not True or trace.get("uiKitReduceMotion") is not True:
+    raise SystemExit(f"UIKit and SwiftUI must both observe system Reduce Motion: {trace}")
+for frame in [*result["opening"], *result["closing"]]:
+    scale = frame["card_x_scale"]
+    opacity = frame["backdrop_opacity_relative_to_open"]
+    if (scale is not None and abs(scale - 1) > 0.02) or 0.05 < opacity < 0.95:
+        raise SystemExit(f"Found a sampled intermediate scale or fade: {frame}")
+if not result["panel_swatch_absent_after_close"]:
+    raise SystemExit("The final frame must remove the panel")
+print("PASS: UIKit and SwiftUI observed system Reduce Motion with no sampled intermediate scale or fade")
+PYTHON
+    ;;
   both) record_cycle dialog; record_cycle alert ;;
   dialog-repeat) record_cycle dialog; record_cycle dialog dialog-repeat ;;
 esac
