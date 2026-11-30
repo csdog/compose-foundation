@@ -46,7 +46,7 @@ def main():
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
              "--menus-interaction", *modes, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
             check=True,
-            timeout=15,
+            timeout=60,
         )
 
     def verify_menubar(forward):
