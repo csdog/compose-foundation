@@ -263,6 +263,9 @@ struct MacPresentationFocusAudit {
                 guard await waitUntil({ !state.presented && state.dismissals == 4 && state.triggerFocused }) else {
                     fail("The presentation did not restore focus after reopening and pressing Escape", state)
                 }
+                guard state.backgroundActivations == 0 else {
+                    fail("The dismissal or reopening activated background content", state)
+                }
                 let dismissal = dismissesProgrammatically ? "programmatic dismissal" : "backdrop dismissal"
                 print("PASS: \(kind.rawValue) accepts form input and \(dismissal)")
             }
