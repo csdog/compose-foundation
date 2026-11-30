@@ -328,7 +328,7 @@ struct MacPresentationFocusAudit {
                     }
                     if defersBackdropBinding {
                         guard await waitUntil({
-                            state.backdropDismissalRequested && state.mouseEventInFlight == nil
+                            state.backdropDismissalRequested && state.mouseUps > 0 && state.mouseEventInFlight == nil
                         }) else {
                             fail("The backdrop did not request dismissal or mouse dispatch did not finish", state)
                         }
