@@ -306,6 +306,10 @@ iPad mini（A17 Pro，iOS 26.2）的 10 张深浅色候选图复拍逐字节一�
 
 macOS 实际窗口的 Menubar LTR、Menubar RTL 和 Navigation Menu LTR 均通过完整键盘回归。三个启用组与一个禁用组验证了正确的移动方向、禁用组及禁用项跳过、Return 只执行目标操作、Escape 归还焦点、整组禁用后关闭。[macOS 键盘日志](https://github.com/csdog/compose-foundation/actions/runs/46085948252/job/140795596981)
 
+在 Chromium 上用固定 shadcn 提交及 Base UI 1.6.0 的最小菜单用例验证输入来源。触控或鼠标打开时，焦点位于面板，首次 Down 才进入首项。通过 ArrowDown、Return 或 Space 从触发器打开时，首项立即获得焦点。上游禁用项可获得焦点，Return 不执行其操作。SwiftUI 保留方向键跳过禁用项的行为。 [固定上游实现](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/menubar.tsx)
+
+历史 iPad 常规布局逐键记录确认，触控打开后第一次 Down 进入首项，第二次 Down 跳至下一可用项。iPhone 紧凑布局的触控入口由系统 sheet 提供首项焦点，触控打开后一次 Down 即可进入下一可用项。隔离的 iOS 硬件键盘验收分别覆盖触控打开后的键盘接管、从已聚焦的触发器用 Return 打开、直接执行首项及下一次 Down 跳过禁用项。这组拆分后的 LTR／RTL 验证待在当前模拟器上运行。 [iPad 逐键诊断](https://github.com/csdog/compose-foundation/actions/runs/46429893729/artifacts/15383199163) · [iPhone 历史验收](https://github.com/csdog/compose-foundation/actions/runs/46415845024/job/141838213554)
+
 iPad mini（A17 Pro，iOS 26.2）的 4 张 720 × 520 候选图复拍逐字节一致。LTR 与阿拉伯语 RTL 审核用例的菜单栏宽 288 pt，高 44 pt，shadcn 对照为 288 × 32 CSS px。两边浅色画布为 `#FFFFFF`，深色为 `#0A0A0A`。截图应用以 iOS 14 模拟器部署目标编译。[iOS 截图与参考图](https://github.com/csdog/compose-foundation/actions/runs/46085948252/artifacts/15239227471)
 
 ### Navigation Menu Nova 默认和阿拉伯语 RTL

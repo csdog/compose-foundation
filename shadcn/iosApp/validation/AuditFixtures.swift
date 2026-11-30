@@ -153,30 +153,22 @@ enum SwiftUIAuditFixtures {
 }
 
 struct MenuGroupsInteractionFixture: View {
+    enum Scope { case both, menubar, navigation }
+
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     @State private var result = "No action"
     @State private var openedLinks = 0
     var rightToLeft = false
+    var scope: Scope = .both
 
     private let docsURL = URL(string: "https://ui.shadcn.com/docs")!
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            FoundationMenubar(groups: [
-                .init(id: "file", title: "File", actions: [
-                    .init(id: "new", title: "New file") { result = "New file" },
-                    .init(id: "locked", title: "Locked file", isEnabled: false) { result = "Locked file" },
-                    .init(id: "save", title: "Save file") { result = "Save file" },
-                ]),
-                .init(id: "disabled", title: "Restricted menu", isEnabled: false, actions: []),
-                .init(id: "edit", title: "Edit", actions: [
-                    .init(id: "copy", title: "Copy") { result = "Copy" },
-                    .init(id: "paste", title: "Paste") { result = "Paste" },
-                ]),
-            ])
-            navigationMenu
+            if scope != .navigation { menubar }
+            if scope != .menubar { navigationMenu }
             Text("Result: \(result)")
             #if os(iOS)
             switch horizontalSizeClass {
@@ -189,6 +181,21 @@ struct MenuGroupsInteractionFixture: View {
         }
         .padding()
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+    }
+
+    private var menubar: some View {
+        FoundationMenubar(groups: [
+            .init(id: "file", title: "File", actions: [
+                .init(id: "new", title: "New file") { result = "New file" },
+                .init(id: "locked", title: "Locked file", isEnabled: false) { result = "Locked file" },
+                .init(id: "save", title: "Save file") { result = "Save file" },
+            ]),
+            .init(id: "disabled", title: "Restricted menu", isEnabled: false, actions: []),
+            .init(id: "edit", title: "Edit", actions: [
+                .init(id: "copy", title: "Copy") { result = "Copy" },
+                .init(id: "paste", title: "Paste") { result = "Paste" },
+            ]),
+        ])
     }
 
     @ViewBuilder private var navigationMenu: some View {

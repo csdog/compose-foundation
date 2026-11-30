@@ -1,4 +1,4 @@
-"""Exercise Menubar and Navigation Menu with USB HID events on an iOS simulator."""
+"""Exercise touch entry and keyboard entry separately with USB HID on an iOS simulator."""
 
 import argparse
 import json
@@ -17,6 +17,9 @@ def main():
     parser.add_argument("--size-class", choices=("compact", "regular"))
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
+    trace_root = Path(os.environ.get("RUNNER_TEMP", "build/shadcn-audit")) / "menu-hid"
+    trace_folder = trace_root
+    trace_step = 0
 
     def read_rows():
         return json.loads(
@@ -34,106 +37,122 @@ def main():
             time.sleep(0.2)
         raise AssertionError(f"Expected {labels} with {absent} absent, got {tuple(elements)}")
 
+    def trace(action):
+        nonlocal trace_step
+        trace_step += 1
+        name = f"{trace_step:02d}-{action}"
+        print(f"TRACE {trace_folder.name}/{name}", flush=True)
+        try:
+            subprocess.run(
+                ["xcrun", "simctl", "io", args.device, "screenshot", str(trace_folder / f"{name}.png")],
+                check=True,
+                timeout=15,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Could not record screenshot: {error}", flush=True)
+        try:
+            rows = read_rows()
+            (trace_folder / f"{name}.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"Could not record accessibility tree: {error}", flush=True)
+
     def tap(label):
         frame = expect(label)[label]["frame"]
         x = round(frame["x"] + frame["width"] / 2)
         y = round(frame["y"] + frame["height"] / 2)
         subprocess.run([*client, "ui", "tap", str(x), str(y)], check=True, timeout=10)
         time.sleep(0.45)
+        trace(f"tap-{label.lower()}")
 
     def press(key):
         subprocess.run([*client, "ui", "key", str(key), "--duration", "0.14"], check=True, timeout=10)
         time.sleep(0.3)
+        trace(f"hid-{key}")
 
-    def launch(*modes):
+    def launch(trigger, direction):
+        mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
+        direction_args = ["--menus-rtl"] if direction == "RTL" else []
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-             "--menus-interaction", *modes, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+             "--menus-interaction", mode, *direction_args, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
             check=True,
             timeout=60,
         )
-
-    def diagnose_regular_menubar(modes):
-        direction = "rtl" if "--menus-rtl" in modes else "ltr"
-        output = Path(os.environ.get("RUNNER_TEMP", ".")) / "menu-hid" / f"menubar-{direction}"
-        output.mkdir(parents=True, exist_ok=True)
-        key_names = {40: "return", 77: "end", 81: "down"}
-
-        def record(name):
-            screenshot = output / f"{name}.png"
-            logical_view = output / f"{name}.json"
-            subprocess.run(
-                ["xcrun", "simctl", "io", args.device, "screenshot", str(screenshot)],
-                check=True,
-                timeout=15,
-            )
-            rows = read_rows()
-            logical_view.write_text(json.dumps(rows, indent=2), encoding="utf-8")
-            print(f"TRACE {name}: {[row['AXLabel'] for row in rows if row.get('AXLabel')]}", flush=True)
-
-        record("original-failure")
-        for name, keys in (
-            ("return-only", (40,)),
-            ("one-down", (81, 40)),
-            ("two-downs", (81, 81, 40)),
-            ("end", (77, 40)),
-        ):
+        layouts = (args.size_class,) if args.size_class else ("compact", "regular")
+        deadline = time.monotonic() + 60
+        readiness = "accessibility service unavailable"
+        while time.monotonic() < deadline:
             try:
-                launch(*modes)
-                expect("File", "Layout: regular", "Result: No action")
-                tap("File")
-                expect("New file", "Locked file", "Save file")
-                record(f"{name}-0-open")
-                for index, key in enumerate(keys, start=1):
-                    press(key)
-                    record(f"{name}-{index}-{key_names[key]}")
-            except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
-                print(f"TRACE {name} could not complete: {error}", flush=True)
+                elements = read_elements()
+                if {trigger, "Result: No action"} <= elements.keys():
+                    for layout in layouts:
+                        if f"Layout: {layout}" in elements:
+                            trace("launch")
+                            return layout
+                readiness = tuple(elements)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                readiness = type(error).__name__
+            time.sleep(0.5)
+        raise AssertionError(f"Menu audit did not become accessible: {readiness}")
 
-    def verify_menubar(forward, modes):
-        assert not expect("File", "Restricted menu", "Result: No action")["Restricted menu"]["enabled"]
-        tap("File")
-        assert not expect("New file", "Locked file")["Locked file"]["enabled"]
-        press(81)  # Down skips Locked file.
-        press(40)  # Return
-        try:
-            expect("Result: Save file")
-        except AssertionError:
-            if args.size_class == "regular":
-                try:
-                    diagnose_regular_menubar(modes)
-                except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
-                    print(f"TRACE could not complete: {error}", flush=True)
-            raise
+    def open_with_keyboard(trigger, *rows):
+        press(43)  # Tab enters the only trigger bar in this fixture.
+        press(74)  # Home chooses its first enabled trigger.
+        expect(trigger, "Result: No action", absent=rows)
+        press(40)  # Return proves which trigger had keyboard focus.
+        expect(*rows)
 
+    def expect_file_panel():
+        rows = expect("New file", "Locked file", "Save file")
+        assert not rows["Locked file"]["enabled"], "Locked file must remain disabled"
+
+    def check_touch_entry(layout):
         tap("File")
+        expect_file_panel()
+        press(81)  # One Down enters the regular popover or moves past entry in the compact sheet.
+        press(40)
+        result = "New file" if layout == "regular" else "Save file"
+        expect(f"Result: {result}", absent=("New file", "Locked file", "Save file"))
+
+    def check_keyboard_entry(_layout):
+        open_with_keyboard("File", "New file", "Locked file", "Save file")
+        expect_file_panel()
+        press(40)  # Activate immediately, proving the first item already has focus.
+        expect("Result: New file", absent=("New file", "Save file"))
+
+    def check_keyboard_menubar(_layout, forward):
+        assert not expect("Restricted menu")["Restricted menu"]["enabled"], "Restricted menu must remain disabled"
+        open_with_keyboard("File", "New file", "Locked file", "Save file")
+        expect_file_panel()
+        # Base UI can focus disabled items in this menu. The SwiftUI contract skips them.
+        press(81)
+        press(40)
+        expect("Result: Save file", absent=("New file", "Locked file", "Save file"))
+
+        press(40)  # Reopen File from the trigger restored by activation.
         expect("New file")
-        press(forward)  # Skip Restricted menu in either layout direction.
+        press(forward)  # Skip the disabled Restricted menu group.
         expect("Copy", "Paste")
-        press(41)  # Escape
+        press(41)
         expect("Result: Save file", "Edit", absent=("Copy", "Paste"))
-        press(81)  # Down must reopen Edit from its restored trigger.
+        press(81)  # Down must reopen Edit from the trigger restored by Escape.
         expect("Copy", "Paste", absent=("New file",))
         press(40)
         expect("Result: Copy", "Edit", absent=("Copy", "Paste"))
 
-    for direction, modes, forward, backward in (
-        ("LTR", (), 79, 80),
-        ("RTL", ("--menus-rtl",), 80, 79),
-    ):
-        launch(*modes)
-        if args.size_class:
-            expect(f"Layout: {args.size_class}")
-        verify_menubar(forward, modes)
-        print(f"PASS: Menubar {direction} disabled action and group skipping, action execution and focus return")
-        assert not expect("Restricted link", "Result: Copy")["Restricted link"]["enabled"]
-        tap("Project")
-        expect("Overview", "Settings")
+    def check_navigation_entry(_layout):
+        open_with_keyboard("Project", "Overview", "Settings")
+        press(40)
+        expect("Result: Overview", "Project", absent=("Overview", "Settings"))
+
+    def check_mixed_navigation(_layout, forward, backward):
+        assert not expect("Restricted link")["Restricted link"]["enabled"], "Restricted link must remain disabled"
+        open_with_keyboard("Project", "Overview", "Settings")
         press(forward)  # Move from the open group past the disabled link to Docs.
-        expect("Docs", "Result: Copy", absent=("Overview", "Settings"))
-        for key in (82, 81, 44):  # Up, Down, Space must leave Docs focused without activating it.
+        expect("Docs", "Result: No action", absent=("Overview", "Settings"))
+        for key in (82, 81, 44):  # Up, Down and Space keep Docs focused without activating it.
             press(key)
-            expect("Docs", "Result: Copy", absent=("Overview", "Settings", "User guide"))
+            expect("Docs", "Result: No action", absent=("Overview", "Settings", "User guide"))
         press(40)
         expect("Result: Docs 1")
         press(forward)
@@ -150,7 +169,32 @@ def main():
         expect("Result: Docs 2")
         tap("Docs")
         expect("Result: Docs 3")
-        print(f"PASS: Navigation Menu {direction} mixed-item navigation, link activation and focus return")
+
+    failures = []
+    for direction, forward, backward in (("LTR", 79, 80), ("RTL", 80, 79)):
+        cases = (
+            ("menubar-touch-entry", "File", check_touch_entry, ()),
+            ("menubar-keyboard-entry", "File", check_keyboard_entry, ()),
+            ("menubar-keyboard-navigation", "File", check_keyboard_menubar, (forward,)),
+            ("navigation-keyboard-entry", "Project", check_navigation_entry, ()),
+            ("navigation-keyboard-mixed", "Project", check_mixed_navigation, (forward, backward)),
+        )
+        for label, trigger, check, keys in cases:
+            name = f"{direction.lower()}-{label}"
+            trace_folder = trace_root / name
+            trace_folder.mkdir(parents=True, exist_ok=True)
+            trace_step = 0
+            try:
+                layout = launch(trigger, direction)
+                check(layout, *keys)
+            except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+                trace("failure")
+                failures.append(f"{name}: {error}")
+                print(f"FAIL: {failures[-1]}", flush=True)
+            else:
+                print(f"PASS: {name} ({layout})", flush=True)
+    if failures:
+        raise AssertionError("\n".join(failures))
 
 
 if __name__ == "__main__":
