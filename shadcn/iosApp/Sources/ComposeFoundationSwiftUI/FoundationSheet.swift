@@ -3,7 +3,6 @@ import SwiftUI
 public struct FoundationSheet<SheetContent: View>: ViewModifier {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
@@ -175,13 +174,13 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         guard !reduceMotion else { return .identity }
         // shadcn's 2.5rem offset uses a 16 CSS px root, mapped to logical points.
         let distance: CGFloat = 2.5 * 16
-        let horizontal = layoutDirection == .rightToLeft ? -distance : distance
+        // SwiftUI mirrors horizontal transitions for the layout direction.
         let offset: CGSize
         switch edge {
         case .top: offset = CGSize(width: 0, height: -distance)
         case .bottom: offset = CGSize(width: 0, height: distance)
-        case .leading: offset = CGSize(width: -horizontal, height: 0)
-        case .trailing: offset = CGSize(width: horizontal, height: 0)
+        case .leading: offset = CGSize(width: -distance, height: 0)
+        case .trailing: offset = CGSize(width: distance, height: 0)
         }
         return .offset(offset).combined(with: .opacity).animation(.easeInOut(duration: transitionDuration))
     }
