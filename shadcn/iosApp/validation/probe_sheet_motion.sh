@@ -94,6 +94,6 @@ for take in 1 2; do
   kill -INT "$recording"
   wait "$recording" || test "$?" -eq 130
   recording=
-  xcrun simctl io "$device" screenshot "$run/after.png"
+  wait_for_marker green "$run/after.png"
   python3 "$swiftui/validation/report_sheet_motion.py" "$run/recording.mov"
 done
