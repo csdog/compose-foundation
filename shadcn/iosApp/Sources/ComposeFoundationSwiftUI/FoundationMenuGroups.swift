@@ -112,6 +112,8 @@ private struct FoundationKeyboardMenuGroups: View {
     @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var popoverAnchorID: String?
+    @State private var popoverDefaultFocusID: String?
     #endif
     #if os(macOS)
     @FocusState private var triggersFocused: Bool
@@ -129,6 +131,17 @@ private struct FoundationKeyboardMenuGroups: View {
 
     private var enabledItems: [FoundationNavigationMenuItem] { isEnabled ? items.filter(\.isEnabled) : [] }
     private var openGroup: FoundationMenuGroup? { enabledItems.first { $0.id == openID }?.group }
+
+    #if os(iOS)
+    private var usesRegularPadPopover: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
+    }
+
+    private var padPopoverFocusPreference: String? {
+        guard usesRegularPadPopover else { return nil }
+        return enabledItems.first { $0.id == popoverDefaultFocusID }?.id
+    }
+    #endif
 
     #if os(macOS)
     private var activeTrigger: FoundationNavigationMenuItem? {
@@ -175,7 +188,11 @@ private struct FoundationKeyboardMenuGroups: View {
             return handleTrigger($0, item: activeTrigger)
         }
         #else
-        .defaultFocus($focus, enabledItems.first?.id, priority: .userInitiated)
+        .defaultFocus(
+            $focus,
+            padPopoverFocusPreference ?? enabledItems.first?.id,
+            priority: padPopoverFocusPreference == nil ? .userInitiated : .automatic
+        )
         #endif
         .onChange(of: openGroup?.id) { _, visibleID in
             if openID != nil, visibleID == nil { dismiss() }
@@ -223,7 +240,7 @@ private struct FoundationKeyboardMenuGroups: View {
         #if os(macOS)
         triggers.modifier(FoundationPopover(isPresented: isPresented, onDismiss: restoreFocus) { panel })
         #else
-        if UIDevice.current.userInterfaceIdiom == .pad, horizontalSizeClass == .regular {
+        if usesRegularPadPopover {
             triggers.popover(isPresented: isPresented) {
                 // Keep the lifecycle observer outside the panel whose identity changes with the group.
                 ZStack { panel }
@@ -241,6 +258,13 @@ private struct FoundationKeyboardMenuGroups: View {
             }
             .onChange(of: focus) { previous, current in
                 tracePopoverFocus("SwiftUI focus changed \(previous ?? "nil") -> \(current ?? "nil")")
+                if openID == nil, current != nil {
+                    popoverDefaultFocusID = nil
+                }
+            }
+            .onDisappear {
+                popoverAnchorID = nil
+                popoverDefaultFocusID = nil
             }
         } else {
             triggers.popover(isPresented: isPresented) { panel }
@@ -258,7 +282,9 @@ private struct FoundationKeyboardMenuGroups: View {
         let group = openID ?? "nil"
         let target = returnID ?? "nil"
         let trigger = focus ?? "nil"
-        logger.notice("\(event, privacy: .public) open=\(group, privacy: .public) target=\(target, privacy: .public) focus=\(trigger, privacy: .public)")
+        let anchor = popoverAnchorID ?? "nil"
+        let preferred = padPopoverFocusPreference ?? "nil"
+        logger.notice("\(event, privacy: .public) open=\(group, privacy: .public) target=\(target, privacy: .public) focus=\(trigger, privacy: .public) anchor=\(anchor, privacy: .public) preferred=\(preferred, privacy: .public)")
     }
     #endif
 
@@ -269,6 +295,13 @@ private struct FoundationKeyboardMenuGroups: View {
     private func dismiss(returningTo id: String?) {
         guard let openID else { return }
         returnID = id ?? openID
+        #if os(iOS)
+        if usesRegularPadPopover, let returnID, returnID != popoverAnchorID {
+            // Supply the destination before the system restores focus from the popover.
+            popoverDefaultFocusID = returnID
+            tracePopoverFocus("Set automatic focus preference for popover dismissal")
+        }
+        #endif
         self.openID = nil
     }
 
@@ -287,6 +320,11 @@ private struct FoundationKeyboardMenuGroups: View {
         guard isEnabled, group.isEnabled else { return }
         #if os(macOS)
         activeTriggerID = group.id
+        #else
+        if usesRegularPadPopover, openID == nil {
+            popoverAnchorID = group.id
+            popoverDefaultFocusID = nil
+        }
         #endif
         returnID = nil
         let enabled = group.actions.filter(\.isEnabled)
