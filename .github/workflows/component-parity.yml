@@ -50,15 +50,44 @@ env:
   SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
-  cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
+  group: component-parity-${{ github.ref }}-${{ (inputs.component == 'sheet-motion-diagnostic' || inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
+  cancel-in-progress: ${{ inputs.component != 'sheet-motion-diagnostic' && inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  sheet-motion:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'sheet-motion-diagnostic'
+    name: Record SwiftUI iOS Sheet motion
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install Pillow==11.3.0
+      - name: Set up Xcode and FFmpeg
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
+      - name: Record twice on one warmed simulator
+        run: bash shadcn/iosApp/validation/probe_sheet_motion.sh "$RUNNER_TEMP/swiftui-sheet-motion"
+      - name: Upload Sheet motion diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-sheet-motion
+          path: ${{ runner.temp }}/swiftui-sheet-motion
+          retention-days: 7
+          if-no-files-found: ignore
+
   baseline:
     if: >-
-      github.event_name != 'pull_request_target' ||
+      inputs.component != 'sheet-motion-diagnostic' &&
+      (github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
-       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
+       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:

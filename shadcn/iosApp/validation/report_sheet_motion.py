@@ -1,0 +1,95 @@
+"""Measure the trigger and visible Sheet edge using the original recording timestamps."""
+
+import argparse
+import json
+from pathlib import Path
+import subprocess
+
+
+def sample(video, filter_chain, pixel_format):
+    # Give the raw pixel pipe monotonic sample indices. Measured timing comes from ffprobe.
+    return subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-i", str(video), "-vf",
+         f"{filter_chain},settb=1/600,setpts=N",
+         "-fps_mode", "passthrough", "-enc_time_base", "1:600",
+         "-f", "rawvideo", "-pix_fmt", pixel_format, "pipe:1"],
+        stdout=subprocess.PIPE,
+        check=True,
+    ).stdout
+
+
+def diagnose(video):
+    metadata = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams",
+         "-show_entries", "frame=pts_time,best_effort_timestamp_time:stream=width,height,avg_frame_rate",
+         "-of", "json", str(video)],
+    )
+    video.with_name("pts.json").write_bytes(metadata)
+    decoded = json.loads(metadata)
+    frames, stream = decoded["frames"], decoded["streams"][0]
+    if (stream["width"], stream["height"]) != (1206, 2622):
+        raise ValueError("The probe expects an iPhone 17 Pro recording at native scale")
+    pts = [round(float(frame["pts_time"]) * 1000, 3) for frame in frames]
+    best_effort = [round(float(frame["best_effort_timestamp_time"]) * 1000, 3) for frame in frames]
+    # Use the decoded samples in presentation order without generating a new frame rate.
+    markers = sample(video, "format=rgb24,crop=1:1:24:216", "rgb24")
+    if len(markers) != len(pts) * 3:
+        raise ValueError("Video marker samples and frame timestamps have different lengths")
+    report = {
+        "samples": len(pts),
+        "pts_nondecreasing": all(first <= second for first, second in zip(pts, pts[1:])),
+        "best_effort_regressions": sum(first > second for first, second in zip(best_effort, best_effort[1:])),
+        "marker_xy": [24, 216],
+        "edge_probe": {"crop_top": 246, "center_columns": [500, 709], "luminance_threshold": 4},
+    }
+    red_seen = False
+    for index, (red, green, blue) in enumerate(zip(markers[::3], markers[1::3], markers[2::3])):
+        if red > 180 and max(green, blue) < 80:
+            red_seen = True
+        if red_seen and green > 180 and max(red, blue) < 80:
+            break
+    else:
+        return {**report, "observation": "No red-to-green marker detected"}
+
+    trigger = pts[index]
+    nearby_intervals = [
+        round(second - first, 3) for first, second in zip(pts, pts[1:])
+        if trigger - 100 <= first <= trigger + 768
+    ]
+    report.update({
+        "trigger_pts_ms": trigger,
+        "trigger_best_effort_ms": best_effort[index],
+        "near_trigger_intervals_ms": nearby_intervals,
+    })
+
+    # Reduce each 210-pixel center row to one luminance sample. Exclude both audit markers.
+    height = stream["height"] - 246
+    strip = sample(video, f"format=gray,crop=210:{height}:500:246,scale=1:{height}:flags=area", "gray")
+    if len(strip) != len(pts) * height:
+        raise ValueError("Video edge samples and frame timestamps have different lengths")
+    for sample_index in range(index, len(pts)):
+        rows = strip[sample_index * height:(sample_index + 1) * height]
+        edge = next((row for row, light in enumerate(rows) if light >= rows[0] + 4), None)
+        if edge is not None:
+            report.update({
+                "first_visible_edge_row": edge,
+                "first_visible_edge_ms_from_trigger": round(pts[sample_index] - trigger, 3),
+                "previous_sample_ms_from_trigger": round(pts[sample_index - 1] - trigger, 3),
+            })
+            break
+    else:
+        report["observation"] = "No visible panel edge detected"
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("video", type=Path)
+    args = parser.parse_args()
+    report = json.dumps(diagnose(args.video), indent=2) + "\n"
+    args.video.with_name("motion.json").write_text(report)
+    print(report, end="")
+
+
+if __name__ == "__main__":
+    main()
