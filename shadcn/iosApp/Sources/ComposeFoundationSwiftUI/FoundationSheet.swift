@@ -105,8 +105,11 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
                         GeometryReader { geometry in
                             ZStack {
                                 backdrop
-                                positionedPanel(edge: edge, size: geometry.size, palette: palette,
-                                                transition: .move(edge: edge))
+                                positionedPanel(
+                                    panelSurface(edge: edge, size: geometry.size, palette: palette)
+                                        .transition(.move(edge: edge)),
+                                    edge: edge
+                                )
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
@@ -158,7 +161,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
                         .zIndex(1)
                 }
                 if isPresented {
-                    positionedPanel(edge: edge, size: geometry.size, palette: palette)
+                    positionedPanel(panelSurface(edge: edge, size: geometry.size, palette: palette), edge: edge)
                         .transition(novaPanelTransition(edge))
                         .zIndex(2)
                         .onDisappear(perform: notifyAfterDismissal)
@@ -183,9 +186,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         return .offset(offset).combined(with: .opacity).animation(.easeInOut(duration: transitionDuration))
     }
 
-    private func positionedPanel(
-        edge: Edge, size: CGSize, palette: FoundationPalette, transition: AnyTransition = .identity
-    ) -> some View {
+    private func panelSurface(edge: Edge, size: CGSize, palette: FoundationPalette) -> some View {
         let horizontal = edge == .leading || edge == .trailing
         let edgeWidth = size.width * 0.75
         let width = horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width
@@ -204,8 +205,10 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
             )
             .compositingGroup()
             .shadow(color: .black.opacity(0.12), radius: 8)
-            .transition(transition)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panelAlignment(for: edge))
+    }
+
+    private func positionedPanel<Panel: View>(_ panel: Panel, edge: Edge) -> some View {
+        panel.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panelAlignment(for: edge))
     }
 
     private func panelAlignment(for edge: Edge) -> Alignment {
