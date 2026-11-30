@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../../.."
 
 output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
 kind="${2:-dialog}"
-case "$kind" in dialog|alert|both|dialog-repeat|dialog-reduced) ;; *) echo "Use dialog, alert, both, dialog-repeat, or dialog-reduced" >&2; exit 2;; esac
+case "$kind" in dialog|alert|both|dialog-repeat|dialog-reduced|dialog-reversal) ;; *) echo "Use dialog, alert, both, dialog-repeat, dialog-reduced, or dialog-reversal" >&2; exit 2;; esac
 scratch="$(mktemp -d)"
 device=
 recording=
@@ -65,7 +65,7 @@ PYTHON
 record_cycle() {
   local scenario="$1" destination="$output/${2:-$1}" attempt
   mkdir -p "$destination"
-  rm -f "$documents"/{open-modal,close-modal,warm-modal,modal-warmed,modal-trace.json}
+  rm -f "$documents"/{open-modal,close-modal,warm-modal,reverse-modal,modal-warmed,modal-trace.json,modal-reversal.json}
   xcrun simctl launch --terminate-running-process "$device" "$bundle" "--$scenario"
   wait_for_marker 0 "$destination/before.png"
   touch "$documents/warm-modal"
@@ -87,6 +87,35 @@ record_cycle() {
   done
   grep -q 'Recording started' "$destination/recording.log"
   sleep 0.75
+  if [[ "$kind" == dialog-reversal ]]; then
+    touch "$documents/reverse-modal"
+    for attempt in {1..60}; do
+      if [[ -f "$documents/modal-reversal.json" ]]; then break; fi
+      sleep 0.25
+    done
+    if [[ -f "$documents/modal-reversal.json" ]]; then
+      cp "$documents/modal-reversal.json" "$destination/"
+    fi
+    xcrun simctl io "$device" screenshot "$destination/after-reversal.png"
+    kill -INT "$recording"
+    wait "$recording" || test "$?" -eq 130
+    recording=
+    python3 - "$destination/modal-reversal.json" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+events = json.loads(Path(sys.argv[1]).read_text())
+expected = ["opened", "interruptedClose", "reopened", "finalClose", "dismissed"]
+if [event["name"] for event in events] != expected:
+    raise SystemExit(f"Interrupted close must not call onDismiss: {events}")
+interruption_ms = (events[2]["seconds"] - events[1]["seconds"]) * 1000
+if not 25 <= interruption_ms < 100:
+    raise SystemExit(f"Reopen must interrupt the 100 ms close, got {interruption_ms:.1f} ms")
+print(f"PASS: Reopened after {interruption_ms:.1f} ms and received one final onDismiss")
+PYTHON
+    return
+  fi
   touch "$documents/open-modal"
   sleep 0.75
   wait_for_marker 1 "$destination/opened.png"
@@ -104,6 +133,7 @@ record_cycle() {
 
 case "$kind" in
   dialog) record_cycle dialog ;;
+  dialog-reversal) record_cycle dialog ;;
   alert) record_cycle alert ;;
   both) record_cycle dialog; record_cycle alert ;;
   dialog-repeat) record_cycle dialog; record_cycle dialog dialog-repeat ;;

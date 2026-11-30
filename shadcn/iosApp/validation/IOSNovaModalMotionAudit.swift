@@ -47,6 +47,11 @@ final class IOSNovaModalMotionScene: NSObject, UIWindowSceneDelegate {
 
 @MainActor
 private final class NovaModalMotionState: ObservableObject {
+    private struct ReversalEvent: Encodable {
+        var name: String
+        var seconds: Double
+    }
+
     private struct Trace: Encodable {
         var opened: Double?
         var closed: Double?
@@ -58,6 +63,7 @@ private final class NovaModalMotionState: ObservableObject {
     @Published var presented = false
     private let markTrigger: (Bool) -> Void
     private var trace = Trace(reduceMotion: false)
+    private var reversalEvents: [ReversalEvent] = []
     private var awaitingCommands = false
 
     init(markTrigger: @escaping (Bool) -> Void) {
@@ -73,6 +79,31 @@ private final class NovaModalMotionState: ObservableObject {
 
     func dismissed() {
         if trace.closed != nil { trace.didDismiss = CACurrentMediaTime() }
+        if !reversalEvents.isEmpty { recordReversal("dismissed") }
+    }
+
+    private func recordReversal(_ name: String) {
+        reversalEvents.append(ReversalEvent(name: name, seconds: CACurrentMediaTime()))
+    }
+
+    private func reverseClosing(into destination: URL) async throws {
+        recordReversal("opened")
+        markTrigger(true)
+        presented = true
+        try await Task.sleep(nanoseconds: 600_000_000)
+        recordReversal("interruptedClose")
+        markTrigger(false)
+        presented = false
+        try await Task.sleep(nanoseconds: 50_000_000)
+        recordReversal("reopened")
+        markTrigger(true)
+        presented = true
+        try await Task.sleep(nanoseconds: 600_000_000)
+        recordReversal("finalClose")
+        markTrigger(false)
+        presented = false
+        try await Task.sleep(nanoseconds: 650_000_000)
+        try JSONEncoder().encode(reversalEvents).write(to: destination, options: .atomic)
     }
 
     func awaitCommands(reduceMotion: Bool) async {
@@ -87,8 +118,13 @@ private final class NovaModalMotionState: ObservableObject {
             let closes = documents.appendingPathComponent("close-modal").path
             let warm = documents.appendingPathComponent("warm-modal").path
             let warmed = documents.appendingPathComponent("modal-warmed")
+            let reverse = documents.appendingPathComponent("reverse-modal").path
             // Screenshot collection can take longer on hosted simulators. The workflow owns the timeout.
             while !Task.isCancelled {
+                if FileManager.default.fileExists(atPath: reverse) {
+                    try await reverseClosing(into: documents.appendingPathComponent("modal-reversal.json"))
+                    return
+                }
                 if FileManager.default.fileExists(atPath: warm) {
                     try FileManager.default.removeItem(atPath: warm)
                     presented = true
