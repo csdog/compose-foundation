@@ -28,7 +28,11 @@ iPhone 17 Pro（iOS 26.2）上浅色和深色各拍两遍。四张原图逐文�
 
 ### Kbd、Skeleton 和 Spinner 初始态
 
-Kbd 覆盖四个修饰键与 Ctrl + B 两行。Skeleton 覆盖头像和两条文本占位。Spinner 覆盖静止帧以及完整的支付状态行。各用例使用 402 × 520 的共用画布，浅色和深色均以 iPhone 17 Pro（iOS 26.2）复拍。六张新图逐张一致，集成分支此前的 32 张图也保持逐字节一致。macOS Swift Package 构建通过。符号字体与抗锯齿仍有平台差异，Spinner 动画需单独验收。[Review 报告](https://github.com/csdog/compose-foundation/actions/runs/45998642997/artifacts/15197407696)
+Kbd 覆盖四个修饰键与 Ctrl + B 两行。Skeleton 覆盖头像和两条文本占位。Spinner 覆盖静止帧以及完整的支付状态行。上一轮 Review 在 iPhone 17 Pro（iOS 26.2）的 402 × 520 共用画布各采集两轮浅色和深色，六张新图逐张一致。macOS Swift Package 构建通过。[上一轮 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/45998642997/artifacts/15197407696)
+
+Nova Kbd 按组件定义使用可缩放的 12 pt medium 字体，截图直接使用 SwiftUI 排版和默认浅色前景。Kbd、Skeleton 和支付行使用 `muted` 对应的背景算法，自定义配色可单独覆盖该表面。`MacStatusControlsAudit.swift` 验证祖先字体、自定义 `muted` 对 Nova 和旧样式的影响，以及 Spinner 静止帧。
+
+当前修订的深浅色需重新 Review。Spinner 还需在模拟器和适用的 macOS 中确认重复切换页面后仍旋转，切换减少动态效果后静止，并通过实际 VoiceOver 核对不定进度角色和标签。iOS 14 和 macOS 11 使用同一外观的自定义进度样式，需单独记录兼容路径的结果。
 
 ## 各条目
 

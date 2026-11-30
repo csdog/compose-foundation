@@ -684,14 +684,12 @@ private struct StatusInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = FoundationTheme(preset: .nova)
         let palette = theme.palette(for: scheme)
         return Group {
             switch example {
             case .kbd:
-                VStack(spacing: 18) {
+                VStack(spacing: 16) {
                     HStack(spacing: 4) {
                         ForEach(["⌘", "⇧", "⌥", "⌃"], id: \.self) { FoundationKbd($0) }
                     }
@@ -701,7 +699,6 @@ private struct StatusInitialScreenshotFixture: View {
                         FoundationKbd("B")
                     }
                 }
-                .environment(\.font, .custom("Geist-Medium", size: 12))
                 .frame(maxWidth: .infinity)
             case .skeleton:
                 HStack(spacing: 16) {
@@ -722,7 +719,7 @@ private struct StatusInitialScreenshotFixture: View {
                 }
                 .padding(.horizontal, 13)
                 .frame(width: 320, height: 42)
-                .background(RoundedRectangle(cornerRadius: 16).fill(palette.secondary.opacity(0.5)))
+                .background(RoundedRectangle(cornerRadius: 16).fill(palette.muted.opacity(0.5)))
             }
         }
         .foregroundColor(palette.foreground)
