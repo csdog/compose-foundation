@@ -156,6 +156,8 @@ def main():
         frame = row["frame"]
         x = frame["x"] + (frame["width"] / 2 if offset is None else frame["width"] - offset)
         y = frame["y"] + frame["height"] / 2
+        if offset is not None:
+            print(f"SETUP: Full Keyboard Access tap at ({round(x)}, {round(y)})", flush=True)
         subprocess.run([*client, "ui", "tap", str(round(x)), str(round(y))], check=True, timeout=15)
         time.sleep(0.6)
         trace("settings-tap")
@@ -170,7 +172,8 @@ def main():
         tap_settings(settings_row(("Keyboards & Typing", "Keyboards"), scroll=True))
         title = ("Full Keyboard Access", "Full Keyboard Access, Off", "Full Keyboard Access, On")
         tap_settings(settings_row(title, scroll=True))
-        for offset in (32, 25, 0):
+        # Accessibility exposes the whole row. Start on the visible toggle at its trailing edge.
+        for offset in (8, 16, 25, 32, 0):
             toggle = settings_row(title, switch=True)
             if str(toggle.get("AXValue")).lower() in ("1", "on", "true"):
                 trace("settings-fka-verified-on")
