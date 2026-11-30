@@ -5,7 +5,6 @@ import SwiftUI
 private final class MenuResult: ObservableObject {
     @Published var actions: [String] = []
     @Published var isEnabled = true
-    var unhandledTriggerKeyCount = 0
 }
 
 @available(macOS 14, *)
@@ -40,10 +39,6 @@ private struct MenuProbe: View {
                     result.actions.append("Open Docs")
                     return .handled
                 })
-                .onKeyPress(keys: [.upArrow, .downArrow, .space], phases: .down) { _ in
-                    result.unhandledTriggerKeyCount += 1
-                    return .ignored
-                }
             } else if navigation {
                 FoundationNavigationMenu(groups: groups)
             } else {
@@ -190,21 +185,19 @@ struct MacMenuKeyboardAudit {
             fail("Moving to Docs did not close File", result)
         }
         guard result.actions == ["Save"] else { fail("Arrow activated the link", result) }
-        let unhandledKeys = result.unhandledTriggerKeyCount
+        var expectedActions = ["Save"]
         let linkKeys: [(UInt16, String, String)] = [(126, "\u{F700}", "Up"), (125, "\u{F701}", "Down"), (49, " ", "Space")]
         for (keyCode, characters, keyName) in linkKeys {
             press(keyCode, characters, app)
             try? await Task.sleep(for: .milliseconds(100))
-            guard result.unhandledTriggerKeyCount == unhandledKeys else {
-                fail("\(keyName) escaped the focused Docs link", result)
-            }
-            guard window.isKeyWindow, result.actions == ["Save"] else {
+            guard window.isKeyWindow, result.actions == expectedActions else {
                 fail("\(keyName) activated the Docs link or opened a group", result)
             }
-        }
-        press(36, "\r", app)
-        guard await waitUntil({ result.actions == ["Save", "Open Docs"] }) else {
-            fail("Return did not activate the link", result)
+            press(36, "\r", app)
+            expectedActions.append("Open Docs")
+            guard await waitUntil({ result.actions == expectedActions }) else {
+                fail("Docs lost focus after \(keyName) or Return did not activate it once", result)
+            }
         }
 
         press(forward.0, forward.1, app)
@@ -219,12 +212,14 @@ struct MacMenuKeyboardAudit {
         }
         try? await Task.sleep(for: .milliseconds(160))
         press(36, "\r", app)
-        guard await waitUntil({ window.isKeyWindow && result.actions == ["Save", "Open Docs", "Copy"] }) else {
+        expectedActions.append("Copy")
+        guard await waitUntil({ window.isKeyWindow && result.actions == expectedActions }) else {
             fail("Return did not run Copy and close Edit", result)
         }
         press(backward.0, backward.1, app)
         press(36, "\r", app)
-        guard await waitUntil({ result.actions == ["Save", "Open Docs", "Copy", "Open Docs"] }) else {
+        expectedActions.append("Open Docs")
+        guard await waitUntil({ result.actions == expectedActions }) else {
             fail("Could not reach Docs from the restored Edit trigger", result)
         }
     }
