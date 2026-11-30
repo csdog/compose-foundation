@@ -73,7 +73,7 @@ def main():
         for attempt in (1, 2):
             state_file.unlink(missing_ok=True)
             command_file.unlink(missing_ok=True)
-            simctl("launch", "--terminate-running-process", BUNDLE)
+            simctl("launch", BUNDLE)
             state = wait_state(lambda state: state["appearances"])
             (args.output / f"{mode}-settings-{attempt}.json").write_text(json.dumps(state, indent=2) + "\n")
             screenshot(args.output / f"{mode}-settings-{attempt}.png")
