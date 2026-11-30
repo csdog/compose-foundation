@@ -1,0 +1,259 @@
+"""Record and replay the iPhone Nova Drawer without making a parity judgment."""
+
+import argparse
+import json
+from pathlib import Path
+import signal
+from statistics import median
+import subprocess
+import time
+
+from PIL import Image
+
+
+BUNDLE = "com.toutiaoyan.compose.foundation.audit"
+SCREEN = (1206, 2622)
+SCALE = 3
+COLORS = {"red": (1, 0, 0), "green": (0, 1, 0), "blue": (0, 0, 1),
+          "cyan": (0, 1, 1), "yellow": (1, 1, 0)}
+
+
+def capture(output, device, companion, idb):
+    simctl = ["xcrun", "simctl"]
+    client = [idb, "--companion", companion, "ui"]
+
+    def expect(label, absent):
+        deadline = time.monotonic() + 8
+        while True:
+            raw = subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=10)
+            rows = {row["AXLabel"]: row["frame"] for row in json.loads(raw)
+                    if row.get("AXLabel") and "frame" in row}
+            if label in rows and absent not in rows:
+                return rows[label]
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Expected {label} and the absence of {absent}, got {tuple(rows)}")
+            time.sleep(0.12)
+
+    def draw(label):
+        subprocess.run([*simctl, "io", device, "screenshot", output / f"{label}.png"], check=True)
+
+    def send(*gesture):
+        subprocess.run([*client, *map(str, gesture)], check=True, timeout=12)
+
+    def tap(frame):
+        send("tap", round(frame["x"] + frame["width"] / 2), round(frame["y"] + frame["height"] / 2))
+
+    docs = Path(subprocess.check_output([*simctl, "get_app_container", device, BUNDLE, "data"],
+                                        text=True).strip()) / "Documents"
+    native = docs / "drawer-touch-trace.json"
+    native.unlink(missing_ok=True)
+    subprocess.run([*simctl, "launch", "--terminate-running-process", device, BUNDLE], check=True)
+    trigger, heading, close = "Open audit drawer", "Audit drawer", "Close audit drawer"
+    opener = expect(trigger, heading)
+    draw("before")
+    with (output / "recording.log").open("w") as log:
+        recording = subprocess.Popen([*simctl, "io", device, "recordVideo", "--codec=h264",
+                                      output / "recording.mov"], stderr=log)
+        try:
+            for _ in range(80):
+                if "Recording started" in (output / "recording.log").read_text():
+                    break
+                if recording.poll() is not None:
+                    raise RuntimeError("Simulator video ended before sampling")
+                time.sleep(0.1)
+            else:
+                raise RuntimeError("Simulator video did not start")
+            time.sleep(0.5)
+            tap(opener)
+            header = expect(heading, trigger)
+            time.sleep(0.6)
+            draw("opened")
+
+            # Match the existing Drawer HID regression's handle coordinate.
+            x = SCREEN[0] // SCALE // 2
+            y = round(header["y"] - 24)
+            send("swipe", x, y, x, y + 28, "--duration", 0.55, "--delta", 3)
+            time.sleep(0.65)
+            expect(heading, trigger)
+            draw("short-released")
+
+            # Travel beyond half the fixture panel's available height, slowly.
+            distance = round((SCREEN[1] / SCALE - y) * 0.64)
+            send("swipe", x, y, x, y + distance, "--duration", 0.65, "--delta", 4)
+            opener = expect(trigger, heading)
+            time.sleep(0.65)
+            draw("swipe-closed")
+
+            tap(opener)
+            close_button = expect(close, trigger)
+            time.sleep(0.65)
+            tap(close_button)
+            expect(trigger, heading)
+            time.sleep(0.65)
+            draw("button-closed")
+        finally:
+            if recording.poll() is None:
+                recording.send_signal(signal.SIGINT)
+            recording.wait(timeout=15)
+            if native.is_file():
+                (output / native.name).write_bytes(native.read_bytes())
+
+
+def matches(pixel, color):
+    return all(value > 160 if active else value < 90
+               for value, active in zip(pixel, COLORS[color]))
+
+
+def timestamps(video):
+    data = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                    "stream=width,height:frame=pts_time", "-of", "json", video])
+    info = json.loads(data)
+    stream = info["streams"][0]
+    if (stream["width"], stream["height"]) != SCREEN:
+        raise RuntimeError("Only native-resolution iPhone 17 Pro captures are supported")
+    pts = [float(frame["pts_time"]) for frame in info["frames"]]
+    if any(a > b for a, b in zip(pts, pts[1:])):
+        raise RuntimeError("Video timestamps are not in presentation order")
+    return pts
+
+
+def samples(video, filters, count, stride):
+    raw = subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-i", video, "-vf",
+                                   f"{filters},settb=1/600,setpts=N", "-fps_mode", "passthrough",
+                                   "-enc_time_base", "1:600", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
+    if len(raw) != stride * count:
+        raise RuntimeError("Video stream and timestamp counts disagree")
+    return [raw[index:index + stride] for index in range(0, len(raw), stride)]
+
+
+def swatch(pixels, y0):
+    color = [min(r, b) - g for r, g, b in zip(pixels[::3], pixels[1::3], pixels[2::3])]
+    if max(color) < 24:
+        return None
+    rows = [i for i, value in enumerate(color) if value >= max(color) * 0.65]
+    return round((median(rows) + y0) / SCALE, 3) if len(rows) >= 24 else None
+
+
+def panel_edge(pixels, y0, backdrop):
+    brightness = [sum(rgb) / 3 for rgb in zip(pixels[::3], pixels[1::3], pixels[2::3])]
+    panel = median(brightness[-240:-160])
+    if panel - backdrop < 12:
+        return None
+    threshold = (panel + backdrop) / 2
+    # This lane misses the heading, handle, buttons and content swatch.
+    index = next((i for i in range(len(brightness) - 240) if min(brightness[i:i + 18]) > threshold), None)
+    return round((index + y0) / SCALE, 3) if index is not None else None
+
+
+def report(output):
+    video = output / "recording.mov"
+    pts = timestamps(video)
+    sync = samples(video, "format=rgb24,crop=61:1:24:216", len(pts), 61 * 3)
+    count = len(pts)
+    markers = []
+    start = 0
+    for color in ("red", "green", "blue", "green", "blue"):
+        start = next((index for index in range(start, count) if matches(sync[index][:3], color)), None)
+        if start is None:
+            raise RuntimeError(f"No video binding marker {color} for transition {len(markers)}")
+        markers.append(start)
+        start += 1
+
+    trace = json.loads((output / "drawer-touch-trace.json").read_text())
+    bindings = [event for event in trace if event["kind"] in {"openBinding", "closeBinding"}]
+    if [event["kind"] for event in bindings] != ["openBinding", "closeBinding"] * 2:
+        raise RuntimeError("Expected exactly two open and two close binding updates")
+    first_open, swipe_close, second_open, _ = markers[1:]
+    fingers = []
+    for index in range(first_open + 1, swipe_close + 1):
+        before, current = sync[index - 1][180:183], sync[index][180:183]
+        if matches(current, "cyan") and not matches(before, "cyan"):
+            fingers.append(("down", index))
+        if matches(current, "yellow") and not matches(before, "yellow"):
+            fingers.append(("up", index))
+    # The last release marker can be committed one frame after the close marker.
+    if len(fingers) == 3:
+        released = next((index for index in range(swipe_close + 1, second_open)
+                         if matches(sync[index][180:183], "yellow")), None)
+        if released is not None:
+            fingers.append(("up", released))
+    if [kind for kind, _ in fingers] != ["down", "up"] * 2:
+        raise RuntimeError("Expected real touch markers for the short and long drags")
+
+    y0, height = 1200, SCREEN[1] - 1200
+    panel = samples(video, f"format=rgb24,crop=16:{height}:593:{y0},scale=1:{height}:flags=area",
+                    count, height * 3)
+    edges = samples(video, f"format=rgb24,crop=24:{height}:18:{y0},scale=1:{height}:flags=area",
+                    count, height * 3)
+    backdrop = samples(video, "format=rgb24,crop=48:48:296:330,scale=1:1:flags=area", count, 3)
+    luma = [round(sum(rgb) / 3, 3) for rgb in backdrop]
+    positions = [swatch(row, y0) for row in panel]
+    boundaries = [panel_edge(row, y0, value) for row, value in zip(edges, luma)]
+    short_down, short_up, long_down, long_up = [index for _, index in fingers]
+    closed_luma = median(luma[markers[0]:first_open])
+    open_pose = [index for index in range(first_open, short_down) if pts[index] >= pts[short_down] - 0.3]
+    if not open_pose or positions[open_pose[-1]] is None or boundaries[open_pose[-1]] is None:
+        raise RuntimeError("No settled panel swatch and edge before the short swipe")
+    resting, resting_edge = positions[open_pose[-1]], boundaries[open_pose[-1]]
+    open_luma = median(luma[index] for index in open_pose)
+    if closed_luma - open_luma < 6:
+        raise RuntimeError("The open/closed scrim contrast is too low to measure")
+
+    def frames(start, end):
+        return [{"ms": round((pts[i] - pts[start]) * 1000, 3), "swatch_y_pt": positions[i],
+                 "edge_y_pt": boundaries[i], "scrim_opacity_relative_to_open":
+                 round((closed_luma - luma[i]) / (closed_luma - open_luma), 4)}
+                for i in range(start, end)]
+
+    def motion_end(start, stop):
+        return next((i for i in range(start, stop) if pts[i] - pts[start] > 0.75), stop)
+
+    touches = [event for event in trace if event["kind"].startswith("touch")
+               and bindings[0]["seconds"] < event["seconds"] <= bindings[1]["seconds"]]
+    # A touch on the trigger can end immediately before or during the open update.
+    first_start = next((index for index, event in enumerate(touches) if event["kind"] == "touchBegan"), None)
+    if first_start is None:
+        raise RuntimeError("UIKit did not receive a drag between the first open and close")
+    touches = touches[first_start:]
+    transitions = [index for index, event in enumerate(touches) if event["kind"] != "touchMoved"]
+    if [touches[index]["kind"] for index in transitions] != ["touchBegan", "touchEnded"] * 2:
+        raise RuntimeError("Expected two released UIKit drags before the binding closes")
+    gestures = []
+    for first, last, contact in zip((short_down, long_down), (short_up, long_up),
+                                    (touches[transitions[0]:transitions[1] + 1],
+                                     touches[transitions[2]:transitions[3] + 1])):
+        if len(contact) < 3:
+            raise RuntimeError("A video gesture lacked actual UIKit movement")
+        gestures.append({"touch_events": contact, "frames": frames(first, last)})
+    gestures[1]["release_to_close_binding_ms"] = round((bindings[1]["seconds"]
+                                                       - touches[transitions[3]]["seconds"]) * 1000, 3)
+
+    result = {
+        "source": "iPhone 17 Pro Nova Drawer, no snap points", "resting_swatch_y_pt": resting,
+        "resting_edge_y_pt": resting_edge, "closed_scrim_luma": closed_luma, "open_scrim_luma": open_luma,
+        "video_binding_marker_seconds": [pts[i] for i in markers[1:]], "native_events": trace,
+        "opening": frames(first_open, motion_end(first_open, short_down)),
+        "short_drag": gestures[0], "short_release": frames(short_up, motion_end(short_up, long_down)),
+        "long_drag": gestures[1], "swipe_close": frames(long_up, motion_end(long_up, second_open)),
+        "button_close": frames(markers[-1], motion_end(markers[-1], count)),
+        "screenshot_sizes": {path.name: Image.open(path).size for path in output.glob("*.png")},
+    }
+    (output / "drawer-motion.json").write_text(json.dumps(result, indent=2) + "\n")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--device")
+    parser.add_argument("--companion")
+    parser.add_argument("--idb", default="idb")
+    args = parser.parse_args()
+    if args.device or args.companion:
+        if not args.device or not args.companion:
+            parser.error("--device and --companion must be supplied together")
+        capture(args.output, args.device, args.companion, args.idb)
+    report(args.output)
+
+
+if __name__ == "__main__":
+    main()
