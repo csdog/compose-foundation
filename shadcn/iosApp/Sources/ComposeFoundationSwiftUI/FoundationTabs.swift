@@ -3,6 +3,7 @@ import SwiftUI
 public struct FoundationTabs<Value: Hashable, Panel: View>: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .subheadline) private var novaLabelSize: CGFloat = 14
     @Binding private var selection: Value
 
     private let choices: [FoundationChoice<Value>]
@@ -54,7 +55,7 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
                         }
                     }
                     .padding(.horizontal, 3)
-                    .background(shape.fill(palette.secondary).frame(height: nova ? 32 : nil))
+                    .background(shape.fill(palette.secondary).padding(.vertical, nova ? 6 : 0))
                 }
             }
             if choices.contains(where: { $0.value == selection }) {
@@ -86,30 +87,27 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
         }
         .buttonStyle(PlainButtonStyle())
         .disabled(!choice.isEnabled)
-        .opacity(theme.preset == .nova || choice.isEnabled ? 1 : 0.5)
+        .opacity(choice.isEnabled ? 1 : 0.5)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
     private func novaLabel(_ title: String, selected: Bool, focused: Bool, palette: FoundationPalette) -> some View {
         let dark = colorScheme == .dark
         let shape = RoundedRectangle(cornerRadius: max(0, theme.cornerRadius - 2))
-        let neutral = palette.secondary == FoundationPalette.neutralDark.secondary
-            && palette.input == FoundationPalette.neutralDark.input
-        let referenceGrey = 47.0 / 255
-        let darkFill = neutral ? Color(.sRGB, red: referenceGrey, green: referenceGrey, blue: referenceGrey, opacity: 1)
-            : palette.input.opacity(0.30)
-        let selectedFill = dark ? darkFill : palette.background
+        let selectedFill = dark ? palette.input.opacity(0.3) : palette.background
         let foreground = selected ? palette.foreground : dark ? palette.mutedForeground : palette.foreground.opacity(0.60)
         return Text(title)
-            .font(.system(size: 14, weight: .medium))
+            .font(.system(size: novaLabelSize, weight: .medium))
             .foregroundColor(foreground)
             .lineLimit(1)
             .padding(.horizontal, 7)
+            .padding(.vertical, 4)
             .frame(minHeight: 26)
             .background(shape.fill(selected ? selectedFill : .clear)
                 .shadow(color: selected ? .black.opacity(0.10) : .clear, radius: 1, y: 1))
             .overlay(shape.strokeBorder(focused ? palette.ring : selected && dark ? palette.input : .clear)
                 .allowsHitTesting(false))
-            .frame(minHeight: 44)
+            .padding(.vertical, 9)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
     }
 }

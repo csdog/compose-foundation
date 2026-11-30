@@ -135,6 +135,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         guard names.isSubset(of: fixtures.keys) else {
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "Unknown audit component"])
         }
+        if #available(iOS 16, *), names.contains("button") {
+            try ButtonTypographyProbe.verifyDynamicType()
+        }
 
         let outputDirectory = try prepareOutputDirectory()
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
@@ -562,7 +565,7 @@ private struct TabsInitialScreenshotFixture: View {
     @State private var selection = "home"
 
     var body: some View {
-        let theme = novaTheme
+        let theme = FoundationTheme(preset: .nova)
         FoundationTabs([
             FoundationChoice("Home", value: "home"),
             FoundationChoice("Disabled", value: "settings", isEnabled: false),
@@ -577,11 +580,82 @@ private struct TabsInitialScreenshotFixture: View {
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
+}
 
-    private var novaTheme: FoundationTheme {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        return FoundationTheme(preset: .nova, light: light)
+@available(iOS 16, *)
+private struct ButtonTypographyProbe: View {
+    @Environment(\.font) private var font
+    let report: (Font?) -> Void
+
+    var body: some View {
+        report(font)
+        return Text("Button")
+    }
+
+    static func verifyDynamicType() throws {
+        let sizes: [(FoundationButtonStyle.Size, CGFloat)] = [
+            (.extraSmall, 12), (.small, 12.8), (.regular, 14), (.large, 14),
+        ]
+        for (size, points) in sizes {
+            let standard = try font(for: size, category: .large)
+            let expectedFont = Font.system(size: points, weight: .medium)
+            guard let expectedWidth = labelWidth(font: expectedFont),
+                  let standardWidth = labelWidth(font: standard), standardWidth == expectedWidth else {
+                throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                    NSLocalizedDescriptionKey: "Button size \(size) did not preserve its default label width",
+                ])
+            }
+            var previousWidth = standardWidth
+            for category: DynamicTypeSize in [.xLarge, .xxLarge, .accessibility5] {
+                let enlarged = try font(for: size, category: category)
+                guard let enlargedWidth = labelWidth(font: enlarged), enlargedWidth > previousWidth else {
+                    throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                        NSLocalizedDescriptionKey: "Button size \(size) did not grow at \(category) (previous width \(previousWidth) px)",
+                    ])
+                }
+                previousWidth = enlargedWidth
+            }
+        }
+
+        guard let standardButtonWidth = paddedWidth(category: .large),
+              let enlargedButtonWidth = paddedWidth(category: .xLarge),
+              enlargedButtonWidth > standardButtonWidth else {
+            throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                NSLocalizedDescriptionKey: "Button horizontal padding did not grow at xLarge",
+            ])
+        }
+    }
+
+    private static func font(for size: FoundationButtonStyle.Size, category: DynamicTypeSize) throws -> Font {
+        var measured: Font?
+        let button = Button {} label: { ButtonTypographyProbe { measured = $0 } }
+            .buttonStyle(FoundationButtonStyle(size: size))
+            .dynamicTypeSize(category)
+            .fixedSize()
+        guard ImageRenderer(content: button).cgImage != nil, let measured else {
+            throw CocoaError(.coderValueNotFound, userInfo: [
+                NSLocalizedDescriptionKey: "Could not measure the Button font for size \(size)",
+            ])
+        }
+        return measured
+    }
+
+    private static func labelWidth(font: Font) -> Int? {
+        renderedWidth(of: Text("Button").font(font))
+    }
+
+    private static func paddedWidth(category: DynamicTypeSize) -> Int? {
+        let button = Button {} label: { Color.clear.frame(width: 80, height: 16) }
+            .buttonStyle(FoundationButtonStyle(size: .regular))
+            .dynamicTypeSize(category)
+            .fixedSize()
+        return renderedWidth(of: button)
+    }
+
+    private static func renderedWidth(of view: some View) -> Int? {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 3
+        return renderer.cgImage?.width
     }
 }
 
@@ -589,10 +663,8 @@ private struct ButtonInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return HStack(spacing: 2) {
+        let theme = FoundationTheme(preset: .nova)
+        HStack(spacing: 2) {
             Button("Button") {}
                 .buttonStyle(FoundationButtonStyle(.outline))
             Button {} label: {
