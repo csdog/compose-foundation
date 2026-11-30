@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../../.."
 
 output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
 kind="${2:-dialog}"
-case "$kind" in dialog|alert|both) ;; *) echo "Use dialog, alert, or both" >&2; exit 2;; esac
+case "$kind" in dialog|alert|both|dialog-repeat) ;; *) echo "Use dialog, alert, both, or dialog-repeat" >&2; exit 2;; esac
 scratch="$(mktemp -d)"
 device=
 recording=
@@ -57,7 +57,7 @@ PYTHON
 }
 
 record_cycle() {
-  local scenario="$1" destination="$output/$1" attempt
+  local scenario="$1" destination="$output/${2:-$1}" attempt
   mkdir -p "$destination"
   rm -f "$documents"/{open-modal,close-modal,modal-trace.json}
   xcrun simctl launch --terminate-running-process "$device" "$bundle" "--$scenario"
@@ -86,5 +86,9 @@ record_cycle() {
   python3 "$swiftui/validation/report_nova_modal_motion.py" "$destination"
 }
 
-if [[ "$kind" != alert ]]; then record_cycle dialog; fi
-if [[ "$kind" != dialog ]]; then record_cycle alert; fi
+case "$kind" in
+  dialog) record_cycle dialog ;;
+  alert) record_cycle alert ;;
+  both) record_cycle dialog; record_cycle alert ;;
+  dialog-repeat) record_cycle dialog; record_cycle dialog dialog-repeat ;;
+esac
