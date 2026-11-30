@@ -26,16 +26,22 @@ def capture(output, device, companion, idb):
 
     def expect(tab):
         other = next(value for value in TABS if value != tab)
-        deadline = time.monotonic() + 8
-        while True:
-            raw = subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=10)
-            rows = {row["AXLabel"]: row["frame"] for row in json.loads(raw)
-                    if row.get("AXLabel") and "frame" in row}
-            if all(name in rows for name in (*TABS, f"{tab} panel")) and f"{other} panel" not in rows:
-                return rows
-            if time.monotonic() >= deadline:
-                raise RuntimeError(f"Expected the {tab} panel, got {tuple(rows)}")
-            time.sleep(0.1)
+        deadline = time.monotonic() + 60
+        last_result = "no accessibility response"
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                raw = subprocess.check_output([*client, "describe-all", "--api", "ax"],
+                                              timeout=min(10, remaining))
+                rows = {row["AXLabel"]: row["frame"] for row in json.loads(raw)
+                        if row.get("AXLabel") and "frame" in row}
+            except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+                last_result = str(error)
+            else:
+                if all(name in rows for name in (*TABS, f"{tab} panel")) and f"{other} panel" not in rows:
+                    return rows
+                last_result = str(tuple(rows))
+            time.sleep(0.25)
+        raise RuntimeError(f"Expected the {tab} panel, got {last_result}")
 
     def snap(name):
         subprocess.run([*simctl, "io", device, "screenshot", output / f"{name}.png"], check=True)
@@ -50,7 +56,11 @@ def capture(output, device, companion, idb):
     native = docs / "tabs-trace.json"
     native.unlink(missing_ok=True)
     subprocess.run([*simctl, "launch", "--terminate-running-process", device, BUNDLE], check=True)
-    rows = expect("Overview")
+    try:
+        rows = expect("Overview")
+    except RuntimeError:
+        snap("accessibility-timeout")
+        raise
     (output / "tab-frames.json").write_text(json.dumps({tab: rows[tab] for tab in TABS}, indent=2) + "\n")
     snap("initial")
     log_path = output / "recording.log"
