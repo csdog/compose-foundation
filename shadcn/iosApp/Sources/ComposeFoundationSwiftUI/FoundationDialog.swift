@@ -13,6 +13,9 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
     @State private var presentedPanel: UUID?
+    #if os(macOS)
+    @State private var pendingBackdropClose: UUID?
+    #endif
 
     private let title: String
     private let description: String?
@@ -103,10 +106,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
                         GeometryReader { geometry in
                             ZStack {
                                 Color.black.opacity(0.10)
-                                    .onTapGesture {
-                                        foundationEndEditingBeforeBackdropDismissal()
-                                        close()
-                                    }
+                                    .onTapGesture(perform: closeFromBackdrop)
                                     .accessibilityHidden(true)
                                 centeredPanel(palette)
                                     .frame(width: min(384, max(1, geometry.size.width - 32)))
@@ -126,6 +126,10 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
                         }
                     }
                 }))
+                #if os(macOS)
+                .foundationOnChange(of: isPresented) { _ in pendingBackdropClose = nil }
+                .onDisappear { pendingBackdropClose = nil }
+                #endif
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
                 VStack(alignment: .leading, spacing: 14) {
@@ -249,6 +253,25 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
                 .layoutPriority(1)
             }
         }
+    }
+
+    private func closeFromBackdrop() {
+        #if os(macOS)
+        guard isPresented, pendingBackdropClose == nil else { return }
+        let request = UUID()
+        let panel = presentedPanel
+        pendingBackdropClose = request
+        foundationEndEditingBeforeBackdropDismissal()
+        // Finish AppKit's mouse-up dispatch before removing the centered panel.
+        DispatchQueue.main.async {
+            guard pendingBackdropClose == request else { return }
+            pendingBackdropClose = nil
+            guard isPresented, presentedPanel == panel else { return }
+            close()
+        }
+        #else
+        close()
+        #endif
     }
 
     private func close() {
