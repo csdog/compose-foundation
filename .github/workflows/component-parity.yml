@@ -50,12 +50,45 @@ env:
   SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
-  cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
+  group: component-parity-${{ github.ref }}-${{ (inputs.component == 'sheet-nova-side-motion-diagnostic' || inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
+  cancel-in-progress: ${{ inputs.component != 'sheet-nova-side-motion-diagnostic' && inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  nova-side-sheet-motion:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.component == 'sheet-nova-side-motion-diagnostic' &&
+      inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Record Nova side Sheet opening and closing on iOS
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m pip install Pillow==11.3.0
+      - name: Set up Xcode and FFmpeg
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
+      - name: Record the trailing Sheet and its backdrop
+        run: bash shadcn/iosApp/validation/probe_nova_side_sheet_motion.sh "$RUNNER_TEMP/swiftui-nova-side-sheet-motion"
+      - name: Upload Nova side Sheet motion evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-nova-side-sheet-motion
+          path: ${{ runner.temp }}/swiftui-nova-side-sheet-motion
+          retention-days: 7
+          if-no-files-found: ignore
+
   baseline:
-    if: github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:'))
+    if: >-
+      inputs.component != 'sheet-nova-side-motion-diagnostic' &&
+      (github.event_name != 'pull_request_target' ||
+      (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
