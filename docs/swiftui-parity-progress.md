@@ -20,4 +20,6 @@
 
 基准仓库已有浅色 Sheet 开启帧。草稿 #61 的采集成功，离线复现 160、320、480 ms 关键帧比对失败，旧工具报告候选和基准稳定时间为 704 ms 和 560 ms。按录屏原始呈现时间戳纠正候选触发时间后，320 和 480 ms 的差异消失，候选稳定时间变成 624 ms，160 ms 的差异仍能复现。两次采集的 Sheet 产品源码一致，参考录屏在触发后的前 95 ms 没有中间采样。 [固定 iOS 动画帧](https://github.com/csdog/compose-foundation-baselines/tree/2a915c196e0bf69ab65c00f736c96e3727655210/animations/swiftui-ios/sheet-open) · [草稿 #61](https://github.com/csdog/compose-foundation/pull/61) · [比对运行](https://github.com/csdog/compose-foundation/actions/runs/46149775654/job/140993718028)
 
-待在相同模拟器配置复拍 Sheet，分别度量触发到可见运动的延迟、面板过渡时长和稳定态，保留原始帧时间。再补关闭、反向和减少动态效果。 [动画对齐计划](swiftui-parity-plan.md#swiftui-动画对齐)
+在同一台预热的 iPhone 17 Pro（iOS 26.2）复拍了 `main` 的系统 Sheet。裁掉诊断标记和状态栏后，两次开头及结尾截图各自逐像素一致。第一段在同一帧首次拍到触发标记与已移动的面板，前一帧相隔 220 ms。第二段首次拍到面板边缘是在标记后 70 ms，中间没有其他帧。两段都保留了原始呈现时间，现有采样只能确定运动出现的区间。 [双次录屏](https://github.com/csdog/compose-foundation/actions/runs/46415896974/artifacts/15376404833)
+
+下一轮采集需记录跨触发帧的采样间隔，并分别测量启动和过渡时长。再补关闭、反向和减少动态效果。 [动画对齐计划](swiftui-parity-plan.md#swiftui-动画对齐)
