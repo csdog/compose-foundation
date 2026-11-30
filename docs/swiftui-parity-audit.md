@@ -92,9 +92,11 @@ iPhone 17 Pro（iOS 26.2）的六张深浅色截图与复拍逐字节一致，�
 
 ### Alert 成功与错误、Card 登录与小尺寸
 
-对照 shadcn Base UI / Nova 的 `alert-basic.tsx`、`alert-destructive.tsx`、`card-demo.tsx` 和 `card-small.tsx`。Alert 保留完整标题、说明及状态图标。可见外边界与参考相差最多 1 pt。两行说明的换行位置和原生 SF Symbols 图标仍有差异。Card 保留完整登录表单和小尺寸报告卡的操作区。以浅暗两种主题抽样，输入框、底部描边按钮和底部背景与 shadcn 的六处填色一致。登录卡和小尺寸卡的底部仍分别低 45–46 pt 和 32–33 pt，原生输入控件和按钮保留 44 pt 操作高度。
+对照 shadcn Base UI / Nova 的 `alert-basic.tsx`、`alert-destructive.tsx`、`card-demo.tsx` 和 `card-small.tsx`。Alert 保留完整标题、说明及状态图标。可见外边界与参考相差最多 1 pt。两行说明的换行位置和原生 SF Symbols 图标仍有差异。Card 保留完整登录表单和小尺寸报告卡的操作区。登录卡和小尺寸卡的底部仍分别低 45–46 pt 和 32–33 pt，原生输入控件和按钮保留 44 pt 操作高度。
 
 Alert 在 iPad mini（iPadOS 26.2）以 720 × 520 画布容纳 448 pt 宽的参考布局。Card 在 iPhone 17 Pro（iOS 26.2）以 402 × 520 画布采集。两种主题共八张新图，复拍逐字节一致，原有 100 张图也与上一轮逐字节一致。macOS 实际窗口通过 AppKit 鼠标事件验证卡片正文和底部的控件可以独立操作，且禁用底部按钮后正文仍能响应。Alert 操作区和 RTL、Card 边缘布局、iOS 触控、硬件键盘及 VoiceOver 待单独验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46039710034/artifacts/15220152607) · [macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46039710034/job/140644135876)
+
+Card 后续统一了暗色控件填充。Card 使用 `card`，Footer 将当前配色中的 `secondary` 作为 `muted` 的对应值，按 50% 不透明度叠加。未选中 Checkbox、Input 和描边 Button 共用 `input.opacity(0.3)`，在所在表面上合成。浅色 Nova 描边按钮使用 `background`。复验时在同一 Card 正文和 Footer 放置这三个控件，在默认深色、修改 `card` 和 `secondary` 后、修改 `input` 后分别比较控件内部无文字的取样点，再重跑 Card 两种尺寸的深浅色 Review 和 macOS 点击回归。历史报告早于本次填充调整。 [Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css) · [审查意见](https://github.com/csdog/compose-foundation/pull/20#discussion_r4722214856)
 
 ## 各条目
 
