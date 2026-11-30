@@ -91,6 +91,10 @@ private struct CalendarKeyRoutingFixture: View {
     var togglesSelection = false
     @State private var selection: Date? = Self.date(1, 31)
     @State private var selectedDates: Set<Date> = [Self.date(1, 31)]
+    @StateObject private var routingDiagnostics = CalendarRoutingDiagnostics(
+        plainButtonDate: ProcessInfo.processInfo.arguments.contains("--fka-calendar-plain-button-in-grid")
+            ? Self.date(1, 20) : nil
+    )
 
     private static var calendar: Calendar {
         var value = Calendar(identifier: .gregorian)
@@ -107,6 +111,7 @@ private struct CalendarKeyRoutingFixture: View {
             VStack(spacing: 8) {
                 if let probe { CalendarPriorityProbeLabel(state: probe) }
                 Text("Selected: \(dateLabel)")
+                CalendarRoutingDiagnosticLabel(state: routingDiagnostics, selection: selectionSnapshot)
                 if togglesSelection {
                     FoundationCalendar(selectedDates: $selectedDates, in: Self.date(1, 20)...Self.date(2, 15))
                 } else {
@@ -117,17 +122,39 @@ private struct CalendarKeyRoutingFixture: View {
         }
         .environment(\.calendar, Self.calendar)
         .environment(\.locale, Locale(identifier: "en_US"))
+        .environment(\.calendarRoutingDiagnostics, routingDiagnostics)
         .foundationTheme(FoundationTheme(preset: .nova))
     }
 
     private var dateLabel: String {
-        guard let selection = togglesSelection ? selectedDates.sorted().last : selection else { return "none" }
+        Self.dateLabel(togglesSelection ? selectedDates.sorted().last : selection)
+    }
+
+    private var selectionSnapshot: String {
+        if togglesSelection {
+            return selectedDates.isEmpty ? "none" : selectedDates.sorted().map { Self.dateLabel($0) }.joined(separator: ",")
+        }
+        return dateLabel
+    }
+
+    fileprivate static func dateLabel(_ date: Date?) -> String {
+        guard let date else { return "none" }
         let formatter = DateFormatter()
-        formatter.calendar = Self.calendar
-        formatter.timeZone = Self.calendar.timeZone
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: selection)
+        return formatter.string(from: date)
+    }
+}
+
+private struct CalendarRoutingDiagnosticLabel: View {
+    @ObservedObject var state: CalendarRoutingDiagnostics
+    let selection: String
+
+    var body: some View {
+        Text("Calendar routing: date=\(state.dateActions) plain=\(state.plainActions) "
+            + "day=\(CalendarKeyRoutingFixture.dateLabel(state.lastDate)) selection=\(selection)")
     }
 }
 

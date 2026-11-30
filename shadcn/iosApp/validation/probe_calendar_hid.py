@@ -119,6 +119,14 @@ def capture(name):
     subprocess.run(["xcrun", "simctl", "io", device, "screenshot", str(screenshots / name)], check=True, timeout=35)
 
 
+def snapshot(name, *, include_screenshot=True):
+    if include_screenshot:
+        capture(f"{name}.png")
+    elements = rows()
+    (screenshots / f"{name}.json").write_text(json.dumps(elements, indent=2) + "\n", encoding="utf-8")
+    return {element["AXLabel"] for element in elements if element.get("AXLabel")}
+
+
 def launch(label, *arguments):
     subprocess.run(["xcrun", "simctl", "launch", "--terminate-running-process", device,
                     "com.toutiaoyan.compose.foundation.audit", *arguments,
@@ -129,8 +137,8 @@ def launch(label, *arguments):
 
 def probe(name, initial, accepted, *arguments):
     launch(initial, *arguments)
-    capture(f"{name}-initial.png")
     for tabs in range(8):
+        snapshot(f"{name}-tab-{tabs:02}")
         key(44)  # Space performs the current Full Keyboard Access action.
         current = labels()
         destination = accepted(current)
@@ -146,6 +154,41 @@ def probe(name, initial, accepted, *arguments):
 
 def selected(prefix, current):
     return next((label for label in current if label.startswith(prefix) and label != f"{prefix}none"), None)
+
+
+def calendar_routing(current):
+    marker = next(label for label in current if label.startswith("Calendar routing: "))
+    return dict(field.split("=", 1) for field in marker.removeprefix("Calendar routing: ").split())
+
+
+def probe_calendar(name, *arguments, plain_control=False):
+    launch("Selected: 2025-01-31", "--fka-calendar-toggle-date", *arguments)
+    for tabs in range(18):
+        step = f"{name}-tab-{tabs:02}"
+        before = calendar_routing(snapshot(step))
+        key(44)
+        after = calendar_routing(snapshot(f"{step}-space", include_screenshot=False))
+        print(f"INPUT {name} Tab {tabs:02}, Space: before={before} after={after}", flush=True)
+        if before != after:
+            capture(f"{step}-space.png")
+        if int(after["date"]) > 0 and (not plain_control or int(after["plain"]) > 0):
+            break
+        key(43)
+    print(f"INPUT {name}: final keyboard state={after}", flush=True)
+
+    # Positive touch controls establish that an unchanged keyboard count isn't broken telemetry.
+    # Relaunch to restore January, because FKA might have activated the next-month header.
+    launch("Selected: 2025-01-31", "--fka-calendar-toggle-date", *arguments)
+    before = calendar_routing(labels())
+    tap(choose({"January 21, 2025"}))
+    touched = calendar_routing(snapshot(f"{name}-date-touch"))
+    assert int(touched["date"]) == int(before["date"]) + 1 and touched["day"] == "2025-01-21", touched
+    if plain_control:
+        tap(choose({"Plain grid control, January 20, 2025"}))
+        touched_plain = calendar_routing(snapshot(f"{name}-plain-touch"))
+        assert int(touched_plain["plain"]) == int(before["plain"]) + 1, touched_plain
+        assert touched_plain["selection"] == touched["selection"], touched_plain
+    print(f"INPUT {name}: touch confirmed activation telemetry", flush=True)
 
 
 launch("Selected: 2025-01-31", "--fka-calendar-no-preferred-focus")
@@ -172,13 +215,7 @@ for name, arguments in (
     ("swiftui-scroll", ("--fka-swiftui-control", "--fka-scroll")),
 ):
     probe(name, "SwiftUI result: none", lambda current: selected("SwiftUI result: ", current), *arguments)
-for name, flags in (
-    ("calendar-native-grid", ("--fka-calendar-native-grid",)),
-    ("calendar-native-tab-stop", ("--fka-calendar-native-tab-stop", "--fka-calendar-native-other-days")),
-    ("calendar-activate-interaction", ("--fka-calendar-activate-interaction", "--fka-calendar-native-other-days")),
-    ("calendar-default-action", ("--fka-calendar-default-action",)),
-):
-    probe(name, "Selected: 2025-01-31",
-          lambda current: next((label for label in current if label.startswith("Selected: ")
-                               and label != "Selected: 2025-01-31"), None),
-          "--fka-calendar-toggle-date", *flags)
+probe_calendar("calendar-native-grid", "--fka-calendar-native-grid")
+probe_calendar("calendar-plain-grid", "--fka-calendar-native-grid", "--fka-calendar-plain-button-in-grid",
+               plain_control=True)
+probe_calendar("calendar-roving")

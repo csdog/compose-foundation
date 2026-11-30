@@ -25,6 +25,7 @@ device="$(xcrun simctl create 'Calendar USB HID audit' com.apple.CoreSimulator.S
 xcrun simctl boot "$device"
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
 xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
+    -D CALENDAR_ROUTING_DIAGNOSTICS \
     -target "$(uname -m)-apple-ios14.0-simulator" \
     "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,Calendar,CalendarNavigation,CalendarSelection}.swift \
     "$swiftui"/validation/CalendarKeyRoutingAudit.swift -o "$app/ComposeFoundationAudit"

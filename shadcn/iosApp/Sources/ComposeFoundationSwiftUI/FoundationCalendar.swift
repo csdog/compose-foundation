@@ -1,10 +1,47 @@
 import SwiftUI
 
+#if CALENDAR_ROUTING_DIAGNOSTICS
+@MainActor
+final class CalendarRoutingDiagnostics: ObservableObject {
+    @Published private(set) var dateActions = 0
+    @Published private(set) var plainActions = 0
+    @Published private(set) var lastDate: Date?
+    let plainButtonDate: Date?
+
+    init(plainButtonDate: Date?) {
+        self.plainButtonDate = plainButtonDate
+    }
+
+    func dateActivated(_ date: Date) {
+        lastDate = date
+        dateActions += 1
+    }
+
+    func plainActivated() {
+        plainActions += 1
+    }
+}
+
+private struct CalendarRoutingDiagnosticsKey: EnvironmentKey {
+    static let defaultValue: CalendarRoutingDiagnostics? = nil
+}
+
+extension EnvironmentValues {
+    var calendarRoutingDiagnostics: CalendarRoutingDiagnostics? {
+        get { self[CalendarRoutingDiagnosticsKey.self] }
+        set { self[CalendarRoutingDiagnosticsKey.self] = newValue }
+    }
+}
+#endif
+
 public struct FoundationCalendar: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    #if CALENDAR_ROUTING_DIAGNOSTICS
+    @Environment(\.calendarRoutingDiagnostics) private var routingDiagnostics
+    #endif
     @ScaledMetric(relativeTo: .subheadline) private var cellTextSize: CGFloat = 14
     @ScaledMetric(relativeTo: .caption) private var weekdayTextSize: CGFloat = 12
     @State private var visibleDate: Date
@@ -192,10 +229,8 @@ public struct FoundationCalendar: View {
                         if calendar.isDate(date, equalTo: month, toGranularity: .month) {
                             let focusDay = calendar.startOfDay(for: date)
                             let enabled = FoundationCalendarSelection.isSelectable(date, calendar: calendar, bounds: bounds)
-                            dayButton(
-                                date, title: number, accessibilityLabel: dayLabels.string(from: date),
-                                column: index % 7, selection: selection, palette: palette, enabled: enabled
-                            )
+                            dayControl(date, title: number, accessibilityLabel: dayLabels.string(from: date),
+                                       column: index % 7, selection: selection, palette: palette, enabled: enabled)
                             .modifier(decorate(focusDay, enabled))
                             .modifier(CalendarProbeInteractive(enabled: enabled, activate: { activate(date) }))
                             .id(focusDay)
@@ -328,6 +363,32 @@ public struct FoundationCalendar: View {
         .modifier(CalendarProbeInteractive(enabled: destination != nil))
     }
 
+    @ViewBuilder
+    private func dayControl(
+        _ date: Date, title: String, accessibilityLabel: String, column: Int,
+        selection: FoundationCalendarSelection, palette: FoundationPalette, enabled: Bool
+    ) -> some View {
+        #if CALENDAR_ROUTING_DIAGNOSTICS
+        if let routingDiagnostics, let plainButtonDate = routingDiagnostics.plainButtonDate,
+           calendar.isDate(date, inSameDayAs: plainButtonDate) {
+            Button {
+                routingDiagnostics.plainActivated()
+            } label: {
+                Text(title)
+                    .frame(maxWidth: .infinity, minHeight: dayRowHeight)
+            }
+            .disabled(!enabled)
+            .accessibilityLabel(Text("Plain grid control, \(accessibilityLabel)"))
+        } else {
+            dayButton(date, title: title, accessibilityLabel: accessibilityLabel, column: column,
+                      selection: selection, palette: palette, enabled: enabled)
+        }
+        #else
+        dayButton(date, title: title, accessibilityLabel: accessibilityLabel, column: column,
+                  selection: selection, palette: palette, enabled: enabled)
+        #endif
+    }
+
     private func dayButton(
         _ date: Date,
         title: String,
@@ -359,6 +420,9 @@ public struct FoundationCalendar: View {
     }
 
     private func activate(_ date: Date) {
+        #if CALENDAR_ROUTING_DIAGNOSTICS
+        routingDiagnostics?.dateActivated(date)
+        #endif
         let previous = selection.value
         let next = previous.selecting(date, calendar: calendar, bounds: bounds)
         if next != previous {
