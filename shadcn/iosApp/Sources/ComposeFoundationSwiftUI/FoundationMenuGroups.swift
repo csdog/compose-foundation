@@ -274,8 +274,8 @@ private struct FoundationKeyboardMenuGroups: View {
             case .group(let group):
                 if press.phase == .down { open(group, atEnd: press.key == .upArrow) }
             case .link(_, _, let destination, _):
-                guard press.key == .return else { return .ignored }
-                if press.phase == .down { openURL(destination) }
+                // Consume vertical arrows and Space so they stay within the trigger bar.
+                if press.key == .return, press.phase == .down { openURL(destination) }
             }
         default: return .ignored
         }

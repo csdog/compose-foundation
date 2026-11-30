@@ -78,6 +78,9 @@ def main():
         expect("Overview", "Settings")
         press(forward)  # Move from the open group past the disabled link to Docs.
         expect("Docs", f"Result: {prior}", absent=("Overview", "Settings"))
+        for key in (82, 81, 44):  # Up, Down, Space must leave Docs focused without activating it.
+            press(key)
+            expect("Docs", f"Result: {prior}", absent=("Overview", "Settings", "User guide"))
         press(40)
         expect("Result: Docs 1")
         press(forward)
