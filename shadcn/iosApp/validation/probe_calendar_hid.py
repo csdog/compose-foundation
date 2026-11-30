@@ -116,7 +116,18 @@ def key(code):
 
 
 def capture(name):
-    subprocess.run(["xcrun", "simctl", "io", device, "screenshot", str(screenshots / name)], check=True, timeout=35)
+    path = screenshots / name
+    command = ["xcrun", "simctl", "io", device, "screenshot", str(path)]
+    for attempt in range(2):
+        try:
+            subprocess.run(command, check=True, timeout=35)
+            return
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            path.unlink(missing_ok=True)
+            message = f"{name}: screenshot attempt {attempt + 1}/2 failed: {error}"
+            print(message, flush=True)
+    with (screenshots / "missing-screenshots.txt").open("a", encoding="utf-8") as failures:
+        failures.write(message + "\n")
 
 
 def snapshot(name):
