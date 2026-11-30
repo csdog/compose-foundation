@@ -13,8 +13,15 @@ client = [sys.argv[1], "--companion", "127.0.0.1:10882", "ui"]
 device = sys.argv[2]
 audit_bundle = "com.toutiaoyan.compose.foundation.audit"
 combined_flags = ("--fka-calendar-combined-routing", "--fka-calendar-native-grid")
+fka_labels = {"Full Keyboard Access", "Full Keyboard Access, Off", "Full Keyboard Access, On"}
+keyboard_labels = {"Keyboards & Typing", "Keyboards"}
+accessibility_detail_labels = keyboard_labels | {"VoiceOver", "VoiceOver, Off", "Zoom", "Zoom, Off", "Display & Text Size"}
 screenshots = Path(os.environ["RUNNER_TEMP"]) / "calendar-hid"
 screenshots.mkdir(exist_ok=True)
+
+
+class CalendarFocusUnavailable(RuntimeError):
+    pass
 
 
 def rows(attempts=3):
@@ -33,17 +40,24 @@ def labels(attempts=3):
     return {item["AXLabel"] for item in rows(attempts) if item.get("AXLabel")}
 
 
+def find_row(elements, names, *, switch=False):
+    for row in elements:
+        if row.get("AXLabel") not in names or not row.get("frame"):
+            continue
+        if switch and str(row.get("type", "")).lower() not in {"switch", "checkbox"}:
+            continue
+        frame = row["frame"]
+        if frame["width"] > 0 and frame["height"] > 0:
+            return row
+    return None
+
+
 def choose(names, scroll=False, switch=False, x_fraction=0.72):
     for _ in range(7):
         elements = rows()
-        for row in elements:
-            if row.get("AXLabel") not in names or not row.get("frame"):
-                continue
-            if switch and str(row.get("type", "")).lower() not in {"switch", "checkbox"}:
-                continue
-            frame = row["frame"]
-            if frame["width"] > 0 and frame["height"] > 0:
-                return row
+        row = find_row(elements, names, switch=switch)
+        if row is not None:
+            return row
         if scroll:
             app = next(row["frame"] for row in elements if row.get("type") == "Application")
             x = round(app["width"] * x_fraction)
@@ -62,27 +76,75 @@ def tap(row):
     time.sleep(0.6)
 
 
+def tap_point(x, y):
+    subprocess.run([*client, "tap", str(x), str(y), "--duration", "0.15"], check=True, timeout=15)
+    time.sleep(0.6)
+
+
+def accessibility_icon_point(path, app_width):
+    if not path.exists():
+        raise AssertionError("Settings screenshot unavailable for sidebar hit testing")
+    with Image.open(path) as screenshot:
+        image = screenshot.convert("RGB")
+    width, height = image.size
+    x_start, x_end = round(width * 0.05), round(width * 0.096)
+    bands = []
+    # On the portrait iPad Settings sidebar, Accessibility is the only blue icon among these top rows.
+    for y in range(round(height * 0.28), round(height * 0.42)):
+        pixels = image.crop((x_start, y, x_end, y + 1)).getdata()
+        blue = sum(r < 60 and 95 < g < 200 and b > 230 for r, g, b in pixels)
+        if blue > width * 0.007:
+            if bands and y == bands[-1][-1] + 1:
+                bands[-1].append(y)
+            else:
+                bands.append([y])
+    hits = [band for band in bands if len(band) >= width * 0.015]
+    assert len(hits) == 1 and app_width > 0, f"Could not uniquely locate the Settings accessibility icon: {len(hits)}"
+    scale = width / app_width
+    return round((x_start + x_end) / (2 * scale)), round((hits[0][0] + hits[0][-1]) / (2 * scale))
+
+
+def navigate_full_keyboard_access(attempt):
+    snapshot(f"settings-initial-{attempt}")
+    elements = rows()
+    if find_row(elements, fka_labels, switch=True) is not None:
+        return
+    if find_row(elements, fka_labels) is None:
+        if find_row(elements, accessibility_detail_labels) is None:
+            sidebar = find_row(elements, {"Accessibility"})
+            if sidebar is not None:
+                tap(sidebar)
+            if sidebar is None or not wait_for_any(accessibility_detail_labels, timeout=12):
+                app = next((row.get("frame") for row in elements if row.get("type") == "Application"), None)
+                assert app is not None, "Settings accessibility tree has no application frame"
+                shot = screenshots / f"settings-initial-{attempt}.png"
+                x, y = accessibility_icon_point(shot, app["width"])
+                print(f"INPUT Settings: tapping Accessibility icon at ({x}, {y}); app frame={app}", flush=True)
+                tap_point(x, y)
+            assert wait_for_any(accessibility_detail_labels, timeout=15), sorted(labels())
+        tap(choose(keyboard_labels, scroll=True))
+    tap(choose(fka_labels))
+    assert choose(fka_labels, switch=True)
+
+
+def open_full_keyboard_access_settings():
+    for attempt in (1, 2):
+        try:
+            subprocess.run(["xcrun", "simctl", "launch", device, "com.apple.Preferences"], check=True, timeout=50)
+            assert wait_for_any({"Sidebar"} | fka_labels, timeout=60), sorted(labels())
+            navigate_full_keyboard_access(attempt)
+            return
+        except (AssertionError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            print(f"INPUT Settings: navigation attempt {attempt}/2 failed: {error}", flush=True)
+            capture(f"settings-navigation-failed-{attempt}.png")
+            if attempt == 2:
+                raise
+            subprocess.run(["xcrun", "simctl", "terminate", device, "com.apple.Preferences"],
+                           check=False, timeout=35)
+
+
 def enable_full_keyboard_access():
-    subprocess.run(["xcrun", "simctl", "launch", device, "com.apple.Preferences"], check=True, timeout=50)
-    assert wait_for("Sidebar", timeout=90) or "Accessibility" in labels(), labels()
-    capture("settings-initial.png")
-    if "Accessibility" in labels():
-        tap(choose({"Accessibility"}))
-    else:
-        # The simulator AX tree exposes the detail pane but omits the visible sidebar rows.
-        app = next(row["frame"] for row in rows() if row.get("type") == "Application")
-        x = round(app["width"] * 0.16)
-        # The first-run Apple Intelligence row shifts the sidebar entry below General.
-        for fraction in (0.364, 0.314):
-            y = round(app["height"] * fraction)
-            subprocess.run([*client, "tap", str(x), str(y), "--duration", "0.15"], check=True, timeout=15)
-            if wait_for("Accessibility", timeout=3):
-                break
-    if not wait_for("Accessibility", timeout=8):
-        capture("settings-accessibility.png")
-        raise AssertionError(f"Settings sidebar did not open Accessibility: {sorted(labels())}")
-    tap(choose({"Keyboards & Typing", "Keyboards"}, scroll=True))
-    tap(choose({"Full Keyboard Access", "Full Keyboard Access, Off", "Full Keyboard Access, On"}))
+    open_full_keyboard_access_settings()
     capture("settings-full-keyboard-access.png")
     set_full_keyboard_access(True)
     capture("settings-enabled.png")
@@ -90,11 +152,10 @@ def enable_full_keyboard_access():
 
 
 def set_full_keyboard_access(enables):
-    options = {"Full Keyboard Access", "Full Keyboard Access, Off", "Full Keyboard Access, On"}
     wanted = {"1", "on", "true"} if enables else {"0", "off", "false"}
     time.sleep(1.6)
     for offset in (32, 26, 36):
-        toggle = choose(options, switch=True)
+        toggle = choose(fka_labels, switch=True)
         if str(toggle.get("AXValue")).lower() in wanted:
             break
         frame = toggle["frame"]
@@ -102,16 +163,20 @@ def set_full_keyboard_access(enables):
         y = round(frame["y"] + frame["height"] / 2)
         subprocess.run([*client, "tap", str(x), str(y), "--duration", "0.12"], check=True, timeout=15)
         time.sleep(2)
-    toggle = choose(options, switch=True)
+    toggle = choose(fka_labels, switch=True)
     capture("settings-after-toggle.png" if enables else "settings-disabled.png")
     assert str(toggle.get("AXValue")).lower() in wanted, toggle
 
 
 def wait_for(label, timeout=6):
+    return wait_for_any({label}, timeout)
+
+
+def wait_for_any(expected, timeout):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
-            if label in labels(attempts=1):
+            if expected & labels(attempts=1):
                 return True
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             pass
@@ -153,7 +218,17 @@ def launch(label, *arguments):
                                     timeout=50, text=True).strip()
     print(output, flush=True)
     assert wait_for(label, timeout=90), labels()
-    return output
+    process = audit_pid(output)
+    assert process is not None, f"Simulator did not report the audit app PID: {output}"
+    return process
+
+
+def audit_pid(output):
+    prefix = f"{audit_bundle}: "
+    for line in output.splitlines():
+        if line.startswith(prefix) and line.removeprefix(prefix).strip().isdigit():
+            return int(line.removeprefix(prefix).strip())
+    return None
 
 
 def probe(name, initial, accepted, *arguments):
@@ -282,24 +357,29 @@ def probe_combined_ordinary(name, previous, date_label, expected_date, *, ui_kit
     print(f"INPUT {name}: right moved cursor without selection; Return activated once: {commit}", flush=True)
 
 
-def resume_combined(process, expected):
+def resume_combined(process, expected_label, expected_selection):
     try:
         output = subprocess.check_output(["xcrun", "simctl", "launch", device, audit_bundle],
                                          timeout=35, text=True).strip()
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        resumed_pid = audit_pid(output)
+        selection = None
+        if resumed_pid == process and wait_for(expected_label, timeout=10):
+            selection = calendar_routing(labels())["selection"]
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, StopIteration) as error:
         print(f"INPUT combined routing: could not resume the existing app: {error}", flush=True)
         return False
-    resumed = output == process and wait_for(expected, timeout=10)
-    print(f"INPUT combined routing: same process and state restored={resumed}", flush=True)
+    resumed = selection == expected_selection
+    print(f"INPUT combined routing: original PID={process}, returned PID={resumed_pid}, "
+          f"selection={selection}, same process and state restored={resumed}", flush=True)
     return resumed
 
 
-def probe_combined_fka(month_day, date):
+def probe_combined_fka(name, month_day, date):
     target = f"UIKit grid control, {month_day}"
     for tabs in range(5):
         if tabs:
             key(43)
-        step = f"combined-fka-tab-{tabs:02}"
+        step = f"{name}-tab-{tabs:02}"
         before = calendar_routing(snapshot(step))
         if focus_highlight(step, target) is not True:
             continue
@@ -311,7 +391,7 @@ def probe_combined_fka(month_day, date):
         assert date in before["selection"].split(",") and date not in after["selection"].split(","), after
         print(f"INPUT combined FKA: system-focused UIKit button activated the date once: {after}", flush=True)
         return
-    raise AssertionError(f"Did not verify Full Keyboard Access focus on {target}")
+    raise CalendarFocusUnavailable(f"Did not verify Full Keyboard Access focus on {target}")
 
 
 launch("Selected: 2025-01-31", "--fka-calendar-no-preferred-focus")
@@ -337,21 +417,26 @@ if mode == "combined":
 
 enable_full_keyboard_access()
 if mode == "combined":
-    same_process = resume_combined(combined_process, "Selected: 2025-02-01")
+    same_process = resume_combined(combined_process, "Selected: 2025-02-01", "2025-01-31,2025-02-01")
     if same_process:
-        probe_combined_fka("February 1, 2025", "2025-02-01")
         try:
-            subprocess.run(["xcrun", "simctl", "launch", device, "com.apple.Preferences"], check=True, timeout=35)
+            probe_combined_fka("combined-fka-same-process", "February 1, 2025", "2025-02-01")
+        except CalendarFocusUnavailable as error:
+            print(f"INPUT combined routing: same-process trial could not verify FKA focus: {error}", flush=True)
+            same_process = False
+    if same_process:
+        try:
+            open_full_keyboard_access_settings()
             set_full_keyboard_access(False)
         except (AssertionError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             print(f"INPUT combined routing: could not verify switching FKA off again: {error}", flush=True)
         else:
-            if resume_combined(combined_process, "Selected: 2025-01-31"):
+            if resume_combined(combined_process, "Selected: 2025-01-31", "2025-01-31"):
                 probe_combined_ordinary("combined-ordinary-restored", "2025-01-31", "February 2, 2025", "2025-02-02")
     else:
         print("INPUT combined routing: FKA trial uses an independent app launch", flush=True)
         launch("Selected: 2025-01-31", *combined_flags)
-        probe_combined_fka("January 31, 2025", "2025-01-31")
+        probe_combined_fka("combined-fka-fresh-launch", "January 31, 2025", "2025-01-31")
 
 if mode != "combined":
     assert probe("uikit", "UIKit result: none", lambda current: selected("UIKit result: ", current),
