@@ -439,6 +439,7 @@ private struct FoundationKeyboardMenuGroups: View {
 }
 
 #if os(iOS)
+@available(iOS 17, *)
 private struct FoundationMenuPopoverLifecycle: UIViewControllerRepresentable {
     enum Event: String {
         case didAppear = "UIKit viewDidAppear"
