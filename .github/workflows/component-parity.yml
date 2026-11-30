@@ -50,13 +50,13 @@ env:
   SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.component == 'sheet-nova-side-motion-diagnostic' || inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
-  cancel-in-progress: ${{ inputs.component != 'sheet-nova-side-motion-diagnostic' && inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
+  group: component-parity-${{ github.ref }}-${{ (startsWith(inputs.component, 'sheet-nova-side-motion-diagnostic') || inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
+  cancel-in-progress: ${{ !startsWith(inputs.component, 'sheet-nova-side-motion-diagnostic') && inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
   nova-side-sheet-motion:
     if: >-
-      github.event_name == 'workflow_dispatch' && inputs.component == 'sheet-nova-side-motion-diagnostic' &&
+      github.event_name == 'workflow_dispatch' && startsWith(inputs.component, 'sheet-nova-side-motion-diagnostic') &&
       inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     name: Record Nova side Sheet opening and closing on iOS
     runs-on: macos-26
@@ -74,7 +74,15 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
       - name: Record the trailing Sheet and its backdrop
-        run: bash shadcn/iosApp/validation/probe_nova_side_sheet_motion.sh "$RUNNER_TEMP/swiftui-nova-side-sheet-motion"
+        env:
+          SHEET_DIAGNOSTIC: ${{ inputs.component }}
+        run: |
+          case "$SHEET_DIAGNOSTIC" in
+            sheet-nova-side-motion-diagnostic) layout=ltr ;;
+            sheet-nova-side-motion-diagnostic-rtl) layout=rtl ;;
+            *) echo "Unknown Sheet diagnostic: $SHEET_DIAGNOSTIC" >&2; exit 2 ;;
+          esac
+          bash shadcn/iosApp/validation/probe_nova_side_sheet_motion.sh "$RUNNER_TEMP/swiftui-nova-side-sheet-motion" "$layout"
       - name: Upload Nova side Sheet motion evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -86,7 +94,7 @@ jobs:
 
   baseline:
     if: >-
-      inputs.component != 'sheet-nova-side-motion-diagnostic' &&
+      !startsWith(inputs.component, 'sheet-nova-side-motion-diagnostic') &&
       (github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms

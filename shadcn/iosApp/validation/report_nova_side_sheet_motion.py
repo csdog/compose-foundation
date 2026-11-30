@@ -68,7 +68,7 @@ def swatch_sample(row, stable_width):
     }
 
 
-def panel_edge(row):
+def panel_edge(row, layout):
     brightness = [sum(channels) / 3 for channels in zip(row[::3], row[1::3], row[2::3])]
     backdrop = median(brightness[48:72])
     panel = median(brightness[-72:-24])
@@ -84,7 +84,10 @@ def panel_edge(row):
         left -= 1
     if left < 72 or right - left < 24:
         return None
-    return {"x_pt": round(left / 3, 3), "panel_backdrop_contrast": round(contrast, 3)}
+    # Sampling normalizes the strip to a panel at the right. Restore physical X
+    # for the right boundary of the panel when the fixture is right-to-left.
+    x = len(brightness) - left if layout == "rtl" else left
+    return {"x_pt": round(x / 3, 3), "panel_backdrop_contrast": round(contrast, 3)}
 
 
 def panel_edge_summary(samples):
@@ -100,6 +103,7 @@ def panel_edge_summary(samples):
         "last_sample_ms_and_x_pt": list(last),
         "min_and_max_x_pt": [min(positions), max(positions)],
         "measured_span_pt": round(max(positions) - min(positions), 3),
+        "net_shift_pt": round(last[1] - first[1], 3) if len(readable) > 1 else None,
         "largest_readable_sample_gap_ms": max(
             (round(second[0] - first[0], 3) for first, second in zip(readable, readable[1:])), default=None
         ),
@@ -125,7 +129,7 @@ def backdrop_transition(pts, brightness, marker, initial, final):
             "first_5_percent_bracket_ms": onset, "first_95_percent_bracket_ms": completion}
 
 
-def video_report(directory):
+def video_report(directory, layout):
     video = directory / "recording.mov"
     metadata = subprocess.check_output(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams",
@@ -145,13 +149,17 @@ def video_report(directory):
     if opened is None or closed is None:
         return {"observed": False, "reason": "The video did not contain the red, green, and blue markers in order"}
 
-    backdrop_rect = [48, 426, 24, 24]
-    backdrop = rgb_samples(video, "format=rgb24,crop=24:24:48:426,scale=1:1:flags=area", len(pts))
+    backdrop_x = width - 48 - 24 if layout == "rtl" else 48
+    backdrop_rect = [backdrop_x, 426, 24, 24]
+    backdrop = rgb_samples(video, f"format=rgb24,crop=24:24:{backdrop_x}:426,scale=1:1:flags=area", len(pts))
     luminance = [round(sum(rgb) / 3, 3) for rgb in backdrop]
     edge_rect = [0, 1500, width, 96]
-    edge_strip = rgb_samples(video, f"format=rgb24,crop={width}:96:0:1500,scale={width}:1:flags=area",
+    edge_filter = f"format=rgb24,crop={width}:96:0:1500,scale={width}:1:flags=area"
+    if layout == "rtl":
+        edge_filter += ",hflip"
+    edge_strip = rgb_samples(video, edge_filter,
                              len(pts), width=width)
-    edges = [panel_edge(row) for row in edge_strip]
+    edges = [panel_edge(row, layout) for row in edge_strip]
     swatch_y = swatch_band(directory / "opened.png")
     panel = None
     if swatch_y is not None:
@@ -176,6 +184,7 @@ def video_report(directory):
         "backdrop_open_brightness": settled,
         "swatch_band_y_px": swatch_y,
         "panel_edge_strip_xywh_px": edge_rect,
+        "physical_panel_boundary": "right" if layout == "rtl" else "left",
         "panel_edge_note": "This is a pixel estimate for frames with readable bright panel/backdrop contrast.",
         "swatch_note": "Chroma contrast describes effective pixel fade only when most of the swatch is inside the viewport.",
     }
@@ -196,7 +205,7 @@ def video_report(directory):
     return report
 
 
-def screenshot_report(directory):
+def screenshot_report(directory, layout):
     required = [directory / name for name in ("before.png", "opened.png", "closed.png")]
     if not all(path.is_file() for path in required):
         return {"observed": False}
@@ -204,10 +213,12 @@ def screenshot_report(directory):
         before, opened, closed = initial.convert("RGB"), steady.convert("RGB"), final.convert("RGB")
     crop = (0, 246, before.width, before.height)
     edge_strip = opened.crop((0, 1500, opened.width, 1596)).resize((opened.width, 1), Image.Resampling.BOX)
+    if layout == "rtl":
+        edge_strip = edge_strip.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
     return {
         "observed": True,
         "closed_matches_initial_below_markers": ImageChops.difference(before.crop(crop), closed.crop(crop)).getbbox() is None,
-        "opened_panel_edge": panel_edge(edge_strip.tobytes()),
+        "opened_panel_edge": panel_edge(edge_strip.tobytes(), layout),
     }
 
 
@@ -253,12 +264,15 @@ def layer_report(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--layout", choices=("ltr", "rtl"), default="ltr")
     args = parser.parse_args()
+    rtl = args.layout == "rtl"
     result = {
-        "fixture": "iPhone 17 Pro, Nova light, trailing side, LTR",
+        "fixture": f"iPhone 17 Pro, Nova light, trailing side, {args.layout.upper()}",
+        "expected_physical_motion": {"opening": "right" if rtl else "left", "closing": "left" if rtl else "right"},
         "upstream_expectation": UPSTREAM,
-        "video": video_report(args.directory),
-        "endpoints": screenshot_report(args.directory),
+        "video": video_report(args.directory, args.layout),
+        "endpoints": screenshot_report(args.directory, args.layout),
         "layers": layer_report(args.directory / "layer-trace.json"),
     }
     (args.directory / "motion.json").write_text(json.dumps(result, indent=2) + "\n")

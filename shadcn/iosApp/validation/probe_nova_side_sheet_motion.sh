@@ -3,6 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
 output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
+layout="${2:-ltr}"
+case "$layout" in
+  ltr|rtl) ;;
+  *) echo "Expected ltr or rtl layout, got: $layout" >&2; exit 2 ;;
+esac
 scratch="$(mktemp -d)"
 device=
 recording=
@@ -40,6 +45,7 @@ close_command="$documents/close-sheet"
 layer_trace="$documents/nova-side-sheet-layer-trace.json"
 {
   git rev-parse HEAD
+  printf 'Layout: %s\n' "$layout"
   xcodebuild -version
   xcrun simctl list devices booted
   ffmpeg -version | sed -n '1p'
@@ -68,7 +74,11 @@ PYTHON
 
 launch_closed() {
   rm -f "$open_command" "$close_command" "$layer_trace"
-  xcrun simctl launch --terminate-running-process "$device" "$bundle"
+  if [[ "$layout" == rtl ]]; then
+    xcrun simctl launch --terminate-running-process "$device" "$bundle" --sheet-motion-rtl
+  else
+    xcrun simctl launch --terminate-running-process "$device" "$bundle"
+  fi
   wait_for_marker 0 "$1"
 }
 
@@ -100,4 +110,4 @@ wait "$recording" || test "$?" -eq 130
 recording=
 wait_for_marker 2 "$output/closed.png"
 if [[ -f "$layer_trace" ]]; then cp "$layer_trace" "$output/layer-trace.json"; fi
-python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output"
+python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output" --layout "$layout"

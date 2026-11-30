@@ -37,7 +37,10 @@ final class IOSNovaSideSheetMotionScene: NSObject, UIWindowSceneDelegate {
         self.marker = marker
 
         let state = SideSheetMotionState { signal.backgroundColor = $0 ? .green : .blue }
-        window.rootViewController = UIHostingController(rootView: SideSheetMotionFixture(state: state))
+        let layout: LayoutDirection = CommandLine.arguments.contains("--sheet-motion-rtl") ? .rightToLeft : .leftToRight
+        window.rootViewController = UIHostingController(
+            rootView: SideSheetMotionFixture(state: state).environment(\.layoutDirection, layout)
+        )
         window.makeKeyAndVisible()
         marker.isHidden = false
     }
@@ -182,7 +185,6 @@ private struct SideSheetMotionFixture: View {
                 Text("Update your profile details.")
             })
             .foundationTheme(FoundationTheme(preset: .nova))
-            .environment(\.layoutDirection, .leftToRight)
             .onAppear(perform: state.waitForRecorder)
     }
 }
