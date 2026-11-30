@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+mode=ordinary
 case "${1:-}" in
     iphone) model=iPhone-17-Pro; size_class=compact ;;
+    iphone-fka) model=iPhone-17-Pro; size_class=compact; mode=full-keyboard-access ;;
     ipad) model=iPad-mini-A17-Pro; size_class=regular ;;
-    *) echo "Select iphone or ipad." >&2; exit 2 ;;
+    *) echo "Select iphone, iphone-fka, or ipad." >&2; exit 2 ;;
 esac
 output="${2:?Pass an artifact directory}"
 mkdir -p "$output"
@@ -33,6 +35,11 @@ mkdir "$work/companion"
 tar -xzf "$work/companion.tar.gz" -C "$work/companion"
 python3 -m venv "$work/venv"
 "$work/venv/bin/pip" install "$release/fb_idb-1.7.8-py3-none-any.whl"
+mode_args=(--size-class "$size_class")
+if [[ "$mode" == full-keyboard-access ]]; then
+    "$work/venv/bin/pip" install Pillow==11.3.0
+    mode_args+=(--full-keyboard-access)
+fi
 
 swiftui=shadcn/iosApp
 app="$work/ComposeFoundationAudit.app"
@@ -61,8 +68,8 @@ done
 nc -z 127.0.0.1 "$port"
 
 {
-    printf 'Simulator %s, runtime %s, ordinary hardware-keyboard mode\n' "$model" "$runtime"
+    printf 'Simulator %s, runtime %s, input mode %s\n' "$model" "$runtime" "$mode"
     "$work/venv/bin/python" "$swiftui/validation/verify_menu_keyboard.py" \
         --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device" \
-        --size-class "$size_class"
+        "${mode_args[@]}"
 } 2>&1 | tee "$output/verification.log"
