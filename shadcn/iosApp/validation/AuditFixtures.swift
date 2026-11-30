@@ -153,13 +153,14 @@ enum SwiftUIAuditFixtures {
 }
 
 struct MenuGroupsInteractionFixture: View {
-    enum Scope { case both, menubar, navigation }
+    enum Scope { case both, menubar, navigation, keyboardControl }
 
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
     @State private var result = "No action"
     @State private var openedLinks = 0
+    @State private var keyboardInput = ""
     var rightToLeft = false
     var scope: Scope = .both
 
@@ -167,9 +168,16 @@ struct MenuGroupsInteractionFixture: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            if scope != .navigation { menubar }
-            if scope != .menubar { navigationMenu }
-            Text("Result: \(result)")
+            if scope == .keyboardControl {
+                TextField("USB input", text: $keyboardInput)
+                    .textFieldStyle(RoundedBorderTextFieldStyle())
+                    .accessibilityLabel(Text("USB input"))
+                Text("HID input: \(keyboardInput.isEmpty ? "none" : keyboardInput)")
+            } else {
+                if scope != .navigation { menubar }
+                if scope != .menubar { navigationMenu }
+                Text("Result: \(result)")
+            }
             #if os(iOS)
             switch horizontalSizeClass {
             case .compact: Text("Layout: compact")

@@ -48,7 +48,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         if ProcessInfo.processInfo.arguments.contains("--menus-interaction") {
             let arguments = ProcessInfo.processInfo.arguments
             let scope: MenuGroupsInteractionFixture.Scope
-            if arguments.contains("--menus-menubar-only") {
+            if arguments.contains("--menus-keyboard-control") {
+                scope = .keyboardControl
+            } else if arguments.contains("--menus-menubar-only") {
                 scope = .menubar
             } else if arguments.contains("--menus-navigation-only") {
                 scope = .navigation

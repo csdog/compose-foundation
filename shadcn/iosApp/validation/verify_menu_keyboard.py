@@ -70,7 +70,12 @@ def main():
         trace(f"hid-{key}")
 
     def launch(trigger, direction):
-        mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
+        mode = {
+            "File": "--menus-menubar-only",
+            "Project": "--menus-navigation-only",
+            "USB input": "--menus-keyboard-control",
+        }[trigger]
+        result = "HID input: none" if trigger == "USB input" else "Result: No action"
         direction_args = ["--menus-rtl"] if direction == "RTL" else []
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
@@ -84,7 +89,7 @@ def main():
         while time.monotonic() < deadline:
             try:
                 elements = read_elements()
-                if {trigger, "Result: No action"} <= elements.keys():
+                if {trigger, result} <= elements.keys():
                     for layout in layouts:
                         if f"Layout: {layout}" in elements:
                             trace("launch")
@@ -170,6 +175,22 @@ def main():
         tap("Docs")
         expect("Result: Docs 3")
 
+    def check_arrow_entry(_layout, first_item, *other_items):
+        press(81)  # No touch, Tab, or Home before the first directional key.
+        rows = (first_item, *other_items)
+        opened_by_down = first_item in read_elements()
+        print(f"Cold Down {'opened the menu' if opened_by_down else 'left the menu closed'}", flush=True)
+        press(40)
+        if opened_by_down:
+            expect(f"Result: {first_item}", absent=rows)
+        else:
+            expect(*rows)
+
+    def check_hid_delivery(_layout):
+        tap("USB input")
+        press(30)  # USB HID Keyboard 1. A digit avoids platform capitalization rules.
+        expect("HID input: 1")
+
     failures = []
     for direction, forward, backward in (("LTR", 79, 80), ("RTL", 80, 79)):
         cases = (
@@ -178,7 +199,11 @@ def main():
             ("menubar-keyboard-navigation", "File", check_keyboard_menubar, (forward,)),
             ("navigation-keyboard-entry", "Project", check_navigation_entry, ()),
             ("navigation-keyboard-mixed", "Project", check_mixed_navigation, (forward, backward)),
+            ("menubar-cold-down", "File", check_arrow_entry, ("New file", "Locked file", "Save file")),
+            ("navigation-cold-down", "Project", check_arrow_entry, ("Overview", "Settings")),
         )
+        if direction == "RTL":
+            cases += (("hid-text-control", "USB input", check_hid_delivery, ()),)
         for label, trigger, check, keys in cases:
             name = f"{direction.lower()}-{label}"
             trace_folder = trace_root / name
