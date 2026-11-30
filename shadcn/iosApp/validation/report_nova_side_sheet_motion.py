@@ -261,11 +261,69 @@ def layer_report(path):
     return report
 
 
+
+def reversal_report(directory):
+    trace_path = directory / "layer-trace.json"
+    if not trace_path.is_file():
+        return {"status": "unobserved", "reason": "The app did not write the reversal trace"}
+    trace = json.loads(trace_path.read_text())
+    reversal = trace["reversal"]
+    start = trace["closeSeconds"]
+    middle = reversal.get("intermediate")
+    resumed = reversal.get("resumed")
+    final_close = reversal.get("finalCloseSeconds")
+    dismissals = reversal["dismissalSeconds"]
+    result = {
+        "open_x_pt": reversal["openX"],
+        "first_close_seconds": start,
+        "reversed_at": middle,
+        "reopened_at": resumed,
+        "final_close_seconds": final_close,
+        "dismissal_seconds": dismissals,
+    }
+
+    if not middle:
+        return dict(result, status="unobserved", reason="No visibly intermediate exit sample was observed")
+    if not resumed:
+        return dict(result, status="failed", reason="The interrupted Sheet did not visibly return to its open position")
+
+    open_x = reversal["openX"]
+    if not (middle in trace["samples"] and resumed in trace["samples"]
+            and start < middle["callbackSeconds"] < resumed["callbackSeconds"]
+            and middle["presentationX"] - open_x > 0.5
+            and 0.02 < middle["presentationOpacity"] < 0.99
+            and abs(resumed["presentationX"] - open_x) < 0.25
+            and resumed["presentationOpacity"] >= 0.99):
+        return dict(result, status="failed", reason="The native samples do not show an exit and return")
+    if final_close is None or final_close <= resumed["callbackSeconds"]:
+        return dict(result, status="failed", reason="A separate final close did not follow the restored open state")
+    if len(dismissals) != 1 or dismissals[0] < final_close:
+        return dict(result, status="failed", reason="Only the final close should call onDismiss, exactly once")
+    tail = trace["samples"][-3:]
+    if len(tail) != 3 or any(s["callbackSeconds"] <= final_close or s.get("presentationX") is not None for s in tail):
+        return dict(result, status="unobserved", reason="No stable absence of the panel was observed after final close")
+
+    reopened, closed = (directory / name for name in ("reopened.png", "closed.png"))
+    if not reopened.is_file() or not closed.is_file():
+        return dict(result, status="unobserved", reason="The reopened or closed screenshot was missing")
+    if swatch_band(reopened) is None or swatch_band(closed) is not None:
+        return dict(result, status="failed", reason="The screenshots do not show the panel first visible, then removed")
+    return dict(result, status="passed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--layout", choices=("ltr", "rtl"), default="ltr")
+    parser.add_argument("--reversal", action="store_true")
     args = parser.parse_args()
+    if args.reversal:
+        result = reversal_report(args.directory)
+        (args.directory / "reversal.json").write_text(json.dumps(result, indent=2) + "\n")
+        if result["status"] != "passed":
+            raise SystemExit(f"{result['status'].upper()}: {result['reason']}")
+        print("PASS: an observed exit returned to open, then a separate close dismissed once")
+        return
     rtl = args.layout == "rtl"
     result = {
         "fixture": f"iPhone 17 Pro, Nova light, trailing side, {args.layout.upper()}",

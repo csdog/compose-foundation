@@ -56,9 +56,18 @@ private final class SideSheetMotionState: NSObject, ObservableObject {
         let presentationOpacity: Double?
     }
 
+    private struct Reversal: Encodable {
+        var openX: Double?
+        var intermediate: Sample?
+        var resumed: Sample?
+        var finalCloseSeconds: Double?
+        var dismissalSeconds: [Double] = []
+    }
+
     private struct Trace: Encodable {
         let openSeconds: Double
         let closeSeconds: Double
+        let reversal: Reversal?
         let samples: [Sample]
     }
 
@@ -69,6 +78,7 @@ private final class SideSheetMotionState: NSObject, ObservableObject {
     private var samples: [Sample] = []
     private var openSeconds: Double?
     private var closeSeconds: Double?
+    private var reversal: Reversal? = CommandLine.arguments.contains("--sheet-motion-reversal") ? Reversal() : nil
 
     init(markTrigger: @escaping (Bool) -> Void) {
         self.markTrigger = markTrigger
@@ -89,6 +99,10 @@ private final class SideSheetMotionState: NSObject, ObservableObject {
         presented = false
     }
 
+    func dismissed() {
+        reversal?.dismissalSeconds.append(CACurrentMediaTime())
+    }
+
     func waitForRecorder() {
         guard displayLink == nil, closeSeconds == nil,
               let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
@@ -99,13 +113,24 @@ private final class SideSheetMotionState: NSObject, ObservableObject {
         displayLink = link
         let openCommand = documents.appendingPathComponent("open-sheet").path
         let closeCommand = documents.appendingPathComponent("close-sheet").path
+        let finalCloseCommand = documents.appendingPathComponent("finish-sheet").path
         Task { @MainActor in
             for _ in 0..<1_200 {
                 if FileManager.default.fileExists(atPath: openCommand) { open() }
-                if presented, FileManager.default.fileExists(atPath: closeCommand) {
+                if presented, closeSeconds == nil,
+                   reversal == nil || reversal?.openX != nil,
+                   FileManager.default.fileExists(atPath: closeCommand) {
                     close()
+                    if reversal == nil { return }
+                }
+                if presented, reversal?.resumed != nil,
+                   FileManager.default.fileExists(atPath: finalCloseCommand) {
+                    reversal?.finalCloseSeconds = CACurrentMediaTime()
+                    markTrigger(false)
+                    presented = false
                     return
                 }
+                if displayLink == nil { return }
                 try? await Task.sleep(nanoseconds: 50_000_000)
             }
             displayLink?.invalidate()
@@ -123,20 +148,53 @@ private final class SideSheetMotionState: NSObject, ObservableObject {
             modelX = x.isFinite ? x : nil
             presentation = observedPanel(view.layer, in: window.layer)
         }
-        samples.append(Sample(callbackSeconds: now, displaySeconds: link.timestamp,
-                              modelX: modelX,
-                              presentationX: presentation?.x, presentationOpacity: presentation?.opacity))
-        guard let openSeconds, let closeSeconds, now - closeSeconds >= 1 else { return }
+        let sample = Sample(callbackSeconds: now, displaySeconds: link.timestamp, modelX: modelX,
+                            presentationX: presentation?.x, presentationOpacity: presentation?.opacity)
+        samples.append(sample)
+        if reversal != nil { observeReversal(sample) }
+        guard let openSeconds, let closeSeconds else { return }
+        if let reversal {
+            if let finalClose = reversal.finalCloseSeconds {
+                guard now - finalClose >= 1 else { return }
+            } else {
+                // Preserve a partial trace when the intermediate or resumed state could not be observed.
+                guard reversal.resumed == nil, now - closeSeconds >= 6 else { return }
+            }
+        } else {
+            guard now - closeSeconds >= 1 else { return }
+        }
         displayLink?.invalidate()
         displayLink = nil
         do {
             let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                          appropriateFor: nil, create: true)
             let trace = try JSONEncoder().encode(Trace(openSeconds: openSeconds, closeSeconds: closeSeconds,
-                                                      samples: samples))
+                                                      reversal: reversal, samples: samples))
             try trace.write(to: documents.appendingPathComponent("nova-side-sheet-layer-trace.json"), options: .atomic)
         } catch {
             print("Could not save Nova side Sheet layer trace: \(error)")
+        }
+    }
+
+    private func observeReversal(_ sample: Sample) {
+        guard let x = sample.presentationX, let opacity = sample.presentationOpacity else { return }
+        if closeSeconds == nil {
+            // Qualify the end position before sending the first close, even on a slow simulator.
+            if opacity >= 0.99, let model = sample.modelX, abs(x - model) < 0.25 {
+                reversal?.openX = x
+            }
+            return
+        }
+        guard let reversal, let openX = reversal.openX, reversal.resumed == nil else { return }
+        if reversal.intermediate == nil, !presented, x - openX > 0.5, opacity > 0.02, opacity < 0.99 {
+            self.reversal?.intermediate = sample
+            markTrigger(true)
+            presented = true
+        } else if reversal.intermediate != nil, presented, abs(x - openX) < 0.25, opacity >= 0.99 {
+            self.reversal?.resumed = sample
+            if let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                try? Data().write(to: documents.appendingPathComponent("reopened-sheet"), options: .atomic)
+            }
         }
     }
 
@@ -178,7 +236,8 @@ private struct SideSheetMotionFixture: View {
         Button("Edit profile", action: state.open)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(white: 0.82))
-            .modifier(FoundationSheet(isPresented: $state.presented, title: "Profile", side: .trailing) {
+            .modifier(FoundationSheet(isPresented: $state.presented, title: "Profile", side: .trailing,
+                                      onDismiss: state.dismissed) {
                 SideSheetMotionSwatch(state: state)
                     .frame(width: 18, height: 18)
                     .accessibilityHidden(true)

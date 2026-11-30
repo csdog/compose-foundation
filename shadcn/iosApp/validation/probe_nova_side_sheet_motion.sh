@@ -4,9 +4,10 @@ cd "$(dirname "$0")/../../.."
 
 output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
 layout="${2:-ltr}"
-case "$layout" in
-  ltr|rtl) ;;
-  *) echo "Expected ltr or rtl layout, got: $layout" >&2; exit 2 ;;
+mode="${3:-cycle}"
+case "$mode:$layout" in
+  cycle:ltr|cycle:rtl|reversal:ltr) ;;
+  *) echo "Unsupported Sheet motion mode and layout: $mode:$layout" >&2; exit 2 ;;
 esac
 scratch="$(mktemp -d)"
 device=
@@ -42,10 +43,12 @@ documents="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 mkdir -p "$documents"
 open_command="$documents/open-sheet"
 close_command="$documents/close-sheet"
+final_close_command="$documents/finish-sheet"
+reopened_signal="$documents/reopened-sheet"
 layer_trace="$documents/nova-side-sheet-layer-trace.json"
 {
   git rev-parse HEAD
-  printf 'Layout: %s\n' "$layout"
+  printf 'Layout: %s, mode: %s\n' "$layout" "$mode"
   xcodebuild -version
   xcrun simctl list devices booted
   ffmpeg -version | sed -n '1p'
@@ -73,13 +76,13 @@ PYTHON
 }
 
 launch_closed() {
-  rm -f "$open_command" "$close_command" "$layer_trace"
-  if [[ "$layout" == rtl ]]; then
-    xcrun simctl launch --terminate-running-process "$device" "$bundle" --sheet-motion-rtl
-  else
-    xcrun simctl launch --terminate-running-process "$device" "$bundle"
-  fi
-  wait_for_marker 0 "$1"
+  local screenshot="$1" recorded_mode="${2:-cycle}"
+  rm -f "$open_command" "$close_command" "$final_close_command" "$reopened_signal" "$layer_trace"
+  set --
+  if [[ "$layout" == rtl ]]; then set -- "$@" --sheet-motion-rtl; fi
+  if [[ "$recorded_mode" == reversal ]]; then set -- "$@" --sheet-motion-reversal; fi
+  xcrun simctl launch --terminate-running-process "$device" "$bundle" "$@"
+  wait_for_marker 0 "$screenshot"
 }
 
 # Warm the Sheet and simulator before recording a complete open/close cycle.
@@ -90,7 +93,7 @@ sleep 1
 touch "$close_command"
 wait_for_marker 2 "$scratch/warm-up-after.png"
 
-launch_closed "$output/before.png"
+launch_closed "$output/before.png" "$mode"
 xcrun simctl io "$device" recordVideo --codec=h264 "$output/recording.mov" >"$output/recording.log" 2>&1 &
 recording=$!
 for attempt in {1..30}; do
@@ -104,10 +107,30 @@ touch "$open_command"
 sleep 1
 wait_for_marker 1 "$output/opened.png"
 touch "$close_command"
-sleep 2
+if [[ "$mode" == reversal ]]; then
+  for attempt in {1..20}; do
+    if [[ -f "$reopened_signal" || -f "$layer_trace" ]]; then break; fi
+    sleep 1
+  done
+  if [[ -f "$reopened_signal" ]]; then
+    xcrun simctl io "$device" screenshot "$output/reopened.png"
+    touch "$final_close_command"
+    for attempt in {1..12}; do
+      if [[ -f "$layer_trace" ]]; then break; fi
+      sleep 1
+    done
+  fi
+else
+  sleep 2
+fi
 kill -INT "$recording"
 wait "$recording" || test "$?" -eq 130
 recording=
-wait_for_marker 2 "$output/closed.png"
 if [[ -f "$layer_trace" ]]; then cp "$layer_trace" "$output/layer-trace.json"; fi
-python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output" --layout "$layout"
+if [[ "$mode" == reversal ]]; then
+  xcrun simctl io "$device" screenshot "$output/closed.png"
+  python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output" --reversal
+else
+  wait_for_marker 2 "$output/closed.png"
+  python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output" --layout "$layout"
+fi
