@@ -78,13 +78,15 @@ jobs:
           SHEET_DIAGNOSTIC: ${{ inputs.component }}
         run: |
           edges=trailing
+          appearance=light
           case "$SHEET_DIAGNOSTIC" in
             sheet-nova-side-motion-diagnostic) layout=ltr ;;
+            sheet-nova-side-motion-diagnostic-dark) layout=ltr; appearance=dark ;;
             sheet-nova-side-motion-diagnostic-rtl) layout=rtl ;;
             sheet-nova-side-motion-diagnostic-vertical) layout=ltr; edges=vertical ;;
             *) echo "Unknown Sheet diagnostic: $SHEET_DIAGNOSTIC" >&2; exit 2 ;;
           esac
-          bash shadcn/iosApp/validation/probe_nova_side_sheet_motion.sh "$RUNNER_TEMP/swiftui-nova-side-sheet-motion" "$layout" "$edges"
+          bash shadcn/iosApp/validation/probe_nova_side_sheet_motion.sh "$RUNNER_TEMP/swiftui-nova-side-sheet-motion" "$layout" "$edges" "$appearance"
       - name: Upload Nova side Sheet motion evidence
         if: always()
         uses: actions/upload-artifact@v7

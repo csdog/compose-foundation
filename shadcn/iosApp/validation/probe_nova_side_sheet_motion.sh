@@ -5,9 +5,14 @@ cd "$(dirname "$0")/../../.."
 output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
 layout="${2:-ltr}"
 edges="${3:-trailing}"
+appearance="${4:-light}"
 case "$layout:$edges" in
   ltr:trailing|rtl:trailing|ltr:vertical) ;;
   *) echo "Unsupported Sheet motion layout and edges: $layout:$edges" >&2; exit 2 ;;
+esac
+case "$appearance:$edges" in
+  light:*|dark:trailing) ;;
+  *) echo "Unsupported Sheet motion appearance and edges: $appearance:$edges" >&2; exit 2 ;;
 esac
 scratch="$(mktemp -d)"
 device=
@@ -34,7 +39,7 @@ device="$(xcrun simctl create 'Nova Side Sheet Motion Diagnostic' com.apple.Core
   com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
-xcrun simctl ui "$device" appearance light
+xcrun simctl ui "$device" appearance "$appearance"
 xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi \
   --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 \
   --batteryState discharging --batteryLevel 100
@@ -47,7 +52,7 @@ layer_trace="$documents/nova-side-sheet-layer-trace.json"
 vertical_ready="$documents/vertical-sheet-open"
 {
   git rev-parse HEAD
-  printf 'Layout: %s, edges: %s\n' "$layout" "$edges"
+  printf 'Layout: %s, edges: %s, appearance: %s\n' "$layout" "$edges" "$appearance"
   xcodebuild -version
   xcrun simctl list devices booted
   ffmpeg -version | sed -n '1p'
@@ -78,6 +83,7 @@ launch_closed() {
   local screenshot="$1" edge="$2"
   rm -f "$open_command" "$close_command" "$layer_trace" "$vertical_ready"
   set --
+  if [[ "$appearance" == dark ]]; then set -- "$@" --sheet-motion-dark; fi
   if [[ "$layout" == rtl ]]; then set -- "$@" --sheet-motion-rtl; fi
   if [[ "$edge" != trailing ]]; then set -- "$@" "--sheet-motion-$edge"; fi
   xcrun simctl launch --terminate-running-process "$device" "$bundle" "$@"
@@ -136,5 +142,5 @@ if [[ "$edges" == vertical ]]; then
   python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output" --vertical
 else
   record_cycle "$output" trailing
-  python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output" --layout "$layout"
+  python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output" --layout "$layout" --appearance "$appearance"
 fi

@@ -14,7 +14,7 @@ final class IOSNovaSideSheetMotionScene: NSObject, UIWindowSceneDelegate {
         guard let scene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: scene)
         self.window = window
-        window.overrideUserInterfaceStyle = .light
+        window.overrideUserInterfaceStyle = CommandLine.arguments.contains("--sheet-motion-dark") ? .dark : .light
 
         let marker = UIWindow(windowScene: scene)
         marker.rootViewController = UIViewController()

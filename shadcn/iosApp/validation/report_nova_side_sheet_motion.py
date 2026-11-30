@@ -73,14 +73,14 @@ def panel_edge(row, layout):
     backdrop = median(brightness[48:72])
     panel = median(brightness[-72:-24])
     contrast = panel - backdrop
-    if contrast < 4:
+    if abs(contrast) < 4:
         return None
     # The trailing panel fills the strip to the right. Scale its midpoint threshold
     # per frame so changing opacity does not in itself move the detected edge.
     threshold = backdrop + 0.5 * contrast
     right = len(brightness) - 48
     left = right
-    while left - 1 >= 0 and brightness[left - 1] >= threshold:
+    while left - 1 >= 0 and (brightness[left - 1] - threshold) * contrast >= 0:
         left -= 1
     if left < 72 or right - left < 24:
         return None
@@ -190,7 +190,7 @@ def video_report(directory, layout):
         "swatch_band_y_px": swatch_y,
         "panel_edge_strip_xywh_px": edge_rect,
         "physical_panel_boundary": "right" if layout == "rtl" else "left",
-        "panel_edge_note": "This is a pixel estimate for frames with readable bright panel/backdrop contrast.",
+        "panel_edge_note": "This is a pixel estimate for frames with readable panel/backdrop contrast.",
         "swatch_note": "Chroma contrast describes effective pixel fade only when most of the swatch is inside the viewport.",
     }
     for phase, index, initial, final in (("opening", opened, clean, settled), ("closing", closed, settled, clean)):
@@ -432,6 +432,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--layout", choices=("ltr", "rtl"), default="ltr")
+    parser.add_argument("--appearance", choices=("light", "dark"), default="light")
     parser.add_argument("--vertical", action="store_true")
     args = parser.parse_args()
     if args.vertical:
@@ -445,7 +446,7 @@ def main():
 
     rtl = args.layout == "rtl"
     result = {
-        "fixture": f"iPhone 17 Pro, Nova light, trailing side, {args.layout.upper()}",
+        "fixture": f"iPhone 17 Pro, Nova {args.appearance}, trailing side, {args.layout.upper()}",
         "expected_physical_motion": {"opening": "right" if rtl else "left", "closing": "left" if rtl else "right"},
         "upstream_expectation": UPSTREAM,
         "video": video_report(args.directory, args.layout),
