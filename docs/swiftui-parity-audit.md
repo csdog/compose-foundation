@@ -64,6 +64,8 @@ Nova 示例覆盖六位填满、四位空白及三加三禁用。每张图保留
 
 iPhone 17 Pro（iOS 26.2）使用 402 × 520 画布采集深浅色六张新图，复拍逐字节一致，原有 68 张图与上一轮逐字节一致。整体可见边界与参考最多相差 2 px。macOS Swift Package 构建和 Tabs 导航回归通过。实际输入、粘贴、系统自动填充、焦点态和 VoiceOver 待单独验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46019689625/artifacts/15209185259)
 
+后续字母数字模式的 iOS 26.2 XCTest 沿用相同的 Nova 格组、原生字段和命中区域结构，实际在无障碍树中找到 `Verification code` 输入框，点击后键入 `Ab-3 Z9x0`，并确认绑定收到 `Ab3Z9x`。渲染格组自身禁用命中及无障碍曝光，原生输入框在格组之后作为背景附加。该结果覆盖三加三分组的字母数字模式。当前提交的数字模式、旧系统和实际 VoiceOver 仍待专项运行。 [审查意见](https://github.com/csdog/compose-foundation/pull/15#discussion_r4721051124) · [iPhone XCTest 日志](https://github.com/csdog/compose-foundation/actions/runs/46130067740/job/140933103602)
+
 ### Slider 默认、步进、禁用和 RTL
 
 Nova 单值 Slider 的完整 320 pt 轨道对照 75、76、禁用 50 和 RTL 75。轨道高 4 pt，滑块直径 12 pt，控件交互区域高 44 pt。shadcn 参考图从 x=159 裁成 402 × 520，完整保留轨道和滑块。
@@ -71,6 +73,8 @@ Nova 单值 Slider 的完整 320 pt 轨道对照 75、76、禁用 50 和 RTL 75�
 iPhone 17 Pro（iOS 26.2）深浅色共八张新图，复拍逐字节一致。原有 74 张图与上一轮逐字节一致。75 到 76 的滑块移动实测为 3 pt。RTL 轨道从右向左填充。上游 RTL 参考的滑块中心位于填充起点左侧约 12 CSS px，SwiftUI 的滑块中心与填充起点重合。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46022866497/artifacts/15212334824)
 
 macOS 窗口通过 AppKit 事件验证两种方向的点击、按住拖动、四个方向键、Home/End 和禁用阻止绑定写入。数值断言覆盖范围夹取、步长取整和极小步长。iOS 实际触控、硬件键盘和 VoiceOver 待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46022866497/job/140588878349)
+
+Nova 键盘移动先将当前值对齐到从最小值开始的步进格，再应用方向和范围夹取。范围 0–10、步长 3 时，调用方将绑定设为 7 后按上箭头得到 9。End 仍到 10，下一次按下箭头得到 6，与使用同一范围的 Base UI 一致。AppKit 回归新增这两条路径，当前提交的原生复跑待验。 [Base UI 键盘逻辑](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/thumb/SliderThumb.tsx#L377-L425) · [审查意见](https://github.com/csdog/compose-foundation/pull/16#discussion_r4721397203)
 
 ### Toggle 书签和 Toggle Group 格式按钮
 
