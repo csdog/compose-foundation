@@ -62,6 +62,12 @@ private final class SideSheetMotionState: NSObject, ObservableObject {
         let samples: [Sample]
     }
 
+    private struct Settings: Encodable {
+        let layout: String
+        let uiKitReduceMotion: Bool
+        let swiftUIReduceMotion: Bool
+    }
+
     @Published var presented = false
     weak var probe: UIView?
     private let markTrigger: (Bool) -> Void
@@ -110,6 +116,20 @@ private final class SideSheetMotionState: NSObject, ObservableObject {
             }
             displayLink?.invalidate()
             displayLink = nil
+        }
+    }
+
+    func recordSettings(layout: LayoutDirection, swiftUIReduceMotion: Bool) {
+        do {
+            let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+            let settings = Settings(layout: layout == .rightToLeft ? "rtl" : "ltr",
+                                    uiKitReduceMotion: UIAccessibility.isReduceMotionEnabled,
+                                    swiftUIReduceMotion: swiftUIReduceMotion)
+            let data = try JSONEncoder().encode(settings)
+            try data.write(to: documents.appendingPathComponent("nova-side-sheet-settings.json"), options: .atomic)
+        } catch {
+            print("Could not save Nova side Sheet system settings: \(error)")
         }
     }
 
@@ -172,6 +192,8 @@ private struct SideSheetMotionSwatch: UIViewRepresentable {
 }
 
 private struct SideSheetMotionFixture: View {
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var state: SideSheetMotionState
 
     var body: some View {
@@ -185,6 +207,12 @@ private struct SideSheetMotionFixture: View {
                 Text("Update your profile details.")
             })
             .foundationTheme(FoundationTheme(preset: .nova))
-            .onAppear(perform: state.waitForRecorder)
+            .onAppear {
+                state.recordSettings(layout: layoutDirection, swiftUIReduceMotion: reduceMotion)
+                state.waitForRecorder()
+            }
+            .onChange(of: reduceMotion) { reduced in
+                state.recordSettings(layout: layoutDirection, swiftUIReduceMotion: reduced)
+            }
     }
 }

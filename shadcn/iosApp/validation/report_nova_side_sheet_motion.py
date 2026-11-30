@@ -233,9 +233,12 @@ def layer_report(path):
         intervals = [round((second["displaySeconds"] - first["displaySeconds"]) * 1000, 3)
                      for first, second in zip(frames, frames[1:])]
         positions = [s["presentationX"] for s in frames if s.get("presentationX") is not None]
+        opacities = [s["presentationOpacity"] for s in frames if s.get("presentationOpacity") is not None]
         report[phase] = {
             "observed_position_change": bool(positions and max(positions) - min(positions) > 0.5),
             "measured_panel_position_span_pt": round(max(positions) - min(positions), 3) if positions else None,
+            "readable_opacity_samples": len(opacities),
+            "intermediate_opacity_samples": sum(0.01 < value < 0.99 for value in opacities),
             "largest_display_interval_ms": max(intervals, default=None),
             "samples": [
                 {"ms_from_trigger": round((s["callbackSeconds"] - trigger) * 1000, 3),
@@ -265,11 +268,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--layout", choices=("ltr", "rtl"), default="ltr")
+    parser.add_argument("--motion", choices=("system", "reduced"), default="system")
     args = parser.parse_args()
     rtl = args.layout == "rtl"
+    settings_file = args.directory / "settings.json"
+    settings = json.loads(settings_file.read_text()) if settings_file.is_file() else {}
+    system_reduce_motion = settings.get("uiKitReduceMotion") is True and settings.get("swiftUIReduceMotion") is True
     result = {
         "fixture": f"iPhone 17 Pro, Nova light, trailing side, {args.layout.upper()}",
-        "expected_physical_motion": {"opening": "right" if rtl else "left", "closing": "left" if rtl else "right"},
+        "requested_motion": args.motion,
+        "observed_system_settings": settings,
+        "expected_physical_motion": {"opening": "none", "closing": "none"} if system_reduce_motion else {
+            "opening": "right" if rtl else "left", "closing": "left" if rtl else "right",
+        },
         "upstream_expectation": UPSTREAM,
         "video": video_report(args.directory, args.layout),
         "endpoints": screenshot_report(args.directory, args.layout),

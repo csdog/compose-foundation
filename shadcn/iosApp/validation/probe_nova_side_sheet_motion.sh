@@ -4,9 +4,14 @@ cd "$(dirname "$0")/../../.."
 
 output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
 layout="${2:-ltr}"
+motion="${3:-system}"
 case "$layout" in
   ltr|rtl) ;;
   *) echo "Expected ltr or rtl layout, got: $layout" >&2; exit 2 ;;
+esac
+case "$motion" in
+  system|reduced) ;;
+  *) echo "Expected system or reduced motion, got: $motion" >&2; exit 2 ;;
 esac
 scratch="$(mktemp -d)"
 device=
@@ -43,9 +48,10 @@ mkdir -p "$documents"
 open_command="$documents/open-sheet"
 close_command="$documents/close-sheet"
 layer_trace="$documents/nova-side-sheet-layer-trace.json"
+settings="$documents/nova-side-sheet-settings.json"
 {
   git rev-parse HEAD
-  printf 'Layout: %s\n' "$layout"
+  printf 'Layout: %s\nMotion: %s\n' "$layout" "$motion"
   xcodebuild -version
   xcrun simctl list devices booted
   ffmpeg -version | sed -n '1p'
@@ -73,7 +79,7 @@ PYTHON
 }
 
 launch_closed() {
-  rm -f "$open_command" "$close_command" "$layer_trace"
+  rm -f "$open_command" "$close_command" "$layer_trace" "$settings"
   if [[ "$layout" == rtl ]]; then
     xcrun simctl launch --terminate-running-process "$device" "$bundle" --sheet-motion-rtl
   else
@@ -82,8 +88,36 @@ launch_closed() {
   wait_for_marker 0 "$1"
 }
 
+reduced_motion_observed() {
+  [[ -f "$settings" ]] || return 1
+  cp "$settings" "$1"
+  python3 - "$1" "$layout" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+snapshot = json.loads(Path(sys.argv[1]).read_text())
+print(f"Native Sheet settings: {snapshot}", flush=True)
+sys.exit(0 if snapshot["layout"] == sys.argv[2]
+         and snapshot["uiKitReduceMotion"] is True and snapshot["swiftUIReduceMotion"] is True else 1)
+PYTHON
+}
+
 # Warm the Sheet and simulator before recording a complete open/close cycle.
+if [[ "$motion" == reduced ]]; then
+  xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool YES
+fi
 launch_closed "$scratch/warm-up-closed.png"
+if [[ "$motion" == reduced ]] && ! reduced_motion_observed "$output/warm-up-settings-1.json"; then
+  xcrun simctl shutdown "$device"
+  xcrun simctl boot "$device"
+  xcrun simctl bootstatus "$device" -b
+  launch_closed "$scratch/warm-up-closed.png"
+  reduced_motion_observed "$output/warm-up-settings-2.json" || {
+    echo "UIKit and SwiftUI did not both observe system Reduce Motion" >&2
+    exit 1
+  }
+fi
 touch "$open_command"
 wait_for_marker 1 "$scratch/warm-up-open.png"
 sleep 1
@@ -91,6 +125,14 @@ touch "$close_command"
 wait_for_marker 2 "$scratch/warm-up-after.png"
 
 launch_closed "$output/before.png"
+if [[ "$motion" == reduced ]]; then
+  reduced_motion_observed "$output/settings.json" || {
+    echo "The recording launch did not observe system Reduce Motion in both UIKit and SwiftUI" >&2
+    exit 1
+  }
+elif [[ -f "$settings" ]]; then
+  cp "$settings" "$output/settings.json"
+fi
 xcrun simctl io "$device" recordVideo --codec=h264 "$output/recording.mov" >"$output/recording.log" 2>&1 &
 recording=$!
 for attempt in {1..30}; do
@@ -110,4 +152,10 @@ wait "$recording" || test "$?" -eq 130
 recording=
 wait_for_marker 2 "$output/closed.png"
 if [[ -f "$layer_trace" ]]; then cp "$layer_trace" "$output/layer-trace.json"; fi
-python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output" --layout "$layout"
+if [[ "$motion" == reduced ]]; then
+  reduced_motion_observed "$output/settings-after.json" || {
+    echo "System Reduce Motion was no longer observed after the recorded cycle" >&2
+    exit 1
+  }
+fi
+python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output" --layout "$layout" --motion "$motion"
