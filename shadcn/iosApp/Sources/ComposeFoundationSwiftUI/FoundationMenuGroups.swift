@@ -219,10 +219,11 @@ private struct FoundationKeyboardMenuGroups: View {
         #if os(macOS)
         triggers.modifier(FoundationPopover(isPresented: isPresented, onDismiss: restoreFocus) { panel })
         #else
-        triggers.popover(isPresented: isPresented) { panel }
-            .onChange(of: openID) { previous, current in
-                if previous != nil, current == nil { restoreFocus() }
-            }
+        triggers.popover(isPresented: isPresented) {
+            // Keep the dismissal callback independent of the visible group's identity.
+            ZStack { panel }
+                .onDisappear(perform: restoreFocus)
+        }
         #endif
     }
 

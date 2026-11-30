@@ -170,6 +170,17 @@ def main():
         tap("Docs")
         expect("Result: Docs 3")
 
+    def check_backward_to_link(_layout, backward):
+        press(43)  # Tab enters the navigation bar.
+        press(77)  # End chooses Resources, the last enabled trigger.
+        expect("Resources", "Result: No action", absent=("User guide",))
+        press(40)
+        expect("User guide")
+        press(backward)  # Close Resources and hand keyboard focus to Docs.
+        expect("Docs", "Result: No action", absent=("User guide", "Overview", "Settings"))
+        press(40)
+        expect("Result: Docs 1", absent=("User guide", "Overview", "Settings"))
+
     failures = []
     for direction, forward, backward in (("LTR", 79, 80), ("RTL", 80, 79)):
         cases = (
@@ -178,6 +189,7 @@ def main():
             ("menubar-keyboard-navigation", "File", check_keyboard_menubar, (forward,)),
             ("navigation-keyboard-entry", "Project", check_navigation_entry, ()),
             ("navigation-keyboard-mixed", "Project", check_mixed_navigation, (forward, backward)),
+            ("navigation-backward-to-link", "Project", check_backward_to_link, (backward,)),
         )
         for label, trigger, check, keys in cases:
             name = f"{direction.lower()}-{label}"
