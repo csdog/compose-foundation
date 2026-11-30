@@ -83,7 +83,7 @@ private final class PresentationResult: ObservableObject {
         let responder = window?.firstResponder
         let responderName = responder.map { String(describing: type(of: $0)) } ?? "none"
         let fieldEditor = (responder as? NSTextView)?.isFieldEditor ?? false
-        let elapsed = String(format: "%.3f", ProcessInfo.processInfo.systemUptime - start)
+        let elapsed = String(format: "%.6f", ProcessInfo.processInfo.systemUptime - start)
         let pointer = mouseEventInFlight ?? "none"
         focusTrace.append("\(elapsed)s \(event), window=\(window?.windowNumber ?? -1), "
             + "firstResponder=\(responderName), fieldEditor=\(fieldEditor), pointer=\(pointer)")

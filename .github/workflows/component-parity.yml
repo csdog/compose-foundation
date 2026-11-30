@@ -903,6 +903,8 @@ jobs:
       - name: Verify Drawer, Dialog and Sheet focus on macOS
         if: contains(needs.baseline.outputs.matrix, '"drawer"') || contains(needs.baseline.outputs.matrix, '"dialog"') || contains(needs.baseline.outputs.matrix, '"sheet"')
         timeout-minutes: 4
+        env:
+          REPEAT_DIALOG_DIAGNOSTICS: ${{ github.event_name == 'workflow_dispatch' && inputs.component == 'dialog' }}
         run: |
           swiftui=shadcn/iosApp
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
@@ -931,12 +933,32 @@ jobs:
           cat "$log"
           test "$(grep -c '^PASS:' "$log")" -eq 3 || failed=1
           if [[ "$failed" -ne 0 ]]; then
-            for probe in restore-on-live-trigger dismiss-after-editing split-backdrop-events defer-backdrop-binding defer-backdrop-main-queue defer-backdrop-run-loop; do
+            for probe in restore-on-live-trigger split-backdrop-events; do
               log="$RUNNER_TEMP/presentation-$probe.log"
               open -n -W --stdout "$log" --stderr "$log" "$app" \
                 --args dialog-centered --no-animation --trace-focus "--$probe" || true
               printf '\nDiagnostic: %s\n' "$probe"
               cat "$log"
+            done
+          fi
+          if [[ "$REPEAT_DIALOG_DIAGNOSTICS" == true || "$failed" -ne 0 ]]; then
+            probes=(defer-backdrop-binding defer-backdrop-main-queue defer-backdrop-run-loop dismiss-after-editing)
+            for round in 0 1 2; do
+              for offset in 0 1 2 3; do
+                probe="${probes[(round + offset) % ${#probes[@]}]}"
+                log="$RUNNER_TEMP/presentation-round-$((round + 1))-$probe.log"
+                : > "$log"
+                native_status=0
+                open -n -W --stdout "$log" --stderr "$log" "$app" \
+                  --args dialog-centered --no-animation --trace-focus "--$probe" || native_status=$?
+                printf '\nDiagnostic round %s: %s\n' "$((round + 1))" "$probe"
+                cat "$log"
+                assertions="$(grep -c '^PASS:' "$log" || true)"
+                outcome=fail
+                if [[ "$native_status" -eq 0 && "$assertions" -eq 3 ]]; then outcome=pass; fi
+                printf 'Diagnostic result: round=%s probe=%s outcome=%s open_status=%s assertions=%s\n' \
+                  "$((round + 1))" "$probe" "$outcome" "$native_status" "$assertions"
+              done
             done
           fi
           exit "$failed"
