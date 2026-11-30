@@ -115,10 +115,12 @@ record_cycle() {
       sleep 1
     done
   fi
+  # Keep the recorder running until the blue close marker has reached the display.
+  wait_for_marker 2 "$destination/closed.png"
+  sleep 1
   kill -INT "$recording"
   wait "$recording" || test "$?" -eq 130
   recording=
-  wait_for_marker 2 "$destination/closed.png"
   if [[ -f "$layer_trace" ]]; then cp "$layer_trace" "$destination/layer-trace.json"; fi
 }
 
