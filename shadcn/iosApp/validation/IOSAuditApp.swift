@@ -588,15 +588,31 @@ private struct ButtonTypographyProbe: View {
         ]
         for (size, points) in sizes {
             let standard = try font(for: size, category: .large)
-            let enlarged = try font(for: size, category: .accessibility5)
             let expectedFont = Font.system(size: points, weight: .medium)
             guard let expectedWidth = labelWidth(font: expectedFont),
-                  let standardWidth = labelWidth(font: standard), standardWidth == expectedWidth,
-                  let enlargedWidth = labelWidth(font: enlarged), enlargedWidth > standardWidth else {
+                  let standardWidth = labelWidth(font: standard), standardWidth == expectedWidth else {
                 throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
-                    NSLocalizedDescriptionKey: "Button size \(size) did not preserve its default font and scale with Dynamic Type",
+                    NSLocalizedDescriptionKey: "Button size \(size) did not preserve its default label width",
                 ])
             }
+            var previousWidth = standardWidth
+            for category: DynamicTypeSize in [.xLarge, .xxLarge, .accessibility5] {
+                let enlarged = try font(for: size, category: category)
+                guard let enlargedWidth = labelWidth(font: enlarged), enlargedWidth > previousWidth else {
+                    throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                        NSLocalizedDescriptionKey: "Button size \(size) did not grow at \(category) (previous width \(previousWidth) px)",
+                    ])
+                }
+                previousWidth = enlargedWidth
+            }
+        }
+
+        guard let standardButtonWidth = paddedWidth(category: .large),
+              let enlargedButtonWidth = paddedWidth(category: .xLarge),
+              enlargedButtonWidth > standardButtonWidth else {
+            throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                NSLocalizedDescriptionKey: "Button horizontal padding did not grow at xLarge",
+            ])
         }
     }
 
@@ -615,7 +631,21 @@ private struct ButtonTypographyProbe: View {
     }
 
     private static func labelWidth(font: Font) -> Int? {
-        ImageRenderer(content: Text("Button").font(font)).cgImage?.width
+        renderedWidth(of: Text("Button").font(font))
+    }
+
+    private static func paddedWidth(category: DynamicTypeSize) -> Int? {
+        let button = Button {} label: { Color.clear.frame(width: 80, height: 16) }
+            .buttonStyle(FoundationButtonStyle(size: .regular))
+            .dynamicTypeSize(category)
+            .fixedSize()
+        return renderedWidth(of: button)
+    }
+
+    private static func renderedWidth(of view: some View) -> Int? {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 3
+        return renderer.cgImage?.width
     }
 }
 

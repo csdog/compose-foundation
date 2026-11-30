@@ -47,7 +47,7 @@ public struct FoundationButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.textCase) private var textCase
-    @ScaledMetric(relativeTo: .subheadline) private var subheadlineScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .subheadline) private var horizontalPadding: CGFloat = 12
 
     private let variant: Variant
     private let size: Size?
@@ -73,6 +73,8 @@ public struct FoundationButtonStyle: ButtonStyle {
         let pressed = isEnabled && configuration.isPressed
         let novaOutline = theme.preset == .nova && variant == .outline
         let darkNovaOutline = novaOutline && colorScheme == .dark
+        // Derive the factor from a point size to preserve smaller Dynamic Type steps.
+        let subheadlineScale = horizontalPadding / 12
         let font = size.map { size in
             Font.system(size: size.textSize * (size.iconOnly ? 1 : subheadlineScale), weight: .medium)
         }
