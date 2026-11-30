@@ -120,7 +120,7 @@ def main():
         press(40)  # Activate immediately, proving the first item already has focus.
         expect("Result: New file", absent=("New file", "Save file"))
 
-    def check_keyboard_menubar(_layout, forward):
+    def check_keyboard_menubar(layout, forward, backward):
         assert not expect("Restricted menu")["Restricted menu"]["enabled"], "Restricted menu must remain disabled"
         open_with_keyboard("File", "New file", "Locked file", "Save file")
         expect_file_panel()
@@ -139,6 +139,12 @@ def main():
         expect("Copy", "Paste", absent=("New file",))
         press(40)
         expect("Result: Copy", "Edit", absent=("Copy", "Paste"))
+        if layout == "regular":
+            press(backward)  # A fresh horizontal input must reach File and stay there.
+            press(81)
+            expect("New file", absent=("Copy", "Paste"))
+            press(41)
+            expect("Result: Copy", "File", absent=("New file", "Save file"))
 
     def check_navigation_entry(_layout):
         open_with_keyboard("Project", "Overview", "Settings")
@@ -186,7 +192,7 @@ def main():
         cases = (
             ("menubar-touch-entry", "File", check_touch_entry, ()),
             ("menubar-keyboard-entry", "File", check_keyboard_entry, ()),
-            ("menubar-keyboard-navigation", "File", check_keyboard_menubar, (forward,)),
+            ("menubar-keyboard-navigation", "File", check_keyboard_menubar, (forward, backward)),
             ("navigation-keyboard-entry", "Project", check_navigation_entry, ()),
             ("navigation-keyboard-mixed", "Project", check_mixed_navigation, (forward, backward)),
             ("navigation-backward-to-link", "Project", check_backward_to_link, (backward,)),

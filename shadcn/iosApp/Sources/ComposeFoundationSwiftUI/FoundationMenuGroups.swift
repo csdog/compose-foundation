@@ -112,8 +112,9 @@ private struct FoundationKeyboardMenuGroups: View {
     @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
     @State private var popoverAnchorID: String?
-    @State private var popoverDefaultFocusID: String?
+    @State private var popoverFocusRecovery: PadPopoverFocusRecovery?
     #endif
     #if os(macOS)
     @FocusState private var triggersFocused: Bool
@@ -137,9 +138,12 @@ private struct FoundationKeyboardMenuGroups: View {
         UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
     }
 
-    private var padPopoverFocusPreference: String? {
-        guard usesRegularPadPopover else { return nil }
-        return enabledItems.first { $0.id == popoverDefaultFocusID }?.id
+    private struct PadPopoverFocusRecovery {
+        let focusSystem: UIFocusSystem
+        let anchor: String
+        let target: String
+        var nativeItem: ObjectIdentifier?
+        var sawSwiftUIAnchor = false
     }
     #endif
 
@@ -188,11 +192,7 @@ private struct FoundationKeyboardMenuGroups: View {
             return handleTrigger($0, item: activeTrigger)
         }
         #else
-        .defaultFocus(
-            $focus,
-            padPopoverFocusPreference ?? enabledItems.first?.id,
-            priority: padPopoverFocusPreference == nil ? .userInitiated : .automatic
-        )
+        .defaultFocus($focus, enabledItems.first?.id, priority: .userInitiated)
         #endif
         .onChange(of: openGroup?.id) { _, visibleID in
             if openID != nil, visibleID == nil { dismiss() }
@@ -245,11 +245,10 @@ private struct FoundationKeyboardMenuGroups: View {
                 // Keep the lifecycle observer outside the panel whose identity changes with the group.
                 ZStack { panel }
                     .background {
-                        FoundationMenuPopoverLifecycle { event in
+                        FoundationMenuPopoverLifecycle { event, focusSystem in
                             tracePopoverFocus(event.rawValue)
                             guard case .didDisappear = event else { return }
-                            restoreFocus()
-                            tracePopoverFocus("UIKit restoreFocus returned")
+                            armPopoverFocusRecovery(in: focusSystem)
                         }
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -258,13 +257,25 @@ private struct FoundationKeyboardMenuGroups: View {
             }
             .onChange(of: focus) { previous, current in
                 tracePopoverFocus("SwiftUI focus changed \(previous ?? "nil") -> \(current ?? "nil")")
-                if openID == nil, current != nil {
-                    popoverDefaultFocusID = nil
-                }
+                observePopoverFocus(previous: previous, current: current)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) {
+                observeNativePopoverFocus($0)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.movementDidFailNotification)) { update in
+                guard let recovery = popoverFocusRecovery else { return }
+                if let source = update.object as? UIFocusSystem, source !== recovery.focusSystem { return }
+                cancelPopoverFocusRecovery("native focus movement failed")
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { cancelPopoverFocusRecovery("scene inactive") }
+            }
+            .onChange(of: enabledItems.map(\.id)) { _, _ in
+                cancelPopoverFocusRecovery("available triggers changed")
             }
             .onDisappear {
                 popoverAnchorID = nil
-                popoverDefaultFocusID = nil
+                cancelPopoverFocusRecovery("trigger bar disappeared")
             }
         } else {
             triggers.popover(isPresented: isPresented) { panel }
@@ -276,6 +287,70 @@ private struct FoundationKeyboardMenuGroups: View {
     }
 
     #if os(iOS)
+    private func armPopoverFocusRecovery(in focusSystem: UIFocusSystem?) {
+        // Keep this experiment in the audit app until actual input and focus ordering are verified.
+        guard ProcessInfo.processInfo.arguments.contains("--menus-interaction"),
+              openID == nil, focus == nil, let focusSystem, let anchor = popoverAnchorID,
+              let returnID, returnID != anchor, enabledItems.contains(where: { $0.id == returnID }) else {
+            restoreFocus()
+            tracePopoverFocus("UIKit restoreFocus returned")
+            return
+        }
+        self.returnID = nil
+        popoverFocusRecovery = PadPopoverFocusRecovery(focusSystem: focusSystem, anchor: anchor, target: returnID)
+        tracePopoverFocus("UIKit armed diagnostic recovery for first return")
+    }
+
+    private func observePopoverFocus(previous: String?, current: String?) {
+        guard var recovery = popoverFocusRecovery else { return }
+        guard let current else {
+            if recovery.sawSwiftUIAnchor { cancelPopoverFocusRecovery("SwiftUI focus left the anchor") }
+            return
+        }
+        guard previous == nil, current == recovery.anchor, !recovery.sawSwiftUIAnchor else {
+            cancelPopoverFocusRecovery("SwiftUI focus went elsewhere")
+            return
+        }
+        recovery.sawSwiftUIAnchor = true
+        popoverFocusRecovery = recovery
+        finishPopoverFocusRecovery()
+    }
+
+    private func observeNativePopoverFocus(_ update: Notification) {
+        guard var recovery = popoverFocusRecovery else { return }
+        let source = update.object as? UIFocusSystem
+        guard source == nil || source === recovery.focusSystem else { return }
+        let context = update.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
+        let next = context?.nextFocusedItem
+        guard source != nil || (next != nil && next === recovery.focusSystem.focusedItem) else { return }
+        guard let context, context.focusHeading.isEmpty, let next, recovery.nativeItem == nil else {
+            cancelPopoverFocusRecovery("native update was directional, empty, or repeated")
+            return
+        }
+        recovery.nativeItem = ObjectIdentifier(next)
+        popoverFocusRecovery = recovery
+        tracePopoverFocus("UIKit observed an automatic focus update")
+        finishPopoverFocusRecovery()
+    }
+
+    private func finishPopoverFocusRecovery() {
+        guard let recovery = popoverFocusRecovery, recovery.sawSwiftUIAnchor, let nativeItem = recovery.nativeItem else { return }
+        popoverFocusRecovery = nil
+        guard openID == nil, focus == recovery.anchor, enabledItems.contains(where: { $0.id == recovery.target }),
+              let focusedItem = recovery.focusSystem.focusedItem, ObjectIdentifier(focusedItem) == nativeItem else {
+            tracePopoverFocus("Focus changed before diagnostic recovery")
+            return
+        }
+        tracePopoverFocus("Request focus once: \(recovery.anchor) -> \(recovery.target)")
+        focus = recovery.target
+    }
+
+    private func cancelPopoverFocusRecovery(_ reason: String) {
+        guard popoverFocusRecovery != nil else { return }
+        tracePopoverFocus("Cancel diagnostic recovery: \(reason)")
+        popoverFocusRecovery = nil
+    }
+
     private func tracePopoverFocus(_ event: String) {
         guard ProcessInfo.processInfo.arguments.contains("--menus-interaction") else { return }
         let logger = Logger(subsystem: "com.toutiaoyan.compose.foundation.menu-audit", category: "PopoverLifecycle")
@@ -283,8 +358,8 @@ private struct FoundationKeyboardMenuGroups: View {
         let target = returnID ?? "nil"
         let trigger = focus ?? "nil"
         let anchor = popoverAnchorID ?? "nil"
-        let preferred = padPopoverFocusPreference ?? "nil"
-        logger.notice("\(event, privacy: .public) open=\(group, privacy: .public) target=\(target, privacy: .public) focus=\(trigger, privacy: .public) anchor=\(anchor, privacy: .public) preferred=\(preferred, privacy: .public)")
+        let recovery = popoverFocusRecovery?.target ?? "nil"
+        logger.notice("\(event, privacy: .public) open=\(group, privacy: .public) target=\(target, privacy: .public) focus=\(trigger, privacy: .public) anchor=\(anchor, privacy: .public) recovery=\(recovery, privacy: .public)")
     }
     #endif
 
@@ -295,13 +370,6 @@ private struct FoundationKeyboardMenuGroups: View {
     private func dismiss(returningTo id: String?) {
         guard let openID else { return }
         returnID = id ?? openID
-        #if os(iOS)
-        if usesRegularPadPopover, let returnID, returnID != popoverAnchorID {
-            // Supply the destination before the system restores focus from the popover.
-            popoverDefaultFocusID = returnID
-            tracePopoverFocus("Set automatic focus preference for popover dismissal")
-        }
-        #endif
         self.openID = nil
     }
 
@@ -321,9 +389,9 @@ private struct FoundationKeyboardMenuGroups: View {
         #if os(macOS)
         activeTriggerID = group.id
         #else
+        cancelPopoverFocusRecovery("opening a menu")
         if usesRegularPadPopover, openID == nil {
             popoverAnchorID = group.id
-            popoverDefaultFocusID = nil
         }
         #endif
         returnID = nil
@@ -334,6 +402,9 @@ private struct FoundationKeyboardMenuGroups: View {
 
     private func handleTrigger(_ press: KeyPress, item: FoundationNavigationMenuItem) -> KeyPress.Result {
         guard isEnabled, item.isEnabled, menuAccepts(press) else { return .ignored }
+        #if os(iOS)
+        cancelPopoverFocusRecovery("keyboard input reached the trigger bar")
+        #endif
         switch press.key {
         case .leftArrow, .rightArrow, .home, .end:
             if let target = menuDestination(press.key, from: item.id, within: enabledItems.map(\.id), layoutDirection: layoutDirection) {
@@ -374,7 +445,7 @@ private struct FoundationMenuPopoverLifecycle: UIViewControllerRepresentable {
         case didDisappear = "UIKit viewDidDisappear"
     }
 
-    let onEvent: @MainActor (Event) -> Void
+    let onEvent: @MainActor (Event, UIFocusSystem?) -> Void
 
     func makeUIViewController(context: Context) -> Controller {
         let controller = Controller()
@@ -387,16 +458,19 @@ private struct FoundationMenuPopoverLifecycle: UIViewControllerRepresentable {
     }
 
     final class Controller: UIViewController {
-        var onEvent: (@MainActor (Event) -> Void)?
+        var onEvent: (@MainActor (Event, UIFocusSystem?) -> Void)?
+        private weak var focusSystem: UIFocusSystem?
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            onEvent?(.didAppear)
+            focusSystem = view.window.flatMap { UIFocusSystem.focusSystem(for: $0) }
+                ?? UIFocusSystem.focusSystem(for: self)
+            onEvent?(.didAppear, focusSystem)
         }
 
         override func viewDidDisappear(_ animated: Bool) {
             super.viewDidDisappear(animated)
-            onEvent?(.didDisappear)
+            onEvent?(.didDisappear, focusSystem)
         }
     }
 }
