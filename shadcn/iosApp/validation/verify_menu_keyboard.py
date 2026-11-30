@@ -181,6 +181,21 @@ def main():
                 return
             if offset:
                 tap_settings(toggle, offset=offset)
+        frame = toggle["frame"]
+        y = round(frame["y"] + frame["height"] / 2)
+        trailing = frame["x"] + frame["width"]
+        start, end = round(trailing - 29), round(trailing - 7)
+        print(f"SETUP: drag the Full Keyboard Access switch thumb from ({start}, {y}) to ({end}, {y})", flush=True)
+        subprocess.run([*client, "ui", "swipe", str(start), str(y), str(end), str(y), "--duration", "0.35"],
+                       check=True, timeout=15)
+        trace("settings-drag-switch")
+        for _ in range(6):
+            toggle = settings_row(title, switch=True)
+            if str(toggle.get("AXValue")).lower() in ("1", "on", "true"):
+                trace("settings-fka-verified-on")
+                print("SETUP: Full Keyboard Access verified On in Settings", flush=True)
+                return
+            time.sleep(0.5)
         raise AssertionError(f"Full Keyboard Access switch did not turn On: {toggle}")
 
     def highlighted_labels(screenshot, labels, match=has_focus_highlight):
