@@ -173,7 +173,6 @@ struct MacPresentationFocusAudit {
                 guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
                     fail("The backdrop did not dismiss and restore the trigger", state)
                 }
-                print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
                 if kind == .sheetTrailing {
                     try? await Task.sleep(for: .milliseconds(300))
                     guard state.dismissals == 3 && state.backgroundActivations == 0 else {
@@ -183,7 +182,9 @@ struct MacPresentationFocusAudit {
                     guard await waitUntil({ state.presented }) else {
                         fail("The restored trigger did not reopen after repeated backdrop taps", state)
                     }
-                    print("PASS: sheet-trailing backdrop retaps restore focus once and allow keyboard reopening")
+                    print("PASS: sheet-trailing accepts form input, dismisses once on backdrop retaps and reopens by keyboard")
+                } else {
+                    print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
                 }
             }
             exit(0)
