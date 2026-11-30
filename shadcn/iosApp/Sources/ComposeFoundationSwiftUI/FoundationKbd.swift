@@ -14,7 +14,8 @@ public struct FoundationKbd: View {
     public var body: some View {
         let palette = theme.palette(for: colorScheme)
         let nova = theme.preset == .nova
-        let shape = RoundedRectangle(cornerRadius: theme.cornerRadius / 2)
+        let radius = nova ? max(0, theme.cornerRadius * 0.6) : theme.cornerRadius / 2
+        let shape = RoundedRectangle(cornerRadius: radius)
         let font: Font = nova ? .system(size: novaLabelSize, weight: .medium)
             : .system(.caption, design: .monospaced).weight(.medium)
 

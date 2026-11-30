@@ -33,7 +33,7 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 
 Kbd 覆盖四个修饰键与 Ctrl + B 两行。Skeleton 覆盖头像和两条文本占位。Spinner 覆盖静止帧以及完整的支付状态行。上一轮 Review 在 iPhone 17 Pro（iOS 26.2）的 402 × 520 共用画布各采集两轮浅色和深色，六张新图逐张一致。macOS Swift Package 构建通过。[上一轮 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/45998642997/artifacts/15197407696)
 
-Nova Kbd 按组件定义使用可缩放的 12 pt medium 字体，截图直接使用 SwiftUI 排版和默认浅色前景。Kbd、Skeleton 和支付行使用 `muted` 对应的背景算法，自定义配色可单独覆盖该表面。`MacStatusControlsAudit.swift` 验证祖先字体、自定义 `muted` 对 Nova 和旧样式的影响，以及 Spinner 静止帧。
+Nova Kbd 按组件定义使用可缩放的 12 pt medium 字体，截图直接使用 SwiftUI 排版和默认浅色前景。Kbd、Skeleton 和支付行使用 `muted` 对应的背景算法，自定义配色可单独覆盖该表面。Kbd 和 Skeleton 分别将主题圆角乘以 `rounded-sm` 的 0.6 和 `rounded-md` 的 0.8。`MacStatusControlsAudit.swift` 验证祖先字体、自定义 `muted` 对 Nova 和旧样式的影响、自定义主题圆角，以及 Spinner 静止帧。 [Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css) · [圆角 token](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/app/globals.css#L50-L51)
 
 当前修订的深浅色需重新 Review。Spinner 还需在模拟器和适用的 macOS 中确认重复切换页面后仍旋转，切换减少动态效果后静止，并通过实际 VoiceOver 核对不定进度角色和标签。iOS 14 和 macOS 11 使用同一外观的自定义进度样式，需单独记录兼容路径的结果。
 
