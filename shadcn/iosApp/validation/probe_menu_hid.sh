@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+selected_cases=()
 case "${1:-}" in
     iphone) model=iPhone-17-Pro; size_class=compact ;;
     ipad) model=iPad-mini-A17-Pro; size_class=regular ;;
-    *) echo "Select iphone or ipad." >&2; exit 2 ;;
+    ipad-focus-trace)
+        model=iPad-mini-A17-Pro
+        size_class=regular
+        selected_cases=(--only menubar-keyboard-navigation --only navigation-keyboard-mixed)
+        ;;
+    *) echo "Select iphone, ipad, or ipad-focus-trace." >&2; exit 2 ;;
 esac
 output="${2:?Pass an artifact directory}"
 mkdir -p "$output"
@@ -64,5 +70,5 @@ nc -z 127.0.0.1 "$port"
     printf 'Simulator %s, runtime %s, ordinary hardware-keyboard mode\n' "$model" "$runtime"
     "$work/venv/bin/python" "$swiftui/validation/verify_menu_keyboard.py" \
         --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device" \
-        --size-class "$size_class" --trace-output "$output"
+        --size-class "$size_class" --trace-output "$output" ${selected_cases[@]+"${selected_cases[@]}"}
 } 2>&1 | tee "$output/verification.log"

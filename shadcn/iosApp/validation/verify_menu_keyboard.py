@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--size-class", choices=("compact", "regular"))
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
+    parser.add_argument("--only", choices=("menubar-keyboard-navigation", "navigation-keyboard-mixed"), action="append")
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
@@ -214,6 +215,8 @@ def main():
         if args.size_class == "regular":
             cases += (("menubar-outside-input", "File", check_outside_input, (forward,)),)
         for label, trigger, check, keys in cases:
+            if args.only and label not in args.only:
+                continue
             name = f"{direction.lower()}-{label}"
             trace_folder = trace_root / name
             trace_folder.mkdir(parents=True, exist_ok=True)
@@ -227,6 +230,15 @@ def main():
                 print(f"FAIL: {failures[-1]}", flush=True)
             else:
                 print(f"PASS: {name} ({layout})", flush=True)
+    try:
+        with (trace_root / "popover-lifecycle.log").open("w", encoding="utf-8") as log:
+            subprocess.run(
+                ["xcrun", "simctl", "spawn", args.device, "log", "show", "--last", "30m", "--style", "compact",
+                 "--predicate", "subsystem == 'com.toutiaoyan.compose.foundation.menu-audit' AND category == 'PopoverLifecycle'"],
+                check=True, timeout=30, stdout=log, stderr=subprocess.STDOUT,
+            )
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"Could not collect popover lifecycle log: {error}", flush=True)
     if failures:
         raise AssertionError("\n".join(failures))
 
