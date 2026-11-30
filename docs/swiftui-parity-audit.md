@@ -96,6 +96,8 @@ iPhone 17 Pro（iOS 26.2）以 402 × 520 画布采集四张深浅色图，复�
 
 iPhone 17 Pro（iOS 26.2）的六张深浅色截图与复拍逐字节一致，原有 94 张图也与上一轮逐字节一致。macOS 实际窗口通过 AppKit 鼠标事件验证点击标签和复选框会更新同一绑定，禁用时点击不写入。iOS 触控、键盘、VoiceOver 和独立标签的焦点关联待验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46034351670/artifacts/15218125719) · [macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46034351670/job/140625952242)
 
+Nova Field 标签使用 Label 的 14 pt／medium 默认角色并随 Dynamic Type 缩放。继承的字体仍可用于输入内容与说明，Field 的标题单独使用自身字体角色。先前截图中 Feedback 与 Username 的字形宽度均与 Web 参考一致，跨平台像素可用于外观对照。macOS 回归新增普通环境和 36 pt 重字重环境下的标题渲染比对，本轮原生复跑及 Field 截图待验。 [Nova Label 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L789-L791) · [标题审查意见](https://github.com/csdog/compose-foundation/pull/19#discussion_r4721939125)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
