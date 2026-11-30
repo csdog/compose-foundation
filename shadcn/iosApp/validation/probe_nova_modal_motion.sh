@@ -59,8 +59,18 @@ PYTHON
 record_cycle() {
   local scenario="$1" destination="$output/${2:-$1}" attempt
   mkdir -p "$destination"
-  rm -f "$documents"/{open-modal,close-modal,modal-trace.json}
+  rm -f "$documents"/{open-modal,close-modal,warm-modal,modal-warmed,modal-trace.json}
   xcrun simctl launch --terminate-running-process "$device" "$bundle" "--$scenario"
+  wait_for_marker 0 "$destination/before.png"
+  touch "$documents/warm-modal"
+  for attempt in {1..60}; do
+    if [[ -f "$documents/modal-warmed" ]]; then break; fi
+    sleep 0.25
+  done
+  if [[ ! -f "$documents/modal-warmed" ]]; then
+    echo "The modal did not finish its warm-up cycle" >&2
+    return 1
+  fi
   wait_for_marker 0 "$destination/before.png"
   xcrun simctl io "$device" recordVideo --codec=h264 "$destination/recording.mov" >"$destination/recording.log" 2>&1 &
   recording=$!

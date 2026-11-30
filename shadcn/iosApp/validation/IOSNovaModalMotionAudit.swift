@@ -71,7 +71,7 @@ private final class NovaModalMotionState: ObservableObject {
     }
 
     func dismissed() {
-        trace.didDismiss = CACurrentMediaTime()
+        if trace.closed != nil { trace.didDismiss = CACurrentMediaTime() }
     }
 
     func awaitCommands(reduceMotion: Bool) async {
@@ -83,8 +83,18 @@ private final class NovaModalMotionState: ObservableObject {
                                                          appropriateFor: nil, create: true)
             let opens = documents.appendingPathComponent("open-modal").path
             let closes = documents.appendingPathComponent("close-modal").path
+            let warm = documents.appendingPathComponent("warm-modal").path
+            let warmed = documents.appendingPathComponent("modal-warmed")
             // Screenshot collection can take longer on hosted simulators. The workflow owns the timeout.
             while !Task.isCancelled {
+                if FileManager.default.fileExists(atPath: warm) {
+                    try FileManager.default.removeItem(atPath: warm)
+                    presented = true
+                    try await Task.sleep(nanoseconds: 500_000_000)
+                    presented = false
+                    try await Task.sleep(nanoseconds: 500_000_000)
+                    try Data().write(to: warmed, options: .atomic)
+                }
                 if FileManager.default.fileExists(atPath: opens) { open() }
                 if presented, FileManager.default.fileExists(atPath: closes) {
                     trace.closed = CACurrentMediaTime()
