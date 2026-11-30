@@ -284,8 +284,11 @@ def summarize(args, plan):
             columns = [platform, f"{component}/{case['variant']}/{case_status}", theme,
                        f"{labels[status]}（{safe_detail}）", reference]
             images = report_images(args.output, platform, screenshot, captured) if results else {}
+            config = plan["components"][component]
+            viewport = case.get("viewport", config.get("shadcnComparisonViewport", {}).get(platform, ()))
+            origin = case.get("referenceOrigin", config.get("shadcnComparisonOrigin", {}).get(platform, (0, 0)))
             upstream_change = shadcn_difference(args.output, artifact, screenshot, images,
-                                                case.get("viewport", ()), case.get("referenceOrigin", (0, 0)))
+                                                viewport, origin)
             overview_status = status if results is not None else "pending"
             overview_rows.append((platform, columns[1], theme, overview_status, against, baseline_source, images))
             paths = images.copy()
