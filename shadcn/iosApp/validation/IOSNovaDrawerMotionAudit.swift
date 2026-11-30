@@ -69,7 +69,13 @@ private final class DrawerMotionState: ObservableObject {
         var touchSeconds: Double? = nil
     }
 
-    @Published private(set) var presented = false
+    @Published var presented = false {
+        didSet {
+            guard presented != oldValue else { return }
+            events.append(Event(seconds: CACurrentMediaTime(), kind: presented ? "openBinding" : "closeBinding"))
+            bindingMarker.backgroundColor = presented ? .green : .blue
+        }
+    }
     private let bindingMarker: UIView
     private let touchMarker: UIView
     private var events: [Event] = []
@@ -77,13 +83,6 @@ private final class DrawerMotionState: ObservableObject {
     init(bindingMarker: UIView, touchMarker: UIView) {
         self.bindingMarker = bindingMarker
         self.touchMarker = touchMarker
-    }
-
-    func setPresented(_ value: Bool) {
-        guard presented != value else { return }
-        events.append(Event(seconds: CACurrentMediaTime(), kind: value ? "openBinding" : "closeBinding"))
-        bindingMarker.backgroundColor = value ? .green : .blue
-        presented = value
     }
 
     func recordTouch(_ touch: UITouch, in window: UIWindow) {
@@ -127,15 +126,15 @@ private struct DrawerMotionFixture: View {
     @ObservedObject var state: DrawerMotionState
 
     var body: some View {
-        Button("Open audit drawer") { state.setPresented(true) }
+        Button("Open audit drawer") { state.presented = true }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(white: 0.82))
             .modifier(FoundationDrawer(
-                isPresented: Binding(get: { state.presented }, set: state.setPresented),
+                isPresented: $state.presented,
                 title: "Audit drawer",
                 description: "No snap points",
                 closeTitle: "Close audit drawer",
-                onDismiss: state.dismissed
+                onDismiss: { state.dismissed() }
             ) {
                 // Follow the panel's SwiftUI render tree during insertion and release.
                 Rectangle()
