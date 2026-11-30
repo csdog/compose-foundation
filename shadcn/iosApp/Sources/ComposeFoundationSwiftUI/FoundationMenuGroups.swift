@@ -1,4 +1,8 @@
 import SwiftUI
+#if os(iOS)
+import OSLog
+import UIKit
+#endif
 
 public struct FoundationMenuAction: Identifiable {
     public let id: String
@@ -215,17 +219,48 @@ private struct FoundationKeyboardMenuGroups: View {
         }
     }
 
-    private var popover: some View {
+    @ViewBuilder private var popover: some View {
         #if os(macOS)
         triggers.modifier(FoundationPopover(isPresented: isPresented, onDismiss: restoreFocus) { panel })
         #else
-        triggers.popover(isPresented: isPresented) {
-            // Keep the dismissal callback independent of the visible group's identity.
-            ZStack { panel }
-                .onDisappear(perform: restoreFocus)
+        if UIDevice.current.userInterfaceIdiom == .pad, horizontalSizeClass == .regular {
+            triggers.popover(isPresented: isPresented) {
+                // Keep the lifecycle observer outside the panel whose identity changes with the group.
+                ZStack { panel }
+                    .background {
+                        FoundationMenuPopoverLifecycle { event in
+                            tracePopoverFocus(event.rawValue)
+                            guard case .didDisappear = event else { return }
+                            restoreFocus()
+                            tracePopoverFocus("UIKit restoreFocus returned")
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                    .onDisappear { tracePopoverFocus("SwiftUI onDisappear") }
+            }
+            .onChange(of: focus) { previous, current in
+                tracePopoverFocus("SwiftUI focus changed \(previous ?? "nil") -> \(current ?? "nil")")
+            }
+        } else {
+            triggers.popover(isPresented: isPresented) { panel }
+                .onChange(of: openID) { previous, current in
+                    if previous != nil, current == nil { restoreFocus() }
+                }
         }
         #endif
     }
+
+    #if os(iOS)
+    private func tracePopoverFocus(_ event: String) {
+        guard ProcessInfo.processInfo.arguments.contains("--menus-interaction") else { return }
+        let logger = Logger(subsystem: "com.toutiaoyan.compose.foundation.menu-audit", category: "PopoverLifecycle")
+        let group = openID ?? "nil"
+        let target = returnID ?? "nil"
+        let trigger = focus ?? "nil"
+        logger.notice("\(event, privacy: .public) open=\(group, privacy: .public) target=\(target, privacy: .public) focus=\(trigger, privacy: .public)")
+    }
+    #endif
 
     private func dismiss() {
         dismiss(returningTo: nil)
@@ -293,6 +328,41 @@ private struct FoundationKeyboardMenuGroups: View {
         }
     }
 }
+
+#if os(iOS)
+private struct FoundationMenuPopoverLifecycle: UIViewControllerRepresentable {
+    enum Event: String {
+        case didAppear = "UIKit viewDidAppear"
+        case didDisappear = "UIKit viewDidDisappear"
+    }
+
+    let onEvent: @MainActor (Event) -> Void
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.onEvent = onEvent
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.onEvent = onEvent
+    }
+
+    final class Controller: UIViewController {
+        var onEvent: (@MainActor (Event) -> Void)?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            onEvent?(.didAppear)
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            onEvent?(.didDisappear)
+        }
+    }
+}
+#endif
 
 @available(iOS 17, macOS 14, *)
 private struct FoundationMenuGroupPanel: View {

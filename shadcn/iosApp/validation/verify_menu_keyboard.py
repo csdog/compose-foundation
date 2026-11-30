@@ -205,6 +205,15 @@ def main():
                 print(f"FAIL: {failures[-1]}", flush=True)
             else:
                 print(f"PASS: {name} ({layout})", flush=True)
+    try:
+        with (trace_root / "popover-lifecycle.log").open("w", encoding="utf-8") as log:
+            subprocess.run(
+                ["xcrun", "simctl", "spawn", args.device, "log", "show", "--last", "30m", "--style", "compact",
+                 "--predicate", "subsystem == 'com.toutiaoyan.compose.foundation.menu-audit' AND category == 'PopoverLifecycle'"],
+                check=True, timeout=30, stdout=log, stderr=subprocess.STDOUT,
+            )
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"Could not collect popover lifecycle log: {error}", flush=True)
     if failures:
         raise AssertionError("\n".join(failures))
 
