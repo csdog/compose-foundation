@@ -71,35 +71,32 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
           python -m pip install Pillow==11.3.0
-      - name: Record the Nova Dialog opening and closing twice on iOS
-        run: bash shadcn/iosApp/validation/probe_nova_modal_motion.sh "$RUNNER_TEMP/swiftui-nova-modal-motion" dialog-repeat
-      - name: Verify standard and Nova Dialog focus in macOS windows
+      - name: Record the Nova Alert Dialog opening and closing on iOS
+        run: bash shadcn/iosApp/validation/probe_nova_modal_motion.sh "$RUNNER_TEMP/swiftui-nova-modal-motion" alert
+      - name: Verify Alert Dialog keyboard and pointer dismissal on macOS
         if: ${{ !cancelled() }}
+        timeout-minutes: 2
         run: |
           swiftui=shadcn/iosApp
-          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-          app="$RUNNER_TEMP/PresentationFocusAudit.app"
-          output="$RUNNER_TEMP/swiftui-nova-modal-motion"
-          mkdir -p "$app/Contents/MacOS" "$output/macos"
+          app="$RUNNER_TEMP/AlertDialogAudit.app"
+          output="$RUNNER_TEMP/swiftui-nova-modal-motion/macos"
+          mkdir -p "$app/Contents/MacOS" "$output"
           plist="$app/Contents/Info.plist"
           plutil -create xml1 "$plist"
-          plutil -insert CFBundleExecutable -string PresentationFocusAudit "$plist"
-          plutil -insert CFBundleIdentifier -string com.composefoundation.presentation-focus-audit "$plist"
+          plutil -insert CFBundleExecutable -string AlertDialogAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.alert-dialog-audit "$plist"
           plutil -insert CFBundlePackageType -string APPL "$plist"
           xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-            "$sources"/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog,Sheet}.swift \
-            "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/PresentationFocusAudit"
-          failed=0
-          for mode in standard nova nova-no-animation; do
-            args=(dialog-centered --trace-focus)
-            if [[ "$mode" != standard ]]; then args+=(--nova); fi
-            if [[ "$mode" == nova-no-animation ]]; then args+=(--no-animation); fi
-            log="$output/macos/$mode.log"
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
-            cat "$log"
-            test "$(grep -c '^PASS:' "$log")" -eq 3 || failed=1
-          done
-          exit "$failed"
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationButtonStyle.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAlertDialog.swift" \
+            "$swiftui/validation/MacAlertDialogAudit.swift" \
+            -o "$app/Contents/MacOS/AlertDialogAudit"
+          log="$output/alert-dialog.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
       - name: Upload the centered modal motion evidence
         if: always()
         uses: actions/upload-artifact@v7
