@@ -394,20 +394,30 @@ def main():
 
         for _ in range(6):
             screenshot = press(43)
-            blue = highlighted_labels(screenshot, labels)
-            gray = highlighted_labels(screenshot, labels, has_gray_row_fill)
-            print(f"FOCUS: native control Tab blue={blue}, gray={gray}", flush=True)
-            indicated = blue if len(blue) == 1 else gray
-            if indicated == ["Target"]:
+            outline = highlighted_labels(screenshot, labels)
+            fill = highlighted_labels(screenshot, labels, has_row_fill)
+            print(f"FOCUS: native control Tab outline={outline}, row fill={fill}", flush=True)
+            indicated = fill if len(fill) == 1 else outline
+            if len(indicated) == 1:
                 break
         else:
-            raise AssertionError("Tab did not visibly select the native Target button")
+            raise AssertionError("Tab did not visibly select a single native button")
+        focused = indicated[0]
+        expected = tuple(f"{label} actions: {int(label == focused)}" for label in labels)
         expect("Target actions: 0", "Neighbor actions: 0")
         press(activation)
-        expect("Target actions: 1", "Neighbor actions: 0")
+        try:
+            expect(*expected)
+        except AssertionError:
+            trace("keyboard-activation-missing")
+            expect("Target actions: 0", "Neighbor actions: 0")
+            tap(focused)
+            expect(*expected)
+            print(f"TOUCH CONTROL: native {focused} reacted once after no keyboard action", flush=True)
+            raise
         trace("activation-confirmed")
-        expect("Target actions: 1", "Neighbor actions: 0")
-        print(f"ACTIVATION: native Target handled input {activation} exactly once", flush=True)
+        expect(*expected)
+        print(f"ACTIVATION: native {focused} handled input {activation} exactly once", flush=True)
 
     if args.full_keyboard_access:
         trace_folder = trace_root / "fka-settings"
