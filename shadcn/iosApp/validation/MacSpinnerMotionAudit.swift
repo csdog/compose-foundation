@@ -1,4 +1,5 @@
 import AppKit
+import CoreFoundation
 import SwiftUI
 
 @MainActor
@@ -51,11 +52,22 @@ private struct SpinnerAuditView: View {
 struct MacSpinnerMotionAudit {
     static func main() {
         let arguments = CommandLine.arguments
-        guard arguments.count == 3, ["normal", "reduced"].contains(arguments[2]) else {
-            fail("Provide a frame output directory and choose normal or reduced")
+        guard arguments.count == 3 else {
+            fail("Provide a path and choose normal, reduced, save-preference, or restore-preference")
         }
-        let output = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-        let expectsReducedMotion = arguments[2] == "reduced"
+        let mode = arguments[2]
+        if mode == "save-preference" || mode == "restore-preference" {
+            let snapshot = URL(fileURLWithPath: arguments[1])
+            do {
+                try reduceMotionPreference(at: snapshot, restore: mode == "restore-preference")
+            } catch {
+                fail("Could not \(mode): \(error)")
+            }
+            return
+        }
+        guard mode == "normal" || mode == "reduced" else { fail("Unknown mode: \(mode)") }
+        let output = URL(fileURLWithPath: arguments[1], isDirectory: true)
+        let expectsReducedMotion = mode == "reduced"
         do {
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         } catch {
@@ -108,6 +120,28 @@ struct MacSpinnerMotionAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func reduceMotionPreference(at snapshot: URL, restore: Bool) throws {
+        let domain = "com.apple.universalaccess" as CFString
+        let key = "reduceMotion" as CFString
+        let user = kCFPreferencesCurrentUser
+        let host = kCFPreferencesAnyHost
+        if restore {
+            let data = try Data(contentsOf: snapshot)
+            guard let contents = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let value = contents["value"].map { $0 as CFPropertyList }
+            CFPreferencesSetValue(key, value, domain, user, host)
+            guard CFPreferencesSynchronize(domain, user, host) else { throw CocoaError(.fileWriteUnknown) }
+        } else {
+            // An empty dictionary represents a missing preference. A plist preserves the value type.
+            let value = CFPreferencesCopyValue(key, domain, user, host)
+            let contents = value.map { ["value": $0] } ?? [:]
+            let data = try PropertyListSerialization.data(fromPropertyList: contents, format: .binary, options: 0)
+            try data.write(to: snapshot, options: .atomic)
+        }
     }
 
     private static func waitUntil(_ condition: () -> Bool) async -> Bool {

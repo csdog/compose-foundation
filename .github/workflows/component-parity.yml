@@ -469,18 +469,16 @@ jobs:
           xcrun swiftc -swift-version 6 -parse-as-library \
             "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
             "$swiftui/validation/MacSpinnerMotionAudit.swift" -o "$probe"
-          "$probe" "$frames/normal" normal
 
           domain=com.apple.universalaccess
-          previous="$(defaults read "$domain" reduceMotion 2>/dev/null || true)"
+          preference="$RUNNER_TEMP/spinner-reduce-motion.plist"
+          "$probe" "$preference" save-preference
           restore_reduce_motion() {
-            if [[ -z "$previous" ]]; then
-              defaults delete "$domain" reduceMotion >/dev/null 2>&1 || true
-            else
-              defaults write "$domain" reduceMotion -bool "$previous"
-            fi
+            "$probe" "$preference" restore-preference
           }
           trap restore_reduce_motion EXIT
+          defaults write "$domain" reduceMotion -bool false
+          "$probe" "$frames/normal" normal
           defaults write "$domain" reduceMotion -bool true
           "$probe" "$frames/reduced" reduced
 
