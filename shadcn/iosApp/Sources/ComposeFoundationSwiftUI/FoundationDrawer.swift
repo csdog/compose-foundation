@@ -141,28 +141,32 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
                         ))
                         .zIndex(1)
                 }
-                if isPresented {
-                    styledPanel(styled, palette: palette, rhea: false)
-                        .foregroundColor(palette.foreground)
-                        .frame(maxHeight: max(1, geometry.size.height - 96), alignment: .bottom)
-                        .background(GeometryReader { panel in
-                            Color.clear.preference(key: NovaDrawerPanelHeight.self, value: panel.size.height)
-                        })
-                        .offset(y: novaDrag)
-                        .transition(novaSlide)
-                        .zIndex(2)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityAction(.escape) { close() }
-                        .onDisappear {
-                            guard !isPresented else { return }
-                            DispatchQueue.main.async {
+                // Keep the viewport cap outside the surface that supplies height and travel.
+                ZStack(alignment: .bottom) {
+                    if isPresented {
+                        styledPanel(styled, palette: palette, rhea: false)
+                            .foregroundColor(palette.foreground)
+                            .background(GeometryReader { panel in
+                                Color.clear.preference(key: NovaDrawerPanelHeight.self, value: panel.size.height)
+                            })
+                            .offset(y: novaDrag)
+                            .transition(novaSlide)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityAction(.escape) { close() }
+                            .onDisappear {
                                 guard !isPresented else { return }
-                                // Keep the released drag until the departing panel is gone.
-                                novaDrag = 0
-                                onDismiss()
+                                DispatchQueue.main.async {
+                                    guard !isPresented else { return }
+                                    // Keep the released drag until the departing panel is gone.
+                                    novaDrag = 0
+                                    onDismiss()
+                                }
                             }
-                        }
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .frame(height: max(1, geometry.size.height - 96), alignment: .bottom)
+                .zIndex(2)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
