@@ -35,11 +35,28 @@ struct MacStatusControlsAudit {
         precondition(render(skeleton, theme: customLegacy) == render(skeleton, theme: alternateLegacy),
                      "The muted surface changed legacy Skeleton")
 
+        verifyNovaRadii()
+
         let spinner = FoundationSpinner(animates: false)
         let staticReference = render(spinner, theme: nova)
         precondition(staticReference != render(EmptyView(), theme: nova), "The static Spinner ring is missing")
         precondition(staticReference == render(spinner, theme: nova), "The static Spinner ring changed")
-        print("PASS: Nova Kbd typography, muted surfaces, and static Spinner")
+        print("PASS: Nova Kbd typography, muted surfaces, radii, and static Spinner")
+    }
+
+    @MainActor
+    private static func verifyNovaRadii() {
+        let theme = FoundationTheme(preset: .nova, cornerRadius: 15)
+        let kbdShape = RoundedRectangle(cornerRadius: 9)
+            .fill(theme.light.muted)
+            .frame(width: 20, height: 20)
+        precondition(render(FoundationKbd(""), theme: theme) == render(kbdShape, theme: theme),
+                     "Nova Kbd does not use rounded-sm for a custom radius")
+
+        let skeleton = FoundationSkeleton().frame(width: 112, height: 40)
+        let skeletonShape = FoundationSkeleton(cornerRadius: 12).frame(width: 112, height: 40)
+        precondition(render(skeleton, theme: theme) == render(skeletonShape, theme: theme),
+                     "Nova Skeleton does not use rounded-md for a custom radius")
     }
 
     @MainActor
