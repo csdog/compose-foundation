@@ -105,7 +105,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.baseline.outputs.matrix) }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.platform == 'swiftui-ios' && 'macos-26' || matrix.runner }}
     timeout-minutes: 45
     env:
       PLATFORM: ${{ matrix.platform }}
