@@ -83,6 +83,12 @@ iPhone 17 Pro（iOS 26.2）使用 402 × 520 画布采集深浅色六张新图�
 
 后续字母数字模式的 iOS 26.2 XCTest 沿用相同的 Nova 格组、原生字段和命中区域结构，实际在无障碍树中找到 `Verification code` 输入框，点击后键入 `Ab-3 Z9x0`，并确认绑定收到 `Ab3Z9x`。渲染格组自身禁用命中及无障碍曝光，原生输入框在格组之后作为背景附加。该结果覆盖三加三分组的字母数字模式。当前提交的数字模式、旧系统和实际 VoiceOver 仍待专项运行。 [审查意见](https://github.com/csdog/compose-foundation/pull/15#discussion_r4721051124) · [iPhone XCTest 日志](https://github.com/csdog/compose-foundation/actions/runs/46130067740/job/140933103602)
 
+复验数字模式时，按[静态截图构建步骤](shadcn-component-sop.md#swiftui-静态截图)从当前提交安装原生审计应用，再连接该模拟器的 idb companion。脚本分别启动空白三加三示例，检查只有一个具名输入框，点击控件左右两端后键入 `12-34567`，并确认绑定值为 `123456`。无障碍证据覆盖具名字段的可见性和可操作性，VoiceOver 朗读、粘贴和系统自动填充另行验收。
+
+```sh
+python3 shadcn/iosApp/validation/verify_input_otp.py --device "$ios_device" --companion "$idb_companion"
+```
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |

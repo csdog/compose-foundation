@@ -39,6 +39,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--numeric-otp-interaction") {
+            window.rootViewController = UIHostingController(rootView: NumericInputOtpInteractionFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--theme-presets") {
             window.rootViewController = UIHostingController(rootView: ThemePresetsInteractionFixture())
             window.makeKeyAndVisible()
@@ -814,6 +820,19 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct NumericInputOtpInteractionFixture: View {
+    @State private var code = ""
+
+    var body: some View {
+        VStack(spacing: 16) {
+            FoundationInputOtp(code: $code, groupBreaks: [3])
+            Text("Accepted: \(code.isEmpty ? "empty" : code)")
+        }
+        .padding(24)
+        .foundationTheme(FoundationTheme(preset: .nova))
     }
 }
 
