@@ -113,7 +113,6 @@ private struct FoundationKeyboardMenuGroups: View {
     @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.scenePhase) private var scenePhase
     @State private var popoverAnchorID: String?
     @State private var popoverFocusRecovery: FoundationMenuPopoverFocusRecovery?
     #endif
@@ -238,18 +237,14 @@ private struct FoundationKeyboardMenuGroups: View {
                 // Keep the dismissal observer alive when moving between presented menu groups.
                 ZStack { panel }
                     .background {
-                        FoundationMenuPopoverDismissalObserver(didDismiss: restorePadPopoverFocus(in:))
+                        FoundationMenuPopoverDismissalObserver(didDismiss: restorePadPopoverFocus(in:windowScene:))
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
             }
             .onChange(of: focus) { previous, current in
-                MenuPopoverTrace.emit("swiftui-focus", "from=\(previous ?? "nil") to=\(current ?? "nil") scene=\(scenePhase) open=\(openID ?? "nil") anchor=\(popoverAnchorID ?? "nil") recovery=\(MenuPopoverTrace.identity(popoverFocusRecovery))")
+                MenuPopoverTrace.emit("swiftui-focus", "from=\(previous ?? "nil") to=\(current ?? "nil") open=\(openID ?? "nil") anchor=\(popoverAnchorID ?? "nil") recovery=\(MenuPopoverTrace.identity(popoverFocusRecovery))")
                 popoverFocusRecovery?.observeSwiftUIFocus(previous: previous, current: current)
-            }
-            .onChange(of: scenePhase) { _, phase in
-                MenuPopoverTrace.emit("scene-phase", "phase=\(phase) recovery=\(MenuPopoverTrace.identity(popoverFocusRecovery))")
-                if phase != .active { popoverFocusRecovery?.cancel(reason: "scene-inactive") }
             }
             .onChange(of: enabledItems.map(\.id)) { _, _ in
                 popoverFocusRecovery?.cancel(reason: "available-triggers-changed")
@@ -268,14 +263,15 @@ private struct FoundationKeyboardMenuGroups: View {
     }
 
     #if os(iOS)
-    private func restorePadPopoverFocus(in focusSystem: UIFocusSystem?) {
-        MenuPopoverTrace.emit("dismissal", "scene=\(scenePhase) open=\(openID ?? "nil") target=\(returnID ?? "nil") focus=\(focus ?? "nil") anchor=\(popoverAnchorID ?? "nil") system=\(MenuPopoverTrace.identity(focusSystem))")
+    private func restorePadPopoverFocus(in focusSystem: UIFocusSystem?, windowScene: UIWindowScene?) {
+        MenuPopoverTrace.emit("dismissal", "scene=\(MenuPopoverTrace.identity(windowScene)) activation=\(windowScene?.activationState.rawValue ?? -1) open=\(openID ?? "nil") target=\(returnID ?? "nil") focus=\(focus ?? "nil") anchor=\(popoverAnchorID ?? "nil") system=\(MenuPopoverTrace.identity(focusSystem))")
         guard openID == nil, let returnID else {
             MenuPopoverTrace.emit("dismissal-skipped", "reason=open-or-no-target")
             return
         }
-        guard scenePhase == .active else {
-            MenuPopoverTrace.emit("dismissal-skipped", "reason=scene-inactive")
+        // A UIKit-hosted menu can receive input while SwiftUI reports a background scene.
+        guard let windowScene, windowScene.activationState == .foregroundActive else {
+            MenuPopoverTrace.emit("dismissal-skipped", "reason=window-scene-missing-or-inactive")
             self.returnID = nil
             return
         }
@@ -292,7 +288,9 @@ private struct FoundationKeyboardMenuGroups: View {
             return
         }
 
-        let recovery = FoundationMenuPopoverFocusRecovery(focusSystem: focusSystem, anchor: anchor) { recovery, restoredAnchor in
+        let recovery = FoundationMenuPopoverFocusRecovery(
+            focusSystem: focusSystem, windowScene: windowScene, anchor: anchor
+        ) { recovery, restoredAnchor in
             MenuPopoverTrace.emit("completion", "recovery=\(MenuPopoverTrace.identity(recovery)) restored=\(restoredAnchor) activeRecovery=\(MenuPopoverTrace.identity(popoverFocusRecovery)) open=\(openID ?? "nil") focus=\(focus ?? "nil") target=\(returnID)")
             guard popoverFocusRecovery === recovery else { return }
             popoverFocusRecovery = nil
@@ -398,7 +396,7 @@ private enum MenuPopoverTrace {
 
 @available(iOS 17, *)
 private struct FoundationMenuPopoverDismissalObserver: UIViewControllerRepresentable {
-    let didDismiss: @MainActor (UIFocusSystem?) -> Void
+    let didDismiss: @MainActor (UIFocusSystem?, UIWindowScene?) -> Void
 
     func makeUIViewController(context: Context) -> Controller {
         let controller = Controller()
@@ -411,20 +409,27 @@ private struct FoundationMenuPopoverDismissalObserver: UIViewControllerRepresent
     }
 
     final class Controller: UIViewController {
-        var didDismiss: (@MainActor (UIFocusSystem?) -> Void)?
+        var didDismiss: (@MainActor (UIFocusSystem?, UIWindowScene?) -> Void)?
         private weak var focusSystem: UIFocusSystem?
+        private weak var presentationScene: UIWindowScene?
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            focusSystem = view.window.flatMap { UIFocusSystem.focusSystem(for: $0) }
+            let window = view.window
+            presentationScene = window?.windowScene
+            focusSystem = window.flatMap { UIFocusSystem.focusSystem(for: $0) }
                 ?? UIFocusSystem.focusSystem(for: self)
-            MenuPopoverTrace.emit("uikit-appear", "system=\(MenuPopoverTrace.identity(focusSystem)) window=\(MenuPopoverTrace.identity(view.window)) activation=\(view.window?.windowScene?.activationState.rawValue ?? -1)")
+            MenuPopoverTrace.emit("uikit-appear", "system=\(MenuPopoverTrace.identity(focusSystem)) window=\(MenuPopoverTrace.identity(window)) scene=\(MenuPopoverTrace.identity(presentationScene)) activation=\(presentationScene?.activationState.rawValue ?? -1)")
         }
 
         override func viewDidDisappear(_ animated: Bool) {
             super.viewDidDisappear(animated)
-            MenuPopoverTrace.emit("uikit-disappear", "system=\(MenuPopoverTrace.identity(focusSystem)) window=\(MenuPopoverTrace.identity(view.window)) activation=\(view.window?.windowScene?.activationState.rawValue ?? -1)")
-            didDismiss?(focusSystem)
+            // The popover can be detached by this point. Use its last presentation scene.
+            let attachedScene = view.window?.windowScene
+            let matchesPresentation = attachedScene == nil || attachedScene === presentationScene
+            let dismissalScene = matchesPresentation ? presentationScene : nil
+            MenuPopoverTrace.emit("uikit-disappear", "system=\(MenuPopoverTrace.identity(focusSystem)) window=\(MenuPopoverTrace.identity(view.window)) attachedScene=\(MenuPopoverTrace.identity(attachedScene)) presentationScene=\(MenuPopoverTrace.identity(presentationScene)) matchesPresentation=\(matchesPresentation) activation=\(dismissalScene?.activationState.rawValue ?? -1)")
+            didDismiss?(focusSystem, dismissalScene)
         }
     }
 }
@@ -433,6 +438,7 @@ private struct FoundationMenuPopoverDismissalObserver: UIViewControllerRepresent
 @MainActor
 private final class FoundationMenuPopoverFocusRecovery: NSObject {
     private weak var focusSystem: UIFocusSystem?
+    private weak var windowScene: UIWindowScene?
     private let anchor: String
     private var automaticFocusItem: ObjectIdentifier?
     private var sawAnchor = false
@@ -442,21 +448,30 @@ private final class FoundationMenuPopoverFocusRecovery: NSObject {
     private var remainingFrames = 8
     private var completion: (@MainActor (FoundationMenuPopoverFocusRecovery, Bool) -> Void)?
 
-    init(focusSystem: UIFocusSystem, anchor: String, completion: @escaping @MainActor (FoundationMenuPopoverFocusRecovery, Bool) -> Void) {
+    init(
+        focusSystem: UIFocusSystem, windowScene: UIWindowScene, anchor: String,
+        completion: @escaping @MainActor (FoundationMenuPopoverFocusRecovery, Bool) -> Void
+    ) {
         self.focusSystem = focusSystem
+        self.windowScene = windowScene
         self.anchor = anchor
         self.completion = completion
         super.init()
     }
 
     func observeNextUpdate() {
+        guard let windowScene else {
+            cancel(reason: "window-scene-deallocated")
+            return
+        }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(focusDidUpdate(_:)), name: UIFocusSystem.didUpdateNotification, object: nil)
         center.addObserver(self, selector: #selector(focusMovementDidFail(_:)), name: UIFocusSystem.movementDidFailNotification, object: nil)
+        center.addObserver(self, selector: #selector(sceneWillDeactivate(_:)), name: UIScene.willDeactivateNotification, object: windowScene)
         let link = CADisplayLink(target: self, selector: #selector(checkExpiry(_:)))
         link.add(to: .main, forMode: .common)
         displayLink = link
-        trace("observers-installed", "frames=\(remainingFrames)")
+        trace("observers-installed", "frames=\(remainingFrames) scene=\(MenuPopoverTrace.identity(windowScene))")
     }
 
     func observeSwiftUIFocus(previous: String?, current: String?) {
@@ -509,6 +524,10 @@ private final class FoundationMenuPopoverFocusRecovery: NSObject {
         cancel(reason: "native-movement-failed")
     }
 
+    @objc private func sceneWillDeactivate(_: Notification) {
+        cancel(reason: "window-scene-deactivating")
+    }
+
     @objc private func checkExpiry(_ link: CADisplayLink) {
         if remainingFrames == 8 {
             trace("first-frame", "timestamp=\(link.timestamp) target=\(link.targetTimestamp)")
@@ -522,6 +541,10 @@ private final class FoundationMenuPopoverFocusRecovery: NSObject {
 
     private func finishIfReady() {
         guard sawAnchor, let automaticFocusItem else { return }
+        guard windowScene?.activationState == .foregroundActive else {
+            cancel(reason: "window-scene-missing-or-inactive")
+            return
+        }
         let currentItem = focusSystem?.focusedItem.map { ObjectIdentifier($0) }
         trace("matched", "currentMatches=\(automaticFocusItem == currentItem)")
         finish(restoredAnchor: automaticFocusItem == currentItem)
