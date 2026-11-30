@@ -6,6 +6,7 @@ import SwiftUI
 struct MacStatusControlsAudit {
     @MainActor
     static func main() {
+        NSApplication.shared.setActivationPolicy(.prohibited)
         let nova = FoundationTheme(preset: .nova)
         let kbd = FoundationKbd("Command")
         let reference = render(kbd, theme: nova)

@@ -74,23 +74,18 @@ def browser_failures(output, component, theme, passes):
 
 def screenshot_cases(plan, platform):
     for component, config in plan["components"].items():
-        if platform not in config.get("platforms", plan["platforms"]):
-            continue
         cases = config.get("platformCases", {}).get(platform)
-        has_case_directories = cases is not None
         if cases is None:
             cases = [{
                 "variant": config["variant"],
                 "status": config.get("platformStatus", {}).get(platform, config["status"]),
-                "viewport": config.get("shadcnComparisonViewport", {}).get(platform, ()),
-                "referenceOrigin": config.get("shadcnComparisonOrigin", {}).get(platform, (0, 0)),
             }]
         for case in cases:
             variant, status = case["variant"], case["status"]
             for theme in ("light", "dark"):
                 screenshot = Path(component, f"{component}-{variant}-{status}-{theme}.png")
                 capture = (Path(component, variant, status, f"{theme}.png")
-                           if has_case_directories else Path(component, "initial", f"{theme}.png"))
+                           if "viewport" in case else Path(component, "initial", f"{theme}.png"))
                 yield component, case, theme, screenshot, capture
 
 
@@ -440,12 +435,6 @@ def main():
     if args.platform:
         if args.platform not in plan["platforms"] or args.baselines is None:
             parser.error("--platform requires a known platform and --baselines")
-        available = {slug for slug, _, _, _, _ in screenshot_cases(plan, args.platform)}
-        if args.component and set(args.component) - available:
-            parser.error(f"a selected component has no cases on {args.platform}")
-        plan["components"] = {slug: case for slug, case in plan["components"].items() if slug in available}
-        if not plan["components"]:
-            parser.error(f"no cases for {args.platform}")
         if args.run:
             return run_capture(args, plan)
         return capture_results(args, plan)
