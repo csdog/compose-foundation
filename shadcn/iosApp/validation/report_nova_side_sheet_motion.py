@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -309,6 +310,74 @@ def visible_panel(path, side):
     }, vertical_edge(strip.tobytes(), side)
 
 
+def heading_template(path, swatch_y_pt):
+    # Profile is a SwiftUI Text. Its raster position can differ from the
+    # UIViewRepresentable's layer during the insertion transition.
+    x, width = 42, 198
+    y = round(swatch_y_pt * 3) - 240
+    with Image.open(path) as source:
+        region = source.convert("L").crop((x, y, x + width, y + 210))
+    dark_rows = [row for row in range(region.height)
+                 if min(region.crop((0, row, width, row + 1)).getextrema()) < 160]
+    if not dark_rows:
+        return None
+    top = y + dark_rows[0] - 2
+    top -= top % 2
+    bottom = y + dark_rows[-1] + 3
+    bottom += bottom % 2
+    height = bottom - top
+    with Image.open(path) as source:
+        heading = source.convert("L").crop((x, top, x + width, bottom))
+    template = heading_contrast(heading.resize((width // 3, height), Image.Resampling.BOX).tobytes(), width // 3)
+    template_norm = math.sqrt(sum(value * value for value in template))
+    if not template_norm or not 12 <= height <= 72:
+        return None
+    return (x, top, width, height), template, template_norm
+
+
+def heading_contrast(pixels, width):
+    result = []
+    for index in range(0, len(pixels), width):
+        row = pixels[index:index + width]
+        background = median(row)
+        result.extend(value - background for value in row)
+    return result
+
+
+def rendered_heading(video, opened, marker, pts, green, blue):
+    result = {}
+    source = heading_template(opened, marker["swatch_y_pt"])
+    if source is None:
+        return None, result
+    (x, y, width, height), template, template_norm = source
+    radius = 128
+    windows = [(start, next((index for index in range(start, end) if pts[index] - pts[start] > 450), end))
+               for start, end in ((green, blue), (blue, len(pts)))]
+    selection = "+".join(f"between(n,{start},{end - 1})" for start, end in windows)
+    frame_height = height + 2 * radius
+    filters = (f"select='{selection}',format=gray,crop={width}:{frame_height}:{x}:{y - radius},"
+               f"scale={width // 3}:{frame_height}:flags=area")
+    # Read one channel from the common RGB decoder output after grayscale matching.
+    indices = [index for start, end in windows for index in range(start, end)]
+    frames = rgb_samples(video, filters, len(indices), width=width // 3 * frame_height)
+    center = (y + (height - 1) / 2) / 3
+    for index, frame in zip(indices, frames):
+        contrast = heading_contrast(frame[::3], width // 3)
+        score, match = 0, None
+        for offset in range(2 * radius + 1):
+            start = offset * (width // 3)
+            patch = contrast[start:start + len(template)]
+            norm = math.sqrt(sum(value * value for value in patch))
+            if norm < 0.02 * template_norm:
+                continue
+            correlation = sum(a * b for a, b in zip(template, patch)) / (template_norm * norm)
+            if correlation > score:
+                score, match = correlation, offset
+        if score >= 0.8:
+            result[index] = {"y_pt": round(center + (match - radius) / 3, 3), "correlation": round(score, 4)}
+    return {"template_xywh_px": [x, y, width, height], "resting_center_y_pt": round(center, 3)}, result
+
+
 def vertical_video_report(directory, side, marker, resting_edge):
     video = directory / "recording.mov"
     if not video.is_file() or not marker:
@@ -327,15 +396,29 @@ def vertical_video_report(directory, side, marker, resting_edge):
                               len(pts), width=2622)
     edge_rows = rgb_samples(video, "format=rgb24,crop=48:2622:579:0,scale=1:2622:flags=area",
                             len(pts), width=2622)
+    heading, heading_frames = rendered_heading(video, directory / "opened.png", marker, pts, green, blue)
     direction = -1 if side == "top" else 1
-    result = {"observed": True}
+    result = {"observed": True, "swiftui_heading": heading}
     for phase, start, end in (("opening", green, blue), ("closing", blue, len(pts))):
         sources = {"edge": [], "swatch": []}
+        heading_edge_matches = []
         for i in range(start, end):
             edge = vertical_edge(edge_rows[i], side)
             swatch = swatch_sample(swatch_rows[i], marker["swatch_height"], axis="y")
             if resting_edge is not None and edge is not None:
-                sources["edge"].append((i, direction * (edge["y_pt"] - resting_edge["y_pt"])))
+                edge_delta = direction * (edge["y_pt"] - resting_edge["y_pt"])
+                sources["edge"].append((i, edge_delta))
+                if i in heading_frames:
+                    heading_frame = heading_frames[i]
+                    heading_delta = direction * (heading_frame["y_pt"] - heading["resting_center_y_pt"])
+                    if abs(heading_delta - edge_delta) <= 4:
+                        heading_edge_matches.append({
+                            "ms_from_trigger": round(pts[i] - pts[start], 3),
+                            "heading": heading_frame,
+                            "edge_y_pt": edge["y_pt"],
+                            "heading_signed_offset_pt": round(heading_delta, 3),
+                            "edge_signed_offset_pt": round(edge_delta, 3),
+                        })
             if swatch is not None:
                 sources["swatch"].append((i, direction * (swatch["center_y_pt"] - marker["swatch_y_pt"])))
         result[phase] = {
@@ -352,6 +435,7 @@ def vertical_video_report(directory, side, marker, resting_edge):
         }
         outward = [{index for index, delta in positions if delta >= 2} for positions in sources.values()]
         result[phase]["corroborating_outward_frames"] = len(outward[0] & outward[1])
+        result[phase]["heading_edge_samples"] = heading_edge_matches
     return result
 
 
@@ -409,8 +493,15 @@ def vertical_report(directory, side):
         video = result["video"].get(phase)
         if video and all(video[source]["opposite_frames"] for source in ("edge", "swatch")):
             return dict(result, status="failed", reason=f"The video edge and swatch moved in the wrong {phase} direction")
+        heading_matches = video["heading_edge_samples"] if video else ()
+        if any(sample["heading_signed_offset_pt"] <= -2 and sample["edge_signed_offset_pt"] <= -2
+               for sample in heading_matches):
+            return dict(result, status="failed", reason=f"The rendered heading and panel edge moved in the wrong {phase} direction")
         if result[phase]["outward_samples"]:
             result[phase]["evidence"] = "native"
+        elif any(sample["heading_signed_offset_pt"] >= 2 and sample["edge_signed_offset_pt"] >= 2
+                 for sample in heading_matches):
+            result[phase]["evidence"] = "video_edge_and_swiftui_heading"
         elif (video and video["corroborating_outward_frames"]
               and all(not video[source]["opposite_frames"] for source in ("edge", "swatch"))):
             result[phase]["evidence"] = "video_edge_and_swatch"
