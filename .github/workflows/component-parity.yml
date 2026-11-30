@@ -1204,6 +1204,7 @@ jobs:
           CAPTURE_MATRIX: ${{ needs.baseline.outputs.matrix }}
           CMP_RESULT: ${{ needs.cmp-behavior.result }}
           SWIFT_RESULT: ${{ needs.swift-logic.result }}
+          CALENDAR_ROUTING_DIAGNOSTIC: ${{ github.event_name == 'workflow_dispatch' && inputs.update == 'review' && inputs.component == 'calendar' && inputs.platform == 'swiftui-ios' }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
         run: |
           {
@@ -1226,7 +1227,7 @@ jobs:
               [[ "$CMP_RESULT" == success ]]
             fi
             if jq -e 'any(.include[].platform; . == "swiftui-ios")' <<< "$CAPTURE_MATRIX" >/dev/null; then
-              [[ "$SWIFT_RESULT" == success ]]
+              [[ "$SWIFT_RESULT" == success || ( "$CALENDAR_ROUTING_DIAGNOSTIC" == true && "$SWIFT_RESULT" == skipped ) ]]
             fi
           fi
           [[ "$UPDATE_MODE" != publish || "$PUBLISH_RESULT" == success ]]

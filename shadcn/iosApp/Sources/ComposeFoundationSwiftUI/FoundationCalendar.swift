@@ -6,10 +6,15 @@ final class CalendarRoutingDiagnostics: ObservableObject {
     @Published private(set) var dateActions = 0
     @Published private(set) var plainActions = 0
     @Published private(set) var lastDate: Date?
+    @Published private(set) var accessibilityActions = 0
+    @Published private(set) var keyEvents = 0
+    @Published private(set) var lastKey = "none"
     let plainButtonDate: Date?
+    let usesAccessibilityTarget: Bool
 
-    init(plainButtonDate: Date?) {
+    init(plainButtonDate: Date?, usesAccessibilityTarget: Bool) {
         self.plainButtonDate = plainButtonDate
+        self.usesAccessibilityTarget = usesAccessibilityTarget
     }
 
     func dateActivated(_ date: Date) {
@@ -19,6 +24,21 @@ final class CalendarRoutingDiagnostics: ObservableObject {
 
     func plainActivated() {
         plainActions += 1
+    }
+
+    func accessibilityActivated() {
+        accessibilityActions += 1
+    }
+
+    @available(iOS 17, macOS 14, *)
+    func received(_ key: KeyPress) {
+        switch key.key {
+        case .space: lastKey = "space"
+        case .return: lastKey = "return"
+        case .rightArrow: lastKey = "right"
+        default: return
+        }
+        keyEvents += 1
     }
 }
 
@@ -517,6 +537,11 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
 private struct FoundationCalendarKeyboardDay: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.layoutDirection) private var layoutDirection
+    #if CALENDAR_ROUTING_DIAGNOSTICS
+    @Environment(\.calendarRoutingDiagnostics) private var routingDiagnostics
+    @Environment(\.calendar) private var calendar
+    @Environment(\.locale) private var locale
+    #endif
     let date: Date
     let enabled: Bool
     let focus: FocusState<Date?>.Binding
@@ -553,6 +578,28 @@ private struct FoundationCalendarKeyboardDay: ViewModifier {
 
     @ViewBuilder
     private func focusTarget(_ content: Content) -> some View {
+        #if CALENDAR_ROUTING_DIAGNOSTICS
+        if let routingDiagnostics, routingDiagnostics.usesAccessibilityTarget {
+            let format = Date.FormatStyle(date: .long, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(date.formatted(format)))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction(.default) {
+                    routingDiagnostics.accessibilityActivated()
+                    activate()
+                }
+                .focusable()
+        } else {
+            standardFocusTarget(content)
+        }
+        #else
+        standardFocusTarget(content)
+        #endif
+    }
+
+    @ViewBuilder
+    private func standardFocusTarget(_ content: Content) -> some View {
         if ProcessInfo.processInfo.arguments.contains("--fka-calendar-native-tab-stop") {
             content
         } else if ProcessInfo.processInfo.arguments.contains("--fka-calendar-activate-interaction") {
@@ -563,6 +610,9 @@ private struct FoundationCalendarKeyboardDay: ViewModifier {
     }
 
     private func handle(_ key: KeyPress) -> KeyPress.Result {
+        #if CALENDAR_ROUTING_DIAGNOSTICS
+        routingDiagnostics?.received(key)
+        #endif
         guard enabled, isEnabled, key.modifiers.intersection([.command, .control, .option]).isEmpty else {
             return .ignored
         }

@@ -119,9 +119,8 @@ def capture(name):
     subprocess.run(["xcrun", "simctl", "io", device, "screenshot", str(screenshots / name)], check=True, timeout=35)
 
 
-def snapshot(name, *, include_screenshot=True):
-    if include_screenshot:
-        capture(f"{name}.png")
+def snapshot(name):
+    capture(f"{name}.png")
     elements = rows()
     (screenshots / f"{name}.json").write_text(json.dumps(elements, indent=2) + "\n", encoding="utf-8")
     return {element["AXLabel"] for element in elements if element.get("AXLabel")}
@@ -162,19 +161,19 @@ def calendar_routing(current):
 
 
 def probe_calendar(name, *arguments, plain_control=False):
-    launch("Selected: 2025-01-31", "--fka-calendar-toggle-date", *arguments)
-    for tabs in range(18):
-        step = f"{name}-tab-{tabs:02}"
-        before = calendar_routing(snapshot(step))
-        key(44)
-        after = calendar_routing(snapshot(f"{step}-space", include_screenshot=False))
-        print(f"INPUT {name} Tab {tabs:02}, Space: before={before} after={after}", flush=True)
-        if before != after:
-            capture(f"{step}-space.png")
-        if int(after["date"]) > 0 and (not plain_control or int(after["plain"]) > 0):
-            break
-        key(43)
-    print(f"INPUT {name}: final keyboard state={after}", flush=True)
+    for key_name, code in (("space", 44), ("return", 40), ("right", 79)):
+        launch("Selected: 2025-01-31", "--fka-calendar-toggle-date", *arguments)
+        snapshot(f"{name}-{key_name}-launch")
+        for tabs in range(1, 4):
+            key(43)  # The baseline roving cell received the FKA highlight on Tab 1.
+            step = f"{name}-{key_name}-tab-{tabs:02}"
+            before = calendar_routing(snapshot(step))
+            key(code)
+            current = snapshot(f"{step}-after")
+            after = calendar_routing(current)
+            print(f"INPUT {name} Tab {tabs:02}, {key_name}: before={before} after={after}", flush=True)
+            if before != after or "February 1, 2025" in current:
+                break
 
     # Positive touch controls establish that an unchanged keyboard count isn't broken telemetry.
     # Relaunch to restore January, because FKA might have activated the next-month header.
@@ -184,7 +183,7 @@ def probe_calendar(name, *arguments, plain_control=False):
     touched = calendar_routing(snapshot(f"{name}-date-touch"))
     assert int(touched["date"]) == int(before["date"]) + 1 and touched["day"] == "2025-01-21", touched
     if plain_control:
-        tap(choose({"Plain grid control, January 20, 2025"}))
+        tap(choose({"Plain grid control, January 31, 2025"}))
         touched_plain = calendar_routing(snapshot(f"{name}-plain-touch"))
         assert int(touched_plain["plain"]) == int(before["plain"]) + 1, touched_plain
         assert touched_plain["selection"] == touched["selection"], touched_plain
@@ -215,7 +214,6 @@ for name, arguments in (
     ("swiftui-scroll", ("--fka-swiftui-control", "--fka-scroll")),
 ):
     probe(name, "SwiftUI result: none", lambda current: selected("SwiftUI result: ", current), *arguments)
-probe_calendar("calendar-native-grid", "--fka-calendar-native-grid")
-probe_calendar("calendar-plain-grid", "--fka-calendar-native-grid", "--fka-calendar-plain-button-in-grid",
-               plain_control=True)
 probe_calendar("calendar-roving")
+probe_calendar("calendar-roving-stock", "--fka-calendar-roving-stock-button", plain_control=True)
+probe_calendar("calendar-roving-accessibility", "--fka-calendar-roving-accessibility-target")

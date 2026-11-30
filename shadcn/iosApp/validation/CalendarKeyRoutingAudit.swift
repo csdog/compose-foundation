@@ -92,8 +92,9 @@ private struct CalendarKeyRoutingFixture: View {
     @State private var selection: Date? = Self.date(1, 31)
     @State private var selectedDates: Set<Date> = [Self.date(1, 31)]
     @StateObject private var routingDiagnostics = CalendarRoutingDiagnostics(
-        plainButtonDate: ProcessInfo.processInfo.arguments.contains("--fka-calendar-plain-button-in-grid")
-            ? Self.date(1, 20) : nil
+        plainButtonDate: ProcessInfo.processInfo.arguments.contains("--fka-calendar-roving-stock-button")
+            ? Self.date(1, 31) : nil,
+        usesAccessibilityTarget: ProcessInfo.processInfo.arguments.contains("--fka-calendar-roving-accessibility-target")
     )
 
     private static var calendar: Calendar {
@@ -153,8 +154,11 @@ private struct CalendarRoutingDiagnosticLabel: View {
     let selection: String
 
     var body: some View {
-        Text("Calendar routing: date=\(state.dateActions) plain=\(state.plainActions) "
-            + "day=\(CalendarKeyRoutingFixture.dateLabel(state.lastDate)) selection=\(selection)")
+        let status = "Calendar routing: date=\(state.dateActions) plain=\(state.plainActions) "
+            + "day=\(CalendarKeyRoutingFixture.dateLabel(state.lastDate)) selection=\(selection)"
+        Text(status)
+            .accessibilityLabel(Text(status
+                + " ax=\(state.accessibilityActions) keys=\(state.keyEvents) key=\(state.lastKey)"))
     }
 }
 
