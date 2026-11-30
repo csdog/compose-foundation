@@ -5,12 +5,14 @@ import SwiftUI
 private final class MenuResult: ObservableObject {
     @Published var actions: [String] = []
     @Published var isEnabled = true
+    var unhandledTriggerKeyCount = 0
 }
 
 @available(macOS 14, *)
 private struct MenuProbe: View {
     @ObservedObject var result: MenuResult
     let navigation: Bool
+    let mixedNavigation: Bool
     let rightToLeft: Bool
 
     var body: some View {
@@ -25,7 +27,24 @@ private struct MenuProbe: View {
             .init(id: "last", title: "View", actions: [action("Reload")]),
         ]
         Group {
-            if navigation {
+            if mixedNavigation {
+                let url = URL(string: "https://ui.shadcn.com/docs")!
+                FoundationNavigationMenu(items: [
+                    .group(groups[0]),
+                    .link(id: "disabled-link", title: "Restricted link", destination: url.appendingPathComponent("restricted"), isEnabled: false),
+                    .link(id: "docs", title: "Docs", destination: url),
+                    .group(groups[2]),
+                ])
+                .environment(\.openURL, OpenURLAction { destination in
+                    guard destination == url else { return .discarded }
+                    result.actions.append("Open Docs")
+                    return .handled
+                })
+                .onKeyPress(keys: [.upArrow, .downArrow, .space], phases: .down) { _ in
+                    result.unhandledTriggerKeyCount += 1
+                    return .ignored
+                }
+            } else if navigation {
                 FoundationNavigationMenu(groups: groups)
             } else {
                 FoundationMenubar(groups: groups)
@@ -51,7 +70,8 @@ struct MacMenuKeyboardAudit {
     static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
-        let navigation = CommandLine.arguments.contains("--navigation")
+        let mixedNavigation = CommandLine.arguments.contains("--mixed-navigation")
+        let navigation = mixedNavigation || CommandLine.arguments.contains("--navigation")
         let rightToLeft = CommandLine.arguments.contains("--rtl")
         let forward: (UInt16, String) = rightToLeft ? (123, "\u{F702}") : (124, "\u{F703}")
         let backward: (UInt16, String) = rightToLeft ? (124, "\u{F703}") : (123, "\u{F702}")
@@ -63,6 +83,7 @@ struct MacMenuKeyboardAudit {
         )
         window.title = navigation ? "Navigation Menu Keyboard Audit" : "Menubar Keyboard Audit"
         window.contentView = NSHostingView(rootView: MenuProbe(result: result, navigation: navigation,
+                                                               mixedNavigation: mixedNavigation,
                                                                rightToLeft: rightToLeft))
         window.center()
         app.activate(ignoringOtherApps: true)
@@ -103,6 +124,11 @@ struct MacMenuKeyboardAudit {
             }
             guard await waitUntil({ window.isKeyWindow }) else {
                 fail("Parent did not regain the key window after selection", result)
+            }
+            if mixedNavigation {
+                await verifyMixedNavigation(app, window: window, result: result, forward: forward, backward: backward)
+                print("PASS Navigation Menu mixed items \(rightToLeft ? "RTL" : "LTR")")
+                exit(0)
             }
 
             // Down reopens File without another Tab. The forward arrow skips the disabled
@@ -149,6 +175,58 @@ struct MacMenuKeyboardAudit {
             exit(0)
         }
         app.run()
+    }
+
+    @MainActor
+    private static func verifyMixedNavigation(
+        _ app: NSApplication, window: NSWindow, result: MenuResult,
+        forward: (UInt16, String), backward: (UInt16, String)
+    ) async {
+        press(125, "\u{F701}", app)
+        guard await waitUntil({ app.keyWindow is NSPanel }) else { fail("Could not reopen File", result) }
+        try? await Task.sleep(for: .milliseconds(160))
+        press(forward.0, forward.1, app)
+        guard await waitUntil({ window.isKeyWindow }) else {
+            fail("Moving to Docs did not close File", result)
+        }
+        guard result.actions == ["Save"] else { fail("Arrow activated the link", result) }
+        let unhandledKeys = result.unhandledTriggerKeyCount
+        let linkKeys: [(UInt16, String, String)] = [(126, "\u{F700}", "Up"), (125, "\u{F701}", "Down"), (49, " ", "Space")]
+        for (keyCode, characters, keyName) in linkKeys {
+            press(keyCode, characters, app)
+            try? await Task.sleep(for: .milliseconds(100))
+            guard result.unhandledTriggerKeyCount == unhandledKeys else {
+                fail("\(keyName) escaped the focused Docs link", result)
+            }
+            guard window.isKeyWindow, result.actions == ["Save"] else {
+                fail("\(keyName) activated the Docs link or opened a group", result)
+            }
+        }
+        press(36, "\r", app)
+        guard await waitUntil({ result.actions == ["Save", "Open Docs"] }) else {
+            fail("Return did not activate the link", result)
+        }
+
+        press(forward.0, forward.1, app)
+        press(125, "\u{F701}", app)
+        guard await waitUntil({ app.keyWindow is NSPanel }) else { fail("Could not open Edit", result) }
+        try? await Task.sleep(for: .milliseconds(160))
+        press(53, "\u{1B}", app)
+        guard await waitUntil({ window.isKeyWindow }) else { fail("Escape did not close Edit", result) }
+        press(125, "\u{F701}", app)
+        guard await waitUntil({ app.keyWindow is NSPanel }) else {
+            fail("Escape did not restore the Edit trigger", result)
+        }
+        try? await Task.sleep(for: .milliseconds(160))
+        press(36, "\r", app)
+        guard await waitUntil({ window.isKeyWindow && result.actions == ["Save", "Open Docs", "Copy"] }) else {
+            fail("Return did not run Copy and close Edit", result)
+        }
+        press(backward.0, backward.1, app)
+        press(36, "\r", app)
+        guard await waitUntil({ result.actions == ["Save", "Open Docs", "Copy", "Open Docs"] }) else {
+            fail("Could not reach Docs from the restored Edit trigger", result)
+        }
     }
 
     @MainActor

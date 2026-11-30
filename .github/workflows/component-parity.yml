@@ -946,11 +946,13 @@ jobs:
             "$sources"/Foundation{Theme,Popover,MenuGroups,Menubar,NavigationMenu}.swift \
             "$swiftui/validation/MacMenuKeyboardAudit.swift" -o "$app/Contents/MacOS/MenuKeyboardAudit"
           failed=0
-          for mode in ltr rtl navigation navigation-rtl; do
+          for mode in ltr rtl navigation navigation-rtl mixed-navigation mixed-navigation-rtl; do
             log="$RUNNER_TEMP/menu-$mode.log"
             args=("--$mode")
             if [[ "$mode" == navigation-rtl ]]; then
               args=(--navigation --rtl)
+            elif [[ "$mode" == mixed-navigation-rtl ]]; then
+              args=(--mixed-navigation --rtl)
             fi
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
             cat "$log"

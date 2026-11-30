@@ -40,12 +40,15 @@ def main():
         subprocess.run([*client, "ui", "key", str(key), "--duration", "0.14"], check=True, timeout=10)
         time.sleep(0.3)
 
-    subprocess.run(
-        ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-         "--menus-interaction", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
-        check=True,
-        timeout=15,
-    )
+    def launch(*modes):
+        subprocess.run(
+            ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
+             "--menus-interaction", *modes, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+            check=True,
+            timeout=15,
+        )
+
+    launch()
     expect("File", "Result: No action")
     tap("File")
     assert not expect("New file", "Locked file")["Locked file"]["enabled"]
@@ -64,21 +67,37 @@ def main():
     press(40)
     expect("Result: Copy", "Edit", absent=("Copy", "Paste"))
 
-    tap("Project")
-    expect("Overview", "Settings")
-    press(79)
-    expect("User guide")
-    press(41)
-    expect("Result: Copy", "Resources", absent=("User guide",))
-    press(81)  # Down must reopen Resources from its restored trigger.
-    expect("User guide", absent=("Overview",))
-    press(40)
-    expect("Result: User guide", "Resources", absent=("User guide",))
-    press(81)  # Selection must also return focus to Resources.
-    expect("User guide", absent=("Overview",))
-    press(41)
-    expect("Result: User guide", absent=("User guide",))
-    print("PASS: disabled items, group switching, action execution, and focus restoration after Escape and selection")
+    for direction, modes, forward, backward, prior in (
+        ("LTR", (), 79, 80, "Copy"),
+        ("RTL", ("--menus-rtl",), 80, 79, "No action"),
+    ):
+        if modes:
+            launch(*modes)
+        assert not expect("Restricted link", f"Result: {prior}")["Restricted link"]["enabled"]
+        tap("Project")
+        expect("Overview", "Settings")
+        press(forward)  # Move from the open group past the disabled link to Docs.
+        expect("Docs", f"Result: {prior}", absent=("Overview", "Settings"))
+        for key in (82, 81, 44):  # Up, Down, Space must leave Docs focused without activating it.
+            press(key)
+            expect("Docs", f"Result: {prior}", absent=("Overview", "Settings", "User guide"))
+        press(40)
+        expect("Result: Docs 1")
+        press(forward)
+        press(81)
+        expect("User guide")
+        press(41)
+        expect("Result: Docs 1", "Resources", absent=("User guide",))
+        press(81)  # Down must reopen Resources from its restored trigger.
+        expect("User guide", absent=("Overview",))
+        press(40)
+        expect("Result: User guide", "Resources", absent=("User guide",))
+        press(backward)  # Selection also returns focus to Resources.
+        press(40)
+        expect("Result: Docs 2")
+        tap("Docs")
+        expect("Result: Docs 3")
+        print(f"PASS: Navigation Menu {direction} mixed-item navigation, link activation and focus return")
 
 
 if __name__ == "__main__":
