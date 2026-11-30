@@ -5,8 +5,9 @@ mode=ordinary
 case "${1:-}" in
     iphone) model=iPhone-17-Pro; size_class=compact ;;
     iphone-fka) model=iPhone-17-Pro; size_class=compact; mode=full-keyboard-access ;;
+    iphone-controls-fka) model=iPhone-17-Pro; size_class=compact; mode=full-keyboard-access-controls ;;
     ipad) model=iPad-mini-A17-Pro; size_class=regular ;;
-    *) echo "Select iphone, iphone-fka, or ipad." >&2; exit 2 ;;
+    *) echo "Select iphone, iphone-fka, iphone-controls-fka, or ipad." >&2; exit 2 ;;
 esac
 output="${2:?Pass an artifact directory}"
 mkdir -p "$output"
@@ -36,9 +37,12 @@ tar -xzf "$work/companion.tar.gz" -C "$work/companion"
 python3 -m venv "$work/venv"
 "$work/venv/bin/pip" install "$release/fb_idb-1.7.8-py3-none-any.whl"
 mode_args=(--size-class "$size_class")
-if [[ "$mode" == full-keyboard-access ]]; then
+if [[ "$mode" != ordinary ]]; then
     "$work/venv/bin/pip" install Pillow==11.3.0
     mode_args+=(--full-keyboard-access)
+fi
+if [[ "$mode" == full-keyboard-access-controls ]]; then
+    mode_args+=(--native-fka-controls)
 fi
 
 swiftui=shadcn/iosApp

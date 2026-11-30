@@ -59,9 +59,12 @@ def main():
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--size-class", choices=("compact", "regular"))
     parser.add_argument("--full-keyboard-access", action="store_true")
+    parser.add_argument("--native-fka-controls", action="store_true")
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
         parser.error("--full-keyboard-access requires --size-class compact")
+    if args.native_fka_controls and not args.full_keyboard_access:
+        parser.error("--native-fka-controls requires --full-keyboard-access")
     client = [args.idb, "--companion", args.companion]
     trace_root = Path(os.environ.get("RUNNER_TEMP", "build/shadcn-audit")) / "menu-hid"
     trace_folder = trace_root
@@ -192,13 +195,15 @@ def main():
                 and match(rgb, elements[label]["frame"], screen)
             ]
 
-    def launch(trigger, direction, *, navigation_fit=False):
-        mode = {
+    def launch(trigger, direction, *, navigation_fit=False, native_control=None):
+        modes = {
             "File": "--menus-menubar-only",
             "Project": "--menus-navigation-only",
             "USB input": "--menus-keyboard-control",
-        }[trigger]
-        result = "HID input: none" if trigger == "USB input" else "Result: No action"
+        }
+        mode = f"--menus-native-control={native_control}" if native_control else modes[trigger]
+        initial_results = {"USB input": "HID input: none", "Target": "Target actions: 0"}
+        result = initial_results.get(trigger, "Result: No action")
         direction_args = ["--menus-rtl"] if direction == "RTL" else []
         fit_args = ["--menus-navigation-fit"] if navigation_fit else []
         subprocess.run(
@@ -365,6 +370,42 @@ def main():
             expect("Result: Docs 1", absent=("Overview", "Settings", "User guide"))
         print(f"ACTIVATION: input {activation} reached indicated item {target}", flush=True)
 
+    native_geometry = {}
+
+    def check_native_control(_layout, direction, activation):
+        labels = ("Target", "Neighbor")
+        elements = expect(*labels, "Target actions: 0", "Neighbor actions: 0")
+        screen = elements["Compose Foundation Audit"]["frame"]
+        frames = [elements[label]["frame"] for label in labels]
+        geometry = tuple(
+            frame[coordinate] for frame in frames for coordinate in ("x", "y", "width", "height")
+        )
+        baseline = native_geometry.setdefault(direction, geometry)
+        left = min(frame["x"] for frame in frames)
+        right = max(frame["x"] + frame["width"] for frame in frames)
+        assert 0 <= left <= right <= screen["width"] and right - left < 320, f"Button row overflows: {frames}"
+        assert all(abs(current - reference) <= 1 for current, reference in zip(geometry, baseline)), (
+            f"Native controls do not match their HStack geometry: {geometry} vs {baseline}"
+        )
+        print(f"GEOMETRY: matching {direction} native button frames {frames}", flush=True)
+
+        for _ in range(6):
+            screenshot = press(43)
+            blue = highlighted_labels(screenshot, labels)
+            gray = highlighted_labels(screenshot, labels, has_gray_row_fill)
+            print(f"FOCUS: native control Tab blue={blue}, gray={gray}", flush=True)
+            indicated = blue if len(blue) == 1 else gray
+            if indicated == ["Target"]:
+                break
+        else:
+            raise AssertionError("Tab did not visibly select the native Target button")
+        expect("Target actions: 0", "Neighbor actions: 0")
+        press(activation)
+        expect("Target actions: 1", "Neighbor actions: 0")
+        trace("activation-confirmed")
+        expect("Target actions: 1", "Neighbor actions: 0")
+        print(f"ACTIVATION: native Target handled input {activation} exactly once", flush=True)
+
     if args.full_keyboard_access:
         trace_folder = trace_root / "fka-settings"
         trace_folder.mkdir(parents=True, exist_ok=True)
@@ -376,14 +417,14 @@ def main():
 
     failures = []
 
-    def run_case(direction, label, trigger, check, keys, *, navigation_fit=False):
+    def run_case(direction, label, trigger, check, keys, *, navigation_fit=False, native_control=None):
         nonlocal trace_folder, trace_step
         name = f"{direction.lower()}-{label}"
         trace_folder = trace_root / name
         trace_folder.mkdir(parents=True, exist_ok=True)
         trace_step = 0
         try:
-            layout = launch(trigger, direction, navigation_fit=navigation_fit)
+            layout = launch(trigger, direction, navigation_fit=navigation_fit, native_control=native_control)
             check(layout, *keys)
         except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
             trace("failure")
@@ -393,6 +434,14 @@ def main():
             print(f"PASS: {name} ({layout})", flush=True)
 
     for direction, forward, backward in (("LTR", 79, 80), ("RTL", 80, 79)):
+        if args.native_fka_controls:
+            for container in ("hstack", "scroll", "contained"):
+                for key_name, key in (("space", 44), ("return", 40)):
+                    run_case(
+                        direction, f"fka-native-{container}-{key_name}", "Target",
+                        check_native_control, (direction, key), native_control=container,
+                    )
+            continue
         cases = (
             ("menubar-touch-entry", "File", check_touch_entry, ()),
             ("menubar-keyboard-entry", "File", check_keyboard_entry, ()),

@@ -47,6 +47,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
         if ProcessInfo.processInfo.arguments.contains("--menus-interaction") {
             let arguments = ProcessInfo.processInfo.arguments
+            let controlPrefix = "--menus-native-control="
+            if #available(iOS 17, *),
+               let argument = arguments.first(where: { $0.hasPrefix(controlPrefix) }),
+               let container = MenuFKAControlFixture.Container(rawValue: String(argument.dropFirst(controlPrefix.count))) {
+                window.rootViewController = UIHostingController(rootView: MenuFKAControlFixture(
+                    container: container, rightToLeft: arguments.contains("--menus-rtl")
+                ))
+                window.makeKeyAndVisible()
+                return
+            }
             let scope: MenuGroupsInteractionFixture.Scope
             if arguments.contains("--menus-keyboard-control") {
                 scope = .keyboardControl

@@ -152,6 +152,69 @@ enum SwiftUIAuditFixtures {
 
 }
 
+#if os(iOS)
+@available(iOS 17, *)
+struct MenuFKAControlFixture: View {
+    enum Container: String { case hstack, scroll, contained }
+    private enum Control: Hashable { case target, neighbor }
+
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @FocusState private var focused: Control?
+    @State private var targetActions = 0
+    @State private var neighborActions = 0
+    let container: Container
+    let rightToLeft: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            switch container {
+            case .hstack: row
+            case .scroll: scrollingRow
+            case .contained: scrollingRow.accessibilityElement(children: .contain)
+            }
+            Text("Target actions: \(targetActions)")
+            Text("Neighbor actions: \(neighborActions)")
+            switch horizontalSizeClass {
+            case .compact: Text("Layout: compact")
+            case .regular: Text("Layout: regular")
+            default: Text("Layout: unknown")
+            }
+            Spacer()
+        }
+        .padding()
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+    }
+
+    private var row: some View {
+        HStack(spacing: 16) {
+            button("Target", control: .target) { targetActions += 1 }
+            button("Neighbor", control: .neighbor) { neighborActions += 1 }
+        }
+        .font(.subheadline.weight(.medium))
+        .padding(.horizontal, 8)
+        .frame(width: 320, height: 44, alignment: .leading)
+        .defaultFocus($focused, Control.target, priority: .userInitiated)
+    }
+
+    private var scrollingRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) { row }
+            .frame(width: 320, height: 44)
+    }
+
+    private func button(_ title: String, control: Control, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .padding(.horizontal, 10)
+                .frame(width: 112, height: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+        .focusable()
+        .focused($focused, equals: control)
+    }
+}
+#endif
+
 struct MenuGroupsInteractionFixture: View {
     enum Scope { case both, menubar, navigation, keyboardControl }
 
