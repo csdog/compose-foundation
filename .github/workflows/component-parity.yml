@@ -59,7 +59,7 @@ jobs:
       github.event_name == 'workflow_dispatch' && startsWith(inputs.component, 'sheet-nova-side-motion-diagnostic') &&
       inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     name: Record Nova side Sheet opening and closing on iOS
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
