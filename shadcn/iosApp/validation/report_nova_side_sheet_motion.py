@@ -261,11 +261,80 @@ def layer_report(path):
     return report
 
 
+
+def vertical_report(directory, side):
+    path = directory / "layer-trace.json"
+    if not path.is_file():
+        return {"status": "unobserved", "reason": "The app did not write a native layer trace"}
+    trace = json.loads(path.read_text())
+    if trace.get("verticalEdge") != side:
+        return {"status": "failed", "reason": "The recorded Sheet edge does not match this case"}
+    opened, closed = trace["openSeconds"], trace["closeSeconds"]
+    opening = [s for s in trace["samples"] if opened <= s["callbackSeconds"] < closed]
+    closing = [s for s in trace["samples"] if s["callbackSeconds"] >= closed]
+    steady = [s.get("presentationY") for s in opening[-3:] if s.get("presentationOpacity", 0) >= 0.99]
+    if len(steady) < 3 or None in steady or max(steady) - min(steady) >= 0.25:
+        return {"status": "unobserved", "reason": "No steady, visible open position before close"}
+
+    resting_y = median(steady)
+    outward = -1 if side == "top" else 1
+    result = {
+        "side": side,
+        "open_y_pt": round(resting_y, 3),
+        "expected_physical_motion": {
+            "opening": "down" if side == "top" else "up",
+            "closing": "up" if side == "top" else "down",
+        },
+    }
+    for phase, frames, trigger in (("opening", opening, opened), ("closing", closing, closed)):
+        visible = [(s["callbackSeconds"], s["presentationY"])
+                   for s in frames if s.get("presentationY") is not None and s.get("presentationOpacity", 0) > 0.02]
+        offsets = [(when, (y - resting_y) * outward) for when, y in visible]
+        result[phase] = {
+            "visible_frames": len(visible),
+            "visible_y_range_pt": [round(min(y for _, y in visible), 3), round(max(y for _, y in visible), 3)]
+            if visible else None,
+            "outward_samples": [
+                {"ms_from_trigger": round((when - trigger) * 1000, 3), "distance_pt": round(distance, 3)}
+                for when, distance in offsets if distance > 0.5
+            ],
+            "opposite_samples": sum(distance < -0.5 for _, distance in offsets),
+        }
+
+    if any(result[phase]["opposite_samples"] for phase in ("opening", "closing")):
+        return dict(result, status="failed", reason="A visible panel sample moved beyond its open position in the wrong direction")
+    if any(not result[phase]["outward_samples"] for phase in ("opening", "closing")):
+        return dict(result, status="unobserved", reason="No readable native displacement in one or both phases")
+    if len(closing) < 3 or any(s.get("presentationY") is not None for s in closing[-3:]):
+        return dict(result, status="unobserved", reason="The native trace did not show stable panel removal after closing")
+
+    initial, visible, final = (directory / name for name in ("before.png", "opened.png", "closed.png"))
+    if not all(p.is_file() for p in (initial, visible, final)):
+        return dict(result, status="unobserved", reason="One or more endpoint screenshots are missing")
+    with Image.open(visible) as screenshot:
+        band = swatch_band(visible)
+        result["open_swatch_y_px"] = band
+        expected_half = band is not None and ((band < screenshot.height / 2) == (side == "top"))
+    if not expected_half or swatch_band(initial) is not None or swatch_band(final) is not None:
+        return dict(result, status="failed", reason="The endpoint screenshots do not show the expected Sheet edge and closed state")
+    return dict(result, status="passed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--layout", choices=("ltr", "rtl"), default="ltr")
+    parser.add_argument("--vertical", action="store_true")
     args = parser.parse_args()
+    if args.vertical:
+        result = {side: vertical_report(args.directory / side, side) for side in ("top", "bottom")}
+        (args.directory / "vertical-motion.json").write_text(json.dumps(result, indent=2) + "\n")
+        for side, report in result.items():
+            print(f"{report['status'].upper()}: {side} Sheet {report.get('reason', 'entered, exited, and closed')}")
+        if any(report["status"] != "passed" for report in result.values()):
+            raise SystemExit(1)
+        return
+
     rtl = args.layout == "rtl"
     result = {
         "fixture": f"iPhone 17 Pro, Nova light, trailing side, {args.layout.upper()}",

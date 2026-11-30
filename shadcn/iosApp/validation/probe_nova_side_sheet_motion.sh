@@ -4,9 +4,10 @@ cd "$(dirname "$0")/../../.."
 
 output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
 layout="${2:-ltr}"
-case "$layout" in
-  ltr|rtl) ;;
-  *) echo "Expected ltr or rtl layout, got: $layout" >&2; exit 2 ;;
+edges="${3:-trailing}"
+case "$layout:$edges" in
+  ltr:trailing|rtl:trailing|ltr:vertical) ;;
+  *) echo "Unsupported Sheet motion layout and edges: $layout:$edges" >&2; exit 2 ;;
 esac
 scratch="$(mktemp -d)"
 device=
@@ -43,9 +44,10 @@ mkdir -p "$documents"
 open_command="$documents/open-sheet"
 close_command="$documents/close-sheet"
 layer_trace="$documents/nova-side-sheet-layer-trace.json"
+vertical_ready="$documents/vertical-sheet-open"
 {
   git rev-parse HEAD
-  printf 'Layout: %s\n' "$layout"
+  printf 'Layout: %s, edges: %s\n' "$layout" "$edges"
   xcodebuild -version
   xcrun simctl list devices booted
   ffmpeg -version | sed -n '1p'
@@ -73,41 +75,66 @@ PYTHON
 }
 
 launch_closed() {
-  rm -f "$open_command" "$close_command" "$layer_trace"
-  if [[ "$layout" == rtl ]]; then
-    xcrun simctl launch --terminate-running-process "$device" "$bundle" --sheet-motion-rtl
-  else
-    xcrun simctl launch --terminate-running-process "$device" "$bundle"
-  fi
-  wait_for_marker 0 "$1"
+  local screenshot="$1" edge="$2"
+  rm -f "$open_command" "$close_command" "$layer_trace" "$vertical_ready"
+  set --
+  if [[ "$layout" == rtl ]]; then set -- "$@" --sheet-motion-rtl; fi
+  if [[ "$edge" != trailing ]]; then set -- "$@" "--sheet-motion-$edge"; fi
+  xcrun simctl launch --terminate-running-process "$device" "$bundle" "$@"
+  wait_for_marker 0 "$screenshot"
 }
 
-# Warm the Sheet and simulator before recording a complete open/close cycle.
-launch_closed "$scratch/warm-up-closed.png"
+record_cycle() {
+  local destination="$1" edge="$2" attempt
+  mkdir -p "$destination"
+  launch_closed "$destination/before.png" "$edge"
+  xcrun simctl io "$device" recordVideo --codec=h264 "$destination/recording.mov" >"$destination/recording.log" 2>&1 &
+  recording=$!
+  for attempt in {1..30}; do
+    if grep -q 'Recording started' "$destination/recording.log"; then break; fi
+    kill -0 "$recording"
+    sleep 1
+  done
+  grep -q 'Recording started' "$destination/recording.log"
+  sleep 1
+  touch "$open_command"
+  sleep 1
+  if [[ "$edge" != trailing ]]; then
+    for attempt in {1..12}; do
+      if [[ -f "$vertical_ready" ]]; then break; fi
+      sleep 1
+    done
+  fi
+  wait_for_marker 1 "$destination/opened.png"
+  touch "$close_command"
+  if [[ "$edge" == trailing ]]; then
+    sleep 2
+  else
+    for attempt in {1..12}; do
+      if [[ -f "$layer_trace" ]]; then break; fi
+      sleep 1
+    done
+  fi
+  kill -INT "$recording"
+  wait "$recording" || test "$?" -eq 130
+  recording=
+  wait_for_marker 2 "$destination/closed.png"
+  if [[ -f "$layer_trace" ]]; then cp "$layer_trace" "$destination/layer-trace.json"; fi
+}
+
+# Warm the app and simulator before recording on the same device.
+launch_closed "$scratch/warm-up-closed.png" trailing
 touch "$open_command"
 wait_for_marker 1 "$scratch/warm-up-open.png"
 sleep 1
 touch "$close_command"
 wait_for_marker 2 "$scratch/warm-up-after.png"
 
-launch_closed "$output/before.png"
-xcrun simctl io "$device" recordVideo --codec=h264 "$output/recording.mov" >"$output/recording.log" 2>&1 &
-recording=$!
-for attempt in {1..30}; do
-  if grep -q 'Recording started' "$output/recording.log"; then break; fi
-  kill -0 "$recording"
-  sleep 1
-done
-grep -q 'Recording started' "$output/recording.log"
-sleep 1
-touch "$open_command"
-sleep 1
-wait_for_marker 1 "$output/opened.png"
-touch "$close_command"
-sleep 2
-kill -INT "$recording"
-wait "$recording" || test "$?" -eq 130
-recording=
-wait_for_marker 2 "$output/closed.png"
-if [[ -f "$layer_trace" ]]; then cp "$layer_trace" "$output/layer-trace.json"; fi
-python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output" --layout "$layout"
+if [[ "$edges" == vertical ]]; then
+  record_cycle "$output/top" top
+  record_cycle "$output/bottom" bottom
+  python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output" --vertical
+else
+  record_cycle "$output" trailing
+  python3 "$swiftui/validation/report_nova_side_sheet_motion.py" "$output" --layout "$layout"
+fi

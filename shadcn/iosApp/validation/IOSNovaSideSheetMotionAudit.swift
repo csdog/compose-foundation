@@ -36,10 +36,17 @@ final class IOSNovaSideSheetMotionScene: NSObject, UIWindowSceneDelegate {
         marker.rootViewController?.view.addSubview(heartbeat)
         self.marker = marker
 
-        let state = SideSheetMotionState { signal.backgroundColor = $0 ? .green : .blue }
+        let side: Edge = if CommandLine.arguments.contains("--sheet-motion-top") {
+            .top
+        } else if CommandLine.arguments.contains("--sheet-motion-bottom") {
+            .bottom
+        } else {
+            .trailing
+        }
+        let state = SideSheetMotionState(side: side) { signal.backgroundColor = $0 ? .green : .blue }
         let layout: LayoutDirection = CommandLine.arguments.contains("--sheet-motion-rtl") ? .rightToLeft : .leftToRight
         window.rootViewController = UIHostingController(
-            rootView: SideSheetMotionFixture(state: state).environment(\.layoutDirection, layout)
+            rootView: SideSheetMotionFixture(state: state, side: side).environment(\.layoutDirection, layout)
         )
         window.makeKeyAndVisible()
         marker.isHidden = false
@@ -52,25 +59,31 @@ private final class SideSheetMotionState: NSObject, ObservableObject {
         let callbackSeconds: Double
         let displaySeconds: Double
         let modelX: Double?
+        let modelY: Double?
         let presentationX: Double?
+        let presentationY: Double?
         let presentationOpacity: Double?
     }
 
     private struct Trace: Encodable {
         let openSeconds: Double
         let closeSeconds: Double
+        let verticalEdge: String?
         let samples: [Sample]
     }
 
     @Published var presented = false
     weak var probe: UIView?
+    private let side: Edge
     private let markTrigger: (Bool) -> Void
     private var displayLink: CADisplayLink?
     private var samples: [Sample] = []
     private var openSeconds: Double?
     private var closeSeconds: Double?
+    private var reportedOpenPosition = false
 
-    init(markTrigger: @escaping (Bool) -> Void) {
+    init(side: Edge, markTrigger: @escaping (Bool) -> Void) {
+        self.side = side
         self.markTrigger = markTrigger
         super.init()
     }
@@ -115,40 +128,55 @@ private final class SideSheetMotionState: NSObject, ObservableObject {
 
     @objc private func recordFrame(_ link: CADisplayLink) {
         let now = CACurrentMediaTime()
-        var modelX: Double?
-        var presentation: (x: Double, opacity: Double)?
+        var model: CGPoint?
+        var presentation: (point: CGPoint, opacity: Double)?
         if let view = probe, let window = view.window, !window.isHidden, !view.bounds.isEmpty {
             let center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-            let x = Double(view.convert(center, to: window).x)
-            modelX = x.isFinite ? x : nil
+            let point = view.convert(center, to: window)
+            model = point.x.isFinite && point.y.isFinite ? point : nil
             presentation = observedPanel(view.layer, in: window.layer)
         }
         samples.append(Sample(callbackSeconds: now, displaySeconds: link.timestamp,
-                              modelX: modelX,
-                              presentationX: presentation?.x, presentationOpacity: presentation?.opacity))
+                              modelX: model.map { Double($0.x) }, modelY: model.map { Double($0.y) },
+                              presentationX: presentation.map { Double($0.point.x) },
+                              presentationY: presentation.map { Double($0.point.y) },
+                              presentationOpacity: presentation?.opacity))
+        if side != .trailing, presented, !reportedOpenPosition, let model, let presentation,
+           presentation.opacity >= 0.99, abs(presentation.point.y - model.y) < 0.25,
+           let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+            // Allow the recorder to wait for a visible, settled panel before closing it.
+            if (try? Data().write(to: documents.appendingPathComponent("vertical-sheet-open"), options: .atomic)) != nil {
+                reportedOpenPosition = true
+            }
+        }
         guard let openSeconds, let closeSeconds, now - closeSeconds >= 1 else { return }
         displayLink?.invalidate()
         displayLink = nil
         do {
             let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                          appropriateFor: nil, create: true)
+            let verticalEdge: String? = switch side {
+            case .top: "top"
+            case .bottom: "bottom"
+            default: nil
+            }
             let trace = try JSONEncoder().encode(Trace(openSeconds: openSeconds, closeSeconds: closeSeconds,
-                                                      samples: samples))
+                                                      verticalEdge: verticalEdge, samples: samples))
             try trace.write(to: documents.appendingPathComponent("nova-side-sheet-layer-trace.json"), options: .atomic)
         } catch {
             print("Could not save Nova side Sheet layer trace: \(error)")
         }
     }
 
-    private func observedPanel(_ model: CALayer, in window: CALayer) -> (x: Double, opacity: Double)? {
+    private func observedPanel(_ model: CALayer, in window: CALayer) -> (point: CGPoint, opacity: Double)? {
         guard let layer = model.presentation() else { return nil }
         var opacity = Double(layer.opacity)
         var ancestor = layer.superlayer
         while let current = ancestor {
             if current.model() === window {
                 let point = CGPoint(x: layer.bounds.midX, y: layer.bounds.midY)
-                let x = Double(layer.convert(point, to: current).x)
-                return x.isFinite && opacity.isFinite ? (x, opacity) : nil
+                let center = layer.convert(point, to: current)
+                return center.x.isFinite && center.y.isFinite && opacity.isFinite ? (center, opacity) : nil
             }
             opacity *= Double(current.opacity)
             ancestor = current.superlayer
@@ -173,12 +201,13 @@ private struct SideSheetMotionSwatch: UIViewRepresentable {
 
 private struct SideSheetMotionFixture: View {
     @ObservedObject var state: SideSheetMotionState
+    let side: Edge
 
     var body: some View {
         Button("Edit profile", action: state.open)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(white: 0.82))
-            .modifier(FoundationSheet(isPresented: $state.presented, title: "Profile", side: .trailing) {
+            .modifier(FoundationSheet(isPresented: $state.presented, title: "Profile", side: side) {
                 SideSheetMotionSwatch(state: state)
                     .frame(width: 18, height: 18)
                     .accessibilityHidden(true)
