@@ -110,6 +110,8 @@ macOS 实际窗口通过 AppKit 点击验证整行命中、单开时替换原面
 
 日常 iOS 回归仍报告 `popover-default-initial-dark.png` 与已发布原生基准有 3,107 个像素不同。父 PR #20 的同一用例也是 3,107，Accordion 新用例因等待发布基准而标为待验。[日常 iOS 回归](https://github.com/csdog/compose-foundation/actions/runs/46042899384/job/140654967723) · [父 PR 的回归](https://github.com/csdog/compose-foundation/actions/runs/46042184550/job/140652502470)
 
+Nova 多行标题的箭头与首行对齐。单项禁用只作用于触发按钮，调用方通过 `expanded` 打开的面板仍可操作。macOS 回归新增外部打开禁用项目的面板后点击其按钮，再禁用整组验证按钮停止响应。该回归和窄布局多行标题的深浅色复拍待在当前提交上运行。 [上游触发器与面板](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/accordion.tsx) · [多行标题审查意见](https://github.com/csdog/compose-foundation/pull/21#discussion_r4722501498) · [禁用面板审查意见](https://github.com/csdog/compose-foundation/pull/21#discussion_r4722501516)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
