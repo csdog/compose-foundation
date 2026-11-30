@@ -171,6 +171,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         guard names.isSubset(of: fixtures.keys) else {
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "Unknown audit component"])
         }
+        if #available(iOS 16, *), names.contains("button") {
+            try ButtonTypographyProbe.verifyDynamicType()
+        }
 
         let outputDirectory = try prepareOutputDirectory()
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
@@ -191,9 +194,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let palette = FoundationTheme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
-                let content = fixture().padding(16)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(palette.background)
+                let useComparisonViewport = name == "tabs" || name == "button"
+                let content: AnyView
+                switch name {
+                case "tabs": content = AnyView(TabsInitialScreenshotFixture())
+                case "button": content = AnyView(ButtonInitialScreenshotFixture())
+                default:
+                    content = AnyView(fixture().padding(16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(palette.background))
+                }
                 let host = UIHostingController(rootView: content
                     .environment(\.colorScheme, scheme)
                     .environment(\.locale, Locale(identifier: "en_US")))
@@ -205,8 +215,15 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 try await Task.sleep(nanoseconds: 32_000_000)
                 let format = UIGraphicsImageRendererFormat()
                 format.scale = 1
+                var bounds = root.view.bounds
+                if useComparisonViewport {
+                    // Compare the shared viewport at one pixel per layout point.
+                    bounds.size.height = min(bounds.height, 520)
+                    format.preferredRange = .standard
+                    format.opaque = true
+                }
                 var captureSucceeded = false
-                let image = UIGraphicsImageRenderer(bounds: root.view.bounds, format: format).image { _ in
+                let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
                     captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
                 }
                 guard captureSucceeded, let data = image.pngData() else {
@@ -602,5 +619,135 @@ private struct PopoverAuditTextField: UIViewRepresentable {
         init(value: Binding<String>) { self.value = value }
 
         @objc func changed(_ field: UITextField) { value.wrappedValue = field.text ?? "" }
+    }
+}
+
+private struct TabsInitialScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection = "home"
+
+    var body: some View {
+        let theme = FoundationTheme(preset: .nova)
+        FoundationTabs([
+            FoundationChoice("Home", value: "home"),
+            FoundationChoice("Disabled", value: "settings", isEnabled: false),
+        ], selection: $selection) { _ in
+            EmptyView()
+        }
+        .foundationTheme(theme)
+        .padding(.horizontal, 24)
+        // The 32-point rail is centered inside its 44-point touch targets.
+        .padding(.top, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+@available(iOS 16, *)
+private struct ButtonTypographyProbe: View {
+    @Environment(\.font) private var font
+    let report: (Font?) -> Void
+
+    var body: some View {
+        report(font)
+        return Text("Button")
+    }
+
+    static func verifyDynamicType() throws {
+        let sizes: [(FoundationButtonStyle.Size, CGFloat)] = [
+            (.extraSmall, 12), (.small, 12.8), (.regular, 14), (.large, 14),
+        ]
+        for (size, points) in sizes {
+            let standard = try font(for: size, category: .large)
+            let expectedFont = Font.system(size: points, weight: .medium)
+            guard let expectedWidth = labelWidth(font: expectedFont),
+                  let standardWidth = labelWidth(font: standard), standardWidth == expectedWidth else {
+                throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                    NSLocalizedDescriptionKey: "Button size \(size) did not preserve its default label width",
+                ])
+            }
+            var previousWidth = standardWidth
+            for category: DynamicTypeSize in [.xLarge, .xxLarge, .accessibility5] {
+                let enlarged = try font(for: size, category: category)
+                guard let enlargedWidth = labelWidth(font: enlarged), enlargedWidth > previousWidth else {
+                    throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                        NSLocalizedDescriptionKey: "Button size \(size) did not grow at \(category) (previous width \(previousWidth) px)",
+                    ])
+                }
+                previousWidth = enlargedWidth
+            }
+        }
+
+        guard let standardButtonWidth = paddedWidth(category: .large),
+              let enlargedButtonWidth = paddedWidth(category: .xLarge),
+              enlargedButtonWidth > standardButtonWidth else {
+            throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                NSLocalizedDescriptionKey: "Button horizontal padding did not grow at xLarge",
+            ])
+        }
+    }
+
+    private static func font(for size: FoundationButtonStyle.Size, category: DynamicTypeSize) throws -> Font {
+        var measured: Font?
+        let button = Button {} label: { ButtonTypographyProbe { measured = $0 } }
+            .buttonStyle(FoundationButtonStyle(size: size))
+            .dynamicTypeSize(category)
+            .fixedSize()
+        guard ImageRenderer(content: button).cgImage != nil, let measured else {
+            throw CocoaError(.coderValueNotFound, userInfo: [
+                NSLocalizedDescriptionKey: "Could not measure the Button font for size \(size)",
+            ])
+        }
+        return measured
+    }
+
+    private static func labelWidth(font: Font) -> Int? {
+        renderedWidth(of: Text("Button").font(font))
+    }
+
+    private static func paddedWidth(category: DynamicTypeSize) -> Int? {
+        let button = Button {} label: { Color.clear.frame(width: 80, height: 16) }
+            .buttonStyle(FoundationButtonStyle(size: .regular))
+            .dynamicTypeSize(category)
+            .fixedSize()
+        return renderedWidth(of: button)
+    }
+
+    private static func renderedWidth(of view: some View) -> Int? {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 3
+        return renderer.cgImage?.width
+    }
+}
+
+private struct ButtonInitialScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = FoundationTheme(preset: .nova)
+        HStack(spacing: 2) {
+            Button("Button") {}
+                .buttonStyle(FoundationButtonStyle(.outline))
+            Button {} label: {
+                Path { path in
+                    path.move(to: CGPoint(x: 8, y: 12.67))
+                    path.addLine(to: CGPoint(x: 8, y: 3.33))
+                    path.move(to: CGPoint(x: 3.33, y: 8))
+                    path.addLine(to: CGPoint(x: 8, y: 3.33))
+                    path.addLine(to: CGPoint(x: 12.67, y: 8))
+                }
+                .stroke(style: StrokeStyle(lineWidth: 1.33, lineCap: .round, lineJoin: .round))
+                .frame(width: 16, height: 16)
+            }
+            .buttonStyle(FoundationButtonStyle(.outline, size: .icon))
+            .accessibilityLabel("Arrow up")
+        }
+        .foundationTheme(theme)
+        .padding(.horizontal, 24)
+        .padding(.top, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
     }
 }
