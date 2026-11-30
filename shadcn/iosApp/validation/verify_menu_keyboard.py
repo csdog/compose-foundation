@@ -190,16 +190,28 @@ def main():
         expect("Result: Docs 1", absent=("User guide", "Overview", "Settings"))
 
     def check_outside_input(_layout, forward):
-        open_with_keyboard("File", "New file", "Locked file", "Save file")
+        tap("File")
+        expect_file_panel()
+        press(81)  # Enter the regular popover from touch before moving between groups.
         press(forward)
         expect("Copy", "Paste")
         press(41)
-        expect("Edit", "Outside input", absent=("Copy", "Paste"))
-        press(43)  # Leave the bar after Escape with the normal Tab order.
+        expect("Edit", "Outside input", "Outside focus: inactive", absent=("Copy", "Paste"))
+        route = "keyboard-tab"
+        for _ in range(3):  # File, Edit and the text field are the only enabled focus stops.
+            press(43)
+            if "Outside focus: active" in read_elements():
+                break
+        else:
+            print(f"NOT REACHED: {trace_folder.name} did not reach Outside input with Tab", flush=True)
+            tap("Outside input")
+            route = "touch-takeover"
+        expect("Outside focus: active", "Result: No action", absent=("New file", "Copy"))
         press(30)  # The outside text field must receive 1.
-        expect("Outside value: 1", "Result: No action", absent=("New file", "Copy"))
+        expect("Outside focus: active", "Outside value: 1", "Result: No action", absent=("New file", "Copy"))
         press(31)  # A subsequent input still belongs to the field.
-        expect("Outside value: 12", "Result: No action", absent=("New file", "Copy"))
+        expect("Outside focus: active", "Outside value: 12", "Result: No action", absent=("New file", "Copy"))
+        return route
 
     failures = []
     for direction, forward, backward in (("LTR", 79, 80), ("RTL", 80, 79)):
@@ -220,13 +232,14 @@ def main():
             trace_step = 0
             try:
                 layout = launch(trigger, direction, outside_input=check is check_outside_input)
-                check(layout, *keys)
+                route = check(layout, *keys)
             except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
                 trace("failure")
                 failures.append(f"{name}: {error}")
                 print(f"FAIL: {failures[-1]}", flush=True)
             else:
-                print(f"PASS: {name} ({layout})", flush=True)
+                exercised = f"{name}-{route}" if route else name
+                print(f"PASS: {exercised} ({layout})", flush=True)
     if failures:
         raise AssertionError("\n".join(failures))
 

@@ -504,7 +504,7 @@ done
 
 启动审计应用时传入 `--menus-interaction` 可打开 Menubar 和 Navigation Menu 测试页。上述 iOS 14 部署目标构建在 iPhone 17 Pro（iOS 26.2）上通过 `validation/verify_menu_keyboard.py`。实测 Menubar 触控打开后 Down 跳过禁用项，Return 执行选项，右键跳过禁用分组后切至 Edit，Escape 关闭后保留原操作结果。Navigation Menu 的右键从 Project 切至 Resources，Return 执行 User guide。
 
-常规宽度 iPad 上，若系统在弹层关闭后将焦点送回最初的按钮，Menubar 和 Navigation Menu 会在确认这次自动更新后尝试归还给实际目标。只处理当前窗口的一次恢复。方向输入、菜单重开、切换场景或可用项变化会取消请求。iPad 键盘验收覆盖 LTR、RTL、禁用项跳过、关闭后用方向键回到 File，以及 Tab 移到菜单外的文本框后继续输入。
+常规宽度 iPad 上，若系统在弹层关闭后将焦点送回最初的按钮，Menubar 和 Navigation Menu 会在确认这次自动更新后尝试归还给实际目标。只在呈现菜单的 UIKit 窗口场景处于前台时处理一次恢复。方向输入、菜单重开、呈现场景失活或可用项变化会取消请求。iPad 键盘验收覆盖 LTR、RTL、禁用项跳过和关闭后用方向键回到 File。文本框验收先点开 File，再用硬件键切换到 Edit 并关闭。脚本逐次检查 Tab 是否聚焦菜单外的文本框。如未进入，则记录 Tab 未到达，并单独验证触控接管后两次输入是否仍留在文本框。
 
 在 macOS runner 上选择 Component parity 的 `component=navigation-menu-hid-ipad`、`platform=swiftui-ios`、`update=no`。也可从仓库根目录运行 `bash shadcn/iosApp/validation/probe_menu_hid.sh ipad build/shadcn-audit/menu-hid`，查看逐键截图、无障碍树与日志。
 

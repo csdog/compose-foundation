@@ -160,7 +160,6 @@ struct MenuGroupsInteractionFixture: View {
     #endif
     @State private var result = "No action"
     @State private var openedLinks = 0
-    @State private var outsideValue = ""
     var rightToLeft = false
     var scope: Scope = .both
     var includesOutsideInput = false
@@ -171,11 +170,8 @@ struct MenuGroupsInteractionFixture: View {
         VStack(alignment: .leading, spacing: 22) {
             if scope != .navigation { menubar }
             if scope != .menubar { navigationMenu }
-            if includesOutsideInput {
-                TextField("Outside input", text: $outsideValue)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Outside input")
-                Text("Outside value: \(outsideValue)")
+            if #available(iOS 15, macOS 12, *), includesOutsideInput {
+                MenuOutsideInputFixture()
             }
             Text("Result: \(result)")
             #if os(iOS)
@@ -228,6 +224,21 @@ struct MenuGroupsInteractionFixture: View {
         } else {
             menu
         }
+    }
+}
+
+@available(iOS 15, macOS 12, *)
+private struct MenuOutsideInputFixture: View {
+    @State private var value = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField("Outside input", text: $value)
+            .textFieldStyle(.roundedBorder)
+            .accessibilityLabel("Outside input")
+            .focused($isFocused)
+        Text(isFocused ? "Outside focus: active" : "Outside focus: inactive")
+        Text("Outside value: \(value)")
     }
 }
 
