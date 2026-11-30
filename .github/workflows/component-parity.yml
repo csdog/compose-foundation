@@ -352,16 +352,22 @@ jobs:
         id: stage
         run: |
           plan=shadcn/validation/plan.json
+          platform_count="$(jq -er '.include | length' <<< "$CAPTURE_MATRIX")"
           published_paths="$RUNNER_TEMP/published-paths.txt"
           : > "$published_paths"
           while IFS= read -r capture; do
             platform="$(jq -er '.platform' <<< "$capture")"
+            candidates="$RUNNER_TEMP/candidates"
+            # download-artifact creates artifact-named subdirectories only for multiple matches.
+            if [[ "$platform_count" != 1 ]]; then
+              candidates="$candidates/component-parity-candidates-$platform"
+            fi
             flags=()
             while IFS= read -r component; do
               flags+=(--component "$component")
             done < <(jq -r '.components[]' <<< "$capture")
             python shadcn/validation/publish_baselines.py --plan "$plan" --platform "$platform" "${flags[@]}" \
-              --candidates "$RUNNER_TEMP/candidates/component-parity-candidates-$platform" \
+              --candidates "$candidates" \
               --baselines baseline-repository >> "$published_paths"
             python shadcn/validation/update_baseline_indexes.py --plan "$plan" --platform "$platform" \
               --baselines baseline-repository >> "$published_paths"
