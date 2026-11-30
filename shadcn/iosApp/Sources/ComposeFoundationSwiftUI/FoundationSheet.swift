@@ -3,6 +3,7 @@ import SwiftUI
 public struct FoundationSheet<SheetContent: View>: ViewModifier {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
@@ -98,13 +99,14 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
                 .overlay(Group {
-                    if isPresented {
+                    if theme.preset == .nova {
+                        novaEdgeOverlay(edge: edge, palette: palette)
+                    } else if isPresented {
                         GeometryReader { geometry in
                             ZStack {
-                                Color.black.opacity(0.10)
-                                    .onTapGesture(perform: closeFromBackdrop)
-                                    .accessibilityHidden(true)
-                                positionedPanel(edge: edge, size: geometry.size, palette: palette)
+                                backdrop
+                                positionedPanel(edge: edge, size: geometry.size, palette: palette,
+                                                transition: .move(edge: edge))
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
@@ -140,7 +142,50 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         }
     }
 
-    private func positionedPanel(edge: Edge, size: CGSize, palette: FoundationPalette) -> some View {
+    private var backdrop: some View {
+        Color.black.opacity(0.10)
+            .onTapGesture(perform: closeFromBackdrop)
+            .accessibilityHidden(true)
+    }
+
+    private func novaEdgeOverlay(edge: Edge, palette: FoundationPalette) -> some View {
+        // Keep the parent present so SwiftUI can run each child's transition.
+        GeometryReader { geometry in
+            ZStack {
+                if isPresented {
+                    backdrop
+                        .transition(reduceMotion ? .identity : .opacity.animation(.easeInOut(duration: 0.15)))
+                        .zIndex(1)
+                }
+                if isPresented {
+                    positionedPanel(edge: edge, size: geometry.size, palette: palette)
+                        .transition(novaPanelTransition(edge))
+                        .zIndex(2)
+                        .onDisappear(perform: notifyAfterDismissal)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func novaPanelTransition(_ edge: Edge) -> AnyTransition {
+        guard !reduceMotion else { return .identity }
+        // shadcn's 2.5rem offset uses a 16 CSS px root, mapped to logical points.
+        let distance: CGFloat = 2.5 * 16
+        let horizontal = layoutDirection == .rightToLeft ? -distance : distance
+        let offset: CGSize
+        switch edge {
+        case .top: offset = CGSize(width: 0, height: -distance)
+        case .bottom: offset = CGSize(width: 0, height: distance)
+        case .leading: offset = CGSize(width: -horizontal, height: 0)
+        case .trailing: offset = CGSize(width: horizontal, height: 0)
+        }
+        return .offset(offset).combined(with: .opacity).animation(.easeInOut(duration: transitionDuration))
+    }
+
+    private func positionedPanel(
+        edge: Edge, size: CGSize, palette: FoundationPalette, transition: AnyTransition = .identity
+    ) -> some View {
         let horizontal = edge == .leading || edge == .trailing
         let edgeWidth = size.width * 0.75
         let width = horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width
@@ -159,7 +204,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
             )
             .compositingGroup()
             .shadow(color: .black.opacity(0.12), radius: 8)
-            .transition(.move(edge: edge))
+            .transition(transition)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panelAlignment(for: edge))
     }
 
