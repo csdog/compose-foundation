@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import os
+from pathlib import Path
 import subprocess
 import time
 
@@ -16,11 +18,13 @@ def main():
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
 
-    def read_elements():
-        rows = json.loads(
+    def read_rows():
+        return json.loads(
             subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=10)
         )
-        return {row["AXLabel"]: row for row in rows if row.get("AXLabel")}
+
+    def read_elements():
+        return {row["AXLabel"]: row for row in read_rows() if row.get("AXLabel")}
 
     def expect(*labels, absent=()):
         for _ in range(12):
@@ -49,13 +53,58 @@ def main():
             timeout=60,
         )
 
-    def verify_menubar(forward):
+    def diagnose_regular_menubar(modes):
+        direction = "rtl" if "--menus-rtl" in modes else "ltr"
+        output = Path(os.environ.get("RUNNER_TEMP", ".")) / "menu-hid" / f"menubar-{direction}"
+        output.mkdir(parents=True, exist_ok=True)
+        key_names = {40: "return", 77: "end", 81: "down"}
+
+        def record(name):
+            screenshot = output / f"{name}.png"
+            logical_view = output / f"{name}.json"
+            subprocess.run(
+                ["xcrun", "simctl", "io", args.device, "screenshot", str(screenshot)],
+                check=True,
+                timeout=15,
+            )
+            rows = read_rows()
+            logical_view.write_text(json.dumps(rows, indent=2), encoding="utf-8")
+            print(f"TRACE {name}: {[row['AXLabel'] for row in rows if row.get('AXLabel')]}", flush=True)
+
+        record("original-failure")
+        for name, keys in (
+            ("return-only", (40,)),
+            ("one-down", (81, 40)),
+            ("two-downs", (81, 81, 40)),
+            ("end", (77, 40)),
+        ):
+            try:
+                launch(*modes)
+                expect("File", "Layout: regular", "Result: No action")
+                tap("File")
+                expect("New file", "Locked file", "Save file")
+                record(f"{name}-0-open")
+                for index, key in enumerate(keys, start=1):
+                    press(key)
+                    record(f"{name}-{index}-{key_names[key]}")
+            except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f"TRACE {name} could not complete: {error}", flush=True)
+
+    def verify_menubar(forward, modes):
         assert not expect("File", "Restricted menu", "Result: No action")["Restricted menu"]["enabled"]
         tap("File")
         assert not expect("New file", "Locked file")["Locked file"]["enabled"]
         press(81)  # Down skips Locked file.
         press(40)  # Return
-        expect("Result: Save file")
+        try:
+            expect("Result: Save file")
+        except AssertionError:
+            if args.size_class == "regular":
+                try:
+                    diagnose_regular_menubar(modes)
+                except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
+                    print(f"TRACE could not complete: {error}", flush=True)
+            raise
 
         tap("File")
         expect("New file")
@@ -75,7 +124,7 @@ def main():
         launch(*modes)
         if args.size_class:
             expect(f"Layout: {args.size_class}")
-        verify_menubar(forward)
+        verify_menubar(forward, modes)
         print(f"PASS: Menubar {direction} disabled action and group skipping, action execution and focus return")
         assert not expect("Restricted link", "Result: Copy")["Restricted link"]["enabled"]
         tap("Project")
