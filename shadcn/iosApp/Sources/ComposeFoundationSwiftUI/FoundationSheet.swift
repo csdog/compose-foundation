@@ -253,6 +253,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     }
 
     private func closeFromBackdrop() {
+        guard isPresented else { return }
         foundationEndEditingBeforeBackdropDismissal()
         #if os(macOS)
         if #available(macOS 14, *) {
