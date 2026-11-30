@@ -79,11 +79,9 @@ private enum PresentationKind: String {
 @available(macOS 14, *)
 private struct PresentationProbe: View {
     @Environment(\.foundationTheme) private var theme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var state: PresentationResult
     let kind: PresentationKind
     let useNova: Bool
-    let forceReduceMotion: Bool
     @FocusState private var focused: Bool
 
     @ViewBuilder var body: some View {
@@ -115,7 +113,6 @@ private struct PresentationProbe: View {
                     .onDisappear { state.recordFocus("dialog field disappeared") }
             })
             .foundationTheme(useNova ? FoundationTheme(preset: .nova) : theme)
-            .environment(\.accessibilityReduceMotion, forceReduceMotion || reduceMotion)
         case .sheetTrailing, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
             trigger.modifier(FoundationSheet(
                 isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
@@ -194,9 +191,7 @@ struct MacPresentationFocusAudit {
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
         let disablesAnimations = CommandLine.arguments.contains("--no-animation")
         let useNova = CommandLine.arguments.contains("--nova")
-        let forceReduceMotion = CommandLine.arguments.contains("--reduce-motion")
-        let probe = PresentationProbe(state: state, kind: kind, useNova: useNova,
-                                      forceReduceMotion: forceReduceMotion)
+        let probe = PresentationProbe(state: state, kind: kind, useNova: useNova)
         window.contentView = NSHostingView(rootView: probe
             .transaction { transaction in
                 if disablesAnimations { transaction.disablesAnimations = true }

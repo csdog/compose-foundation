@@ -83,7 +83,8 @@ private final class NovaModalMotionState: ObservableObject {
                                                          appropriateFor: nil, create: true)
             let opens = documents.appendingPathComponent("open-modal").path
             let closes = documents.appendingPathComponent("close-modal").path
-            for _ in 0..<600 {
+            // Screenshot collection can take longer on hosted simulators. The workflow owns the timeout.
+            while !Task.isCancelled {
                 if FileManager.default.fileExists(atPath: opens) { open() }
                 if presented, FileManager.default.fileExists(atPath: closes) {
                     trace.closed = CACurrentMediaTime()

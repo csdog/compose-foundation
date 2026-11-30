@@ -90,10 +90,10 @@ jobs:
             "$sources"/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog,Sheet}.swift \
             "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/PresentationFocusAudit"
           failed=0
-          for mode in standard nova nova-reduce-motion; do
+          for mode in standard nova nova-no-animation; do
             args=(dialog-centered --trace-focus)
             if [[ "$mode" != standard ]]; then args+=(--nova); fi
-            if [[ "$mode" == nova-reduce-motion ]]; then args+=(--reduce-motion); fi
+            if [[ "$mode" == nova-no-animation ]]; then args+=(--no-animation); fi
             log="$output/macos/$mode.log"
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
             cat "$log"
