@@ -7,6 +7,8 @@ import subprocess
 import sys
 import time
 
+from PIL import Image
+
 client = [sys.argv[1], "--companion", "127.0.0.1:10882", "ui"]
 device = sys.argv[2]
 screenshots = Path(os.environ["RUNNER_TEMP"]) / "calendar-hid"
@@ -171,20 +173,63 @@ def calendar_routing(current):
     return dict(field.split("=", 1) for field in marker.removeprefix("Calendar routing: ").split())
 
 
-def probe_calendar(name, *arguments, plain_control=False):
+def focus_highlight(name, target):
+    path = screenshots / f"{name}.png"
+    if not path.exists():
+        return None
+    elements = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    frame = next((item.get("frame") for item in elements if item.get("AXLabel") == target), None)
+    if not frame or min(frame["width"], frame["height"]) <= 0:
+        return False
+    app = next(item["frame"] for item in elements if item.get("type") == "Application")
+    with Image.open(path) as screenshot:
+        image = screenshot.convert("RGB")
+        scale = image.width / app["width"]
+        x, y, width, height = (round(frame[key] * scale) for key in ("x", "y", "width", "height"))
+        inside = image.crop((x, y, x + width, y + height))
+        if sum(pixel == (217, 237, 255) for pixel in inside.getdata()) >= 20:
+            return True  # SwiftUI's FKA fill in the light simulator fixture.
+        margin = round(5 * scale)
+        for edge in (y, y + height):
+            band = image.crop((x, edge - margin, x + width, edge + margin))
+            pixels = list(band.getdata())
+            if any(pixels[row:row + width].count((0, 136, 255)) > width / 2
+                   for row in range(0, len(pixels), width)):
+                return True  # UIKit has a blue border; button text alone cannot span this edge.
+    return False
+
+
+def probe_calendar(name, *arguments, plain_control=False, ui_kit_target=None):
+    found_focus = False
     for key_name, code in (("space", 44), ("return", 40), ("right", 79)):
         launch("Selected: 2025-01-31", "--fka-calendar-toggle-date", *arguments)
-        snapshot(f"{name}-{key_name}-launch")
-        for tabs in range(1, 4):
-            key(43)  # The baseline roving cell received the FKA highlight on Tab 1.
-            step = f"{name}-{key_name}-tab-{tabs:02}"
-            before = calendar_routing(snapshot(step))
+        initial_step = f"{name}-{key_name}-launch"
+        initial = snapshot(initial_step)
+        focus_on_trial = False
+        for tabs in range(0 if ui_kit_target is not None else 1, 4):
+            if tabs:
+                key(43)
+                step = f"{name}-{key_name}-tab-{tabs:02}"
+                before = calendar_routing(snapshot(step))
+            else:
+                step = initial_step
+                before = calendar_routing(initial)
+            if ui_kit_target is not None:
+                highlighted = focus_highlight(step, ui_kit_target)
+                print(f"INPUT {name} Tab {tabs:02} before {key_name}: UIKit ring={highlighted}", flush=True)
+                if highlighted is False:
+                    continue
+                focus_on_trial |= highlighted is True
             key(code)
             current = snapshot(f"{step}-after")
             after = calendar_routing(current)
             print(f"INPUT {name} Tab {tabs:02}, {key_name}: before={before} after={after}", flush=True)
-            if before != after or "February 1, 2025" in current:
+            if focus_on_trial or before != after or "February 1, 2025" in current:
                 break
+        found_focus |= focus_on_trial
+        if ui_kit_target is not None and not found_focus:
+            print(f"INPUT {name}: no verified UIKit focus at launch or after three Tab stops", flush=True)
+            break
 
     # Positive touch controls establish that an unchanged keyboard count isn't broken telemetry.
     # Relaunch to restore January, because FKA might have activated the next-month header.
@@ -198,7 +243,16 @@ def probe_calendar(name, *arguments, plain_control=False):
         touched_plain = calendar_routing(snapshot(f"{name}-plain-touch"))
         assert int(touched_plain["plain"]) == int(before["plain"]) + 1, touched_plain
         assert touched_plain["selection"] == touched["selection"], touched_plain
+    if ui_kit_target is not None:
+        if ui_kit_target in labels():
+            tap(choose({ui_kit_target}))
+            touched_ui_kit = calendar_routing(snapshot(f"{name}-uikit-touch"))
+            assert int(touched_ui_kit["touch"]) == int(touched["touch"]) + 1, touched_ui_kit
+            assert touched_ui_kit["selection"] == touched["selection"], touched_ui_kit
+        else:
+            print(f"INPUT {name}: UIKit touch control not exposed in the accessibility tree", flush=True)
     print(f"INPUT {name}: touch confirmed activation telemetry", flush=True)
+    return found_focus
 
 
 launch("Selected: 2025-01-31", "--fka-calendar-no-preferred-focus")
@@ -225,6 +279,16 @@ for name, arguments in (
     ("swiftui-scroll", ("--fka-swiftui-control", "--fka-scroll")),
 ):
     probe(name, "SwiftUI result: none", lambda current: selected("SwiftUI result: ", current), *arguments)
-probe_calendar("calendar-roving")
-probe_calendar("calendar-roving-stock", "--fka-calendar-roving-stock-button", plain_control=True)
-probe_calendar("calendar-roving-accessibility", "--fka-calendar-roving-accessibility-target")
+if os.environ.get("CALENDAR_ROUTING_PROBE") == "swiftui":
+    probe_calendar("calendar-roving")
+    probe_calendar("calendar-roving-stock", "--fka-calendar-roving-stock-button", plain_control=True)
+    probe_calendar("calendar-roving-accessibility", "--fka-calendar-roving-accessibility-target")
+else:
+    grid_target = "UIKit grid control, January 31, 2025"
+    native_focus = probe_calendar("calendar-uikit-native", "--fka-calendar-uikit-grid-button",
+                                  "--fka-calendar-native-grid", ui_kit_target=grid_target)
+    wrapped_focus = probe_calendar("calendar-uikit-roving", "--fka-calendar-uikit-grid-button",
+                                   ui_kit_target=grid_target)
+    if not (native_focus or wrapped_focus):
+        probe_calendar("calendar-uikit-outside", "--fka-calendar-uikit-outside-grid", "--fka-calendar-native-grid",
+                       ui_kit_target="UIKit control outside grid")

@@ -81,6 +81,38 @@ private final class CalendarNativeControlProbe: UIViewController {
     }
 }
 
+struct CalendarUIKitRoutingButton: UIViewRepresentable {
+    let title: String
+    let label: String
+    let enabled: Bool
+    let diagnostics: CalendarRoutingDiagnostics
+
+    func makeUIView(context: Context) -> CalendarUIKitRoutingButtonView {
+        let button = CalendarUIKitRoutingButtonView(frame: .zero)
+        button.setTitleColor(.systemBlue, for: .normal)
+        button.isAccessibilityElement = true
+        button.addAction(UIAction { _ in diagnostics.uiKitPrimaryActivated() }, for: .primaryActionTriggered)
+        button.addAction(UIAction { _ in diagnostics.uiKitTouchActivated() }, for: .touchUpInside)
+        button.onAccessibilityActivation = diagnostics.uiKitAccessibilityActivated
+        return button
+    }
+
+    func updateUIView(_ button: CalendarUIKitRoutingButtonView, context: Context) {
+        button.setTitle(title, for: .normal)
+        button.accessibilityLabel = label
+        button.isEnabled = enabled
+    }
+}
+
+final class CalendarUIKitRoutingButtonView: UIButton {
+    var onAccessibilityActivation: (@MainActor () -> Void)?
+
+    override func accessibilityActivate() -> Bool {
+        onAccessibilityActivation?()
+        return super.accessibilityActivate()
+    }
+}
+
 @MainActor
 private final class CalendarPriorityProbeState: ObservableObject {
     @Published var pressed = "none"
@@ -93,6 +125,8 @@ private struct CalendarKeyRoutingFixture: View {
     @State private var selectedDates: Set<Date> = [Self.date(1, 31)]
     @StateObject private var routingDiagnostics = CalendarRoutingDiagnostics(
         plainButtonDate: ProcessInfo.processInfo.arguments.contains("--fka-calendar-roving-stock-button")
+            ? Self.date(1, 31) : nil,
+        uiKitButtonDate: ProcessInfo.processInfo.arguments.contains("--fka-calendar-uikit-grid-button")
             ? Self.date(1, 31) : nil,
         usesAccessibilityTarget: ProcessInfo.processInfo.arguments.contains("--fka-calendar-roving-accessibility-target")
     )
@@ -113,6 +147,11 @@ private struct CalendarKeyRoutingFixture: View {
                 if let probe { CalendarPriorityProbeLabel(state: probe) }
                 Text("Selected: \(dateLabel)")
                 CalendarRoutingDiagnosticLabel(state: routingDiagnostics, selection: selectionSnapshot)
+                if ProcessInfo.processInfo.arguments.contains("--fka-calendar-uikit-outside-grid") {
+                    CalendarUIKitRoutingButton(title: "31", label: "UIKit control outside grid",
+                                               enabled: true, diagnostics: routingDiagnostics)
+                        .frame(width: 44, height: 44)
+                }
                 if togglesSelection {
                     FoundationCalendar(selectedDates: $selectedDates, in: Self.date(1, 20)...Self.date(2, 15))
                 } else {
@@ -158,7 +197,9 @@ private struct CalendarRoutingDiagnosticLabel: View {
             + "day=\(CalendarKeyRoutingFixture.dateLabel(state.lastDate)) selection=\(selection)"
         Text(status)
             .accessibilityLabel(Text(status
-                + " ax=\(state.accessibilityActions) keys=\(state.keyEvents) key=\(state.lastKey)"))
+                + " ax=\(state.accessibilityActions) keys=\(state.keyEvents) key=\(state.lastKey)"
+                + " primary=\(state.uiKitPrimaryActions) touch=\(state.uiKitTouchActions)"
+                + " uiax=\(state.uiKitAccessibilityActions)"))
     }
 }
 

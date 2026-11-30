@@ -19,7 +19,7 @@ curl --retry 3 -fsSL https://github.com/facebook/idb/releases/download/v1.7.8/id
 printf '%s  %s\n' '44369a2df0b62e3a1764de61bd09280999c7e9b27ea8f20bff1ea3a9db0302a2' "$work/companion.tar.gz" | shasum -a 256 -c
 tar -xzf "$work/companion.tar.gz" -C "$work/companion"
 python3 -m venv "$work/venv"
-"$work/venv/bin/pip" install 'https://github.com/facebook/idb/releases/download/v1.7.8/fb_idb-1.7.8-py3-none-any.whl'
+"$work/venv/bin/pip" install 'Pillow==11.3.0' 'https://github.com/facebook/idb/releases/download/v1.7.8/fb_idb-1.7.8-py3-none-any.whl'
 
 device="$(xcrun simctl create 'Calendar USB HID audit' com.apple.CoreSimulator.SimDeviceType.iPad-mini-A17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
 xcrun simctl boot "$device"

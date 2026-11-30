@@ -7,13 +7,18 @@ final class CalendarRoutingDiagnostics: ObservableObject {
     @Published private(set) var plainActions = 0
     @Published private(set) var lastDate: Date?
     @Published private(set) var accessibilityActions = 0
+    @Published private(set) var uiKitPrimaryActions = 0
+    @Published private(set) var uiKitTouchActions = 0
+    @Published private(set) var uiKitAccessibilityActions = 0
     @Published private(set) var keyEvents = 0
     @Published private(set) var lastKey = "none"
     let plainButtonDate: Date?
+    let uiKitButtonDate: Date?
     let usesAccessibilityTarget: Bool
 
-    init(plainButtonDate: Date?, usesAccessibilityTarget: Bool) {
+    init(plainButtonDate: Date?, uiKitButtonDate: Date?, usesAccessibilityTarget: Bool) {
         self.plainButtonDate = plainButtonDate
+        self.uiKitButtonDate = uiKitButtonDate
         self.usesAccessibilityTarget = usesAccessibilityTarget
     }
 
@@ -28,6 +33,18 @@ final class CalendarRoutingDiagnostics: ObservableObject {
 
     func accessibilityActivated() {
         accessibilityActions += 1
+    }
+
+    func uiKitPrimaryActivated() {
+        uiKitPrimaryActions += 1
+    }
+
+    func uiKitTouchActivated() {
+        uiKitTouchActions += 1
+    }
+
+    func uiKitAccessibilityActivated() {
+        uiKitAccessibilityActions += 1
     }
 
     @available(iOS 17, macOS 14, *)
@@ -389,8 +406,13 @@ public struct FoundationCalendar: View {
         selection: FoundationCalendarSelection, palette: FoundationPalette, enabled: Bool
     ) -> some View {
         #if CALENDAR_ROUTING_DIAGNOSTICS
-        if let routingDiagnostics, let plainButtonDate = routingDiagnostics.plainButtonDate,
-           calendar.isDate(date, inSameDayAs: plainButtonDate) {
+        if let routingDiagnostics, let uiKitButtonDate = routingDiagnostics.uiKitButtonDate,
+           calendar.isDate(date, inSameDayAs: uiKitButtonDate) {
+            CalendarUIKitRoutingButton(title: title, label: "UIKit grid control, \(accessibilityLabel)",
+                                       enabled: enabled, diagnostics: routingDiagnostics)
+                .frame(maxWidth: .infinity, minHeight: dayRowHeight)
+        } else if let routingDiagnostics, let plainButtonDate = routingDiagnostics.plainButtonDate,
+                  calendar.isDate(date, inSameDayAs: plainButtonDate) {
             Button {
                 routingDiagnostics.plainActivated()
             } label: {
