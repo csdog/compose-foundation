@@ -58,6 +58,7 @@ if __name__ == "__main__":
     labels = None
     if os.environ["GITHUB_EVENT_NAME"] == "pull_request_target":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-        labels = [item["name"] for item in event["pull_request"]["labels"]]
+        labels = [label["name"] for label in event["pull_request"]["labels"]]
     matrix = capture_matrix(plan, os.environ.get("COMPONENT", ""), labels, os.environ.get("CAPTURE_PLATFORM", ""))
     print(f"matrix={json.dumps(matrix, separators=(',', ':'))}")
+    print(f"has_scope={str(bool(matrix['include'])).lower()}")
