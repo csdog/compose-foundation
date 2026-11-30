@@ -1,4 +1,8 @@
 import SwiftUI
+#if os(iOS)
+import QuartzCore
+import UIKit
+#endif
 
 public struct FoundationMenuAction: Identifiable {
     public let id: String
@@ -108,6 +112,9 @@ private struct FoundationKeyboardMenuGroups: View {
     @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var popoverAnchorID: String?
+    @State private var popoverFocusRecovery: FoundationMenuPopoverFocusRecovery?
     #endif
     #if os(macOS)
     @FocusState private var triggersFocused: Bool
@@ -125,6 +132,12 @@ private struct FoundationKeyboardMenuGroups: View {
 
     private var enabledItems: [FoundationNavigationMenuItem] { isEnabled ? items.filter(\.isEnabled) : [] }
     private var openGroup: FoundationMenuGroup? { enabledItems.first { $0.id == openID }?.group }
+
+    #if os(iOS)
+    private var usesRegularPadPopover: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
+    }
+    #endif
 
     #if os(macOS)
     private var activeTrigger: FoundationNavigationMenuItem? {
@@ -215,16 +228,69 @@ private struct FoundationKeyboardMenuGroups: View {
         }
     }
 
-    private var popover: some View {
+    @ViewBuilder private var popover: some View {
         #if os(macOS)
         triggers.modifier(FoundationPopover(isPresented: isPresented, onDismiss: restoreFocus) { panel })
         #else
-        triggers.popover(isPresented: isPresented) { panel }
-            .onChange(of: openID) { previous, current in
-                if previous != nil, current == nil { restoreFocus() }
+        if usesRegularPadPopover {
+            triggers.popover(isPresented: isPresented) {
+                // Keep the dismissal observer alive when moving between presented menu groups.
+                ZStack { panel }
+                    .background {
+                        FoundationMenuPopoverDismissalObserver(didDismiss: restorePadPopoverFocus(in:))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
             }
+            .onChange(of: focus) { previous, current in
+                popoverFocusRecovery?.observeSwiftUIFocus(previous: previous, current: current)
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { popoverFocusRecovery?.cancel() }
+            }
+            .onChange(of: enabledItems.map(\.id)) { _, _ in
+                popoverFocusRecovery?.cancel()
+            }
+            .onDisappear {
+                popoverAnchorID = nil
+                popoverFocusRecovery?.cancel()
+            }
+        } else {
+            triggers.popover(isPresented: isPresented) { panel }
+                .onChange(of: openID) { previous, current in
+                    if previous != nil, current == nil { restoreFocus() }
+                }
+        }
         #endif
     }
+
+    #if os(iOS)
+    private func restorePadPopoverFocus(in focusSystem: UIFocusSystem?) {
+        guard openID == nil, let returnID else { return }
+        guard scenePhase == .active else {
+            self.returnID = nil
+            return
+        }
+        guard let focusSystem, let anchor = popoverAnchorID, returnID != anchor,
+              enabledItems.contains(where: { $0.id == returnID }) else {
+            restoreFocus()
+            return
+        }
+        self.returnID = nil
+        popoverFocusRecovery?.cancel()
+        guard focus == nil else { return }
+
+        let recovery = FoundationMenuPopoverFocusRecovery(focusSystem: focusSystem, anchor: anchor) { recovery, restoredAnchor in
+            guard popoverFocusRecovery === recovery else { return }
+            popoverFocusRecovery = nil
+            guard restoredAnchor, openID == nil, focus == anchor,
+                  enabledItems.contains(where: { $0.id == returnID }) else { return }
+            focus = returnID
+        }
+        popoverFocusRecovery = recovery
+        recovery.observeNextUpdate()
+    }
+    #endif
 
     private func dismiss() {
         dismiss(returningTo: nil)
@@ -251,6 +317,11 @@ private struct FoundationKeyboardMenuGroups: View {
         guard isEnabled, group.isEnabled else { return }
         #if os(macOS)
         activeTriggerID = group.id
+        #else
+        if usesRegularPadPopover, openID == nil {
+            popoverFocusRecovery?.cancel()
+            popoverAnchorID = group.id
+        }
         #endif
         returnID = nil
         let enabled = group.actions.filter(\.isEnabled)
@@ -260,6 +331,9 @@ private struct FoundationKeyboardMenuGroups: View {
 
     private func handleTrigger(_ press: KeyPress, item: FoundationNavigationMenuItem) -> KeyPress.Result {
         guard isEnabled, item.isEnabled, menuAccepts(press) else { return .ignored }
+        #if os(iOS)
+        popoverFocusRecovery?.cancel()
+        #endif
         switch press.key {
         case .leftArrow, .rightArrow, .home, .end:
             if let target = menuDestination(press.key, from: item.id, within: enabledItems.map(\.id), layoutDirection: layoutDirection) {
@@ -292,6 +366,127 @@ private struct FoundationKeyboardMenuGroups: View {
         }
     }
 }
+
+#if os(iOS)
+@available(iOS 17, *)
+private struct FoundationMenuPopoverDismissalObserver: UIViewControllerRepresentable {
+    let didDismiss: @MainActor (UIFocusSystem?) -> Void
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.didDismiss = didDismiss
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.didDismiss = didDismiss
+    }
+
+    final class Controller: UIViewController {
+        var didDismiss: (@MainActor (UIFocusSystem?) -> Void)?
+        private weak var focusSystem: UIFocusSystem?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            focusSystem = view.window.flatMap { UIFocusSystem.focusSystem(for: $0) }
+                ?? UIFocusSystem.focusSystem(for: self)
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            didDismiss?(focusSystem)
+        }
+    }
+}
+
+@available(iOS 17, *)
+@MainActor
+private final class FoundationMenuPopoverFocusRecovery: NSObject {
+    private weak var focusSystem: UIFocusSystem?
+    private let anchor: String
+    private var automaticFocusItem: ObjectIdentifier?
+    private var sawAnchor = false
+    private var displayLink: CADisplayLink?
+    // Allow UIKit to restore focus and SwiftUI to publish it across render passes, including at 120 Hz.
+    // This only expires a request. The actual focus events are what allow it to complete.
+    private var remainingFrames = 8
+    private var completion: (@MainActor (FoundationMenuPopoverFocusRecovery, Bool) -> Void)?
+
+    init(focusSystem: UIFocusSystem, anchor: String, completion: @escaping @MainActor (FoundationMenuPopoverFocusRecovery, Bool) -> Void) {
+        self.focusSystem = focusSystem
+        self.anchor = anchor
+        self.completion = completion
+        super.init()
+    }
+
+    func observeNextUpdate() {
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(focusDidUpdate(_:)), name: UIFocusSystem.didUpdateNotification, object: nil)
+        center.addObserver(self, selector: #selector(focusMovementDidFail(_:)), name: UIFocusSystem.movementDidFailNotification, object: nil)
+        let link = CADisplayLink(target: self, selector: #selector(checkExpiry(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    func observeSwiftUIFocus(previous: String?, current: String?) {
+        guard let current else {
+            if sawAnchor { cancel() }
+            return
+        }
+        guard previous == nil, current == anchor, !sawAnchor else {
+            cancel()
+            return
+        }
+        sawAnchor = true
+        finishIfReady()
+    }
+
+    func cancel() { finish(restoredAnchor: false) }
+
+    @objc private func focusDidUpdate(_ notification: Notification) {
+        guard let focusSystem else {
+            cancel()
+            return
+        }
+        let system = notification.object as? UIFocusSystem
+        guard system == nil || system === focusSystem else { return }
+        let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
+        let next = context?.nextFocusedItem
+        guard system != nil || (next != nil && next === focusSystem.focusedItem) else { return }
+        guard let context, context.focusHeading.isEmpty, let next, automaticFocusItem == nil else {
+            cancel()
+            return
+        }
+        automaticFocusItem = ObjectIdentifier(next)
+        finishIfReady()
+    }
+
+    @objc private func focusMovementDidFail(_ notification: Notification) {
+        if let system = notification.object as? UIFocusSystem, system !== focusSystem { return }
+        cancel()
+    }
+
+    @objc private func checkExpiry(_: CADisplayLink) {
+        remainingFrames -= 1
+        if remainingFrames == 0 { cancel() }
+    }
+
+    private func finishIfReady() {
+        guard sawAnchor, let automaticFocusItem else { return }
+        let currentItem = focusSystem?.focusedItem.map { ObjectIdentifier($0) }
+        finish(restoredAnchor: automaticFocusItem == currentItem)
+    }
+
+    private func finish(restoredAnchor: Bool) {
+        guard let completion else { return }
+        self.completion = nil
+        NotificationCenter.default.removeObserver(self)
+        displayLink?.invalidate()
+        displayLink = nil
+        completion(self, restoredAnchor)
+    }
+}
+#endif
 
 @available(iOS 17, macOS 14, *)
 private struct FoundationMenuGroupPanel: View {
