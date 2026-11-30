@@ -5,6 +5,8 @@ import SwiftUI
 private final class SliderResult: ObservableObject {
     @Published var value = 20.0
     @Published var isEnabled = true
+    @Published var bounds = 0.0...100.0
+    @Published var step = 2.0
 }
 
 @available(macOS 14, *)
@@ -13,7 +15,7 @@ private struct SliderProbe: View {
     let rtl: Bool
 
     var body: some View {
-        FoundationSlider("Value", value: $result.value, in: 0...100, step: 2)
+        FoundationSlider("Value", value: $result.value, in: result.bounds, step: result.step)
             .disabled(!result.isEnabled)
             .foundationTheme(FoundationTheme(preset: .nova))
             .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
@@ -71,6 +73,17 @@ enum MacSliderInteractionAudit {
             await mouse(.leftMouseDragged, at: 334, window: window)
             expect(rtl ? 0 : 100, after: "Drag while pressed")
             await mouse(.leftMouseUp, at: 334, window: window)
+
+            result.bounds = 0...10
+            result.step = 3
+            result.value = 7
+            try? await Task.sleep(for: .milliseconds(150))
+            await press(126, "\u{F700}", window: window)
+            expect(9, after: "Up Arrow from a caller-supplied off-grid value")
+            await press(119, "\u{F72B}", window: window)
+            expect(10, after: "End with a non-divisible range")
+            await press(125, "\u{F701}", window: window)
+            expect(6, after: "Down Arrow from the non-divisible endpoint")
 
             result.isEnabled = false
             try? await Task.sleep(for: .milliseconds(150))

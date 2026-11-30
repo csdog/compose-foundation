@@ -64,6 +64,8 @@ Nova 示例覆盖六位填满、四位空白及三加三禁用。每张图保留
 
 iPhone 17 Pro（iOS 26.2）使用 402 × 520 画布采集深浅色六张新图，复拍逐字节一致，原有 68 张图与上一轮逐字节一致。整体可见边界与参考最多相差 2 px。macOS Swift Package 构建和 Tabs 导航回归通过。实际输入、粘贴、系统自动填充、焦点态和 VoiceOver 待单独验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46019689625/artifacts/15209185259)
 
+后续字母数字模式的 iOS 26.2 XCTest 沿用相同的 Nova 格组、原生字段和命中区域结构，实际在无障碍树中找到 `Verification code` 输入框，点击后键入 `Ab-3 Z9x0`，并确认绑定收到 `Ab3Z9x`。渲染格组自身禁用命中及无障碍曝光，原生输入框在格组之后作为背景附加。该结果覆盖三加三分组的字母数字模式。当前提交的数字模式、旧系统和实际 VoiceOver 仍待专项运行。 [审查意见](https://github.com/csdog/compose-foundation/pull/15#discussion_r4721051124) · [iPhone XCTest 日志](https://github.com/csdog/compose-foundation/actions/runs/46130067740/job/140933103602)
+
 ### Slider 默认、步进、禁用和 RTL
 
 Nova 单值 Slider 的完整 320 pt 轨道对照 75、76、禁用 50 和 RTL 75。轨道高 4 pt，滑块直径 12 pt，控件交互区域高 44 pt。shadcn 参考图从 x=159 裁成 402 × 520，完整保留轨道和滑块。
@@ -72,11 +74,15 @@ iPhone 17 Pro（iOS 26.2）深浅色共八张新图，复拍逐字节一致。�
 
 macOS 窗口通过 AppKit 事件验证两种方向的点击、按住拖动、四个方向键、Home/End 和禁用阻止绑定写入。数值断言覆盖范围夹取、步长取整和极小步长。iOS 实际触控、硬件键盘和 VoiceOver 待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46022866497/job/140588878349)
 
+Nova 键盘移动先将当前值对齐到从最小值开始的步进格，再应用方向和范围夹取。范围 0–10、步长 3 时，调用方将绑定设为 7 后按上箭头得到 9。End 仍到 10，下一次按下箭头得到 6，与使用同一范围的 Base UI 一致。AppKit 回归新增这两条路径，当前提交的原生复跑待验。 [Base UI 键盘逻辑](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/thumb/SliderThumb.tsx#L377-L425) · [审查意见](https://github.com/csdog/compose-foundation/pull/16#discussion_r4721397203)
+
 ### Toggle 书签和 Toggle Group 格式按钮
 
 Toggle 对照完整描边书签的关闭和选中态。Toggle Group 对照 Bold、Italic、Underline 三个描边按钮，覆盖无选中和 Bold 选中。选中 Bold 后，像素变化局限于该按钮。Nova 的这两组控件保留至少 44 × 44 pt 的操作区域。
 
 iPhone 17 Pro（iOS 26.2）深浅色共八张新图，与复拍逐字节一致。原有 82 张图也与上一轮一致，外边界与 shadcn 参考相差最多 2 px。macOS 窗口通过 AppKit 鼠标事件验证单按钮切换、单选替换、多选保留、最后一项必选及单项和整组禁用。实际 iOS 触控、硬件键盘、VoiceOver 和组内方向键导航仍待验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46028364880/artifacts/15214950117) · [macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46028364880/job/140605804826)
+
+上游 Toggle 与 Toggle Group 的禁用外观共用 50% 不透明度。后续 iPadOS 26.2 键盘验证运行使用相同的 SwiftUI Toggle 实现。浅色图中，禁用 Italic 的实心字形从启用项的 `#0A0A0A` 淡为 `#848484`，轮廓从 `#E5E5E5` 淡为 `#F2F2F2`，与在白底上一层 50% 透明度的合成结果一致。Nova 沿用系统按钮样式的禁用淡化。该取样覆盖分组的禁用项，独立按钮、整组禁用及 macOS 的视觉表现仍待专项取样。 [上游样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/toggle.tsx#L7-L9) · [审查意见](https://github.com/csdog/compose-foundation/pull/17#discussion_r4721562267) · [iPad 实拍](https://github.com/csdog/compose-foundation/actions/runs/46127910706/artifacts/15258345325)
 
 ### Button Group 三种尺寸和纵向布局
 
