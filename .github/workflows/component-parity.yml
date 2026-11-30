@@ -57,7 +57,7 @@ jobs:
   sheet-motion:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'sheet-motion-diagnostic'
     name: Record SwiftUI iOS Sheet motion
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
