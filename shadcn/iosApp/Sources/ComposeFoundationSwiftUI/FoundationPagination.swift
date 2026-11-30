@@ -110,7 +110,11 @@ public struct FoundationPagination: View {
         case .none:
             EmptyView()
         case .icons:
-            control(icon.font(theme.preset == .nova ? .system(size: 12) : nil), target: target, label: label)
+            if theme.preset == .nova {
+                control(icon.font(.system(size: 12)), target: target, label: label)
+            } else {
+                control(icon, target: target, label: label)
+            }
         case let .labels(previousTitle, nextTitle):
             let title = previous ? previousTitle : nextTitle
             control(HStack(spacing: 6) {
