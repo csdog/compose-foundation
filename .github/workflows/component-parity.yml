@@ -637,15 +637,51 @@ jobs:
             -o "$app/Contents/MacOS/AvatarAudit"
           python3 - "$assets" > "$RUNNER_TEMP/avatar-server.log" 2>&1 <<'PY' &
           import base64
-          import functools
           import http.server
           import pathlib
           import sys
+          import threading
           assets = pathlib.Path(sys.argv[1])
-          png = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGO8LWjNwMDAxMDAwMDAAAAOngEr1LhkiwAAAABJRU5ErkJggg=="
-          (assets / "avatar.png").write_bytes(base64.b64decode(png))
-          handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=assets)
-          with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+          red = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGO8LWjNwMDAxMDAwMDAAAAOngEr1LhkiwAAAABJRU5ErkJggg=="
+          blue = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOU1H3GwMDAxMDAwMDAAAANbQEw8uuQ+QAAAABJRU5ErkJggg=="
+          green = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOUvKPLwMDAxMDAwMDAAAANrgEm3bnmQwAAAABJRU5ErkJggg=="
+          for name, image in (("avatar", red), ("slow-avatar", red), ("blue", blue), ("green", green)):
+              (assets / f"{name}.png").write_bytes(base64.b64decode(image))
+          started = threading.Event()
+          released = threading.Event()
+          finished = threading.Event()
+
+          class Handler(http.server.SimpleHTTPRequestHandler):
+              def __init__(self, *args, **kwargs):
+                  super().__init__(*args, directory=assets, **kwargs)
+
+              def respond(self, payload):
+                  self.send_response(200)
+                  self.send_header("Cache-Control", "no-store")
+                  self.end_headers()
+                  self.wfile.write(payload)
+
+              def do_GET(self):
+                  if self.path == "/slow-state":
+                      self.respond(b"finished" if finished.is_set() else b"started" if started.is_set() else b"idle")
+                  elif self.path == "/release-slow":
+                      released.set()
+                      self.respond(b"released")
+                  elif self.path == "/slow-avatar.png":
+                      started.set()
+                      if not released.wait(timeout=15):
+                          self.send_error(504, "Slow response was not released")
+                          return
+                      try:
+                          super().do_GET()
+                      except (BrokenPipeError, ConnectionResetError):
+                          pass
+                      finally:
+                          finished.set()
+                  else:
+                      super().do_GET()
+
+          with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
               (assets / "port").write_text(str(server.server_port))
               server.serve_forever()
           PY

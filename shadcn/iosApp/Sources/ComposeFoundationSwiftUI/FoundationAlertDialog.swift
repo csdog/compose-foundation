@@ -224,8 +224,7 @@ public struct FoundationAlertDialog: ViewModifier {
                 Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
                 actions.padding(16)
             }
-            .background(palette.novaCardFooterFill(for: colorScheme))
-            .environment(\.foundationSurface, .cardFooter)
+            .background(palette.secondary.opacity(0.5))
         }
     }
 
