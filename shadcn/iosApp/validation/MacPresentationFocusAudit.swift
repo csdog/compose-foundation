@@ -74,7 +74,7 @@ private final class PresentationResult: ObservableObject {
             }
         }
         if let defaultModeObserver {
-            CFRunLoopAddObserver(CFRunLoopGetMain(), defaultModeObserver, kCFRunLoopDefaultMode)
+            CFRunLoopAddObserver(CFRunLoopGetMain(), defaultModeObserver, CFRunLoopMode.defaultMode)
         }
     }
 
