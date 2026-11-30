@@ -931,7 +931,7 @@ jobs:
           cat "$log"
           test "$(grep -c '^PASS:' "$log")" -eq 3 || failed=1
           if [[ "$failed" -ne 0 ]]; then
-            for probe in restore-on-live-trigger dismiss-after-editing split-backdrop-events defer-backdrop-binding; do
+            for probe in restore-on-live-trigger dismiss-after-editing split-backdrop-events defer-backdrop-binding defer-backdrop-main-queue defer-backdrop-run-loop; do
               log="$RUNNER_TEMP/presentation-$probe.log"
               open -n -W --stdout "$log" --stderr "$log" "$app" \
                 --args dialog-centered --no-animation --trace-focus "--$probe" || true

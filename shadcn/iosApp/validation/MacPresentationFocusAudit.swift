@@ -1,5 +1,12 @@
 import AppKit
+import CoreFoundation
 import SwiftUI
+
+private enum BackdropCommit: String {
+    case poll = "--defer-backdrop-binding"
+    case mainQueue = "--defer-backdrop-main-queue"
+    case runLoop = "--defer-backdrop-run-loop"
+}
 
 @MainActor
 private final class PresentationResult: ObservableObject {
@@ -10,7 +17,7 @@ private final class PresentationResult: ObservableObject {
     var dismissals = 0
     var backgroundActivations = 0
     var restoresFocusOnLiveTrigger = false
-    var probesDeferredBackdropBinding = false
+    var backdropCommit: BackdropCommit?
     var postponesBackdropDismissal = false
     var backdropDismissalRequested = false
     var mouseEventInFlight: String?
@@ -18,6 +25,58 @@ private final class PresentationResult: ObservableObject {
     var mouseUps = 0
     private let start = ProcessInfo.processInfo.systemUptime
     private var focusTrace: [String] = []
+    private var reachedIdleAfterRelease = false
+    private var defaultModeObserver: CFRunLoopObserver?
+
+    func deferBackdropBindingWrite() {
+        guard !backdropDismissalRequested, let backdropCommit else { return }
+        recordFocus("intercepted backdrop dismissal binding write")
+        backdropDismissalRequested = true
+        switch backdropCommit {
+        case .poll:
+            break
+        case .mainQueue:
+            observeDefaultRunLoop(commitsAtWake: false)
+            DispatchQueue.main.async {
+                self.commitBackdropBinding("main queue")
+            }
+        case .runLoop:
+            observeDefaultRunLoop(commitsAtWake: true)
+        }
+    }
+
+    func commitBackdropBinding(_ boundary: String) {
+        guard postponesBackdropDismissal, backdropDismissalRequested else { return }
+        recordFocus("committing deferred backdrop binding at \(boundary), ups=\(mouseUps)")
+        postponesBackdropDismissal = false
+        presented = false
+    }
+
+    private func observeDefaultRunLoop(commitsAtWake: Bool) {
+        let phases = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.afterWaiting.rawValue
+        defaultModeObserver = CFRunLoopObserverCreateWithHandler(nil, phases, true, CFIndex.max) { [weak self] _, phase in
+            let activity = phase.rawValue
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if activity == CFRunLoopActivity.beforeWaiting.rawValue, !self.reachedIdleAfterRelease,
+                   self.mouseUps > 0, self.mouseEventInFlight == nil {
+                    self.reachedIdleAfterRelease = true
+                    self.recordFocus("default run loop beforeWaiting after mouse release")
+                    CFRunLoopWakeUp(CFRunLoopGetMain())
+                } else if activity == CFRunLoopActivity.afterWaiting.rawValue, self.reachedIdleAfterRelease {
+                    if let observer = self.defaultModeObserver { CFRunLoopObserverInvalidate(observer) }
+                    self.defaultModeObserver = nil
+                    self.recordFocus("default run loop afterWaiting")
+                    if commitsAtWake {
+                        self.commitBackdropBinding("default run loop afterWaiting")
+                    }
+                }
+            }
+        }
+        if let defaultModeObserver {
+            CFRunLoopAddObserver(CFRunLoopGetMain(), defaultModeObserver, kCFRunLoopDefaultMode)
+        }
+    }
 
     func recordFocus(_ event: String) {
         let window = NSApp.keyWindow
@@ -205,11 +264,10 @@ private struct PresentationProbe: View {
     }
 
     private var centeredPresentation: Binding<Bool> {
-        guard state.probesDeferredBackdropBinding else { return $state.presented }
+        guard state.backdropCommit != nil else { return $state.presented }
         return Binding(get: { state.presented }, set: { presented in
             if !presented && state.postponesBackdropDismissal {
-                state.recordFocus("intercepted backdrop dismissal binding write")
-                state.backdropDismissalRequested = true
+                state.deferBackdropBindingWrite()
             } else {
                 state.presented = presented
             }
@@ -241,8 +299,7 @@ struct MacPresentationFocusAudit {
         state.restoresFocusOnLiveTrigger = CommandLine.arguments.contains("--restore-on-live-trigger")
         let dismissesProgrammatically = CommandLine.arguments.contains("--dismiss-after-editing")
         let splitsMouseEvents = CommandLine.arguments.contains("--split-backdrop-events")
-        let defersBackdropBinding = CommandLine.arguments.contains("--defer-backdrop-binding")
-        state.probesDeferredBackdropBinding = defersBackdropBinding
+        state.backdropCommit = CommandLine.arguments.compactMap(BackdropCommit.init(rawValue:)).first
         let tracesFocus = CommandLine.arguments.contains("--trace-focus")
         let window = PresentationAuditWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
@@ -315,7 +372,7 @@ struct MacPresentationFocusAudit {
                     state.recordFocus("posting backdrop click after editing")
                     let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
                     window.tracesBackdrop = true
-                    state.postponesBackdropDismissal = defersBackdropBinding
+                    state.postponesBackdropDismissal = state.backdropCommit != nil
                     if splitsMouseEvents {
                         postMouse(.leftMouseDown, at: backdrop, in: window, app: app)
                         guard await waitUntil({ state.mouseDowns > 0 }) else {
@@ -326,15 +383,13 @@ struct MacPresentationFocusAudit {
                     } else {
                         click(backdrop, app: app)
                     }
-                    if defersBackdropBinding {
+                    if state.backdropCommit == .poll {
                         guard await waitUntil({
                             state.backdropDismissalRequested && state.mouseUps > 0 && state.mouseEventInFlight == nil
                         }) else {
                             fail("The backdrop did not request dismissal or mouse dispatch did not finish", state)
                         }
-                        state.recordFocus("committing deferred backdrop binding after mouse dispatch, ups=\(state.mouseUps)")
-                        state.postponesBackdropDismissal = false
-                        state.presented = false
+                        state.commitBackdropBinding("observed release")
                     }
                 }
                 guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
