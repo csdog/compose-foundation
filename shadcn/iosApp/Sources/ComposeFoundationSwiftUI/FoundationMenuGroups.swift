@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 public struct FoundationMenuAction: Identifiable {
     public let id: String
@@ -205,8 +208,14 @@ private struct FoundationKeyboardMenuGroups: View {
 
     @ViewBuilder private var panel: some View {
         if let group = openGroup {
+            #if os(iOS)
+            let prioritizesEntryFocus = UIDevice.current.userInterfaceIdiom == .pad
+                && horizontalSizeClass == .regular
+            #else
+            let prioritizesEntryFocus = false
+            #endif
             FoundationMenuGroupPanel(
-                group: group, entryID: entryActionID,
+                group: group, entryID: entryActionID, prioritizesEntryFocus: prioritizesEntryFocus,
                 dismiss: dismiss, moveAcrossTriggers: { key in moveAcrossTriggers(key, from: group.id) }
             )
             #if !os(macOS)
@@ -308,6 +317,7 @@ private struct FoundationMenuGroupPanel: View {
 
     let group: FoundationMenuGroup
     let entryID: String?
+    let prioritizesEntryFocus: Bool
     let dismiss: () -> Void
     let moveAcrossTriggers: (KeyEquivalent) -> Void
 
@@ -359,7 +369,7 @@ private struct FoundationMenuGroupPanel: View {
         .padding(5)
         .background(palette.card)
         #if !os(macOS)
-        .defaultFocus($focus, entryID)
+        .defaultFocus($focus, entryID, priority: prioritizesEntryFocus ? .userInitiated : .automatic)
         .task(id: group.id) {
             await Task.yield()
             guard !Task.isCancelled else { return }
