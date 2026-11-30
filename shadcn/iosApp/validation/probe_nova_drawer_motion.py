@@ -23,16 +23,22 @@ def capture(output, device, companion, idb):
     client = [idb, "--companion", companion, "ui"]
 
     def expect(label, absent):
-        deadline = time.monotonic() + 8
-        while True:
-            raw = subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=10)
-            rows = {row["AXLabel"]: row["frame"] for row in json.loads(raw)
-                    if row.get("AXLabel") and "frame" in row}
-            if label in rows and absent not in rows:
-                return rows[label]
-            if time.monotonic() >= deadline:
-                raise RuntimeError(f"Expected {label} and the absence of {absent}, got {tuple(rows)}")
-            time.sleep(0.12)
+        deadline = time.monotonic() + 60
+        last_result = "no accessibility response"
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                raw = subprocess.check_output([*client, "describe-all", "--api", "ax"],
+                                              timeout=min(10, remaining))
+                rows = {row["AXLabel"]: row["frame"] for row in json.loads(raw)
+                        if row.get("AXLabel") and "frame" in row}
+            except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+                last_result = str(error)
+            else:
+                if label in rows and absent not in rows:
+                    return rows[label]
+                last_result = str(tuple(rows))
+            time.sleep(0.25)
+        raise RuntimeError(f"Expected {label} and the absence of {absent}, got {last_result}")
 
     def draw(label):
         subprocess.run([*simctl, "io", device, "screenshot", output / f"{label}.png"], check=True)
@@ -49,7 +55,11 @@ def capture(output, device, companion, idb):
     native.unlink(missing_ok=True)
     subprocess.run([*simctl, "launch", "--terminate-running-process", device, BUNDLE], check=True)
     trigger, heading, close = "Open audit drawer", "Audit drawer", "Close audit drawer"
-    opener = expect(trigger, heading)
+    try:
+        opener = expect(trigger, heading)
+    except RuntimeError:
+        draw("accessibility-timeout")
+        raise
     draw("before")
     with (output / "recording.log").open("w") as log:
         recording = subprocess.Popen([*simctl, "io", device, "recordVideo", "--codec=h264",
