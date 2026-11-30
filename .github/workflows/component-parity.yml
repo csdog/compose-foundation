@@ -12,7 +12,8 @@ on:
       - "*gradle*"
       - scripts/verify_component_browser.mjs
       - scripts/component_browser_helpers.mjs
-  push:
+  pull_request_target:
+    types: [closed]
     branches: [main]
   workflow_dispatch:
     inputs:
@@ -43,18 +44,21 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 env:
-  SOURCE_REVISION: ${{ github.sha }}
+  # Publish only the merged base revision. Never check out the PR head in the trusted event.
+  SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'push') && github.run_id || 'check' }}
-  cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'push' }}
+  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
+  cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
   baseline:
-    if: github.event_name != 'push' || (!github.event.created && !github.event.deleted && !github.event.forced)
+    if: >-
+      github.event_name != 'pull_request_target' ||
+      (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
+       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
@@ -67,39 +71,18 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ env.SOURCE_REVISION }}
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
           persist-credentials: false
-      - name: Read labels from merged pull requests
-        if: github.event_name == 'push'
-        id: labels
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          git merge-base --is-ancestor "$BEFORE" "$SOURCE_REVISION"
-          commits="$(git rev-list --first-parent "$BEFORE..$SOURCE_REVISION")"
-          labels="$RUNNER_TEMP/publish-labels.jsonl"
-          : > "$labels"
-          for commit in $commits; do
-            gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" --jq '.[]' |
-              jq -c --arg commit "$commit" --arg branch "$GITHUB_REF_NAME" --arg repo "$GITHUB_REPOSITORY" '
-                select(.merged_at != null and .merge_commit_sha == $commit and .base.ref == $branch and .base.repo.full_name == $repo)
-                | .labels[].name | select(startswith("publish:"))
-              ' >> "$labels"
-          done
-          printf 'names=%s\n' "$(jq -cs 'unique' "$labels")" >> "$GITHUB_OUTPUT"
       - name: Select capture scope
         id: scope
         env:
           COMPONENT: ${{ inputs.component }}
           CAPTURE_PLATFORM: ${{ inputs.platform }}
-          PUBLISH_LABELS: ${{ steps.labels.outputs.names }}
         run: python3 shadcn/validation/capture_scope.py >> "$GITHUB_OUTPUT"
       - name: Resolve the pinned commit or the latest main
         if: steps.scope.outputs.has_scope == 'true'
         id: resolve
         env:
-          UPDATE_MODE: ${{ github.event_name == 'push' && 'publish' || inputs.update || 'no' }}
+          UPDATE_MODE: ${{ github.event_name == 'pull_request_target' && 'publish' || inputs.update || 'no' }}
           GH_TOKEN: ${{ secrets.COMPONENT_BASELINES_READ_TOKEN || github.token }}
         run: |
           if [[ "$UPDATE_MODE" == publish && "$GITHUB_REF" != refs/heads/main ]]; then
@@ -415,7 +398,7 @@ jobs:
 
   cmp-behavior:
     needs: baseline
-    if: github.event_name != 'push' && contains(needs.baseline.outputs.matrix, '"platform":"cmp-')
+    if: github.event_name != 'pull_request_target' && contains(needs.baseline.outputs.matrix, '"platform":"cmp-')
     name: CMP shared interaction tests
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -440,7 +423,7 @@ jobs:
 
   swift-logic:
     needs: baseline
-    if: github.event_name != 'push' && contains(needs.baseline.outputs.matrix, '"platform":"swiftui-ios"')
+    if: github.event_name != 'pull_request_target' && contains(needs.baseline.outputs.matrix, '"platform":"swiftui-ios"')
     name: SwiftUI Tabs navigation logic
     runs-on: macos-15
     timeout-minutes: 10
@@ -489,7 +472,7 @@ jobs:
             echo "- SwiftUI Tabs 焦点与选择逻辑：$SWIFT_RESULT"
           } >> "$GITHUB_STEP_SUMMARY"
           [[ "$CAPTURE_RESULT" == success ]]
-          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+          if [[ "$GITHUB_EVENT_NAME" != pull_request_target ]]; then
             if jq -e 'any(.include[].platform; startswith("cmp-"))' <<< "$CAPTURE_MATRIX" >/dev/null; then
               [[ "$CMP_RESULT" == success ]]
             fi
