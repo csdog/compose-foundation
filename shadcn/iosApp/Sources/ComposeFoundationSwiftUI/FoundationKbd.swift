@@ -3,7 +3,7 @@ import SwiftUI
 public struct FoundationKbd: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.font) private var labelFont
+    @ScaledMetric(relativeTo: .caption) private var novaLabelSize: CGFloat = 12
 
     private let key: String
 
@@ -15,7 +15,8 @@ public struct FoundationKbd: View {
         let palette = theme.palette(for: colorScheme)
         let nova = theme.preset == .nova
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius / 2)
-        let font = nova ? labelFont ?? .system(size: 12, weight: .medium) : .system(.caption, design: .monospaced).weight(.medium)
+        let font: Font = nova ? .system(size: novaLabelSize, weight: .medium)
+            : .system(.caption, design: .monospaced).weight(.medium)
 
         return Text(key)
             .font(font)
@@ -23,7 +24,7 @@ public struct FoundationKbd: View {
             .padding(.horizontal, nova ? 4 : 5)
             .padding(.vertical, nova ? 0 : 3)
             .frame(minWidth: nova ? 20 : nil, minHeight: nova ? 20 : nil)
-            .background(shape.fill(palette.secondary))
+            .background(shape.fill(nova ? palette.muted : palette.secondary))
             .overlay(shape.strokeBorder(nova ? .clear : palette.border))
     }
 }
