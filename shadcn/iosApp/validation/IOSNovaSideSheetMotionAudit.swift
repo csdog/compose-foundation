@@ -204,15 +204,16 @@ private struct SideSheetMotionFixture: View {
     let side: Edge
 
     var body: some View {
+        let sheet = FoundationSheet(isPresented: $state.presented, title: "Profile", side: side) {
+            SideSheetMotionSwatch(state: state)
+                .frame(width: 18, height: 18)
+                .accessibilityHidden(true)
+            Text("Update your profile details.")
+        }
         Button("Edit profile", action: state.open)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(white: 0.82))
-            .modifier(FoundationSheet(isPresented: $state.presented, title: "Profile", side: side) {
-                SideSheetMotionSwatch(state: state)
-                    .frame(width: 18, height: 18)
-                    .accessibilityHidden(true)
-                Text("Update your profile details.")
-            })
+            .modifier(side == .trailing ? sheet : sheet.maximumPanelHeight(240))
             .foundationTheme(FoundationTheme(preset: .nova))
             .onAppear(perform: state.waitForRecorder)
     }

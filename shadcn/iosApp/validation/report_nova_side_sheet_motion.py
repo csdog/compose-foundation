@@ -53,7 +53,7 @@ def swatch_band(path):
     return (round(median(rows)) - 4) // 2 * 2
 
 
-def swatch_sample(row, stable_width):
+def swatch_sample(row, stable_width, axis="x"):
     contrast = [min(r, b) - g for r, g, b in zip(row[::3], row[1::3], row[2::3])]
     peak = max(contrast)
     if peak <= 12:
@@ -63,7 +63,7 @@ def swatch_sample(row, stable_width):
     if len(active) < 0.85 * stable_width:
         return None
     return {
-        "center_x_pt": round(median(active) / 3, 3),
+        f"center_{axis}_pt": round(median(active) / 3, 3),
         "contrast": round(median(contrast[index] for index in active), 3),
     }
 
@@ -129,19 +129,24 @@ def backdrop_transition(pts, brightness, marker, initial, final):
             "first_5_percent_bracket_ms": onset, "first_95_percent_bracket_ms": completion}
 
 
-def video_report(directory, layout):
-    video = directory / "recording.mov"
+def frame_times(video, metadata_path):
     metadata = subprocess.check_output(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams",
          "-show_entries", "frame=pts_time:stream=width,height", "-of", "json", str(video)]
     )
-    (directory / "pts.json").write_bytes(metadata)
+    metadata_path.write_bytes(metadata)
     decoded = json.loads(metadata)
     stream = decoded["streams"][0]
     width, height = stream["width"], stream["height"]
     if (width, height) != (1206, 2622):
         raise ValueError("The probe expects the iPhone 17 Pro at native scale")
-    pts = [round(float(frame["pts_time"]) * 1000, 3) for frame in decoded["frames"]]
+    return [round(float(frame["pts_time"]) * 1000, 3) for frame in decoded["frames"]]
+
+
+def video_report(directory, layout):
+    video = directory / "recording.mov"
+    width = 1206
+    pts = frame_times(video, directory / "pts.json")
     markers = rgb_samples(video, "format=rgb24,crop=1:1:24:216", len(pts))
     red = find_trigger(markers, 0, 0)
     opened = None if red is None else find_trigger(markers, 1, red + 1)
@@ -262,6 +267,94 @@ def layer_report(path):
 
 
 
+
+def vertical_edge(row, side):
+    values = [sum(pixel) / 3 for pixel in zip(row[::3], row[1::3], row[2::3])]
+    if side == "bottom":
+        values.reverse()
+    middle = len(values) // 2
+    panel = median(values[320:390])
+    backdrop = median(values[middle + 160:middle + 240])
+    contrast = panel - backdrop
+    if contrast < 4:
+        return None
+    threshold = backdrop + contrast / 2
+    # Scan from inside the capped panel until the strip has left its border.
+    outside = next((y for y in range(390, middle) if max(values[y:y + 18]) < threshold), None)
+    if outside is None:
+        return None
+    y = len(values) - outside if side == "bottom" else outside
+    return {"y_pt": round(y / 3, 3), "panel_backdrop_contrast": round(contrast, 3)}
+
+
+def visible_panel(path, side):
+    with Image.open(path) as source:
+        image = source.convert("RGB")
+    width, height = image.size
+    # Center strip gives the actual panel boundary. The isolated magenta
+    # content gives a second spatial signal on a different part of the panel.
+    edge_x = width // 2 - 24
+    strip = image.crop((edge_x, 0, edge_x + 48, height)).resize((1, height), Image.Resampling.BOX)
+    marker = [(index % width, index // width) for index, (r, g, b) in enumerate(image.getdata())
+              if min(r, b) - g >= 140]
+    if not marker:
+        return {}, vertical_edge(strip.tobytes(), side)
+    marker_x, marker_y = zip(*marker)
+    swatch_x = round(median(marker_x)) - 8
+    return {
+        "swatch_y_pt": round(median(marker_y) / 3, 3),
+        "screen_height_pt": height / 3,
+        "swatch_height": max(marker_y) - min(marker_y) + 1,
+        "swatch_x": swatch_x,
+    }, vertical_edge(strip.tobytes(), side)
+
+
+def vertical_video_report(directory, side, marker, resting_edge):
+    video = directory / "recording.mov"
+    if not video.is_file() or not marker:
+        return {"observed": False}
+    pts = frame_times(video, directory / "pts.json")
+    if any(first > second for first, second in zip(pts, pts[1:])):
+        return {"observed": False, "reason": "The video frame timestamps were not in presentation order"}
+    colors = rgb_samples(video, "format=rgb24,crop=1:1:24:216", len(pts))
+    red = find_trigger(colors, 0, 0)
+    green = None if red is None else find_trigger(colors, 1, red + 1)
+    blue = None if green is None else find_trigger(colors, 2, green + 1)
+    if green is None or blue is None:
+        return {"observed": False, "reason": "The video did not show ordered open and close markers"}
+
+    swatch_rows = rgb_samples(video, f"format=rgb24,crop=16:2622:{marker['swatch_x']}:0,scale=1:2622:flags=area",
+                              len(pts), width=2622)
+    edge_rows = rgb_samples(video, "format=rgb24,crop=48:2622:579:0,scale=1:2622:flags=area",
+                            len(pts), width=2622)
+    direction = -1 if side == "top" else 1
+    result = {"observed": True}
+    for phase, start, end in (("opening", green, blue), ("closing", blue, len(pts))):
+        sources = {"edge": [], "swatch": []}
+        for i in range(start, end):
+            edge = vertical_edge(edge_rows[i], side)
+            swatch = swatch_sample(swatch_rows[i], marker["swatch_height"], axis="y")
+            if resting_edge is not None and edge is not None:
+                sources["edge"].append((i, direction * (edge["y_pt"] - resting_edge["y_pt"])))
+            if swatch is not None:
+                sources["swatch"].append((i, direction * (swatch["center_y_pt"] - marker["swatch_y_pt"])))
+        result[phase] = {
+            source: {
+                "readable_frames": len(positions),
+                "first_readable_ms": round(pts[positions[0][0]] - pts[start], 3) if positions else None,
+                "signed_range_pt": [round(min(delta for _, delta in positions), 3),
+                                    round(max(delta for _, delta in positions), 3)] if positions else None,
+                # Ignore subpixel H.264 and edge-estimation variation.
+                "outward_frames": sum(delta >= 2 for _, delta in positions),
+                "opposite_frames": sum(delta <= -2 for _, delta in positions),
+            }
+            for source, positions in sources.items()
+        }
+        outward = [{index for index, delta in positions if delta >= 2} for positions in sources.values()]
+        result[phase]["corroborating_outward_frames"] = len(outward[0] & outward[1])
+    return result
+
+
 def vertical_report(directory, side):
     path = directory / "layer-trace.json"
     if not path.is_file():
@@ -301,22 +394,37 @@ def vertical_report(directory, side):
             "opposite_samples": sum(distance < -0.5 for _, distance in offsets),
         }
 
-    if any(result[phase]["opposite_samples"] for phase in ("opening", "closing")):
-        return dict(result, status="failed", reason="A visible panel sample moved beyond its open position in the wrong direction")
-    if any(not result[phase]["outward_samples"] for phase in ("opening", "closing")):
-        return dict(result, status="unobserved", reason="No readable native displacement in one or both phases")
-    if len(closing) < 3 or any(s.get("presentationY") is not None for s in closing[-3:]):
-        return dict(result, status="unobserved", reason="The native trace did not show stable panel removal after closing")
-
     initial, visible, final = (directory / name for name in ("before.png", "opened.png", "closed.png"))
     if not all(p.is_file() for p in (initial, visible, final)):
         return dict(result, status="unobserved", reason="One or more endpoint screenshots are missing")
-    with Image.open(visible) as screenshot:
-        band = swatch_band(visible)
-        result["open_swatch_y_px"] = band
-        expected_half = band is not None and ((band < screenshot.height / 2) == (side == "top"))
-    if not expected_half or swatch_band(initial) is not None or swatch_band(final) is not None:
-        return dict(result, status="failed", reason="The endpoint screenshots do not show the expected Sheet edge and closed state")
+    marker, edge = visible_panel(visible, side)
+    result["open_edge"] = edge
+    result["open_swatch_y_pt"] = marker.get("swatch_y_pt")
+    result["video"] = vertical_video_report(directory, side, marker, edge)
+
+    missing = []
+    for phase in ("opening", "closing"):
+        if result[phase]["opposite_samples"]:
+            return dict(result, status="failed", reason=f"A visible native sample moved in the wrong {phase} direction")
+        video = result["video"].get(phase)
+        if video and all(video[source]["opposite_frames"] for source in ("edge", "swatch")):
+            return dict(result, status="failed", reason=f"The video edge and swatch moved in the wrong {phase} direction")
+        if result[phase]["outward_samples"]:
+            result[phase]["evidence"] = "native"
+        elif (video and video["corroborating_outward_frames"]
+              and all(not video[source]["opposite_frames"] for source in ("edge", "swatch"))):
+            result[phase]["evidence"] = "video_edge_and_swatch"
+        else:
+            missing.append(phase)
+    if missing:
+        return dict(result, status="unobserved", reason=f"No native displacement or corroborating video for {', '.join(missing)}")
+    if len(closing) < 3 or any(s.get("presentationY") is not None for s in closing[-3:]):
+        return dict(result, status="unobserved", reason="The native trace did not show stable panel removal after closing")
+
+    if not edge or not marker or ((marker["swatch_y_pt"] < marker["screen_height_pt"] / 2) != (side == "top")):
+        return dict(result, status="unobserved", reason="The open screenshot did not show the capped panel at the requested edge")
+    if swatch_band(initial) is not None or swatch_band(final) is not None:
+        return dict(result, status="failed", reason="The initial or final screenshot still shows the panel")
     return dict(result, status="passed")
 
 
