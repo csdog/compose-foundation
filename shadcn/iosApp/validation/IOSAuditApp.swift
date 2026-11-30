@@ -323,35 +323,61 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 private final class SheetAnimationState: ObservableObject {
     @Published var presented = false
     private let markTrigger: () -> Void
+    private var waiting = false
+    private var measuring = false
+    private var marked = false
 
     init(markTrigger: @escaping () -> Void) {
         self.markTrigger = markTrigger
     }
 
-    func open() {
-        guard !presented else { return }
+    func appeared() {
+        guard measuring, !marked else { return }
+        marked = true
         markTrigger()
-        presented = true
+    }
+
+    func waitForCapture() async {
+        guard !waiting else { return }
+        waiting = true
+        do {
+            let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+            let warm = documents.appendingPathComponent("warm-sheet")
+            let ready = documents.appendingPathComponent("sheet-warmed")
+            let capture = documents.appendingPathComponent("open-sheet")
+            while !Task.isCancelled {
+                if FileManager.default.fileExists(atPath: warm.path) {
+                    try FileManager.default.removeItem(at: warm)
+                    presented = true
+                    try await Task.sleep(nanoseconds: 800_000_000)
+                    presented = false
+                    try await Task.sleep(nanoseconds: 800_000_000)
+                    try Data().write(to: ready, options: .atomic)
+                }
+                if FileManager.default.fileExists(atPath: capture.path) {
+                    measuring = true
+                    presented = true
+                    return
+                }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+        } catch {
+            print("Sheet animation command failed: \(error)")
+        }
     }
 }
 
 private struct SheetAnimationFixture: View {
     @ObservedObject var state: SheetAnimationState
-    @State private var scheduled = false
 
     var body: some View {
-        Button("Edit profile", action: state.open)
+        Button("Edit profile") { state.presented = true }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .modifier(FoundationSheet(isPresented: $state.presented, title: "Profile") {
-                Text("Update your profile details.")
+                Text("Update your profile details.").onAppear(perform: state.appeared)
             })
-            .onAppear {
-                guard !scheduled else { return }
-                scheduled = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 12) {
-                    state.open()
-                }
-            }
+            .onAppear { Task { await state.waitForCapture() } }
     }
 }
 

@@ -66,6 +66,19 @@ if [[ "$ready" != true ]]; then
   echo "The Sheet fixture did not render its readiness marker" >&2
   exit 1
 fi
+if [[ "$platform" == swiftui-ios ]]; then
+  documents="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
+  mkdir -p "$documents"
+  touch "$documents/warm-sheet"
+  for ((attempt = 0; attempt < 60; attempt++)); do
+    if [[ -f "$documents/sheet-warmed" ]]; then break; fi
+    sleep 0.25
+  done
+  if [[ ! -f "$documents/sheet-warmed" ]]; then
+    echo "The SwiftUI Sheet fixture did not finish its warm-up cycle" >&2
+    exit 1
+  fi
+fi
 xcrun simctl io "$device" recordVideo --codec=h264 "$work/sheet.mov" >"$work/recording.log" 2>&1 &
 recording=$!
 for ((attempt = 0; attempt < 60; attempt++)); do
@@ -77,8 +90,14 @@ if ! grep -q 'Recording started' "$work/recording.log"; then
   cat "$work/recording.log"
   exit 1
 fi
-# Each fixture schedules the trigger in-process after allowing the recorder to warm up.
-sleep 15
+if [[ "$platform" == swiftui-ios ]]; then
+  sleep 0.75
+  touch "$documents/open-sheet"
+  sleep 2
+else
+  # The Compose fixture schedules its trigger in-process after recording starts.
+  sleep 15
+fi
 kill -INT "$recording"
 wait "$recording" || test "$?" -eq 130
 recording=
