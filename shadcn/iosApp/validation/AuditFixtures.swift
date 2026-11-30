@@ -153,31 +153,53 @@ enum SwiftUIAuditFixtures {
 }
 
 struct MenuGroupsInteractionFixture: View {
+    enum Scope { case both, menubar, navigation }
+
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @State private var result = "No action"
     @State private var openedLinks = 0
     var rightToLeft = false
+    var scope: Scope = .both
+    var includesOutsideInput = false
 
     private let docsURL = URL(string: "https://ui.shadcn.com/docs")!
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            FoundationMenubar(groups: [
-                .init(id: "file", title: "File", actions: [
-                    .init(id: "new", title: "New file") { result = "New file" },
-                    .init(id: "locked", title: "Locked file", isEnabled: false) { result = "Locked file" },
-                    .init(id: "save", title: "Save file") { result = "Save file" },
-                ]),
-                .init(id: "disabled", title: "Restricted menu", isEnabled: false, actions: []),
-                .init(id: "edit", title: "Edit", actions: [
-                    .init(id: "copy", title: "Copy") { result = "Copy" },
-                    .init(id: "paste", title: "Paste") { result = "Paste" },
-                ]),
-            ])
-            navigationMenu.environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+            if scope != .navigation { menubar }
+            if scope != .menubar { navigationMenu }
+            if #available(iOS 15, macOS 12, *), includesOutsideInput {
+                MenuOutsideInputFixture()
+            }
             Text("Result: \(result)")
+            #if os(iOS)
+            switch horizontalSizeClass {
+            case .compact: Text("Layout: compact")
+            case .regular: Text("Layout: regular")
+            default: Text("Layout: unknown")
+            }
+            #endif
             Spacer()
         }
         .padding()
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+    }
+
+    private var menubar: some View {
+        FoundationMenubar(groups: [
+            .init(id: "file", title: "File", actions: [
+                .init(id: "new", title: "New file") { result = "New file" },
+                .init(id: "locked", title: "Locked file", isEnabled: false) { result = "Locked file" },
+                .init(id: "save", title: "Save file") { result = "Save file" },
+            ]),
+            .init(id: "disabled", title: "Restricted menu", isEnabled: false, actions: []),
+            .init(id: "edit", title: "Edit", actions: [
+                .init(id: "copy", title: "Copy") { result = "Copy" },
+                .init(id: "paste", title: "Paste") { result = "Paste" },
+            ]),
+        ])
     }
 
     @ViewBuilder private var navigationMenu: some View {
@@ -202,6 +224,21 @@ struct MenuGroupsInteractionFixture: View {
         } else {
             menu
         }
+    }
+}
+
+@available(iOS 15, macOS 12, *)
+private struct MenuOutsideInputFixture: View {
+    @State private var value = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField("Outside input", text: $value)
+            .textFieldStyle(.roundedBorder)
+            .accessibilityLabel("Outside input")
+            .focused($isFocused)
+        Text(isFocused ? "Outside focus: active" : "Outside focus: inactive")
+        Text("Outside value: \(value)")
     }
 }
 
