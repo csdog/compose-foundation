@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../../.."
 
 output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
 kind="${2:-dialog}"
-case "$kind" in dialog|alert|both|dialog-repeat) ;; *) echo "Use dialog, alert, both, or dialog-repeat" >&2; exit 2;; esac
+case "$kind" in dialog|alert|both|dialog-repeat|dialog-reduced) ;; *) echo "Use dialog, alert, both, dialog-repeat, or dialog-reduced" >&2; exit 2;; esac
 scratch="$(mktemp -d)"
 device=
 recording=
@@ -29,6 +29,12 @@ device="$(xcrun simctl create 'Nova Centered Modal Motion' com.apple.CoreSimulat
   com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
+if [[ "$kind" == dialog-reduced ]]; then
+  xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool YES
+  xcrun simctl shutdown "$device"
+  xcrun simctl boot "$device"
+  xcrun simctl bootstatus "$device" -b
+fi
 xcrun simctl ui "$device" appearance light
 xcrun simctl install "$device" "$app"
 documents="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
@@ -101,4 +107,17 @@ case "$kind" in
   alert) record_cycle alert ;;
   both) record_cycle dialog; record_cycle alert ;;
   dialog-repeat) record_cycle dialog; record_cycle dialog dialog-repeat ;;
+  dialog-reduced)
+    record_cycle dialog
+    python3 - "$output/dialog/modal-trace.json" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+trace = json.loads(Path(sys.argv[1]).read_text())
+if trace.get("reduceMotion") is not True or trace.get("uiKitReduceMotion") is not True:
+    raise SystemExit(f"UIKit and SwiftUI did not both observe system Reduce Motion: {trace}")
+print("UIKit and SwiftUI both observed system Reduce Motion")
+PYTHON
+    ;;
 esac

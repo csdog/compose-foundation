@@ -52,6 +52,7 @@ private final class NovaModalMotionState: ObservableObject {
         var closed: Double?
         var didDismiss: Double?
         var reduceMotion: Bool
+        var uiKitReduceMotion = false
     }
 
     @Published var presented = false
@@ -78,6 +79,7 @@ private final class NovaModalMotionState: ObservableObject {
         guard !awaitingCommands else { return }
         awaitingCommands = true
         trace.reduceMotion = reduceMotion
+        trace.uiKitReduceMotion = UIAccessibility.isReduceMotionEnabled
         do {
             let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                          appropriateFor: nil, create: true)
