@@ -194,6 +194,18 @@ def main():
             trigger_us = display_times[0] + args.trigger_ms * 1000
         else:
             trigger_us = find_trigger(args.video, display_times, args.trigger_marker)
+            gap_limit = case.get("maxTriggerGapMsByPlatform", {}).get(args.platform)
+            if args.capture_only and gap_limit is not None:
+                index = bisect_left(display_times, trigger_us)
+                adjacent = display_times[max(0, index - 1):index + 2]
+                largest_gap = max(
+                    (second - first for first, second in zip(adjacent, adjacent[1:])),
+                    default=0,
+                ) / 1000
+                if largest_gap > gap_limit:
+                    print(f"Recording has a {largest_gap:.3f} ms display gap next to the trigger "
+                          f"(limit {gap_limit} ms)")
+                    return 75  # Retry this incomplete simulator capture, not a comparison failure.
         extract_frames(args.video, display_times, trigger_us, times, names, actual_dir, args.crop_top)
     elif args.trigger_ms is not None or args.trigger_marker or args.crop_top or args.capture_only:
         parser.error("Recording options require --video")

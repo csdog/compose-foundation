@@ -21,7 +21,10 @@
         "keyframes": [0, 80, 160, 320, 480, 768],
         "channelTolerance": 8,
         "changedPixelFraction": 0.005,
-        "timingToleranceMs": 48
+        "timingToleranceMs": 48,
+        "maxTriggerGapMsByPlatform": {
+          "swiftui-ios": 64
+        }
       }
     }
   }
