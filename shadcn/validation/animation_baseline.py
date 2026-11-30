@@ -15,6 +15,15 @@ from report import differences
 PLAN = json.loads(Path(__file__).with_name("animation-plan.json").read_text())
 
 
+def sampling_timeline(platform, case_id):
+    case = PLAN["cases"][case_id]
+    if PLAN["platforms"][platform] == "recording":
+        case = {**case, **case["recording"]}
+    times = list(range(0, case["endMs"] + 1, case["stepMs"]))
+    names = ["before", *(f"{time:03}" for time in times)]
+    return case, times, names
+
+
 def find_trigger(video, step, marker):
     x, y = marker
     probe = subprocess.run(
@@ -130,13 +139,9 @@ def main():
     args = parser.parse_args()
     if not args.capture_only and args.baselines is None:
         parser.error("Comparison requires --baselines")
-    case = PLAN["cases"][args.case]
+    case, times, names = sampling_timeline(args.platform, args.case)
     recorded = PLAN["platforms"][args.platform] == "recording"
-    if recorded:
-        case = {**case, **case["recording"]}
     step = case["stepMs"]
-    times = list(range(0, case["endMs"] + 1, step))
-    names = ["before", *(f"{time:03}" for time in times)]
     keyframes = {"before", *(f"{time:03}" for time in case["keyframes"])}
     lane = Path(args.platform) / args.case
     output = args.output / lane

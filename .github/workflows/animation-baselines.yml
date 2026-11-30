@@ -14,17 +14,23 @@ on:
         description: Capture candidate frames without enforcing the baseline
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      review:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: sheet-animation-${{ github.event.pull_request.number || github.ref }}
+  group: sheet-animation-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   reference:
     name: Resolve animation baseline revision
+    if: inputs.review != true
     runs-on: ubuntu-24.04
     outputs:
       repository: ${{ steps.resolve.outputs.repository }}
@@ -48,6 +54,7 @@ jobs:
 
   capture:
     needs: reference
+    if: ${{ !cancelled() && (inputs.review == true || needs.reference.result == 'success') }}
     name: Capture / ${{ matrix.platform }}
     strategy:
       fail-fast: false
@@ -127,9 +134,10 @@ jobs:
           bash shadcn/validation/capture_sheet_ios.sh "$PLATFORM" "$OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: animation-candidate-${{ matrix.platform }}-sheet-open-attempt-${{ github.run_attempt }}
+          name: animation-candidate-${{ matrix.platform }}-sheet-open
           path: build/animation-candidates/${{ matrix.platform }}/sheet-open/actual/
           if-no-files-found: error
+          overwrite: true
 
       - uses: actions/checkout@v4
         if: inputs.review != true

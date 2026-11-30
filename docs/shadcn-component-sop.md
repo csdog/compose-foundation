@@ -40,7 +40,7 @@
 
 ### 跨平台视觉回归试点
 
-GitHub Actions 的 **Component parity** 在相关 PR 上采集 Button、Tabs、Popover 的初始状态和深浅色截图。CMP Web、CMP Android 和 SwiftUI iOS 使用各自的 Catalog。SwiftUI 截图在 iPhone 模拟器采集。CMP Desktop 的 Popover 展开态已可在本地采集，平台截图尚未接入 CI。CMP iOS 和独立 Jetpack Compose 的执行入口仍待接入。报告同时收录 CMP JVM 的 Tabs 和 Popover 行为测试，以及 SwiftUI 的 Tabs 导航逻辑测试。设备交互、无障碍和动画仍需按下文的方法单独验收。
+GitHub Actions 的 **Component baselines** 在相关 PR 上采集 Button、Tabs、Popover 的初始状态和深浅色截图。CMP Web、CMP Android 和 SwiftUI iOS 使用各自的 Catalog。SwiftUI 截图在 iPhone 模拟器采集。CMP Desktop 的 Popover 展开态已可在本地采集，平台截图尚未接入 CI。CMP iOS 和独立 Jetpack Compose 的执行入口仍待接入。报告同时收录 CMP JVM 的 Tabs 和 Popover 行为测试，以及 SwiftUI 的 Tabs 导航逻辑测试。设备交互、无障碍和动画仍需按下文的方法单独验收。
 
 [`shadcn/validation/plan.json`](../shadcn/validation/plan.json) 记录每个组件的 shadcn Base UI / Nova 源码版本和示例。日常回归和手动运行的默认模式 `update=no` 每个用例采集一遍，并与本次选定的基准做像素比较。手动选择 `review` 或 `publish` 时采集两遍，只有可复现的截图会成为候选图。对照上游示例审核候选图的内容、排版、主题和组件状态，并在 PR 上说明有意保留的平台差异。初始截图只覆盖当前 fixture 的状态。例如 Popover 展开态要单独验收。
 
@@ -69,7 +69,7 @@ python3 shadcn/validation/report.py "$second" --run --platform cmp-desktop \
   --component popover --baselines "$first/cmp-desktop/candidate" --try-candidate
 ```
 
-先在 **Component parity** 手动选择 `update=review` 采集候选图。下载各平台的 `component-parity-shadcn-review-*` 附件，在 `overview.png` 并排查看候选图与同变体、状态和主题的 shadcn 截图。`report.md` 提供原图和来源链接并标注缺少的参考图。索引有变动时，`component-parity-index-preview-*` 附件包含 Markdown 差异。对照上游确认后，从 `main` 手动选择 `update=publish`，使用同一个组件范围重拍。全部采集平台通过检查后，发布任务下载本次候选图，将 PNG 和更新过的各端 `Index.md` 一起提交到基准仓库的 `main` 并输出 SHA。发布使用 `COMPONENT_BASELINES_WRITE_TOKEN`，该 secret 需要对基准仓库有 Contents 写权限。采用默认配置的新运行会读取这版基准。`--try-candidate` 只用于本地验证，报告会标明候选图仍待审核。
+先在 **Component baselines** 手动选择 `update=review` 采集候选图。下载各平台的 `component-parity-shadcn-review-*` 附件，在 `overview.png` 并排查看候选图与同变体、状态和主题的 shadcn 截图。`report.md` 提供原图和来源链接并标注缺少的参考图。索引有变动时，`component-parity-index-preview-*` 附件包含 Markdown 差异。对照上游确认后，从 `main` 手动选择 `update=publish`，使用同一个组件范围重拍。全部采集平台通过检查后，发布任务下载本次候选图，将 PNG 和更新过的各端 `Index.md` 一起提交到基准仓库的 `main` 并输出 SHA。发布使用 `COMPONENT_BASELINES_WRITE_TOKEN`，该 secret 需要对基准仓库有 Contents 写权限。采用默认配置的新运行会读取这版基准。`--try-candidate` 只用于本地验证，报告会标明候选图仍待审核。
 
 Popover 的上游参考图可以用固定版本的 shadcn 源码在本地预览中重拍。生成器用 Playwright 打开正式示例的弹层，按深浅色截图，并保存上游提交和浏览器等来源信息。对已有报告使用 `--report-only --shadcn-references <目录>`，保留原生比对结果并加入参考图。
 
@@ -154,18 +154,69 @@ cp "$sim_data"/Documents/ParityAudit/*.png "$sim_data/Documents/ParityAudit/resu
 
 ### 动画逐帧对照
 
-Compose JVM 的 Sheet 入场用例通过真实触发按钮打开面板，每 16 ms 采一帧。CI 对比按下前、入场中和稳定后的关键 PNG，并检查画面进入稳定态的时间。失败时下载 `animation-baseline-diffs`，其中的 `comparison.gif` 同步播放基准和当前画面，并标出差异像素最多的帧。
+[Animation baselines](../.github/workflows/animation-baselines.yml) 当前在六个平台采集 Sheet 入场（`sheet-open`）。[动画采集计划](../shadcn/validation/animation-plan.json) 定义采样间隔、关键帧和录屏容差。CI 对比触发前、入场中和稳定后的关键 PNG，并检查画面进入稳定态的时间。
 
-从仓库根目录重跑。Python 需要 `Pillow==11.3.0`，`baseline_checkout` 指向已检出的基准仓库。
+| 平台 | 采集方式 |
+| --- | --- |
+| Compose Desktop（`cmp-desktop`） | JVM 测试触发打开按钮，用 Compose 测试时钟每 16 ms 采一帧。 |
+| Compose Web（`cmp-web`） | Playwright 在 Wasm Catalog 中点击触发器，推进浏览器时钟并逐帧截图。 |
+| Compose Android（`cmp-android`） | 在 Android 模拟器运行 Compose Multiplatform 的设备测试，用 Compose 测试时钟逐帧截图。 |
+| Jetpack Compose（`jetpack-compose`） | 将 registry 生成的 Sheet 装入独立 Android 测试应用，用同一个设备测试和测试时钟逐帧截图。 |
+| Compose iOS（`cmp-ios`） | 录制 iPhone 模拟器上的 Compose Catalog，按触发标记取帧。 |
+| SwiftUI iOS（`swiftui-ios`） | 录制 iPhone 模拟器上的 SwiftUI 验收应用，按触发标记取帧。 |
+
+从仓库根目录执行目标平台的采集命令。比对和 iOS 取帧使用 Python，需安装 `Pillow==11.3.0`。
 
 ```sh
-./gradlew :shadcn:core:jvmTest --tests '*SheetAnimationBaselineTest'
-python3 shadcn/validation/animation_baseline.py cmp-desktop sheet-open --strict --gif \
-  --baselines "$baseline_checkout/animations" \
-  --output shadcn/shared/build/reports/animation-baselines
+output=build/animation-candidates
+
+# Compose Desktop
+./gradlew :shadcn:core:jvmTest --tests '*SheetAnimationBaselineTest' --rerun
+mkdir -p "$output/cmp-desktop/sheet-open"
+cp -r shadcn/shared/build/reports/animation-baselines/cmp-desktop/sheet-open/actual \
+  "$output/cmp-desktop/sheet-open/"
+
+# Compose Web（Node.js 24，使用 CI 同版 Playwright）
+./gradlew :app:webApp:wasmJsBrowserDistribution
+playwright_dir="$(mktemp -d)"
+npm install --prefix "$playwright_dir" --no-save playwright@1.62.1
+"$playwright_dir/node_modules/.bin/playwright" install chromium
+PLAYWRIGHT_MODULE="$playwright_dir/node_modules/playwright/index.mjs" \
+  node scripts/verify_component_browser.mjs --slug sheet --title Sheet --animation sheet-open \
+  --output "$output/cmp-web/sheet-open/actual"
+
+# Android（启动专用的 API 35 Google APIs Pixel 7 模拟器，设置 ANDROID_SERIAL）
+bash shadcn/validation/capture_sheet_android.sh cmp-android "$output"
+bash shadcn/validation/capture_sheet_android.sh jetpack-compose "$output"
+
+# iOS（macOS，Xcode 26.2、iOS 26.2 模拟器运行时、ffmpeg）
+bash shadcn/validation/capture_sheet_ios.sh cmp-ios "$output"
+bash shadcn/validation/capture_sheet_ios.sh swiftui-ios "$output"
 ```
 
-确认动效变更后，将本次 `actual/` 的完整 PNG 序列及采集环境提交到基准仓库的 `animations/<platform>/<case>/`。
+将 `platform` 设为表中的平台标识，`baseline_checkout` 指向已检出的基准仓库。各平台统一使用以下命令比对。
+
+```sh
+python3 shadcn/validation/animation_baseline.py "$platform" sheet-open --strict --gif \
+  --baselines "$baseline_checkout/animations" --output "$output"
+```
+
+在 **Animation baselines** 手动选择 `review=true` 可生成候选帧，下载 `animation-candidate-*`。回归失败时可查看已生成的 `animation-diffs-*`，其中的 `comparison.gif` 同步播放基准和当前画面，并标出差异像素最多的帧。
+
+#### 发布动画基准
+
+审核并合入后，在源仓库的 `main` 手动运行 [Component baselines](../.github/workflows/component-baselines.yml)，选择 `update=publish`。`component` 留空时重采并发布试点 UI 截图和六个平台的 Sheet 入场动画。填 `sheet` 时只发布 Sheet 入场动画。选择其他组件时按原有截图范围发布。全量发布时，两类产物校验通过后写入同一个基准提交。发布提交记录采集源码 SHA 和 Actions run，Actions Summary 提供基准提交链接。
+
+UI 截图和动画帧发布到同一个 [csdog/compose-foundation-baselines](https://github.com/csdog/compose-foundation-baselines) 仓库的 `main`。动画使用 `animations/<platform>/<case>/<frame>.png`，其中 `platform` 使用上表标识，`case` 使用动画采集计划里的用例名，例如 `sheet-open`。
+
+| 文件示例 | 含义 |
+| --- | --- |
+| `animations/cmp-web/sheet-open/before.png` | 触发前一帧。 |
+| `animations/cmp-web/sheet-open/000.png` | 触发时刻，记为 0 ms。 |
+| `animations/cmp-web/sheet-open/016.png` | 触发后 16 ms。时间以毫秒命名，至少三位，左侧补零。 |
+| `animations/swiftui-ios/sheet-open/768.png` | SwiftUI iOS 录屏用例的最后一个采样点。当前测试时钟用例采到 480 ms，iOS 录屏用例采到 768 ms。 |
+
+发布完整的 PNG 帧序列。候选目录 `actual/` 中的帧直接存入用例目录。并排 GIF、差异图和录屏保存在评审产物中。
 
 各平台也可以导入实录做评审。先以同样的视口、主题和 Reduce Motion 设置录制基准与候选，记录触发时间，保留触发前的画面和稳定态。在下面的 iOS 示例中，`baseline_trigger_ms` 和 `candidate_trigger_ms` 分别是两段录屏内的触发时间。将经过评审的基准帧放入参考目录，再生成并排 GIF。
 
