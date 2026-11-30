@@ -151,6 +151,14 @@ def main():
         tap("Docs")
         expect("Result: Docs 3")
         print(f"PASS: Navigation Menu {direction} mixed-item navigation, link activation and focus return")
+        if args.size_class == "regular":
+            launch(*modes)
+            expect("File", "Layout: regular", "Result: No action")
+            tap("File")
+            expect("New file", "Locked file", "Save file")
+            press(40)
+            expect("Result: New file", absent=("Save file",))
+            print(f"PASS: regular-layout Menubar {direction} gives the first item focus on open")
 
 
 if __name__ == "__main__":

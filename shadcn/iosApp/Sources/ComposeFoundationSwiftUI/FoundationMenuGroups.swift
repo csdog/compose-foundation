@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 public struct FoundationMenuAction: Identifiable {
     public let id: String
@@ -205,8 +208,14 @@ private struct FoundationKeyboardMenuGroups: View {
 
     @ViewBuilder private var panel: some View {
         if let group = openGroup {
+            #if os(iOS)
+            let focusAfterAppearance = UIDevice.current.userInterfaceIdiom == .pad
+                && horizontalSizeClass == .regular
+            #else
+            let focusAfterAppearance = false
+            #endif
             FoundationMenuGroupPanel(
-                group: group, entryID: entryActionID,
+                group: group, entryID: entryActionID, focusAfterAppearance: focusAfterAppearance,
                 dismiss: dismiss, moveAcrossTriggers: { key in moveAcrossTriggers(key, from: group.id) }
             )
             #if !os(macOS)
@@ -308,6 +317,7 @@ private struct FoundationMenuGroupPanel: View {
 
     let group: FoundationMenuGroup
     let entryID: String?
+    let focusAfterAppearance: Bool
     let dismiss: () -> Void
     let moveAcrossTriggers: (KeyEquivalent) -> Void
 
@@ -366,6 +376,17 @@ private struct FoundationMenuGroupPanel: View {
             focus = entryID
         }
         #endif
+        #if os(iOS)
+        .background {
+            if focusAfterAppearance {
+                FoundationMenuPanelAppearance {
+                    if focus == nil { focus = entryID }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        #endif
         .accessibilityAction(.escape, dismiss)
     }
 
@@ -410,6 +431,35 @@ private struct FoundationMenuGroupPanel: View {
         return .handled
     }
 }
+
+#if os(iOS)
+private struct FoundationMenuPanelAppearance: UIViewControllerRepresentable {
+    let onAppearance: () -> Void
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.onAppearance = onAppearance
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.onAppearance = onAppearance
+    }
+
+    final class Controller: UIViewController {
+        var onAppearance: (() -> Void)?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            // SwiftUI's first focus request can precede the native popover entering its focus environment.
+            Task { @MainActor [weak self] in
+                guard let self, viewIfLoaded?.window != nil else { return }
+                onAppearance?()
+            }
+        }
+    }
+}
+#endif
 
 private struct FoundationMenuGroupButton: View {
     let title: String
