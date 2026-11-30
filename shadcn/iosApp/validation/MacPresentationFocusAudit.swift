@@ -10,19 +10,66 @@ private final class PresentationResult: ObservableObject {
     var dismissals = 0
     var backgroundActivations = 0
     var restoresFocusOnLiveTrigger = false
+    var probesDeferredBackdropBinding = false
+    var postponesBackdropDismissal = false
+    var backdropDismissalRequested = false
+    var mouseEventInFlight: String?
+    var mouseDowns = 0
+    var mouseUps = 0
     private let start = ProcessInfo.processInfo.systemUptime
     private var focusTrace: [String] = []
 
     func recordFocus(_ event: String) {
-        let responder = NSApp.keyWindow?.firstResponder
+        let window = NSApp.keyWindow
+        let responder = window?.firstResponder
         let responderName = responder.map { String(describing: type(of: $0)) } ?? "none"
         let fieldEditor = (responder as? NSTextView)?.isFieldEditor ?? false
         let elapsed = String(format: "%.3f", ProcessInfo.processInfo.systemUptime - start)
-        focusTrace.append("\(elapsed)s \(event), firstResponder=\(responderName), fieldEditor=\(fieldEditor)")
+        let pointer = mouseEventInFlight ?? "none"
+        focusTrace.append("\(elapsed)s \(event), window=\(window?.windowNumber ?? -1), "
+            + "firstResponder=\(responderName), fieldEditor=\(fieldEditor), pointer=\(pointer)")
     }
 
     func printFocusTrace() {
         for entry in focusTrace { print("FOCUS \(entry)") }
+    }
+}
+
+@MainActor
+private final class PresentationAuditWindow: NSWindow {
+    weak var result: PresentationResult?
+    var tracesBackdrop = false
+
+    override func sendEvent(_ event: NSEvent) {
+        guard tracesBackdrop, let result,
+              event.type == .leftMouseDown || event.type == .leftMouseUp else {
+            super.sendEvent(event)
+            return
+        }
+        let kind = event.type == .leftMouseDown ? "mouseDown" : "mouseUp"
+        let previous = result.mouseEventInFlight
+        result.mouseEventInFlight = kind
+        if event.type == .leftMouseDown {
+            result.mouseDowns += 1
+        } else {
+            result.mouseUps += 1
+        }
+        let point = event.locationInWindow
+        let hit = contentView?.hitTest(contentView?.superview?.convert(point, from: nil) ?? point)
+        let hitView = hit.map { String(describing: type(of: $0)) } ?? "none"
+        result.recordFocus("window begins \(kind) #\(event.eventNumber) at \(point), hit=\(hitView)")
+        super.sendEvent(event)
+        result.recordFocus("window ends \(kind) #\(event.eventNumber)")
+        result.mouseEventInFlight = previous
+    }
+
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        let changed = super.makeFirstResponder(responder)
+        if tracesBackdrop {
+            let target = responder.map { String(describing: type(of: $0)) } ?? "nil"
+            result?.recordFocus("makeFirstResponder(\(target)) returned \(changed)")
+        }
+        return changed
     }
 }
 
@@ -102,7 +149,7 @@ private struct PresentationProbe: View {
             })
         case .dialogCentered:
             trigger.modifier(FoundationDialog(
-                isPresented: $state.presented, title: "Audit dialog", description: "A centered layout",
+                isPresented: centeredPresentation, title: "Audit dialog", description: "A centered layout",
                 presentation: .centered, onDismiss: dismissed
             ) {
                 TextField("Name", text: $state.name)
@@ -150,10 +197,23 @@ private struct PresentationProbe: View {
             Spacer()
         }
         .frame(width: 420, height: 330)
+        .onChange(of: state.presented) { _, presented in state.recordFocus("presented changed to \(presented)") }
     }
 
     private var content: some View {
         Text("Presentation content").frame(height: 44)
+    }
+
+    private var centeredPresentation: Binding<Bool> {
+        guard state.probesDeferredBackdropBinding else { return $state.presented }
+        return Binding(get: { state.presented }, set: { presented in
+            if !presented && state.postponesBackdropDismissal {
+                state.recordFocus("intercepted backdrop dismissal binding write")
+                state.backdropDismissalRequested = true
+            } else {
+                state.presented = presented
+            }
+        })
     }
 
     private func dismissed() {
@@ -180,11 +240,15 @@ struct MacPresentationFocusAudit {
         let kind = CommandLine.arguments.dropFirst().first.flatMap(PresentationKind.init(rawValue:)) ?? .drawer
         state.restoresFocusOnLiveTrigger = CommandLine.arguments.contains("--restore-on-live-trigger")
         let dismissesProgrammatically = CommandLine.arguments.contains("--dismiss-after-editing")
+        let splitsMouseEvents = CommandLine.arguments.contains("--split-backdrop-events")
+        let defersBackdropBinding = CommandLine.arguments.contains("--defer-backdrop-binding")
+        state.probesDeferredBackdropBinding = defersBackdropBinding
         let tracesFocus = CommandLine.arguments.contains("--trace-focus")
-        let window = NSWindow(
+        let window = PresentationAuditWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
+        window.result = state
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
         let disablesAnimations = CommandLine.arguments.contains("--no-animation")
         window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind)
@@ -249,7 +313,29 @@ struct MacPresentationFocusAudit {
                     state.presented = false
                 } else {
                     state.recordFocus("posting backdrop click after editing")
-                    click(NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10), app: app)
+                    let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
+                    window.tracesBackdrop = true
+                    state.postponesBackdropDismissal = defersBackdropBinding
+                    if splitsMouseEvents {
+                        postMouse(.leftMouseDown, at: backdrop, in: window, app: app)
+                        guard await waitUntil({ state.mouseDowns > 0 }) else {
+                            fail("The backdrop did not receive the split mouse-down", state)
+                        }
+                        state.recordFocus("posting split mouse-up after observing mouse-down")
+                        postMouse(.leftMouseUp, at: backdrop, in: window, app: app)
+                    } else {
+                        click(backdrop, app: app)
+                    }
+                    if defersBackdropBinding {
+                        guard await waitUntil({
+                            state.backdropDismissalRequested && state.mouseEventInFlight == nil
+                        }) else {
+                            fail("The backdrop did not request dismissal or mouse dispatch did not finish", state)
+                        }
+                        state.recordFocus("committing deferred backdrop binding after mouse dispatch, ups=\(state.mouseUps)")
+                        state.postponesBackdropDismissal = false
+                        state.presented = false
+                    }
                 }
                 guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
                     fail("Dismissal after editing did not restore the trigger", state)
@@ -300,14 +386,18 @@ struct MacPresentationFocusAudit {
     private static func click(_ point: NSPoint, app: NSApplication) {
         guard let window = app.keyWindow else { return }
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            if let event = NSEvent.mouseEvent(
-                with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
-            ) {
-                app.postEvent(event, atStart: false)
-            }
+            postMouse(type, at: point, in: window, app: app)
         }
+    }
+
+    @MainActor
+    private static func postMouse(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow, app: NSApplication) {
+        guard let event = NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+        ) else { return }
+        app.postEvent(event, atStart: false)
     }
 
     @MainActor
