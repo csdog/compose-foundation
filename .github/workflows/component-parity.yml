@@ -460,6 +460,39 @@ jobs:
             "$swiftui/validation/MacStatusControlsAudit.swift" -o "$RUNNER_TEMP/status-controls-audit"
           "$RUNNER_TEMP/status-controls-audit"
 
+      - name: Observe SwiftUI Spinner motion in a live macOS window
+        if: github.event_name == 'workflow_dispatch' && inputs.component == 'spinner'
+        run: |
+          swiftui=shadcn/iosApp
+          probe="$RUNNER_TEMP/spinner-motion-audit"
+          frames="$RUNNER_TEMP/spinner-motion"
+          xcrun swiftc -swift-version 6 -parse-as-library \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
+            "$swiftui/validation/MacSpinnerMotionAudit.swift" -o "$probe"
+          "$probe" "$frames/normal" normal
+
+          domain=com.apple.universalaccess
+          previous="$(defaults read "$domain" reduceMotion 2>/dev/null || true)"
+          restore_reduce_motion() {
+            if [[ -z "$previous" ]]; then
+              defaults delete "$domain" reduceMotion >/dev/null 2>&1 || true
+            else
+              defaults write "$domain" reduceMotion -bool "$previous"
+            fi
+          }
+          trap restore_reduce_motion EXIT
+          defaults write "$domain" reduceMotion -bool true
+          "$probe" "$frames/reduced" reduced
+
+      - name: Upload macOS Spinner motion frames
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.component == 'spinner'
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-spinner-macos-motion
+          path: ${{ runner.temp }}/spinner-motion
+          retention-days: 7
+          if-no-files-found: ignore
+
   report:
     name: Component parity report
     needs: [baseline, capture, cmp-behavior, swift-logic, publish]
