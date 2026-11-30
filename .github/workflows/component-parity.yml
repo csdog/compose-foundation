@@ -930,6 +930,15 @@ jobs:
           open -n -W --stdout "$log" --stderr "$log" "$app" --args dialog-centered --no-animation || failed=1
           cat "$log"
           test "$(grep -c '^PASS:' "$log")" -eq 3 || failed=1
+          if [[ "$failed" -ne 0 ]]; then
+            for probe in restore-on-live-trigger dismiss-after-editing; do
+              log="$RUNNER_TEMP/presentation-$probe.log"
+              open -n -W --stdout "$log" --stderr "$log" "$app" \
+                --args dialog-centered --no-animation --trace-focus "--$probe" || true
+              printf '\nDiagnostic: %s\n' "$probe"
+              cat "$log"
+            done
+          fi
           exit "$failed"
 
       - name: Verify the Context Menu secondary-click path on macOS
