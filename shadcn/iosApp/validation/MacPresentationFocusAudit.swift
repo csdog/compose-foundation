@@ -8,6 +8,22 @@ private final class PresentationResult: ObservableObject {
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    weak var panelMotionProbe: NSView?
+
+    var panelPresentationX: CGFloat? {
+        guard let probe = panelMotionProbe, let root = probe.window?.contentView?.layer,
+              let layer = probe.layer?.presentation(), !layer.bounds.isEmpty else { return nil }
+        var ancestor = layer.superlayer
+        while let current = ancestor {
+            if current.model() === root {
+                let center = CGPoint(x: layer.bounds.midX, y: layer.bounds.midY)
+                let x = layer.convert(center, to: current).x
+                return x.isFinite ? x : nil
+            }
+            ancestor = current.superlayer
+        }
+        return nil
+    }
 }
 
 private enum PresentationKind: String {
@@ -16,6 +32,7 @@ private enum PresentationKind: String {
     case drawerRhea = "drawer-rhea"
     case dialogCentered = "dialog-centered"
     case sheetTrailing = "sheet-trailing"
+    case sheetNova = "sheet-nova"
     case sheetLeading = "sheet-leading"
     case sheetTop = "sheet-top"
     case sheetBottom = "sheet-bottom"
@@ -65,20 +82,33 @@ private struct PresentationProbe: View {
                     .frame(height: 44)
             })
         case .sheetTrailing, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
-            trigger.modifier(FoundationSheet(
-                isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
-                side: kind.sheetEdge, onDismiss: dismissed
-            ) {
-                TextField("Name", text: $state.name)
-                    .textFieldStyle(.plain)
-                    .frame(height: 44)
-            }.maximumPanelHeight(kind == .sheetTop || kind == .sheetBottom ? 220 : 330))
-            .environment(\.layoutDirection, kind == .sheetRTL ? .rightToLeft : .leftToRight)
+            edgeSheet
+        case .sheetNova:
+            edgeSheet.foundationTheme(FoundationTheme(preset: .nova))
         case .sheet:
             trigger.modifier(FoundationSheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
             })
         }
+    }
+
+    private var edgeSheet: some View {
+        trigger.modifier(FoundationSheet(
+            isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
+            side: kind.sheetEdge, onDismiss: dismissed
+        ) {
+            TextField("Name", text: $state.name)
+                .textFieldStyle(.plain)
+                .frame(height: 44)
+                .background {
+                    if kind == .sheetNova {
+                        PanelMotionProbe(state: state)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }.maximumPanelHeight(kind == .sheetTop || kind == .sheetBottom ? 220 : 330))
+        .environment(\.layoutDirection, kind == .sheetRTL ? .rightToLeft : .leftToRight)
     }
 
     private var trigger: some View {
@@ -104,6 +134,21 @@ private struct PresentationProbe: View {
     private func dismissed() {
         state.dismissals += 1
         focused = true
+    }
+}
+
+private struct PanelMotionProbe: NSViewRepresentable {
+    let state: PresentationResult
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        state.panelMotionProbe = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        state.panelMotionProbe = view
     }
 }
 
@@ -154,7 +199,8 @@ struct MacPresentationFocusAudit {
             }
             guard state.backgroundActivations == 0 else { fail("Keyboard activated background content", state) }
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
-            if kind == .dialogCentered || kind == .sheetTrailing {
+            let testsBackdropRetaps = kind == .sheetTrailing || kind == .sheetNova
+            if kind == .dialogCentered || testsBackdropRetaps {
                 press(2, "d", app: app)
                 guard await waitUntil({ state.presented }) else { fail("Could not reopen the presentation", state) }
                 try? await Task.sleep(for: .milliseconds(300))
@@ -167,13 +213,13 @@ struct MacPresentationFocusAudit {
                 }
                 let backdrop = NSPoint(x: 10, y: 10)
                 click(backdrop, app: app)
-                if kind == .sheetTrailing {
+                if testsBackdropRetaps {
                     click(backdrop, app: app)
                 }
                 guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
                     fail("The backdrop did not dismiss and restore the trigger", state)
                 }
-                if kind == .sheetTrailing {
+                if testsBackdropRetaps {
                     try? await Task.sleep(for: .milliseconds(300))
                     guard state.dismissals == 3 && state.backgroundActivations == 0 else {
                         fail("Repeated backdrop taps must dismiss once without activating the background", state)
@@ -182,7 +228,10 @@ struct MacPresentationFocusAudit {
                     guard await waitUntil({ state.presented }) else {
                         fail("The restored trigger did not reopen after repeated backdrop taps", state)
                     }
-                    print("PASS: sheet-trailing accepts form input, dismisses once on backdrop retaps and reopens by keyboard")
+                    print("PASS: \(kind.rawValue) accepts form input, dismisses once on backdrop retaps and reopens by keyboard")
+                    if kind == .sheetNova {
+                        await verifyNovaDismissalReversal(state, app: app, backdrop: backdrop)
+                    }
                 } else {
                     print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
                 }
@@ -190,6 +239,59 @@ struct MacPresentationFocusAudit {
             exit(0)
         }
         app.run()
+    }
+
+    @MainActor
+    private static func verifyNovaDismissalReversal(
+        _ state: PresentationResult, app: NSApplication, backdrop: NSPoint
+    ) async {
+        try? await Task.sleep(for: .milliseconds(350))
+        let openPosition = state.panelPresentationX
+        let originalCount = state.dismissals
+        click(backdrop, app: app)
+        guard await waitUntil({ !state.presented }) else {
+            fail("Nova Sheet did not start closing from the backdrop", state)
+        }
+
+        var intermediatePosition: CGFloat?
+        if let openPosition {
+            _ = await waitUntil {
+                if state.dismissals != originalCount { return true }
+                if let position = state.panelPresentationX, position > openPosition + 0.5,
+                   position < openPosition + 39.5 {
+                    intermediatePosition = position
+                    return true
+                }
+                return false
+            }
+        }
+
+        if let openPosition, let intermediatePosition {
+            // Reverse only after observing movement in the live presentation layer.
+            state.presented = true
+            try? await Task.sleep(for: .milliseconds(350))
+            guard state.presented && state.dismissals == originalCount && state.backgroundActivations == 0 else {
+                fail("Reopening during Nova Sheet exit completed a stale dismissal", state)
+            }
+            press(53, "\u{1b}", app: app)
+            guard await waitUntil({
+                !state.presented && state.dismissals == originalCount + 1 && state.triggerFocused
+            }) else {
+                fail("Escape after reversal did not dismiss once and restore the trigger", state)
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !state.presented && state.dismissals == originalCount + 1 && state.triggerFocused else {
+                fail("Nova Sheet did not remain closed with a single callback after reversal", state)
+            }
+            print("PASS: sheet-nova reversed an observed exit (\(openPosition) to \(intermediatePosition) pt) without a stale dismissal")
+        } else {
+            guard await waitUntil({
+                !state.presented && state.dismissals == originalCount + 1 && state.triggerFocused
+            }) else {
+                fail("Nova Sheet fallback close did not dismiss once and restore the trigger", state)
+            }
+            print("UNOBSERVED: sheet-nova could not sample an intermediate presentation position. Reversal was not exercised.")
+        }
     }
 
     @MainActor

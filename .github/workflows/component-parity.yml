@@ -50,8 +50,8 @@ env:
   SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.component == 'sheet-nova-side-motion-diagnostic' || inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
-  cancel-in-progress: ${{ inputs.component != 'sheet-nova-side-motion-diagnostic' && inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
+  group: component-parity-${{ github.ref }}-${{ (inputs.component == 'sheet-nova-side-motion-diagnostic' || inputs.component == 'sheet-nova-macos-focus-diagnostic' || inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
+  cancel-in-progress: ${{ inputs.component != 'sheet-nova-side-motion-diagnostic' && inputs.component != 'sheet-nova-macos-focus-diagnostic' && inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
   nova-side-sheet-motion:
@@ -84,9 +84,55 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  nova-sheet-macos-focus:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.component == 'sheet-nova-macos-focus-diagnostic' &&
+      inputs.update == 'no'
+    name: Verify Nova Sheet focus and dismissal reversal on macOS
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Run the Nova Sheet focus audit in a native window
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          app="$RUNNER_TEMP/PresentationFocusAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string PresentationFocusAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.presentation-focus-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Drawer,Dialog,Sheet}.swift \
+            "$swiftui/validation/MacPresentationFocusAudit.swift" \
+            -o "$app/Contents/MacOS/PresentationFocusAudit"
+          log="$RUNNER_TEMP/nova-sheet-macos-focus.log"
+          failed=0
+          open -n -W --stdout "$log" --stderr "$log" "$app" --args sheet-nova || failed=1
+          cat "$log"
+          grep -q '^FAIL' "$log" && failed=1
+          grep -q '^PASS: sheet-nova Return ' "$log" || failed=1
+          grep -q '^PASS: sheet-nova Escape ' "$log" || failed=1
+          grep -q '^PASS: sheet-nova accepts form input, dismisses once on backdrop retaps and reopens by keyboard' "$log" || failed=1
+          grep -Eq '^(PASS: sheet-nova reversed an observed exit|UNOBSERVED: sheet-nova could not sample an intermediate presentation position)' "$log" || failed=1
+          exit "$failed"
+      - name: Upload Nova Sheet focus evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-nova-sheet-macos-focus
+          path: ${{ runner.temp }}/nova-sheet-macos-focus.log
+          retention-days: 7
+          if-no-files-found: ignore
+
   baseline:
     if: >-
-      inputs.component != 'sheet-nova-side-motion-diagnostic' &&
+      inputs.component != 'sheet-nova-side-motion-diagnostic' && inputs.component != 'sheet-nova-macos-focus-diagnostic' &&
       (github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
