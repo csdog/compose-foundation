@@ -113,11 +113,11 @@ private struct NovaModalMotionFixture: View {
                 trigger.modifier(FoundationAlertDialog(
                     isPresented: $state.presented, title: "Confirm change", message: "The change can be undone.",
                     size: .regular, onConfirm: {}, media: { swatch }
-                ).onDismiss(perform: state.dismissed))
+                ).onDismiss { state.dismissed() })
             } else {
                 trigger.modifier(FoundationDialog(
                     isPresented: $state.presented, title: "Edit profile", description: "Make changes to your profile.",
-                    presentation: .centered, onDismiss: state.dismissed
+                    presentation: .centered, onDismiss: { state.dismissed() }
                 ) { swatch })
             }
         }
@@ -126,7 +126,7 @@ private struct NovaModalMotionFixture: View {
     }
 
     private var trigger: some View {
-        Button("Open modal", action: state.open)
+        Button("Open modal") { state.open() }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .padding(20)
             .background(Color(white: 0.78))
