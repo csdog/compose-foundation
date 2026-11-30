@@ -96,7 +96,7 @@ capture_ios_group() {
       else
         echo "iOS audit did not finish before its deadline" >&2
       fi
-      return 1
+      exit 1
     fi
     printf '%s\n' "$(cat "$mobile_output/result.txt")" >> "$output/$pass-render.txt"
     cp "$mobile_output"/*.png "$work/$pass/"
