@@ -197,7 +197,6 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
             }
         }
         .foregroundColor(palette.foreground)
-        .environment(\.foundationSurface, .card)
         .accentColor(palette.primary)
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { close() }
