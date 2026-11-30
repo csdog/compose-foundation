@@ -3,6 +3,7 @@ import SwiftUI
 public struct FoundationTabs<Value: Hashable, Panel: View>: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var novaLabelSize: CGFloat = 14
     @Binding private var selection: Value
 
@@ -95,7 +96,7 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
         let shape = RoundedRectangle(cornerRadius: max(0, theme.cornerRadius - 2))
         let selectedFill = dark ? palette.input.opacity(0.3) : palette.background
         let foreground = selected ? palette.foreground : dark ? palette.mutedForeground : palette.foreground.opacity(0.60)
-        return Text(title)
+        let label = Text(title)
             .font(.system(size: novaLabelSize, weight: .medium))
             .foregroundColor(foreground)
             .lineLimit(1)
@@ -104,11 +105,18 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
             .frame(minHeight: 26)
             .background(shape.fill(selected ? selectedFill : .clear)
                 .shadow(color: selected ? .black.opacity(0.10) : .clear, radius: 1, y: 1))
-            .overlay(shape.strokeBorder(focused ? palette.ring : selected && dark ? palette.input : .clear)
-                .allowsHitTesting(false))
-            .padding(.vertical, 9)
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
+        return Group {
+            if #available(iOS 15, macOS 12, *) {
+                label.animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.15), value: selected)
+            } else {
+                label
+            }
+        }
+        .overlay(shape.strokeBorder(focused ? palette.ring : selected && dark ? palette.input : .clear)
+            .allowsHitTesting(false))
+        .padding(.vertical, 9)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
     }
 }
 
