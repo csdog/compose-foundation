@@ -57,7 +57,7 @@ jobs:
   ios-menu-keyboard:
     if: github.event_name == 'workflow_dispatch' && startsWith(inputs.component, 'navigation-menu-hid-')
     name: SwiftUI menu hardware keyboard / ${{ inputs.component }}
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: ${{ endsWith(inputs.component, '-fka') && 30 || 20 }}
     steps:
       - uses: actions/checkout@v5
