@@ -154,6 +154,10 @@ enum SwiftUIAuditFixtures {
 
 struct MenuGroupsInteractionFixture: View {
     @State private var result = "No action"
+    @State private var openedLinks = 0
+    var rightToLeft = false
+
+    private let docsURL = URL(string: "https://ui.shadcn.com/docs")!
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -169,19 +173,35 @@ struct MenuGroupsInteractionFixture: View {
                     .init(id: "paste", title: "Paste") { result = "Paste" },
                 ]),
             ])
-            FoundationNavigationMenu(groups: [
-                .init(id: "project", title: "Project", actions: [
-                    .init(id: "overview", title: "Overview") { result = "Overview" },
-                    .init(id: "settings", title: "Settings") { result = "Settings" },
-                ]),
-                .init(id: "resources", title: "Resources", actions: [
-                    .init(id: "guide", title: "User guide") { result = "User guide" },
-                ]),
-            ])
+            navigationMenu.environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
             Text("Result: \(result)")
             Spacer()
         }
         .padding()
+    }
+
+    @ViewBuilder private var navigationMenu: some View {
+        let menu = FoundationNavigationMenu(items: [
+            .group(.init(id: "project", title: "Project", actions: [
+                .init(id: "overview", title: "Overview") { result = "Overview" },
+                .init(id: "settings", title: "Settings") { result = "Settings" },
+            ])),
+            .link(id: "restricted", title: "Restricted link", destination: docsURL.appendingPathComponent("restricted"), isEnabled: false),
+            .link(id: "docs", title: "Docs", destination: docsURL),
+            .group(.init(id: "resources", title: "Resources", actions: [
+                .init(id: "guide", title: "User guide") { result = "User guide" },
+            ])),
+        ])
+        if #available(iOS 15, macOS 12, *) {
+            menu.environment(\.openURL, OpenURLAction { destination in
+                guard destination == docsURL else { return .discarded }
+                openedLinks += 1
+                result = "Docs \(openedLinks)"
+                return .handled
+            })
+        } else {
+            menu
+        }
     }
 }
 

@@ -46,7 +46,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--menus-interaction") {
-            window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture())
+            let rightToLeft = ProcessInfo.processInfo.arguments.contains("--menus-rtl")
+            window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture(rightToLeft: rightToLeft))
             window.makeKeyAndVisible()
             return
         }
@@ -1063,26 +1064,14 @@ private struct NavigationMenuScreenshotFixture: View {
     let rightToLeft: Bool
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let groups: [FoundationMenuGroup] = [
-            .init(id: "start", title: rightToLeft ? "البدء" : "Getting started",
-                  actions: [.init(id: "intro", title: rightToLeft ? "مقدمة" : "Introduction") {}]),
-            .init(id: "icons", title: rightToLeft ? "مع أيقونة" : "With Icon",
-                  actions: [.init(id: "resources", title: rightToLeft ? "الموارد" : "Resources") {}]),
-        ]
-        return FoundationNavigationMenu {
-            FoundationMenuGroups(groups: groups, spacing: 16, novaStyle: .novaNavigation)
-            Link(destination: URL(string: "https://ui.shadcn.com/docs")!) {
-                Text(rightToLeft ? "الوثائق" : "Docs")
-                    .foregroundColor(theme.palette(for: scheme).foreground)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PlainButtonStyle())
-        }
+        let theme = FoundationTheme(preset: .nova)
+        FoundationNavigationMenu(items: [
+            .group(.init(id: "start", title: rightToLeft ? "البدء" : "Getting started",
+                         actions: [.init(id: "intro", title: rightToLeft ? "مقدمة" : "Introduction") {}])),
+            .group(.init(id: "icons", title: rightToLeft ? "مع أيقونة" : "With Icon",
+                         actions: [.init(id: "resources", title: rightToLeft ? "الموارد" : "Resources") {}])),
+            .link(id: "docs", title: rightToLeft ? "الوثائق" : "Docs", destination: URL(string: "https://ui.shadcn.com/docs")!),
+        ])
         .frame(width: rightToLeft ? 216 : 320)
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
         .foundationTheme(theme)
