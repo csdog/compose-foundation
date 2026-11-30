@@ -25,9 +25,9 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 
 ### Badge 和 Separator 初始态
 
-Badge 对照官方 Nova 示例的 Default、Secondary、Destructive、Outline 整行。Separator 对照标题、分隔线和下方两行正文。需要逻辑像素对照时，从上游原图分别以 x=159、x=6 裁取 402 × 520 区域，完整保留所有可见内容。
+Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整行。Separator 对照标题、分隔线和下方正文。iOS 采集计划从上游原图分别以 x=159、x=6 裁取 402 × 520 区域，完整保留所有可见内容。
 
-iPhone 17 Pro（iOS 26.2）上浅色和深色各拍两遍。四张原图逐文件一致。差异主要集中在文字边缘、圆角抗锯齿及正文基线。macOS Swift Package 构建通过。[验证运行](https://github.com/csdog/compose-foundation/actions/runs/45994534289) · [四张实拍及 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/45994534289/artifacts/15196185208)
+较早的 Geist 和调色板覆盖用例在 iPhone 17 Pro（iOS 26.2）对深浅色各拍两遍，四个用例均可复拍。当前用例使用默认 Nova 配色和原生字体。Badge 从 12 pt / medium 起按 Dynamic Type 缩放，macOS 排版回归检查祖先字号和标签自己的字体。当前用例的 iOS 复拍及 macOS 检查结果待补。 [较早的验证运行](https://github.com/csdog/compose-foundation/actions/runs/45994534289)
 
 ## 各条目
 
