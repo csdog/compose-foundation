@@ -41,3 +41,5 @@ public struct FoundationItem<Media: View, Actions: View>: View {
         .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
     }
 }
+
+public typealias Item<Media: View, Actions: View> = FoundationItem<Media, Actions>

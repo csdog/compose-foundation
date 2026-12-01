@@ -16,3 +16,5 @@ public struct FoundationSkeleton: View {
             .accessibilityHidden(true)
     }
 }
+
+public typealias Skeleton = FoundationSkeleton

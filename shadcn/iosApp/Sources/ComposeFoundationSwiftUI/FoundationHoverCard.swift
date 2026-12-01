@@ -56,3 +56,5 @@ public struct FoundationHoverCard<Card: View>: ViewModifier {
         }
     }
 }
+
+public typealias HoverCard<Card: View> = FoundationHoverCard<Card>

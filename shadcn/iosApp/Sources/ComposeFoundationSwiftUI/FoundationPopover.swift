@@ -491,3 +491,5 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
     }
 }
 #endif
+
+public typealias Popover<PopoverContent: View> = FoundationPopover<PopoverContent>

@@ -45,3 +45,5 @@ public struct FoundationCodeBlock: View {
         .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
     }
 }
+
+public typealias CodeBlock = FoundationCodeBlock

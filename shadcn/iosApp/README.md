@@ -29,8 +29,27 @@ struct SaveButton: View {
     let save: () -> Void
 
     var body: some View {
-        Button("Save", action: save)
-            .buttonStyle(FoundationButtonStyle())
+        Shadcn.Button(action: save) {
+            Text("Save")
+        }
+    }
+}
+```
+
+Use the Compose component names in new SwiftUI code, including `Tabs`,
+`Popover`, `Select`, and `InputOTP`. Names shared with Apple frameworks
+use the `Shadcn` namespace, for example `Shadcn.Button`, `Shadcn.Calendar`,
+and `Shadcn.Text`. Existing `Foundation…` types remain available.
+
+```swift
+struct EditProfile: View {
+    @State private var isPresented = false
+
+    var body: some View {
+        SheetTrigger("Edit profile", isPresented: $isPresented)
+            .modifier(Sheet(isPresented: $isPresented, title: "Profile") {
+                Text("Update your profile details.")
+            })
     }
 }
 ```

@@ -37,3 +37,5 @@ public struct FoundationAvatar: View {
         name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
     }
 }
+
+public typealias Avatar = FoundationAvatar

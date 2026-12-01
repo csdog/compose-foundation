@@ -28,3 +28,5 @@ public struct FoundationDropdownMenu<Trigger: View, Items: View>: View {
         }
     }
 }
+
+public typealias DropdownMenu<Trigger: View, Items: View> = FoundationDropdownMenu<Trigger, Items>

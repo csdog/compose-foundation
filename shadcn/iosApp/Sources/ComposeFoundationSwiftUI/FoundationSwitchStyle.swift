@@ -1,5 +1,20 @@
 import SwiftUI
 
+public struct Switch<Label: View>: View {
+    @Binding private var isOn: Bool
+    private let label: Label
+
+    public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Label) {
+        self._isOn = isOn
+        self.label = label()
+    }
+
+    public var body: some View {
+        Toggle(isOn: $isOn) { label }
+            .toggleStyle(FoundationSwitchStyle())
+    }
+}
+
 public struct FoundationSwitchStyle: ToggleStyle {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme

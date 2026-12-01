@@ -1,5 +1,7 @@
 import SwiftUI
 
+public typealias Shimmer = FoundationShimmer
+
 public struct FoundationShimmer: ViewModifier {
     private let active: Bool
 

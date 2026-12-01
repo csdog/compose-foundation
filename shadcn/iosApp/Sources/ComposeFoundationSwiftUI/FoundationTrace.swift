@@ -64,3 +64,5 @@ public struct FoundationTrace<Content: View>: View {
         }
     }
 }
+
+public typealias Trace<Content: View> = FoundationTrace<Content>

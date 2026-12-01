@@ -26,3 +26,5 @@ public struct FoundationCollapsible<Content: View>: View {
         .accentColor(palette.primary)
     }
 }
+
+public typealias Collapsible<Content: View> = FoundationCollapsible<Content>

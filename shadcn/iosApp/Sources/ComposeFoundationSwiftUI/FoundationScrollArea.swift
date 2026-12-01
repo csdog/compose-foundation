@@ -21,3 +21,5 @@ public struct FoundationScrollArea<Content: View>: View {
         }
     }
 }
+
+public typealias ScrollArea<Content: View> = FoundationScrollArea<Content>

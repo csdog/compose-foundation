@@ -114,3 +114,7 @@ public struct FoundationTable<Row: Identifiable>: View {
         return rows.sorted { ascending ? order($0, $1) : order($1, $0) }
     }
 }
+
+public extension Shadcn {
+    typealias Table<Row: Identifiable> = FoundationTable<Row>
+}

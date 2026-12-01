@@ -60,3 +60,5 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
         }
     }
 }
+
+public typealias Dialog<DialogContent: View> = FoundationDialog<DialogContent>

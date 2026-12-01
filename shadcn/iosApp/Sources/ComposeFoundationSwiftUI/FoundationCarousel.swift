@@ -196,3 +196,5 @@ private struct FoundationCarouselPan: UIGestureRecognizerRepresentable {
     }
 }
 #endif
+
+public typealias Carousel<Page: View> = FoundationCarousel<Page>

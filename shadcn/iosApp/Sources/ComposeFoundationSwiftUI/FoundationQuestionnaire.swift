@@ -165,3 +165,5 @@ public struct FoundationQuestionnaire: View {
         }
     }
 }
+
+public typealias Questionnaire = FoundationQuestionnaire

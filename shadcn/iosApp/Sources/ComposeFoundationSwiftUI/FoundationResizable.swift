@@ -99,3 +99,5 @@ public struct FoundationResizable<First: View, Second: View>: View {
         min(max(value.isFinite ? value : 0.5, limits.lowerBound), limits.upperBound)
     }
 }
+
+public typealias ResizablePanelGroup<First: View, Second: View> = FoundationResizable<First, Second>

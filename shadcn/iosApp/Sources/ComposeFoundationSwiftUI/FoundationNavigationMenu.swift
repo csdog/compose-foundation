@@ -29,3 +29,5 @@ public extension FoundationNavigationMenu where Items == AnyView {
         self.init { AnyView(FoundationMenuGroups(groups: groups, spacing: 16)) }
     }
 }
+
+public typealias NavigationMenu<Items: View> = FoundationNavigationMenu<Items>

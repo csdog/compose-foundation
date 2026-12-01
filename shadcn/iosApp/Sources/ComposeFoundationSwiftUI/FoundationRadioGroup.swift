@@ -42,3 +42,5 @@ public struct FoundationRadioGroup<Value: Hashable>: View {
         .accessibilityElement(children: .contain)
     }
 }
+
+public typealias RadioGroup<Value: Hashable> = FoundationRadioGroup<Value>

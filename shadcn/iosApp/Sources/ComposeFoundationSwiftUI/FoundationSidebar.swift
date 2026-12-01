@@ -79,3 +79,5 @@ public struct FoundationSidebar<Sidebar: View, Main: View>: View {
         .accessibilityElement(children: .contain)
     }
 }
+
+public typealias Sidebar<Sidebar: View, Main: View> = FoundationSidebar<Sidebar, Main>

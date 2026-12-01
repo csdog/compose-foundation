@@ -11,3 +11,7 @@ public struct FoundationContextMenu<Actions: View>: ViewModifier {
         content.contextMenu(menuItems: actions)
     }
 }
+
+public extension Shadcn {
+    typealias ContextMenu<Actions: View> = FoundationContextMenu<Actions>
+}

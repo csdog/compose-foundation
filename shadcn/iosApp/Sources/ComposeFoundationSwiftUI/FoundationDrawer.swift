@@ -75,3 +75,5 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isPresented)
     }
 }
+
+public typealias Drawer<Panel: View> = FoundationDrawer<Panel>

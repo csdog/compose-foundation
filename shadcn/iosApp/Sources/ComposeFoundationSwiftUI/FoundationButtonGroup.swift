@@ -29,3 +29,5 @@ public struct FoundationButtonGroup<Content: View>: View {
         .accessibilityElement(children: .contain)
     }
 }
+
+public typealias ButtonGroup<Content: View> = FoundationButtonGroup<Content>

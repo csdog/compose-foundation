@@ -45,3 +45,7 @@ public extension FoundationEmpty where Actions == EmptyView {
         self.init(title, message: message, symbol: symbol) { EmptyView() }
     }
 }
+
+public extension Shadcn {
+    typealias Empty<Actions: View> = FoundationEmpty<Actions>
+}

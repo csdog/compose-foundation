@@ -44,3 +44,5 @@ public struct FoundationBreadcrumb: View {
         }
     }
 }
+
+public typealias Breadcrumb = FoundationBreadcrumb

@@ -19,3 +19,5 @@ public struct FoundationEmojiText: View {
             .foregroundColor(theme.palette(for: colorScheme).foreground)
     }
 }
+
+public typealias EmojiText = FoundationEmojiText

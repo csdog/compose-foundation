@@ -62,3 +62,5 @@ public struct FoundationPagination: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
+
+public typealias Pagination = FoundationPagination

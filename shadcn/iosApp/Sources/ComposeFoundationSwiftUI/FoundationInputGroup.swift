@@ -33,3 +33,5 @@ public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>
         .overlay(shape.strokeBorder(palette.input).allowsHitTesting(false))
     }
 }
+
+public typealias InputGroup<Leading: View, Content: View, Trailing: View> = FoundationInputGroup<Leading, Content, Trailing>

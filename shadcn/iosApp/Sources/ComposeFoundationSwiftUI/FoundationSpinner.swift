@@ -16,3 +16,5 @@ public struct FoundationSpinner: View {
             .accessibilityLabel(Text(label))
     }
 }
+
+public typealias Spinner = FoundationSpinner

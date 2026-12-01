@@ -18,3 +18,7 @@ public struct FoundationLabel: View {
             .opacity(isEnabled ? 1 : 0.5)
     }
 }
+
+public extension Shadcn {
+    typealias Label = FoundationLabel
+}

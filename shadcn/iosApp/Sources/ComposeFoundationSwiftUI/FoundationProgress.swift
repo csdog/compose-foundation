@@ -30,3 +30,7 @@ public struct FoundationProgress: View {
         .accessibilityValue(Text(NumberFormatter.localizedString(from: NSNumber(value: fraction), number: .percent)))
     }
 }
+
+public extension Shadcn {
+    typealias Progress = FoundationProgress
+}

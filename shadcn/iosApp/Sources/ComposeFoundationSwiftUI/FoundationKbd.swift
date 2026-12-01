@@ -23,3 +23,5 @@ public struct FoundationKbd: View {
             .overlay(shape.strokeBorder(palette.border))
     }
 }
+
+public typealias Kbd = FoundationKbd

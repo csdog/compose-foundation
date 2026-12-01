@@ -31,3 +31,5 @@ public struct FoundationChip: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
+
+public typealias Chip = FoundationChip

@@ -21,3 +21,5 @@ public struct FoundationIcon: View {
             .accessibilityHidden(label == nil)
     }
 }
+
+public typealias Icon = FoundationIcon

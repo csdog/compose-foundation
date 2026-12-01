@@ -68,3 +68,5 @@ public struct FoundationMessageScroller<Revision: Equatable, Content: View>: Vie
         }
     }
 }
+
+public typealias MessageScroller<Revision: Equatable, Content: View> = FoundationMessageScroller<Revision, Content>

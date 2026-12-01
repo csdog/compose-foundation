@@ -217,3 +217,9 @@ private struct FoundationToastCard: View {
         .shadow(color: Color.black.opacity(0.12), radius: 6, y: 2)
     }
 }
+
+public typealias Toast = FoundationToast
+public typealias ToastVariant = FoundationToastVariant
+public typealias ToastAction = FoundationToastAction
+public typealias ToastState = FoundationToastState
+public typealias Toaster = FoundationToaster

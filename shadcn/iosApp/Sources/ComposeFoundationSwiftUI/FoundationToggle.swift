@@ -35,3 +35,7 @@ public struct FoundationToggle<Label: View>: View {
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
+
+public extension Shadcn {
+    typealias Toggle<Label: View> = FoundationToggle<Label>
+}

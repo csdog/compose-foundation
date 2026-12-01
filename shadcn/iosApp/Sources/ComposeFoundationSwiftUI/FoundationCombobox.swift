@@ -363,3 +363,5 @@ private struct FoundationComboboxSearchField: View {
 
 }
 #endif
+
+public typealias Combobox<Value: Hashable> = FoundationCombobox<Value>

@@ -15,3 +15,5 @@ public struct FoundationAspectRatio<Content: View>: View {
             .clipped()
     }
 }
+
+public typealias AspectRatio<Content: View> = FoundationAspectRatio<Content>

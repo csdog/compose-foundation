@@ -1,5 +1,10 @@
 import SwiftUI
 
+/// Compose component names that also exist in Apple frameworks.
+public enum Shadcn {}
+
+public typealias Theme = FoundationTheme
+
 public struct FoundationPalette: Sendable {
     public var background: Color
     public var foreground: Color

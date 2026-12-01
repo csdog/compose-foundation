@@ -80,3 +80,5 @@ public struct FoundationAttachment<Media: View>: View {
         }
     }
 }
+
+public typealias Attachment<Media: View> = FoundationAttachment<Media>

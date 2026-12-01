@@ -19,3 +19,5 @@ public struct FoundationSeparator: View {
             .accessibilityHidden(true)
     }
 }
+
+public typealias Separator = FoundationSeparator

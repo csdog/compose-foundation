@@ -22,3 +22,5 @@ public struct FoundationCard<Content: View>: View {
             .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
     }
 }
+
+public typealias Card<Content: View> = FoundationCard<Content>

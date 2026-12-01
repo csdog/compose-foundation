@@ -478,10 +478,10 @@ struct OverlayFocusInteractionFixture: View {
                 }) {
                     Text("Dialog content")
                 })
-            Button("Open sheet") { sheet = true }
+            SheetTrigger(isPresented: $sheet) { Text("Open sheet") }
                 .focusable()
                 .focused($focused, equals: .sheet)
-                .modifier(FoundationSheet(isPresented: $sheet, title: "Audit sheet", onDismiss: {
+                .modifier(Sheet(isPresented: $sheet, title: "Audit sheet", onDismiss: {
                     sheetDismissals += 1
                     focused = .sheet
                 }) {

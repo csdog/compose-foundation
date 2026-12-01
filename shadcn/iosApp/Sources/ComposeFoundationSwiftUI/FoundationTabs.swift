@@ -189,3 +189,6 @@ private struct FoundationKeyboardTabs<Value: Hashable, Row: View>: View {
         }
     }
 }
+
+public typealias Tabs<Value: Hashable, Panel: View> = FoundationTabs<Value, Panel>
+public typealias TabsActivationMode = FoundationTabsActivationMode

@@ -57,3 +57,5 @@ public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
         )
     }
 }
+
+public typealias Accordion<Value: Hashable, Panel: View> = FoundationAccordion<Value, Panel>

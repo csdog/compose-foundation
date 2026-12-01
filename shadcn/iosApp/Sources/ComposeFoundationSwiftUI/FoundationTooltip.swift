@@ -44,3 +44,5 @@ public struct FoundationTooltip: ViewModifier {
         #endif
     }
 }
+
+public typealias Tooltip = FoundationTooltip

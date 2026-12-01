@@ -29,3 +29,5 @@ public struct FoundationTextarea: View {
             .accessibilityLabel(Text(title))
     }
 }
+
+public typealias Textarea = FoundationTextarea

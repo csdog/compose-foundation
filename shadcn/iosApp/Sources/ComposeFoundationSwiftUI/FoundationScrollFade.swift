@@ -1,5 +1,7 @@
 import SwiftUI
 
+public typealias ScrollFade = FoundationScrollFade
+
 public struct FoundationScrollFade: ViewModifier {
     private let edges: Edge.Set
     private let distance: CGFloat

@@ -38,3 +38,5 @@ public struct FoundationMarker: View {
         Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
     }
 }
+
+public typealias Marker = FoundationMarker

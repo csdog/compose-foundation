@@ -55,3 +55,7 @@ public extension FoundationAlert where Actions == EmptyView {
         self.init(title, message: message, symbol: symbol, variant: variant) { EmptyView() }
     }
 }
+
+public extension Shadcn {
+    typealias Alert<Actions: View> = FoundationAlert<Actions>
+}

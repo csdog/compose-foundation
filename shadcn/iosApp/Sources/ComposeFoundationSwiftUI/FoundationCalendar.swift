@@ -290,3 +290,8 @@ public struct FoundationCalendar: View {
         return formatter
     }
 }
+
+public extension Shadcn {
+    typealias Calendar = FoundationCalendar
+}
+public typealias CalendarCaptionLayout = FoundationCalendarCaptionLayout

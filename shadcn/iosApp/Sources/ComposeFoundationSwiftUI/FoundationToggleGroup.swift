@@ -62,3 +62,5 @@ public struct FoundationToggleGroup<Value: Hashable>: View {
         }
     }
 }
+
+public typealias ToggleGroup<Value: Hashable> = FoundationToggleGroup<Value>

@@ -30,3 +30,7 @@ public struct FoundationText: View {
         }
     }
 }
+
+public extension Shadcn {
+    typealias Text = FoundationText
+}

@@ -41,3 +41,5 @@ public struct FoundationMessage<Content: View>: View {
         .accessibilityElement(children: .contain)
     }
 }
+
+public typealias Message<Content: View> = FoundationMessage<Content>

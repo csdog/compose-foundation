@@ -21,3 +21,7 @@ public struct FoundationSlider: View {
             .accentColor(theme.palette(for: colorScheme).primary)
     }
 }
+
+public extension Shadcn {
+    typealias Slider = FoundationSlider
+}

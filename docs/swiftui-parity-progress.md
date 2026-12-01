@@ -4,6 +4,7 @@
 
 | 工作项 | 当前证据 | 待验收或交付 |
 | --- | --- | --- |
+| SwiftUI 与 Compose 命名 | 对应的 SwiftUI 根组件提供同名入口。Sheet 验收应用使用 `SheetTrigger` 和 `Sheet`。旧 API 继续可用。 | 运行原生编译与 Sheet 交互验证。Chart 使用不同的组合结构，和其他待补 slot 一起随各组件验收。 |
 | SwiftUI Button 动态字号 | iPhone 17 Pro（iOS 26.2）验证四种文字尺寸在默认字号下保持原始字宽，并在 `xLarge`、`xxLarge` 和最大辅助功能字号下放大。固定宽度的标签还验证了横向内边距在 `xLarge` 随之增大。iOS 审计应用每次采集 Button 时会执行该回归。 [PR #77](https://github.com/csdog/compose-foundation/pull/77) | 审核字号缩放变更。 |
 | Nova Button / Tabs 初始态 | iPhone 17 Pro（iOS 26.2）使用默认配色重拍两轮，每轮四张深浅色截图，两轮逐文件一致。macOS 排版测试确认祖先 `.font` 不覆盖主题或尺寸设置。色差取样见对齐计划，本地证据位于 `build/shadcn-audit/pr7-review/`。 [PR #7](https://github.com/csdog/compose-foundation/pull/7) | 审核本轮截图并确认发布基准。 |
 | Nova Tabs 动态字号和触控 | iPhone 17 Pro（iOS 26.2）本地 UI 测试验证两个相邻单字标签的 44 × 44 pt 触控区域、边缘点击、禁用项及最大辅助功能字号。原生审计应用用系统字号采集深浅色，默认字号与该次修复前逐像素一致。日志和截图位于 `build/shadcn-audit/nova-tabs/`。 [修复提交](https://github.com/csdog/compose-foundation/commit/a250a6489d33534f32717214377b2fb1568af266) · [Component parity](https://github.com/csdog/compose-foundation/actions/runs/46321247275) | VoiceOver 待验。 |

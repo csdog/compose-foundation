@@ -33,3 +33,5 @@ public struct FoundationBubble<Content: View>: View {
         }
     }
 }
+
+public typealias Bubble<Content: View> = FoundationBubble<Content>

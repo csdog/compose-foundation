@@ -56,3 +56,7 @@ public struct FoundationStepper<Value: Hashable>: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
+
+public extension Shadcn {
+    typealias Stepper<Value: Hashable> = FoundationStepper<Value>
+}

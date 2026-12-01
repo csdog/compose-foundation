@@ -53,3 +53,5 @@ public struct FoundationInputOtp: View {
         value.compactMap(\.wholeNumberValue).filter { (0...9).contains($0) }.prefix(length).map(String.init).joined()
     }
 }
+
+public typealias InputOTP = FoundationInputOtp

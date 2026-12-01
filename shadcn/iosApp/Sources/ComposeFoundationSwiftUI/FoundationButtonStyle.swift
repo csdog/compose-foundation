@@ -1,5 +1,30 @@
 import SwiftUI
 
+public extension Shadcn {
+    struct Button<Label: View>: View {
+        private let action: () -> Void
+        private let style: FoundationButtonStyle
+        private let label: Label
+
+        public init(
+            variant: FoundationButtonStyle.Variant = .primary,
+            size: FoundationButtonStyle.Size? = nil,
+            action: @escaping () -> Void,
+            @ViewBuilder label: () -> Label
+        ) {
+            self.action = action
+            self.style = size.map { FoundationButtonStyle(variant, size: $0) }
+                ?? FoundationButtonStyle(variant)
+            self.label = label()
+        }
+
+        public var body: some View {
+            SwiftUI.Button(action: action) { label }
+                .buttonStyle(style)
+        }
+    }
+}
+
 public struct FoundationButtonStyle: ButtonStyle {
     public enum Variant: Sendable {
         case primary

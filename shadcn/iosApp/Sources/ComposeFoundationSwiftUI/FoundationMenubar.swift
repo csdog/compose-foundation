@@ -28,3 +28,5 @@ public extension FoundationMenubar where Menus == AnyView {
         self.init { AnyView(FoundationMenuGroups(groups: groups, spacing: 6)) }
     }
 }
+
+public typealias Menubar<Menus: View> = FoundationMenubar<Menus>

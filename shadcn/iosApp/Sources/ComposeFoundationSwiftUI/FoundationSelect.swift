@@ -67,3 +67,5 @@ public struct FoundationSelect<Value: Hashable>: View {
         }
     }
 }
+
+public typealias Select<Value: Hashable> = FoundationSelect<Value>

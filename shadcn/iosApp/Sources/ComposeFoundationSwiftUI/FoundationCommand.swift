@@ -84,3 +84,5 @@ public struct FoundationCommand<Value: Hashable>: View {
         }
     }
 }
+
+public typealias Command<Value: Hashable> = FoundationCommand<Value>

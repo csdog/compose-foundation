@@ -39,3 +39,5 @@ public struct FoundationAlertDialog: ViewModifier {
         }
     }
 }
+
+public typealias AlertDialog = FoundationAlertDialog

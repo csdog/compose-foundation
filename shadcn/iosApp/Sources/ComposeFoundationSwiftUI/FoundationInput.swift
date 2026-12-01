@@ -45,3 +45,5 @@ public struct FoundationInput: View {
             .opacity(isEnabled ? 1 : 0.5)
     }
 }
+
+public typealias Input = FoundationInput

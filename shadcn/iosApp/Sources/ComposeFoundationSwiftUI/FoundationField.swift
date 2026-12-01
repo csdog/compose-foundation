@@ -37,3 +37,5 @@ public struct FoundationField<Content: View>: View {
         .accessibilityElement(children: .contain)
     }
 }
+
+public typealias Field<Content: View> = FoundationField<Content>

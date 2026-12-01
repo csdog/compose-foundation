@@ -44,3 +44,5 @@ public struct FoundationBadge<Label: View>: View {
         }
     }
 }
+
+public typealias Badge<Label: View> = FoundationBadge<Label>
