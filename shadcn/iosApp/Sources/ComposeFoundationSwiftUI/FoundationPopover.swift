@@ -56,24 +56,28 @@ public struct FoundationPopover<PopoverContent: View>: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        #if os(iOS) || os(macOS)
-        content.background(
-            FoundationPopoverAnchor(
-                isPresented: isPresented,
-                placement: PopoverPlacement(edge: placementEdge, alignment: alignment,
-                                            rightToLeft: environment.layoutDirection == .rightToLeft,
-                                            width: width, usesSafeArea: !environment.foundationPopoverFullViewport),
-                panel: panel,
-                requestDismissal: { isPresented = false }, onDismiss: onDismiss
-            )
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        )
+        #if os(iOS)
+        content.background(FoundationPopoverAnchor(
+            isPresented: $isPresented, placement: placement, panel: panel,
+            animatesNova: environment.foundationTheme.preset == .nova && !environment.accessibilityReduceMotion,
+            onDismiss: onDismiss
+        ).allowsHitTesting(false).accessibilityHidden(true))
+        #elseif os(macOS)
+        content.background(FoundationPopoverAnchor(
+            isPresented: isPresented, placement: placement, panel: panel,
+            requestDismissal: { isPresented = false }, onDismiss: onDismiss
+        ).allowsHitTesting(false).accessibilityHidden(true))
         #else
         content.popover(isPresented: $isPresented, arrowEdge: arrowEdge) {
             panel.onDisappear { if !isPresented { onDismiss() } }
         }
         #endif
+    }
+
+    private var placement: PopoverPlacement {
+        PopoverPlacement(edge: placementEdge, alignment: alignment,
+                         rightToLeft: environment.layoutDirection == .rightToLeft,
+                         width: width, usesSafeArea: !environment.foundationPopoverFullViewport)
     }
 
     private var placementEdge: Edge {
@@ -195,10 +199,10 @@ private struct PopoverPlacement {
 
 #if os(iOS)
 private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
-    let isPresented: Bool
+    @Binding var isPresented: Bool
     let placement: PopoverPlacement
     let panel: Panel
-    let requestDismissal: () -> Void
+    let animatesNova: Bool
     let onDismiss: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -248,23 +252,27 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
         private var sizingHost: UIHostingController<MeasuredPanel>?
         private var overlayWindow: UIWindow?
         private weak var returnWindow: UIWindow?
+        private let motion = PanelMotion()
+        private var generation: UInt64 = 0
+
+        private var animation: Animation {
+            .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.10)
+        }
 
         func refresh(from anchor: Anchor) {
-            if let configuration, !configuration.isPresented {
-                let wasPresented = overlayWindow != nil
-                remove()
-                if wasPresented {
-                    // UIKit updates the presenting window's focus after making it key.
-                    DispatchQueue.main.async { configuration.onDismiss() }
-                }
-                return
-            }
             guard let configuration, let window = anchor.window,
                   let scene = window.windowScene else {
                 remove()
                 return
             }
-            if returnWindow !== window { remove() }
+            if overlayWindow != nil && returnWindow !== window { remove(restoreKey: false) }
+
+            if !configuration.isPresented {
+                if overlayWindow != nil {
+                    close(from: anchor, animates: configuration.animatesNova)
+                }
+                return
+            }
 
             let placement = configuration.placement
             let viewport = placement.usesSafeArea
@@ -292,12 +300,24 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                 height: min(max(1, measured.height), viewport.height)
             )
             let anchorFrame = anchor.convert(anchor.bounds, to: window)
-            let frame = placement.resolve(size: size, anchor: anchorFrame, viewport: viewport).frame
-            let surface = Surface(panel: configuration.panel, frame: frame) { [weak self] in self?.dismiss() }
+            let resolved = placement.resolve(size: size, anchor: anchorFrame, viewport: viewport)
+            let surface = Surface(panel: configuration.panel, frame: resolved.frame,
+                                  contact: resolved.contactPoint(for: anchorFrame),
+                                  openingDisplacement: resolved.openingDisplacement,
+                                  motion: motion) { [weak self] in self?.dismiss() }
             if let host, let overlayWindow {
                 overlayWindow.frame = window.frame
                 host.rootView = surface
+                if motion.pose == .closing || (motion.pose == .entering && !configuration.animatesNova) {
+                    show(animates: configuration.animatesNova)
+                }
             } else {
+                generation &+= 1
+                if #available(iOS 17, *), configuration.animatesNova {
+                    motion.pose = .entering
+                } else {
+                    motion.pose = .shown
+                }
                 let host = PopoverHost(rootView: surface)
                 host.dismiss = surface.dismiss
                 host.view.backgroundColor = .clear
@@ -313,18 +333,86 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                 overlayWindow = overlay
                 returnWindow = window
                 overlay.makeKeyAndVisible()
-                if UIAccessibility.isVoiceOverRunning {
-                    UIAccessibility.post(notification: .screenChanged, argument: nil)
-                } else {
+                if !UIAccessibility.isVoiceOverRunning {
                     host.becomeFirstResponder()
+                }
+                if motion.pose == .entering {
+                    let entry = generation
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.generation == entry, let current = self.configuration,
+                              current.isPresented else { return }
+                        self.show(animates: current.animatesNova)
+                    }
+                } else {
+                    announceToVoiceOver()
                 }
             }
         }
 
-        private func dismiss() { configuration?.requestDismissal() }
+        private func show(animates: Bool) {
+            generation &+= 1
+            let presentation = generation
+            if #available(iOS 17, *), animates {
+                withAnimation(animation, completionCriteria: .removed) {
+                    motion.pose = .shown
+                } completion: { [weak self] in
+                    guard let self, self.generation == presentation,
+                          self.configuration?.isPresented == true else { return }
+                    self.announceToVoiceOver()
+                }
+            } else {
+                withAnimation(nil) { motion.pose = .shown }
+                announceToVoiceOver()
+            }
+        }
 
-        func remove() {
-            let returnsKey = overlayWindow?.isKeyWindow == true
+        private func close(from anchor: Anchor, animates: Bool) {
+            if motion.pose == .closing {
+                if !animates { finishClose(generation: generation, from: anchor) }
+                return
+            }
+            generation &+= 1
+            let dismissal = generation
+            if #available(iOS 17, *), animates, motion.pose != .entering {
+                withAnimation(animation, completionCriteria: .removed) {
+                    motion.pose = .closing
+                } completion: { [weak self, weak anchor] in
+                    guard let anchor else { return }
+                    self?.finishClose(generation: dismissal, from: anchor)
+                }
+            } else {
+                finishClose(generation: dismissal, from: anchor)
+            }
+        }
+
+        private func finishClose(generation dismissal: UInt64, from anchor: Anchor) {
+            guard generation == dismissal, configuration?.isPresented == false,
+                  let window = anchor.window, window === returnWindow else { return }
+            remove()
+            let removed = generation
+            // UIKit updates the presenting window's focus after making it key.
+            DispatchQueue.main.async { [weak self, weak anchor] in
+                guard let self, self.generation == removed, anchor?.window === window,
+                      let configuration = self.configuration, !configuration.isPresented else { return }
+                configuration.onDismiss()
+            }
+        }
+
+        private func announceToVoiceOver() {
+            if overlayWindow?.isKeyWindow == true, UIAccessibility.isVoiceOverRunning {
+                UIAccessibility.post(notification: .screenChanged, argument: nil)
+            }
+        }
+
+        private func dismiss() {
+            guard let configuration, configuration.isPresented else { return }
+            configuration.isPresented = false
+        }
+
+        func remove(restoreKey: Bool = true) {
+            generation &+= 1
+            let returnsKey = restoreKey && overlayWindow?.isKeyWindow == true
+                && returnWindow?.windowScene === overlayWindow?.windowScene
             overlayWindow?.isHidden = true
             overlayWindow?.rootViewController = nil
             if returnsKey { returnWindow?.makeKey() }
@@ -332,6 +420,7 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
             sizingHost = nil
             overlayWindow = nil
             returnWindow = nil
+            motion.pose = .shown
         }
     }
 
@@ -345,6 +434,9 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
     struct Surface: View {
         let panel: Panel
         let frame: CGRect
+        let contact: CGPoint
+        let openingDisplacement: CGSize
+        @ObservedObject var motion: PanelMotion
         let dismiss: () -> Void
 
         var body: some View {
@@ -354,9 +446,43 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                     .frame(width: frame.width, height: frame.height)
                     .compositingGroup()
                     .shadow(color: .black.opacity(0.12), radius: 4, y: 3)
+                    .modifier(PanelTransform(
+                        scale: motion.pose == .shown ? 1 : 0.95,
+                        openingAmount: motion.pose == .entering ? 1 : 0,
+                        contact: contact, openingDisplacement: openingDisplacement
+                    ))
+                    .opacity(motion.pose == .shown ? 1 : 0)
+                    .allowsHitTesting(motion.pose != .closing)
+                    .accessibilityHidden(motion.pose == .closing)
                     .position(x: frame.midX, y: frame.midY)
             }
             .ignoresSafeArea()
+        }
+    }
+
+    @MainActor
+    final class PanelMotion: ObservableObject {
+        enum Pose { case entering, shown, closing }
+        @Published var pose = Pose.shown
+    }
+
+    private struct PanelTransform: GeometryEffect {
+        var scale: CGFloat
+        var openingAmount: CGFloat
+        let contact: CGPoint
+        let openingDisplacement: CGSize
+
+        var animatableData: AnimatablePair<CGFloat, CGFloat> {
+            get { AnimatablePair(scale, openingAmount) }
+            set { (scale, openingAmount) = (newValue.first, newValue.second) }
+        }
+
+        func effectValue(size: CGSize) -> ProjectionTransform {
+            ProjectionTransform(CGAffineTransform(
+                a: scale, b: 0, c: 0, d: scale,
+                tx: (1 - scale) * contact.x + openingAmount * openingDisplacement.width,
+                ty: (1 - scale) * contact.y + openingAmount * openingDisplacement.height
+            ))
         }
     }
 
