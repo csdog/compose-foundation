@@ -54,8 +54,31 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  swiftui-nova-drawer-hit-test:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'swiftui-nova-drawer-hit-test' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Compare Nova Drawer background input on macOS
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Compare native input before and after the Drawer fix
+        run: >-
+          bash shadcn/iosApp/validation/compare_nova_drawer_hit_testing.sh
+          be9fdbc56d3b6c6673cd81a24e4f74b9e4864634 "$RUNNER_TEMP/swiftui-drawer-hit-test" --check-hosted-modes
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: swiftui-drawer-hit-testing
+          path: ${{ runner.temp }}/swiftui-drawer-hit-test
+          retention-days: 7
+
   baseline:
-    if: github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:'))
+    if: >-
+      (github.event_name != 'workflow_dispatch' || inputs.component != 'swiftui-nova-drawer-hit-test') &&
+      (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
