@@ -5,6 +5,7 @@ import SwiftUI
 private final class InputGroupResult: ObservableObject {
     @Published var query = ""
     @Published var outside = ""
+    @Published var groupDisabled = false
     var focused = false
     var actions = 0
 }
@@ -17,7 +18,7 @@ private struct InputGroupProbe: View {
     var body: some View {
         ZStack {
             Color.white
-            FoundationInputGroup(axis: .horizontal, isFocused: focus == .query) {
+            FoundationInputGroup(axis: .horizontal, isFocused: focus == .query || result.groupDisabled) {
                 TextField("Search", text: $result.query).textFieldStyle(.plain)
                     .focused($focus, equals: .query)
             } leading: {
@@ -28,6 +29,7 @@ private struct InputGroupProbe: View {
                 }
                 .buttonStyle(PlainButtonStyle())
             }
+            .disabled(result.groupDisabled)
             .frame(width: 320)
             .position(x: 180, y: 72)
             TextField("Outside", text: $result.outside).textFieldStyle(.plain)
@@ -73,7 +75,16 @@ enum MacInputGroupFocusAudit {
             require(result.actions == 1, "The addon button runs independently")
             await click(x: 95, y: 55, in: window)
             require(!result.focused && ringPixels(in: host) == before, "Moving focus out clears the group ring")
+            result.groupDisabled = true
+            try? await Task.sleep(for: .milliseconds(150))
+            require(ringPixels(in: host) == before, "A disabled group ignores a stale editor focus flag")
+            await click(x: 95, y: 128, in: window)
+            typeLetter(in: window)
+            await click(x: 305, y: 128, in: window)
+            require(!result.focused && result.query == "h" && result.actions == 1,
+                    "A disabled group blocks editing and addon activation")
             print("PASS: Input Group shows the editor focus ring and preserves text entry and independent addon actions")
+            print("PASS: Disabling the group clears focus styling and blocks editing and addon activation")
             exit(0)
         }
         app.run()
