@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from pathlib import Path
 import subprocess
 import time
 
@@ -45,11 +46,24 @@ def main():
     def launch():
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-             "--overlay-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+             "--overlay-focus", "--overlay-focus-trace", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
             check=True,
             timeout=15,
         )
         expect("Open dialog", "Open sheet", "Open sheet by touch")
+
+    def trace(label):
+        try:
+            container = subprocess.check_output(
+                ["xcrun", "simctl", "get_app_container", args.device, args.bundle, "data"],
+                text=True,
+                timeout=10,
+            ).strip()
+            events = (Path(container) / "Documents/overlay-focus-trace.json").read_text()
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"TRACE {label}: unavailable: {error}", flush=True)
+        else:
+            print(f"TRACE {label}: {events}", flush=True)
 
     def sheet_trigger():
         tap("Open sheet by touch")
@@ -63,7 +77,15 @@ def main():
         key(40)  # Return should activate the initial focus on the close button.
         expect(f"{trigger} dismissals: 1", f"Trigger focus: {trigger}")
         key(44)  # Space must reopen from the restored trigger focus.
-        expect(title, close)
+        try:
+            expect(title, close)
+        except AssertionError:
+            key(40)  # Compare Return on the same restored focus without a new tap.
+            if title in elements():
+                print(f"DIAGNOSTIC: {trigger} reopened on Return after Space failed", flush=True)
+            else:
+                print(f"DIAGNOSTIC: {trigger} did not reopen on Return either", flush=True)
+            raise
         key(41)
         expect(f"{trigger} dismissals: 2", f"Trigger focus: {trigger}")
 
@@ -91,6 +113,8 @@ def main():
             print(f"FAIL: {failures[-1]}", flush=True)
         else:
             print(f"PASS: {label}", flush=True)
+        finally:
+            trace(label)
     if failures:
         raise SystemExit(1)
 

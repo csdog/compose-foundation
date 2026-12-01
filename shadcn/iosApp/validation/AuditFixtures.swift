@@ -460,6 +460,7 @@ struct ToastInteractionFixture: View {
 @available(iOS 17, macOS 14, *)
 struct OverlayFocusInteractionFixture: View {
     private enum Trigger: Hashable { case dialog, sheet }
+    var traceKey: ((String) -> Void)? = nil
 
     @FocusState private var focused: Trigger?
     @State private var dialog = false
@@ -472,6 +473,10 @@ struct OverlayFocusInteractionFixture: View {
             Button("Open dialog") { dialog = true }
                 .focusable()
                 .focused($focused, equals: .dialog)
+                .onKeyPress(keys: [.space, .return], phases: .down) { press in
+                    traceKey?("SwiftUI dialog trigger \(press.characters)")
+                    return .ignored
+                }
                 .modifier(FoundationDialog(isPresented: $dialog, title: "Audit dialog", onDismiss: {
                     dialogDismissals += 1
                     focused = .dialog
@@ -481,6 +486,10 @@ struct OverlayFocusInteractionFixture: View {
             Button("Open sheet") { sheet = true }
                 .focusable()
                 .focused($focused, equals: .sheet)
+                .onKeyPress(keys: [.space, .return], phases: .down) { press in
+                    traceKey?("SwiftUI sheet trigger \(press.characters)")
+                    return .ignored
+                }
                 .modifier(Sheet(isPresented: $sheet, title: "Audit sheet", onDismiss: {
                     sheetDismissals += 1
                     focused = .sheet
@@ -494,6 +503,7 @@ struct OverlayFocusInteractionFixture: View {
             Spacer()
         }
         .padding()
+        .onChange(of: focused) { _, _ in traceKey?(focusDescription) }
     }
 
     private var focusDescription: String {
