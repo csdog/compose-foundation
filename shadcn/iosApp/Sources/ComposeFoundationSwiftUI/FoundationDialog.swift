@@ -137,8 +137,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
     }
 
     private var usesNovaDialogMotion: Bool {
-        // Command Dialog has its own presentation contract.
-        theme.preset == .nova && commandFocusSearchOnOpen == nil
+        theme.preset == .nova
     }
 
     @ViewBuilder
