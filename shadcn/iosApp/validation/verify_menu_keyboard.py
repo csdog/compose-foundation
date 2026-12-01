@@ -15,6 +15,7 @@ def main():
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--size-class", choices=("compact", "regular"))
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
+    parser.add_argument("--focus-order", action="store_true", help="Trace iPad cross-trigger dismissal in both directions.")
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
@@ -226,6 +227,10 @@ def main():
         if args.size_class == "regular":
             cases += (("menubar-outside-input", "File", check_outside_input, (forward,)),)
         for label, trigger, check, keys in cases:
+            if args.focus_order and label not in (
+                "menubar-keyboard-navigation", "navigation-keyboard-mixed", "navigation-backward-to-link",
+            ):
+                continue
             name = f"{direction.lower()}-{label}"
             trace_folder = trace_root / name
             trace_folder.mkdir(parents=True, exist_ok=True)
@@ -240,6 +245,21 @@ def main():
             else:
                 exercised = f"{name}-{route}" if route else name
                 print(f"PASS: {exercised} ({layout})", flush=True)
+    if args.focus_order:
+        trace_log = trace_root / "focus-order.log"
+        try:
+            with trace_log.open("w", encoding="utf-8") as log:
+                subprocess.run(
+                    ["xcrun", "simctl", "spawn", args.device, "log", "show", "--last", "30m", "--style", "compact",
+                     "--predicate", "subsystem == 'com.toutiaoyan.compose.foundation.menu-audit' AND category == 'FocusOrder'"],
+                    check=True, timeout=30, stdout=log, stderr=subprocess.STDOUT,
+                )
+        except (OSError, subprocess.SubprocessError) as error:
+            failures.append(f"Could not collect focus order diagnostics: {error}")
+        else:
+            events = trace_log.read_text(encoding="utf-8", errors="replace")
+            if any(f"event={event}" not in events for event in ("uikit-did-enter", "uikit-update", "swiftui-focus")):
+                failures.append("Focus order trace did not include UIKit dismissal, native updates, and SwiftUI focus")
     if failures:
         raise AssertionError("\n".join(failures))
 

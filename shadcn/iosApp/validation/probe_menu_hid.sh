@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+audit_options=()
 case "${1:-}" in
     iphone) model=iPhone-17-Pro; size_class=compact ;;
     ipad) model=iPad-mini-A17-Pro; size_class=regular ;;
-    *) echo "Select iphone or ipad." >&2; exit 2 ;;
+    ipad-focus-order)
+        model=iPad-mini-A17-Pro
+        size_class=regular
+        audit_options=(--focus-order)
+        ;;
+    *) echo "Select iphone, ipad, or ipad-focus-order." >&2; exit 2 ;;
 esac
 output="${2:?Pass an artifact directory}"
 mkdir -p "$output"
@@ -43,9 +49,20 @@ xcrun simctl boot "$device"
 mkdir "$app"
 cp "$swiftui/validation/IOSAuditInfo.plist" "$app/Info.plist"
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+source_dir="$swiftui/Sources/ComposeFoundationSwiftUI"
+sources=("$source_dir"/*.swift)
+if [[ "$1" == ipad-focus-order ]]; then
+    temporary_source="$work/FoundationMenuGroups.swift"
+    python3 "$swiftui/validation/instrument_menu_focus_order.py" "$source_dir/FoundationMenuGroups.swift" "$temporary_source"
+    for index in "${!sources[@]}"; do
+        if [[ "${sources[$index]}" == "$source_dir/FoundationMenuGroups.swift" ]]; then
+            sources[$index]="$temporary_source"
+        fi
+    done
+fi
 xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
     -target "$(uname -m)-apple-ios14.0-simulator" \
-    "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
+    "${sources[@]}" \
     "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
@@ -64,5 +81,5 @@ nc -z 127.0.0.1 "$port"
     printf 'Simulator %s, runtime %s, ordinary hardware-keyboard mode\n' "$model" "$runtime"
     "$work/venv/bin/python" "$swiftui/validation/verify_menu_keyboard.py" \
         --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device" \
-        --size-class "$size_class" --trace-output "$output"
+        --size-class "$size_class" --trace-output "$output" ${audit_options[@]+"${audit_options[@]}"}
 } 2>&1 | tee "$output/verification.log"
