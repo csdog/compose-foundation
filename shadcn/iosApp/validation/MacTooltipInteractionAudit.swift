@@ -11,16 +11,24 @@ private final class TooltipAuditState: ObservableObject {
 
 private struct TooltipKeyboardFixture: View {
     @ObservedObject var state: TooltipAuditState
+    let usesTooltip: Bool
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack {
-            Button("Keyboard trigger") {}
+            let trigger = Button("Keyboard trigger") {}
                 .focusable(interactions: [.edit, .activate])
                 .focused($focused)
-                .modifier(FoundationTooltip("Add to library", isPresented: $state.visible, side: .bottom))
+            if usesTooltip {
+                trigger.modifier(FoundationTooltip("Add to library", isPresented: $state.visible, side: .bottom))
+            } else {
+                trigger
+            }
         }
-        .onExitCommand { state.parentEscapes += 1 }
+        .onKeyPress(.escape) {
+            state.parentEscapes += 1
+            return .handled
+        }
         .onChange(of: focused) { _, isFocused in state.triggerFocused = isFocused }
         .task { focused = true }
         .foundationTheme(FoundationTheme(preset: .nova))
@@ -123,9 +131,19 @@ enum MacTooltipInteractionAudit {
                     "Disabling the trigger dismisses and hides its hint")
 
             state.enabled = true
-            window.contentView = NSHostingView(rootView: TooltipKeyboardFixture(state: state))
+            window.contentView = NSHostingView(rootView: TooltipKeyboardFixture(state: state, usesTooltip: false))
+            try? await Task.sleep(for: .milliseconds(400))
+            require(state.triggerFocused, "The control without a tooltip must have actual focus")
+            pressEscape(in: window)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(state.parentEscapes == 1, "The control window must receive the Escape event")
+            state.parentEscapes = 0
+            state.triggerFocused = false
+
+            window.contentView = NSHostingView(rootView: TooltipKeyboardFixture(state: state, usesTooltip: true))
             try? await Task.sleep(for: .milliseconds(400))
             require(state.triggerFocused, "The tooltip's keyboard trigger must have actual focus")
+            require(!state.visible, "The tooltip must start hidden")
             pressEscape(in: window)
             try? await Task.sleep(for: .milliseconds(100))
             require(state.parentEscapes == 1, "Escape reaches the parent while the focused tooltip is hidden")
@@ -135,11 +153,36 @@ enum MacTooltipInteractionAudit {
             pressEscape(in: window)
             try? await Task.sleep(for: .milliseconds(100))
             require(!state.visible && state.triggerFocused && state.parentEscapes == 1,
-                    "Escape dismisses the visible tooltip while keeping its trigger focused")
+                    "Escape dismisses the visible tooltip while keeping its trigger focused " +
+                    "(visible: \(state.visible), focused: \(state.triggerFocused), parent: \(state.parentEscapes))")
 
             pressEscape(in: window)
             try? await Task.sleep(for: .milliseconds(100))
             require(state.parentEscapes == 2, "Escape reaches the parent again after dismissal")
+            state.visible = true
+            try? await Task.sleep(for: .milliseconds(100))
+            pressEscape(in: window, modifiers: .shift)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(state.visible, "Shift-Escape must not dismiss the tooltip")
+
+            let otherState = TooltipAuditState()
+            let otherWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 150),
+                                       styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            otherWindow.isReleasedWhenClosed = false
+            otherWindow.contentView = NSHostingView(rootView: TooltipKeyboardFixture(state: otherState, usesTooltip: false))
+            otherWindow.makeKeyAndOrderFront(nil)
+            try? await Task.sleep(for: .milliseconds(200))
+            require(otherWindow.isKeyWindow && otherState.triggerFocused,
+                    "The second window must be key with a focused control")
+            require(state.visible, "The tooltip remains visible as the second window becomes key")
+            pressEscape(in: otherWindow)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(state.visible && otherState.parentEscapes == 1,
+                    "A visible tooltip in another window must leave Escape with the key window")
+            state.visible = false
+            otherWindow.close()
+            window.makeKeyAndOrderFront(nil)
+
             for direction in [LayoutDirection.leftToRight, .rightToLeft] {
                 for side in [Edge.leading, .trailing] {
                     let arrow = NSHostingView(rootView: TooltipArrowFixture(side: side, direction: direction))
@@ -179,10 +222,10 @@ enum MacTooltipInteractionAudit {
                 "The Tooltip arrow must taper toward its trigger, measured columns \(columns)")
     }
 
-    private static func pressEscape(in window: NSWindow) {
+    private static func pressEscape(in window: NSWindow, modifiers: NSEvent.ModifierFlags = []) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
-                with: type, location: .zero, modifierFlags: [],
+                with: type, location: .zero, modifierFlags: modifiers,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
                 isARepeat: false, keyCode: 53
