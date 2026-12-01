@@ -4,11 +4,13 @@ import SwiftUI
 @MainActor
 private final class CarouselAuditState: ObservableObject {
     @Published var selection = 0
+    var reduceMotion: Bool?
 }
 
 private struct CarouselAuditFixture: View {
     @ObservedObject var state: CarouselAuditState
     let rightToLeft: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         FoundationCarousel(pageCount: 3, selection: $state.selection, navigation: .sides) { index in
@@ -21,6 +23,7 @@ private struct CarouselAuditFixture: View {
         .foundationTheme(FoundationTheme(preset: .nova))
         .environment(\.colorScheme, .light)
         .background(Color.white)
+        .onAppear { state.reduceMotion = reduceMotion }
     }
 }
 
@@ -50,6 +53,13 @@ enum MacCarouselDragAudit {
             let previousX: CGFloat = rtl ? 420 : 80
             let nextX: CGFloat = rtl ? 80 : 420
             require(renderedNeighbor(in: host, x: edge) == false, "The viewport starts on the first page")
+            if CommandLine.arguments.contains("--motion") {
+                let reduced = CommandLine.arguments.contains("--reduced-motion")
+                require(state.reduceMotion == reduced && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion == reduced,
+                        "Set system Reduce Motion to the requested mode before running the audit")
+                await verifyRelease(in: host, window: window, state: state, direction: direction, reduced: reduced)
+                exit(0)
+            }
             let previousDisabled = arrowInk(in: host, x: previousX)
 
             await mouse(.leftMouseDown, x: 250, in: window)
@@ -91,6 +101,56 @@ enum MacCarouselDragAudit {
         app.run()
     }
 
+    private static func verifyRelease(
+        in host: NSView, window: NSWindow, state: CarouselAuditState, direction: CGFloat, reduced: Bool
+    ) async {
+        let dragStart = 250 - direction * 80
+        // The fixture's 272 pt viewport uses the same 15% and 62% displacements as the Web probe.
+        for (distance, expectedSelection) in [(CGFloat(41), 0), (CGFloat(169), 1)] {
+            await mouse(.leftMouseDown, x: dragStart, in: window)
+            for step in 1...5 {
+                await mouse(.leftMouseDragged, x: dragStart + direction * distance * CGFloat(step) / 5, in: window)
+            }
+            let heldWidth = neighborWidth(in: host)
+            require(state.selection == 0 && heldWidth > 20, "Dragging should reveal page two without selecting it")
+            let endX = dragStart + direction * distance
+            let clock = ContinuousClock()
+            var delivered: ContinuousClock.Instant?
+            let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
+                if event.windowNumber == window.windowNumber { delivered = clock.now }
+                return event
+            }
+            postMouse(.leftMouseUp, x: endX, in: window)
+            let deadline = clock.now + .milliseconds(300)
+            while delivered == nil && clock.now < deadline {
+                try? await clock.sleep(for: .milliseconds(2))
+            }
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            guard let delivered else {
+                require(false, "AppKit did not deliver the release to the audit window")
+                return
+            }
+            var samples: [(elapsed: Duration, width: CGFloat)] = []
+            for time in stride(from: 8, through: 1000, by: 16) {
+                try? await clock.sleep(until: delivered + .milliseconds(time))
+                samples.append((delivered.duration(to: clock.now), neighborWidth(in: host)))
+            }
+            let finalWidth = samples.last!.width
+            let stable = samples.lastIndex { abs($0.width - finalWidth) > 1 }.map { $0 + 1 } ?? 0
+            print("Carousel release distance=\(distance) held=\(heldWidth) stable=\(samples[stable].elapsed) samples=\(samples)")
+            require(state.selection == expectedSelection, "The selection must reflect the settled page")
+            require(expectedSelection == 0 ? finalWidth < 2 : finalWidth > heldWidth + 45,
+                    "Release must visibly return to page one or snap to page two")
+            if reduced {
+                require(samples[stable].elapsed <= .milliseconds(45), "Reduce Motion must settle without a visible transition")
+            } else {
+                let range = min(heldWidth, finalWidth) + 2 ... max(heldWidth, finalWidth) - 2
+                require(samples.contains { range.contains($0.width) }, "Normal release must show a moving intermediate frame")
+            }
+        }
+        print("PASS: \(direction > 0 ? "RTL" : "LTR") Carousel release timing with system Reduce Motion \(reduced)")
+    }
+
     private static func renderedBitmap(of view: NSView) -> NSBitmapImageRep? {
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
@@ -104,6 +164,20 @@ enum MacCarouselDragAudit {
         let pixelX = Int(x * CGFloat(bitmap.pixelsWide) / view.bounds.width)
         guard let color = bitmap.colorAt(x: pixelX, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB) else { return false }
         return color.blueComponent > color.redComponent
+    }
+
+    private static func neighborWidth(in view: NSView) -> CGFloat {
+        guard let bitmap = renderedBitmap(of: view) else {
+            require(false, "Could not capture the Carousel viewport")
+            return 0
+        }
+        let pixelCount = (0..<bitmap.pixelsWide).count { x in
+            guard let color = bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB) else {
+                return false
+            }
+            return color.blueComponent > color.redComponent + 0.2 && color.blueComponent > color.greenComponent + 0.2
+        }
+        return CGFloat(pixelCount) * view.bounds.width / CGFloat(bitmap.pixelsWide)
     }
 
     private static func arrowInk(in view: NSView, x: CGFloat) -> CGFloat {
@@ -128,13 +202,17 @@ enum MacCarouselDragAudit {
     }
 
     private static func mouse(_ type: NSEvent.EventType, x: CGFloat, in window: NSWindow) async {
+        postMouse(type, x: x, in: window)
+        try? await Task.sleep(for: .milliseconds(120))
+    }
+
+    private static func postMouse(_ type: NSEvent.EventType, x: CGFloat, in window: NSWindow) {
         guard let event = NSEvent.mouseEvent(
             with: type, location: NSPoint(x: x, y: 170), modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
             context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
         ) else { return }
         NSApplication.shared.postEvent(event, atStart: false)
-        try? await Task.sleep(for: .milliseconds(120))
     }
 
     private static func require(_ condition: Bool, _ message: String) {
