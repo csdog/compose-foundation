@@ -99,11 +99,18 @@ public struct FoundationAlertDialog: ViewModifier {
                     if isPresented {
                         GeometryReader { geometry in
                             let wide = size == .regular && geometry.size.width >= 640
+                            let content = panel(wide: wide, equalActions: size == .small)
+                                .frame(width: min(wide ? 384 : 320, max(1, geometry.size.width - 32)))
+                                .padding(.vertical, 16)
                             ZStack {
                                 Color.black.opacity(0.10).accessibilityHidden(true)
-                                panel(wide: wide, equalActions: size == .small)
-                                    .frame(width: min(wide ? 384 : 320, max(1, geometry.size.width - 32)))
-                                    .padding(.vertical, 16)
+                                if #available(iOS 16, macOS 13, *) {
+                                    content
+                                } else {
+                                    ScrollView(.vertical) {
+                                        content.frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                                    }
+                                }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
@@ -210,7 +217,7 @@ public struct FoundationAlertDialog: ViewModifier {
                 Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
                 actions.padding(16)
             }
-            .background(palette.secondary.opacity(0.5))
+            .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
         }
     }
 
