@@ -11,9 +11,11 @@ public struct FoundationSkeleton: View {
     }
 
     public var body: some View {
-        let defaultRadius = theme.preset == .nova ? max(0, theme.cornerRadius - 2) : theme.cornerRadius
+        let nova = theme.preset == .nova
+        let palette = theme.palette(for: colorScheme)
+        let defaultRadius = nova ? max(0, theme.cornerRadius * 0.8) : theme.cornerRadius
         return RoundedRectangle(cornerRadius: radius ?? defaultRadius)
-            .fill(theme.palette(for: colorScheme).secondary)
+            .fill(nova ? palette.muted : palette.secondary)
             .accessibilityHidden(true)
     }
 }

@@ -5,6 +5,27 @@ import SwiftUI
 private final class TooltipAuditState: ObservableObject {
     @Published var visible = false
     @Published var enabled = true
+    var triggerFocused = false
+    var parentEscapes = 0
+}
+
+private struct TooltipKeyboardFixture: View {
+    @ObservedObject var state: TooltipAuditState
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack {
+            Button("Keyboard trigger") {}
+                .focusable(interactions: [.edit, .activate])
+                .focused($focused)
+                .modifier(FoundationTooltip("Add to library", isPresented: $state.visible, side: .bottom))
+        }
+        .onExitCommand { state.parentEscapes += 1 }
+        .onChange(of: focused) { _, isFocused in state.triggerFocused = isFocused }
+        .task { focused = true }
+        .foundationTheme(FoundationTheme(preset: .nova))
+        .frame(width: 200, height: 150)
+    }
 }
 
 private struct TooltipAuditFixture: View {
@@ -70,15 +91,53 @@ enum MacTooltipInteractionAudit {
             state.visible = true
             try? await Task.sleep(for: .milliseconds(100))
             require(darkPixels(in: host) > closed + 500, "The presentation binding displays the same bubble")
+
+            interaction.longPressed(presented: binding)
+            state.visible = false
+            try? await Task.sleep(for: .milliseconds(180))
+            state.visible = true
+            try? await Task.sleep(for: .milliseconds(2000))
+            require(state.visible, "An old long-press timer cannot dismiss a replacement presentation")
+
             state.enabled = false
             try? await Task.sleep(for: .milliseconds(100))
             require(!state.visible && darkPixels(in: host) == closed,
                     "Disabling the trigger dismisses and hides its hint")
 
+            state.enabled = true
+            window.contentView = NSHostingView(rootView: TooltipKeyboardFixture(state: state))
+            try? await Task.sleep(for: .milliseconds(400))
+            require(state.triggerFocused, "The tooltip's keyboard trigger must have actual focus")
+            pressEscape(in: window)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(state.parentEscapes == 1, "Escape reaches the parent while the focused tooltip is hidden")
+
+            state.visible = true
+            try? await Task.sleep(for: .milliseconds(100))
+            pressEscape(in: window)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(!state.visible && state.triggerFocused && state.parentEscapes == 1,
+                    "Escape dismisses the visible tooltip while keeping its trigger focused")
+
+            pressEscape(in: window)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(state.parentEscapes == 2, "Escape reaches the parent again after dismissal")
             print("PASS: Tooltip delays hover, cancels on exit, preserves focus and hides on disable")
             exit(0)
         }
         app.run()
+    }
+
+    private static func pressEscape(in window: NSWindow) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                isARepeat: false, keyCode: 53
+            ) else { return }
+            NSApplication.shared.sendEvent(event)
+        }
     }
 
     private static func darkPixels(in view: NSView) -> Int {
