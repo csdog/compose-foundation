@@ -235,15 +235,15 @@ struct MacPresentationFocusAudit {
         try? await Task.sleep(for: .milliseconds(170))
         let elapsed = ProcessInfo.processInfo.systemUptime - closeStarted
         guard elapsed < 0.195 else { fail("The test missed the scrim/panel dismissal interval", state) }
-        click(background, app: app)
+        click(background, app: app, synchronously: true)
         guard await waitUntil({ state.dismissals == 3 }), state.backgroundActivations == 1 else {
             fail("A dismissal tap activated the background or repeated the close", state)
         }
         try? await Task.sleep(for: .milliseconds(230))
         guard state.backgroundActivations == 1 else { fail("A queued dismissal tap reached the background", state) }
         click(background, app: app)
-        guard await waitUntil({ state.backgroundActivations == 2 }) else {
-            fail("The background control stayed blocked after the exit", state)
+        guard await waitUntil({ state.backgroundActivations == 2 }), state.dismissals == 3 else {
+            fail("The background stayed blocked or a second dismiss callback fired after the exit", state)
         }
         print("PASS: sheet-trailing-nova blocks the background during panel exit and restores hit testing afterward")
     }
@@ -272,7 +272,7 @@ struct MacPresentationFocusAudit {
     }
 
     @MainActor
-    private static func click(_ point: NSPoint, app: NSApplication) {
+    private static func click(_ point: NSPoint, app: NSApplication, synchronously: Bool = false) {
         guard let window = app.keyWindow else { return }
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             if let event = NSEvent.mouseEvent(
@@ -280,7 +280,11 @@ struct MacPresentationFocusAudit {
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
             ) {
-                app.postEvent(event, atStart: false)
+                if synchronously {
+                    app.sendEvent(event)
+                } else {
+                    app.postEvent(event, atStart: false)
+                }
             }
         }
     }
