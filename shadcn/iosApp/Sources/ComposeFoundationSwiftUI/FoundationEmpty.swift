@@ -8,6 +8,7 @@ public enum FoundationEmptyVariant: Sendable {
 public struct FoundationEmpty<Actions: View>: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.font) private var font
     @ScaledMetric(relativeTo: .subheadline) private var novaTextSize: CGFloat = 14
 
     private let title: String
@@ -83,12 +84,12 @@ public struct FoundationEmpty<Actions: View>: View {
             }
             VStack(spacing: 8) {
                 Text(title)
-                    .font(.system(size: novaTextSize, weight: .medium))
+                    .font(font?.weight(.medium) ?? .system(size: novaTextSize, weight: .medium))
                     .tracking(-0.35)
                     .accessibilityAddTraits(.isHeader)
                 if let message {
                     Text(message)
-                        .font(.system(size: novaTextSize))
+                        .font(font ?? .system(size: novaTextSize))
                         .lineSpacing(5)
                         .foregroundColor(palette.mutedForeground)
                 }
