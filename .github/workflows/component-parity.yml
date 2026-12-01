@@ -54,8 +54,48 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  swiftui-voiceover:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'swiftui-voiceover-diagnostic' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify native SwiftUI VoiceOver speech and activation
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build once and run the VoiceOver tests
+        run: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          output="$RUNNER_TEMP/swiftui-voiceover"
+          mkdir -p "$output"
+          runtime=com.apple.CoreSimulator.SimRuntime.iOS-27-0
+          xcrun simctl list -j runtimes | jq -e --arg runtime "$runtime" \
+            '.runtimes[] | select(.identifier == $runtime and .isAvailable)' > "$output/runtime.json"
+          device="$(xcrun simctl create 'SwiftUI VoiceOver audit' com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "$runtime")"
+          trap 'xcrun simctl delete "$device" || true' EXIT
+          { git rev-parse HEAD; xcodebuild -version; } > "$output/environment.txt"
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          validation=shadcn/iosApp/validation
+          xcodegen --spec "$validation/VoiceOverUITests.yml" --project "$validation"
+          xcodebuild test -project "$validation/ComposeFoundationAudit.xcodeproj" -scheme VoiceOverAudit \
+            -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+            -resultBundlePath "$output/voiceover.xcresult" CODE_SIGNING_ALLOWED=NO \
+            | tee "$output/xcodebuild.log"
+      - name: Save VoiceOver verification evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-voiceover
+          path: ${{ runner.temp }}/swiftui-voiceover/
+          retention-days: 7
+          if-no-files-found: ignore
+
   baseline:
-    if: github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:'))
+    if: >-
+      (github.event_name != 'workflow_dispatch' || inputs.component != 'swiftui-voiceover-diagnostic') &&
+      (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
