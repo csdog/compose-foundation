@@ -22,7 +22,7 @@
         "channelTolerance": 8,
         "changedPixelFraction": 0.005,
         "timingToleranceMs": 48,
-        "maxTriggerGapMsByPlatform": {
+        "maxDisplayGapMsByPlatform": {
           "swiftui-ios": 64
         }
       }

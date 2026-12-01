@@ -205,7 +205,7 @@ python3 shadcn/validation/animation_baseline.py "$platform" sheet-open --strict 
 
 在 **Animation baselines** 手动选择 `review=true` 可生成候选帧，也可用 `platform` 单独重拍一个平台。下载 `animation-candidate-*` 核对候选图。iOS Review 还会上传 `animation-recording-*`，保留原始录屏供复核。回归失败时查看 `animation-diffs-*`，其中的 `comparison.gif` 同步播放基准和当前画面，并标出差异像素最多的帧。
 
-iOS 先预热同一个 Sheet，再录制从关闭到展开的过程。采样读取原始视频帧的呈现时间戳。0 毫秒使用触发时实际显示的帧，之后的每个采样点使用当时显示的帧。SwiftUI 用面板首次出现的标记对齐，Compose iOS 用打开状态的标记对齐。SwiftUI 若在触发标记两侧任一相邻帧的间隔超过 64 毫秒，采集会重试，最多三次。生成候选图前确认录屏同时包含关闭、展开中间帧和稳定展开态。先独立复拍核对，再走基准发布。
+iOS 先预热同一个 Sheet，再录制从关闭到展开的过程。采样读取原始视频帧的呈现时间戳。0 毫秒使用触发时实际显示的帧，之后的每个采样点使用当时显示的帧。SwiftUI 用面板首次出现的标记对齐，Compose iOS 用打开状态的标记对齐。SwiftUI 从触发前一帧到稳定展开的录屏间隔上限为 64 毫秒，超过时仅重试采集，最多三次。生成候选图前确认录屏同时包含关闭、展开中间帧和稳定展开态。先独立复拍核对，再走基准发布。
 
 #### 发布动画基准
 

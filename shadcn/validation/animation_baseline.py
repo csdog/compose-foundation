@@ -39,6 +39,13 @@ def presentation_times(video):
     return times
 
 
+def longest_display_gap(times, start_us, end_us):
+    first = max(0, bisect_left(times, start_us) - 1)
+    last = bisect_left(times, end_us)
+    display_frames = times[first:last + 1]
+    return max((after - before for before, after in zip(display_frames, display_frames[1:])), default=0) / 1000
+
+
 def find_trigger(video, times, marker):
     x, y = marker
     probe = subprocess.run(
@@ -184,6 +191,7 @@ def main():
     lane = Path(args.platform) / args.case
     output = args.output / lane
     actual_dir = output / "actual"
+    gap_limit = None
     if args.video:
         if (args.trigger_ms is None) == (args.trigger_marker is None):
             parser.error("--video requires either --trigger-ms or --trigger-marker")
@@ -194,14 +202,9 @@ def main():
             trigger_us = display_times[0] + args.trigger_ms * 1000
         else:
             trigger_us = find_trigger(args.video, display_times, args.trigger_marker)
-            gap_limit = case.get("maxTriggerGapMsByPlatform", {}).get(args.platform)
+            gap_limit = case.get("maxDisplayGapMsByPlatform", {}).get(args.platform)
             if args.capture_only and gap_limit is not None:
-                index = bisect_left(display_times, trigger_us)
-                adjacent = display_times[max(0, index - 1):index + 2]
-                largest_gap = max(
-                    (second - first for first, second in zip(adjacent, adjacent[1:])),
-                    default=0,
-                ) / 1000
+                largest_gap = longest_display_gap(display_times, trigger_us, trigger_us + 1)
                 if largest_gap > gap_limit:
                     print(f"Recording has a {largest_gap:.3f} ms display gap next to the trigger "
                           f"(limit {gap_limit} ms)")
@@ -213,10 +216,18 @@ def main():
         captured = load_frames(actual_dir, names)
         threshold = case.get("channelTolerance", 0)
         budget = int(captured[-1].width * captured[-1].height * case.get("changedPixelFraction", 0))
+        actual_end = settled_at(captured, times, threshold, budget)
         if (changed_pixels(captured[0], captured[-1], threshold) <= budget
                 or not has_intermediate_frame(captured, threshold, budget)
-                or settled_at(captured, times, threshold, budget) == times[-1]):
+                or actual_end == times[-1]):
             raise ValueError("Recording must capture opening in progress and a settled frame")
+        if gap_limit is not None:
+            largest_gap = longest_display_gap(display_times, trigger_us, trigger_us + actual_end * 1000)
+            if largest_gap > gap_limit:
+                print(f"Recording has a {largest_gap:.3f} ms display gap during the opening "
+                      f"(limit {gap_limit} ms)")
+                return 75
+            print(f"Largest display gap through the {actual_end} ms opening: {largest_gap:.3f} ms")
         print(f"Imported {len(names)} frames into {actual_dir}")
         return 0
 
