@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 private final class HoverCardResult: ObservableObject {
     @Published var presented = false
+    var triggerClicks = 0
     let interaction = FoundationHoverCardInteraction()
 
     var presentation: Binding<Bool> { Binding(get: { self.presented }, set: { self.presented = $0 }) }
@@ -17,13 +18,19 @@ private struct HoverCardProbe: View {
     @ObservedObject var state: HoverCardResult
 
     var body: some View {
-        Text("Hover Here")
-            .frame(width: 100, height: 44)
-            .modifier(FoundationHoverCard(presentation: state.presentation, interaction: state.interaction) {
-                Text("Profile card").frame(height: 60)
-            })
-            .foundationTheme(FoundationTheme(preset: .nova))
-            .frame(width: 420, height: 330)
+        Button {
+            state.triggerClicks += 1
+        } label: {
+            Text("Hover Here")
+                .frame(width: 100, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .modifier(FoundationHoverCard(presentation: state.presentation, interaction: state.interaction) {
+            Text("Profile card").frame(height: 60)
+        })
+        .foundationTheme(FoundationTheme(preset: .nova))
+        .frame(width: 420, height: 330)
     }
 }
 
@@ -56,19 +63,52 @@ enum MacHoverCardAudit {
                   let card = window.childWindows?.first else { fail("The trigger hover handler did not open a card") }
             require(window.isKeyWindow && !card.isKeyWindow, "Pointer hover must keep the parent key")
 
+            click(NSPoint(x: 210, y: 165), in: window)
+            require(await waitUntil({ state.triggerClicks == 1 }), "Clicking the trigger still runs its action")
+            try? await Task.sleep(for: .milliseconds(180))
+            require(state.presented && card.isVisible && window.isKeyWindow,
+                    "Clicking the hovered trigger must keep its card open")
+
             state.hover(false, trigger: true)
             try? await Task.sleep(for: .milliseconds(20))
             state.hover(true, trigger: false)
             try? await Task.sleep(for: .milliseconds(200))
             require(state.presented && card.isVisible && window.isKeyWindow, "Entering the card cancels delayed close")
 
+            state.presented = false
+            state.hover(true, trigger: true)
+            state.hover(false, trigger: false)
+            require(await waitUntil({
+                guard let reopened = window.childWindows?.first else { return false }
+                return state.presented && reopened !== card
+            }), "Outgoing panel events must not cancel a new trigger hover")
+            require(window.isKeyWindow, "Hover re-entry keeps the parent key")
+
             state.hover(false, trigger: false)
             require(await waitUntil({ !state.presented && window.childWindows?.isEmpty != false }),
                     "Leaving the card dismisses it")
-            print("PASS: Hover Card handlers cancel stale transitions and preserve the parent window's key status")
+            state.hover(true, trigger: true)
+            require(await waitUntil({ state.presented && window.childWindows?.first != nil }),
+                    "The card is available for outside-click verification")
+            click(NSPoint(x: 20, y: 20), in: window)
+            require(await waitUntil({ !state.presented && window.childWindows?.isEmpty != false }),
+                    "Clicking outside the card and trigger still dismisses it")
+            print("PASS: Hover Card keeps trigger clicks and re-entry while closing on pointer exit and outside clicks")
             exit(0)
         }
         app.run()
+    }
+
+    private static func click(_ point: NSPoint, in window: NSWindow) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            ) {
+                NSApplication.shared.postEvent(event, atStart: false)
+            }
+        }
     }
 
     private static func waitUntil(_ condition: () -> Bool) async -> Bool {

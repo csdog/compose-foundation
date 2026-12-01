@@ -33,13 +33,16 @@ public struct FoundationHoverCard<Card: View>: ViewModifier {
         let trigger = content
             .onHover { interaction.pointerChanged($0, isTrigger: true, presented: presented, closeDelay: delay) }
             .simultaneousGesture(LongPressGesture().onEnded { _ in interaction.openFromTouch(presented) })
+            .onChange(of: presented.wrappedValue) { visible in
+                if !visible && !presented.wrappedValue { interaction.presentationClosed() }
+            }
             .onDisappear { interaction.cancel() }
 
         if theme.preset == .nova {
             trigger.modifier(FoundationPopover(
                 isPresented: presented, width: width ?? 256, alignmentOffset: 4, takesFocus: !interaction.openedByHover,
                 onPanelHover: { interaction.pointerChanged($0, isTrigger: false, presented: presented, closeDelay: delay) },
-                onDismiss: { interaction.reset() }, content: card
+                content: card
             ))
         } else {
             trigger.popover(isPresented: presented) {
@@ -55,10 +58,12 @@ public struct FoundationHoverCard<Card: View>: ViewModifier {
 
 final class FoundationHoverCardInteraction: ObservableObject {
     @Published private(set) var openedByHover = false
-    private var transition: Task<Void, Never>?
+    private var transition: (opens: Bool, task: Task<Void, Never>)?
 
     @MainActor
     func pointerChanged(_ inside: Bool, isTrigger: Bool, presented: Binding<Bool>, closeDelay: UInt64) {
+        // An outgoing panel can report a hover exit after the trigger has scheduled its next open.
+        guard isTrigger || presented.wrappedValue else { return }
         cancel()
         if inside {
             if isTrigger && !presented.wrappedValue { schedule(true, presented: presented, delay: 250_000_000) }
@@ -69,30 +74,32 @@ final class FoundationHoverCardInteraction: ObservableObject {
 
     @MainActor
     func openFromTouch(_ presented: Binding<Bool>) {
-        reset()
+        cancel()
+        if openedByHover { openedByHover = false }
         presented.wrappedValue = true
     }
 
     @MainActor
-    func reset() {
-        cancel()
+    func presentationClosed() {
+        if transition?.opens == false { cancel() }
         if openedByHover { openedByHover = false }
     }
 
     @MainActor
     func cancel() {
-        transition?.cancel()
+        transition?.task.cancel()
         transition = nil
     }
 
     @MainActor
     private func schedule(_ show: Bool, presented: Binding<Bool>, delay: UInt64) {
-        transition = Task { @MainActor [weak self] in
+        let task = Task { @MainActor [weak self] in
             do { try await Task.sleep(nanoseconds: delay) } catch { return }
-            if show { self?.openedByHover = true }
+            guard let self else { return }
+            self.transition = nil
+            self.openedByHover = show
             presented.wrappedValue = show
-            if !show { self?.openedByHover = false }
-            self?.transition = nil
         }
+        transition = (opens: show, task: task)
     }
 }

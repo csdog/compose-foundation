@@ -484,7 +484,7 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
                 parent.addChildWindow(popover, ordered: .above)
 
                 mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) {
-                    [weak self, weak popover] event in
+                    [weak self, weak popover, weak anchor] event in
                     if event.type == .keyDown {
                         if self?.configuration?.takesFocus == false, event.keyCode == 53 {
                             self?.dismiss()
@@ -492,7 +492,12 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
                         }
                         return event
                     }
-                    if event.window !== popover { self?.dismiss() }
+                    if event.window === popover { return event }
+                    if self?.configuration?.takesFocus == false, let anchor, let window = anchor.window,
+                       event.window === window, anchor.bounds.contains(anchor.convert(event.locationInWindow, from: nil)) {
+                        return event
+                    }
+                    self?.dismiss()
                     return event
                 }
             }

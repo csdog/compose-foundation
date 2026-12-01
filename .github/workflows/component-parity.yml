@@ -834,6 +834,7 @@ jobs:
             open -n -W --stdout "$log" --stderr "$log" "$app"
             cat "$log"
             grep -q '^PASS:' "$log"
+            if grep -q '^FAIL' "$log"; then exit 1; fi
           done
 
       - name: Verify SwiftUI Button, Tabs, and Badge typography
