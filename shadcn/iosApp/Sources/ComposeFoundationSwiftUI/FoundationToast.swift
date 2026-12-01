@@ -19,28 +19,40 @@ public struct FoundationToast: ViewModifier {
 
     public func body(content: Content) -> some View {
         let nova = theme.preset == .nova
-        content.overlay(Group {
-            if isPresented {
-                FoundationToastCard(title: title, message: message) { isPresented = false }
-                    .padding(nova ? 0 : 16)
-                    .transition(nova ? NovaToastMotion.transition() : .move(edge: .bottom).combined(with: .opacity))
-                    .onAppear {
-                        dismissal?.cancel()
-                        if autoDismiss {
-                            dismissal = Task { @MainActor in
-                                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                                guard !Task.isCancelled else { return }
-                                isPresented = false
-                            }
-                        }
-                    }
-                    .onDisappear { dismissal?.cancel() }
+        content.overlay(
+            Group {
+                if isPresented {
+                    FoundationToastCard(title: title, message: message) { isPresented = false }
+                        .padding(nova ? 0 : 16)
+                        .transition(nova ? NovaToastMotion.transition() : .move(edge: .bottom).combined(with: .opacity))
+                }
             }
-        }.padding(nova ? 16 : 0), alignment: .bottom)
+            .padding(nova ? 16 : 0)
+            .modifier(ToastMotionViewport(enabled: nova, alignment: .bottom)),
+            alignment: .bottom
+        )
         .animation(
             reduceMotion ? nil : nova ? NovaToastMotion.animation : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
             value: isPresented
         )
+        .onAppear(perform: updateDismissal)
+        .onChange(of: isPresented) { _ in updateDismissal() }
+        .onDisappear { dismissal?.cancel() }
+    }
+
+    private func updateDismissal() {
+        dismissal?.cancel()
+        dismissal = nil
+        guard isPresented, autoDismiss else { return }
+        dismissal = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: 4_000_000_000)
+                guard !Task.isCancelled else { return }
+                isPresented = false
+            } catch {
+                return
+            }
+        }
     }
 }
 
@@ -171,12 +183,28 @@ public struct FoundationToaster: ViewModifier {
             }
             .frame(maxWidth: 384)
             .padding(16)
+            .modifier(ToastMotionViewport(enabled: nova, alignment: alignment))
             .animation(
                 reduceMotion ? nil : nova ? NovaToastMotion.animation : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
                 value: messages.map(\.id)
             ),
             alignment: alignment
         )
+    }
+}
+
+private struct ToastMotionViewport: ViewModifier {
+    let enabled: Bool
+    let alignment: Alignment
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                .clipped()
+        } else {
+            content
+        }
     }
 }
 
