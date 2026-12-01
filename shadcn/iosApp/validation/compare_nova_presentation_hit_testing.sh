@@ -8,7 +8,7 @@ case "${1:?Pass sheet or drawer}" in
     dependencies=(Theme ButtonStyle Input PresentationHeader Drawer Dialog)
     reduced_pass='PASS: sheet-trailing-nova restores background hit testing after Reduce Motion dismissal'
     animated_pass='PASS: sheet-trailing-nova blocks the background during panel exit'
-    delivered='Nova Sheet click delivery in ms:'
+    delivered='Nova Sheet accepted'
     baseline_failure='FAIL Nova Sheet taps reached the background or an underlying view during dismissal:'
     ;;
   drawer)
@@ -116,9 +116,26 @@ for log in "$before" "$after"; do
     exit 1
   fi
   grep -q "^$delivered" "$log"
+  if [[ "$fixture" == sheet-trailing-nova ]]; then
+    for control in host underlying; do
+      grep -q "^Nova Sheet accepted $control probe at " "$log"
+    done
+  fi
 done
+grep -q "^$animated_pass" "$after"
+if grep -q '^FAIL' "$after"; then exit 1; fi
 if [[ "$fixture" == drawer-nova ]] || grep -q '^FAIL' "$before"; then
   grep -q "^$baseline_failure" "$before"
 fi
-grep -q "^$animated_pass" "$after"
-if grep -q '^FAIL' "$after"; then exit 1; fi
+if [[ "$fixture" == sheet-trailing-nova ]]; then
+  if grep -q '^Nova Sheet accepted .*activated=true$' "$after"; then
+    exit 1
+  fi
+  if grep -q '^Nova Sheet accepted .*activated=true$' "$before"; then
+    grep -q "^$baseline_failure" "$before"
+    echo 'Sheet comparison: reproduced an early click in the baseline and blocked both in the candidate.'
+  else
+    grep -q "^$animated_pass" "$before"
+    echo 'Sheet comparison: both builds passed. The baseline did not reproduce the issue.'
+  fi
+fi
