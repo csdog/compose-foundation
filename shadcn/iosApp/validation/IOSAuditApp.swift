@@ -150,6 +150,14 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         ]
         typealias Capture = (filename: String, content: (() -> AnyView)?)
         let variantFixtures: [String: [Capture]] = [
+            "empty": [
+                ("empty-default-initial", { AnyView(EmptyScreenshotFixture(outlined: false)) }),
+                ("empty-outline-initial", { AnyView(EmptyScreenshotFixture(outlined: true)) }),
+            ],
+            "collapsible": [
+                ("collapsible-default-initial", { AnyView(CollapsibleScreenshotFixture(expanded: false)) }),
+                ("collapsible-default-open", { AnyView(CollapsibleScreenshotFixture(expanded: true)) }),
+            ],
             "accordion": AccordionScreenshotFixture.Example.allCases.map { example in
                 ("accordion-\(example.rawValue)", { AnyView(AccordionScreenshotFixture(example: example)) })
             },
@@ -780,6 +788,116 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct EmptyScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    let outlined: Bool
+
+    var body: some View {
+        let theme = FoundationTheme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+
+        return FoundationEmpty(
+            outlined ? "Cloud Storage Empty" : "No Projects Yet",
+            message: outlined
+                ? "Upload files to your cloud storage to access them anywhere."
+                : "You haven't created any projects yet. Get started by creating your first project.",
+            symbol: outlined ? "cloud" : "folder",
+            variant: outlined ? .outline : .standard
+        ) {
+            if outlined {
+                Button("Upload Files") {}
+                    .buttonStyle(FoundationButtonStyle(.outline, size: .small))
+            } else {
+                VStack(spacing: 16) {
+                    HStack(spacing: 8) {
+                        Button("Create Project") {}
+                            .buttonStyle(FoundationButtonStyle(.primary, size: .regular))
+                        Button("Import Project") {}
+                            .buttonStyle(FoundationButtonStyle(.outline, size: .regular))
+                    }
+                    Button {} label: {
+                        HStack(spacing: 4) {
+                            Text("Learn More")
+                            Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                        }
+                        .foregroundColor(palette.mutedForeground)
+                    }
+                    .buttonStyle(FoundationButtonStyle(.link, size: .small))
+                }
+            }
+        }
+        .font(.custom("Geist-Medium", size: 14))
+        .foundationTheme(theme)
+        .frame(width: 672)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct CollapsibleScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State var expanded: Bool
+
+    var body: some View {
+        var light = FoundationPalette.neutralLight
+        light.foreground = .black
+        let theme = FoundationTheme(preset: .nova, light: light)
+        let palette = theme.palette(for: scheme)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Order #4189").font(.custom("Geist-Medium", size: 14))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                FoundationCollapsibleTrigger(isExpanded: $expanded) { _ in
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12))
+                }
+                .accessibilityLabel(Text("Toggle details"))
+                .buttonStyle(FoundationButtonStyle(.ghost, size: .icon))
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+
+            HStack {
+                Text("Status").foregroundColor(palette.mutedForeground)
+                Spacer()
+                Text("Shipped").font(.custom("Geist-Medium", size: 14))
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 38)
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border))
+
+            FoundationCollapsibleContent(isExpanded: expanded) {
+                VStack(spacing: 8) {
+                    detail("Shipping address", value: "100 Market St, San Francisco", palette: palette)
+                    detail("Items", value: "2x Studio Headphones", palette: palette)
+                }
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .foregroundColor(palette.foreground)
+        .foundationTheme(theme)
+        .frame(width: 350)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func detail(_ title: String, value: String, palette: FoundationPalette) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.custom("Geist-Medium", size: 14))
+            Text(value).foregroundColor(palette.mutedForeground)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 58)
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border))
     }
 }
 
