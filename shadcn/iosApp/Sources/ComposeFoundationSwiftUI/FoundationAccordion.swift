@@ -82,7 +82,6 @@ public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
 
             if isOpen {
                 panel(choice.value)
-                    .font(.system(size: fontSize))
                     .padding(.horizontal, 1)
                     .padding(.bottom, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)

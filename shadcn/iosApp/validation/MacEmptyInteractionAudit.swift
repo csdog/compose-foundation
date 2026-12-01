@@ -34,6 +34,12 @@ enum MacEmptyInteractionAudit {
     static func main() {
         let application = NSApplication.shared
         application.setActivationPolicy(.regular)
+        let normalCopy = copyWidths(ancestor: nil)
+        let customCopy = copyWidths(ancestor: .system(size: 32, weight: .regular, design: .monospaced))
+        require(normalCopy.title > 0 && customCopy.title > normalCopy.title,
+                "An inherited font should change the rendered Nova Empty title")
+        require(normalCopy.message > 0 && customCopy.message > normalCopy.message,
+                "An inherited font should change the rendered Nova Empty description")
         let result = EmptyResult()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 300, height: 220),
@@ -59,10 +65,40 @@ enum MacEmptyInteractionAudit {
             await click(x: 194, in: window)
             await click(x: 106, in: window)
             require(result.actions == ["Create", "Import", "Create"], "Disabling import leaves create usable")
-            print("PASS: Empty outline preserves independent action hit targets and disabled behavior")
+            print("PASS: Nova Empty copy inherits typography and outline actions retain independent hit targets")
             exit(0)
         }
         application.run()
+    }
+
+    private static func copyWidths(ancestor: Font?) -> (title: Int, message: Int) {
+        var light = FoundationPalette.neutralLight
+        light.foreground = .black
+        light.mutedForeground = Color(red: 1, green: 0, blue: 0)
+        let sample = FoundationEmpty("Sample", message: "Sample")
+            .font(ancestor)
+            .foundationTheme(FoundationTheme(preset: .nova, light: light))
+            .environment(\.colorScheme, .light)
+            .frame(width: 300, height: 160)
+        guard let image = ImageRenderer(content: sample).cgImage else {
+            preconditionFailure("Could not render the Nova Empty copy")
+        }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        var titleColumns: Set<Int> = []
+        var messageColumns: Set<Int> = []
+        for x in 0..<bitmap.pixelsWide {
+            for y in 0..<bitmap.pixelsHigh {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.9 else {
+                    continue
+                }
+                if color.redComponent < 0.2 && color.greenComponent < 0.2 && color.blueComponent < 0.2 {
+                    titleColumns.insert(x)
+                } else if color.redComponent > 0.8 && color.greenComponent < 0.2 && color.blueComponent < 0.2 {
+                    messageColumns.insert(x)
+                }
+            }
+        }
+        return (titleColumns.count, messageColumns.count)
     }
 
     private static func require(_ condition: Bool, _ message: String) {
