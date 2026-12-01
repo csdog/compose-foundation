@@ -76,9 +76,17 @@ public struct FoundationTooltip: ViewModifier {
             .onChange(of: presented.wrappedValue) { interaction.visibilityChanged($0) }
             .onDisappear { interaction.cancel() }
         #if os(macOS)
-        trigger.onExitCommand(perform: presented.wrappedValue && isEnabled ? {
-            interaction.pointerChanged(false, presented: presented, delay: 0)
-        } : nil)
+        if #available(macOS 14, *) {
+            trigger.onKeyPress(.escape) {
+                guard presented.wrappedValue && isEnabled else { return .ignored }
+                interaction.pointerChanged(false, presented: presented, delay: 0)
+                return .handled
+            }
+        } else {
+            trigger.onExitCommand(perform: presented.wrappedValue && isEnabled ? {
+                interaction.pointerChanged(false, presented: presented, delay: 0)
+            } : nil)
+        }
         #else
         trigger.simultaneousGesture(LongPressGesture().onEnded { _ in
             if isEnabled { interaction.longPressed(presented: presented) }

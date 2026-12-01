@@ -11,16 +11,24 @@ private final class TooltipAuditState: ObservableObject {
 
 private struct TooltipKeyboardFixture: View {
     @ObservedObject var state: TooltipAuditState
+    let usesTooltip: Bool
     @FocusState private var focused: Bool
 
     var body: some View {
         VStack {
-            Button("Keyboard trigger") {}
+            let trigger = Button("Keyboard trigger") {}
                 .focusable(interactions: [.edit, .activate])
                 .focused($focused)
-                .modifier(FoundationTooltip("Add to library", isPresented: $state.visible, side: .bottom))
+            if usesTooltip {
+                trigger.modifier(FoundationTooltip("Add to library", isPresented: $state.visible, side: .bottom))
+            } else {
+                trigger
+            }
         }
-        .onExitCommand { state.parentEscapes += 1 }
+        .onKeyPress(.escape) {
+            state.parentEscapes += 1
+            return .handled
+        }
         .onChange(of: focused) { _, isFocused in state.triggerFocused = isFocused }
         .task { focused = true }
         .foundationTheme(FoundationTheme(preset: .nova))
@@ -123,9 +131,19 @@ enum MacTooltipInteractionAudit {
                     "Disabling the trigger dismisses and hides its hint")
 
             state.enabled = true
-            window.contentView = NSHostingView(rootView: TooltipKeyboardFixture(state: state))
+            window.contentView = NSHostingView(rootView: TooltipKeyboardFixture(state: state, usesTooltip: false))
+            try? await Task.sleep(for: .milliseconds(400))
+            require(state.triggerFocused, "The control without a tooltip must have actual focus")
+            pressEscape(in: window)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(state.parentEscapes == 1, "The control window must receive the Escape event")
+            state.parentEscapes = 0
+            state.triggerFocused = false
+
+            window.contentView = NSHostingView(rootView: TooltipKeyboardFixture(state: state, usesTooltip: true))
             try? await Task.sleep(for: .milliseconds(400))
             require(state.triggerFocused, "The tooltip's keyboard trigger must have actual focus")
+            require(!state.visible, "The tooltip must start hidden")
             pressEscape(in: window)
             try? await Task.sleep(for: .milliseconds(100))
             require(state.parentEscapes == 1, "Escape reaches the parent while the focused tooltip is hidden")
