@@ -54,6 +54,7 @@ public struct FoundationSwitchStyle: ToggleStyle {
             }
             .foregroundColor(palette.foreground)
             .compositingGroup()
+            .opacity(isEnabled ? 1 : 0.5)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
