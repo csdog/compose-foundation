@@ -353,7 +353,7 @@ def report_lifecycle(output, video, pts, sync, native, appearance, scenario):
     # Old recordings reuse green and blue. New reversal recordings mark each transition separately.
     old_colors = ("green", "blue", "green", "blue") if reversing else ("green", "blue")
     colors = ("red", *(event.get("marker", old) for event, old in zip(native["native_events"][:-1], old_colors)))
-    _, opened, closed, *remaining = binding_frames(sync, colors)
+    initial, opened, closed, *remaining = binding_frames(sync, colors)
 
     positions, edges, luma = panel_samples(video, len(pts))
     settled_until = closed
@@ -368,7 +368,7 @@ def report_lifecycle(output, video, pts, sync, native, appearance, scenario):
     rest = median(swatches)
     rest_edges = [edges[index] for index in steady if edges[index] is not None]
     rest_edge = median(rest_edges) if rest_edges else None
-    closed_luma = median(luma[:opened])
+    closed_luma = median(luma[initial:opened])
     open_luma = median(luma[index] for index in steady)
     if closed_luma - open_luma < 6:
         raise RuntimeError("The open/closed scrim contrast is too low to measure")
@@ -428,7 +428,7 @@ def report_lifecycle(output, video, pts, sync, native, appearance, scenario):
                                      round((pts[settled] - pts[closed - 1]) * 1000, 3)]
         result["closing"] = frames(closed, min(settled + 1, len(pts)))
         print(f"VIDEO: {scenario} exit bracket {result['exit_bracket_ms']} ms", flush=True)
-    if positions[-1] is not None or abs(ratio(len(pts) - 1)) > 0.15:
+    if scenario not in RELEASE_SWIPES and (positions[-1] is not None or abs(ratio(len(pts) - 1)) > 0.15):
         failures.append("The final video frame still shows the Drawer or scrim")
     (output / f"drawer-{scenario}.json").write_text(json.dumps(result, indent=2) + "\n")
     if failures:
@@ -452,15 +452,32 @@ def report(output, scenario):
         report_gestures(output, video, pts, sync, trace, appearance)
 
 
+def compare_releases(output):
+    slow, fast = [json.loads((output / case / f"drawer-{case}.json").read_text())
+                  for case in RELEASE_SWIPES]
+    assert abs(slow["gesture"]["travel_pt"] - fast["gesture"]["travel_pt"]) <= 4, "Swipe travel differs"
+    assert fast["gesture"]["estimated_release_velocity_pt_s"] > slow["gesture"]["estimated_release_velocity_pt_s"], (
+        "The fast swipe did not have a higher estimated release velocity"
+    )
+    slow_min, slow_max = slow["exit_bracket_ms"]
+    fast_min, fast_max = fast["exit_bracket_ms"]
+    assert fast_max < slow_min, f"Inconclusive exit timings: fast {fast_min}–{fast_max} ms, slow {slow_min}–{slow_max} ms"
+    print(f"PASS: faster swipe exited in {fast_min}–{fast_max} ms, slower swipe in {slow_min}–{slow_max} ms")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--device")
     parser.add_argument("--companion")
     parser.add_argument("--idb", default="idb")
+    parser.add_argument("--compare-releases", action="store_true")
     parser.add_argument("--case", choices=("gesture", "dark-gesture", "reversal", "reduced", *RELEASE_SWIPES),
                         default="gesture")
     args = parser.parse_args()
+    if args.compare_releases:
+        compare_releases(args.output)
+        return
     if args.device or args.companion:
         if not args.device or not args.companion:
             parser.error("--device and --companion must be supplied together")

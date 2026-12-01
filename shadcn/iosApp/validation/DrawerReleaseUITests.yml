@@ -1,0 +1,39 @@
+name: ComposeFoundationAudit
+options:
+  deploymentTarget:
+    iOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  ComposeFoundationAudit:
+    type: application
+    platform: iOS
+    sources:
+      - ../Sources/ComposeFoundationSwiftUI
+      - IOSNovaDrawerMotionAudit.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.toutiaoyan.compose.foundation.audit
+        INFOPLIST_FILE: IOSAuditInfo.plist
+  DrawerReleaseUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - DrawerReleaseUITests.swift
+    dependencies:
+      - target: ComposeFoundationAudit
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.toutiaoyan.compose.foundation.audit.drawer-release-tests
+schemes:
+  DrawerReleaseAudit:
+    build:
+      targets:
+        ComposeFoundationAudit: all
+        DrawerReleaseUITests: [test]
+    test:
+      targets:
+        - DrawerReleaseUITests
