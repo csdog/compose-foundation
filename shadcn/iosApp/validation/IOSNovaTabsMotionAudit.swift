@@ -37,7 +37,8 @@ final class IOSNovaTabsMotionScene: NSObject, UIWindowSceneDelegate {
 
         let state = TabsMotionState { marker.backgroundColor = $0 ? .green : .blue }
         window.audit = state
-        window.rootViewController = UIHostingController(rootView: TabsMotionFixture(state: state))
+        let variant: TabsListVariant = ProcessInfo.processInfo.arguments.contains("--line-tabs") ? .line : .default
+        window.rootViewController = UIHostingController(rootView: TabsMotionFixture(state: state, variant: variant))
         window.makeKeyAndVisible()
         overlay.isHidden = false
     }
@@ -118,13 +119,14 @@ private struct TabsMotionFixture: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var state: TabsMotionState
+    let variant: TabsListVariant
     private let theme = FoundationTheme(preset: .nova)
 
     var body: some View {
         FoundationTabs([
             FoundationChoice("Overview", value: TabsMotionState.Tab.overview),
             FoundationChoice("Analytics", value: TabsMotionState.Tab.analytics),
-        ], selection: $state.selection, activationMode: .manual) { tab in
+        ], selection: $state.selection, variant: variant, activationMode: .manual) { tab in
             VStack(alignment: .leading, spacing: 8) {
                 Text("\(tab.rawValue) panel")
                 Rectangle()

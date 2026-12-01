@@ -1,5 +1,10 @@
 import SwiftUI
 
+public enum TabsListVariant: Equatable {
+    case `default`
+    case line
+}
+
 public struct FoundationTabs<Value: Hashable, Panel: View>: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -8,6 +13,7 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
     @Binding private var selection: Value
 
     private let choices: [FoundationChoice<Value>]
+    private let variant: TabsListVariant
     private let activationMode: FoundationTabsActivationMode
     private let panel: (Value) -> Panel
 
@@ -25,8 +31,19 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
         activationMode: FoundationTabsActivationMode,
         @ViewBuilder panel: @escaping (Value) -> Panel
     ) {
+        self.init(choices, selection: selection, variant: .default, activationMode: activationMode, panel: panel)
+    }
+
+    public init(
+        _ choices: [FoundationChoice<Value>],
+        selection: Binding<Value>,
+        variant: TabsListVariant,
+        activationMode: FoundationTabsActivationMode = .automatic,
+        @ViewBuilder panel: @escaping (Value) -> Panel
+    ) {
         self.choices = choices
         self._selection = selection
+        self.variant = variant
         self.activationMode = activationMode
         self.panel = panel
     }
@@ -35,6 +52,7 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
         let palette = theme.palette(for: colorScheme)
         let nova = theme.preset == .nova
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
+        let itemSpacing: CGFloat = variant == .line ? 4 : nova ? 0 : 2
 
         VStack(alignment: .leading, spacing: nova ? 8 : 10) {
             ScrollViewReader { scroll in
@@ -43,12 +61,12 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
                         if #available(iOS 17, macOS 14, *) {
                             FoundationKeyboardTabs(
                                 choices: choices, selection: $selection, activationMode: activationMode,
-                                spacing: nova ? 0 : 2, scrollTo: { scroll.scrollTo($0) }
+                                spacing: itemSpacing, scrollTo: { scroll.scrollTo($0) }
                             ) { choice, focused in
                                 tab(choice, focused: focused, palette: palette, shape: shape)
                             }
                         } else {
-                            HStack(spacing: nova ? 0 : 2) {
+                            HStack(spacing: itemSpacing) {
                                 ForEach(choices) { choice in
                                     tab(choice, focused: false, palette: palette, shape: shape)
                                 }
@@ -56,7 +74,8 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
                         }
                     }
                     .padding(.horizontal, 3)
-                    .background(shape.fill(palette.secondary).padding(.vertical, nova ? 6 : 0))
+                    .background(shape.fill(variant == .default ? palette.secondary : .clear)
+                        .padding(.vertical, nova ? 6 : 0))
                 }
             }
             if choices.contains(where: { $0.value == selection }) {
@@ -72,7 +91,9 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
         return Button {
             selection = choice.value
         } label: {
-            if theme.preset == .nova {
+            if variant == .line {
+                lineLabel(choice.title, selected: selected, focused: focused, palette: palette)
+            } else if theme.preset == .nova {
                 novaLabel(choice.title, selected: selected, focused: focused, palette: palette)
             } else {
                 Text(choice.title)
@@ -105,7 +126,42 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
             .frame(minHeight: 26)
             .background(shape.fill(selected ? selectedFill : .clear)
                 .shadow(color: selected ? .black.opacity(0.10) : .clear, radius: 1, y: 1))
-        return Group {
+        return selectionMotion(label, selected: selected)
+            .overlay(shape.strokeBorder(focused ? palette.ring : selected && dark ? palette.input : .clear)
+                .allowsHitTesting(false))
+            .padding(.vertical, 9)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+
+    private func lineLabel(_ title: String, selected: Bool, focused: Bool, palette: FoundationPalette) -> some View {
+        let nova = theme.preset == .nova
+        let shape = RoundedRectangle(cornerRadius: max(0, theme.cornerRadius - 2))
+        let inactive = colorScheme == .dark ? palette.mutedForeground : palette.foreground.opacity(0.60)
+        let label = Text(title)
+            .font(nova ? .system(size: novaLabelSize, weight: .medium) : .subheadline.weight(.medium))
+            .foregroundColor(selected ? palette.foreground : inactive)
+            .lineLimit(1)
+            .padding(.horizontal, nova ? 7 : 12)
+            .padding(.vertical, 4)
+            .frame(minHeight: 26)
+            .overlay(
+                Rectangle().fill(palette.foreground)
+                    .frame(height: 2)
+                    .offset(y: 5)
+                    .opacity(selected ? 1 : 0)
+                    .allowsHitTesting(false),
+                alignment: .bottom
+            )
+        return selectionMotion(label, selected: selected)
+            .overlay(shape.strokeBorder(focused ? palette.ring : .clear).allowsHitTesting(false))
+            .padding(.vertical, 9)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+    }
+
+    private func selectionMotion<Label: View>(_ label: Label, selected: Bool) -> some View {
+        Group {
             if reduceMotion {
                 label.transaction { transaction in
                     transaction.animation = nil
@@ -117,11 +173,6 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
                 label
             }
         }
-        .overlay(shape.strokeBorder(focused ? palette.ring : selected && dark ? palette.input : .clear)
-            .allowsHitTesting(false))
-        .padding(.vertical, 9)
-        .frame(minWidth: 44, minHeight: 44)
-        .contentShape(Rectangle())
     }
 }
 

@@ -39,7 +39,7 @@ async def tap_in_rapid_succession(companion, first, second):
         await client.send_events(events)
 
 
-def capture(output, device, companion, idb, scenario):
+def capture(output, device, companion, idb, scenario, variant):
     simctl = ["xcrun", "simctl"]
     client = [idb, "--companion", companion, "ui"]
 
@@ -73,7 +73,10 @@ def capture(output, device, companion, idb, scenario):
                                         text=True).strip()) / "Documents"
     native = docs / "tabs-trace.json"
     native.unlink(missing_ok=True)
-    subprocess.run([*simctl, "launch", "--terminate-running-process", device, BUNDLE], check=True)
+    launch = [*simctl, "launch", "--terminate-running-process", device, BUNDLE]
+    if variant == "line":
+        launch.append("--line-tabs")
+    subprocess.run(launch, check=True)
     try:
         rows = expect("Overview")
     except RuntimeError:
@@ -162,6 +165,35 @@ def inner_box(frame):
 
 def rgb_distance(first, second):
     return max(abs(a - b) for a, b in zip(first, second))
+
+
+def verify_line_endpoints(output):
+    images = {}
+    for name in ("initial", "selected", "reselected"):
+        with Image.open(output / f"{name}.png") as source:
+            images[name] = source.convert("RGB")
+    boxes = json.loads((output / "tab-frames.json").read_text())
+    for tab in TABS:
+        frame = boxes[tab]
+        x = round((frame["x"] + frame["width"] / 2) * SCALE)
+        y = round((frame["y"] + frame["height"] / 2) * SCALE)
+        inactive_name = "selected" if tab == TABS[0] else "initial"
+        background = images[inactive_name].getpixel((x, y + 21 * SCALE))
+        rows = []
+        for row in range(y + 12 * SCALE, y + 21 * SCALE):
+            initial, selected, reselected = (list(image.crop((x - 8, row, x + 8, row + 1)).getdata())
+                                              for image in images.values())
+            if all(rgb_distance(a, b) > 50 for a, b in zip(initial, selected)):
+                inactive = selected if inactive_name == "selected" else initial
+                if any(rgb_distance(pixel, background) > 4 for pixel in inactive):
+                    raise RuntimeError(f"{tab} displayed chrome while unselected")
+                if any(rgb_distance(a, b) > 4 for a, b in zip(initial, reselected)):
+                    raise RuntimeError(f"{tab} did not restore its initial underline state")
+                rows.append(row)
+        if (not 2 * SCALE - 1 <= len(rows) <= 2 * SCALE + 1
+                or rows[-1] - rows[0] + 1 != len(rows)):
+            raise RuntimeError(f"Expected a 2 pt {tab} underline, measured {len(rows) / SCALE:.2f} pt")
+    print("PASS: Each line tab shows a 2 pt underline only in its selected state", flush=True)
 
 
 def masks(initial, selected, box):
@@ -420,16 +452,19 @@ def main():
     parser.add_argument("--companion")
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--case", choices=("settled", "reversal", "reduced"), default="settled")
+    parser.add_argument("--variant", choices=("default", "line"), default="default")
     args = parser.parse_args()
     if args.device or args.companion:
         if not args.device or not args.companion:
             parser.error("--device and --companion must be supplied together")
         try:
-            capture(args.output, args.device, args.companion, args.idb, args.case)
+            capture(args.output, args.device, args.companion, args.idb, args.case, args.variant)
         except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError) as error:
             if args.case == "settled" or not (args.output / "tabs-trace.json").is_file():
                 raise
             (args.output / "capture-error.txt").write_text(str(error) + "\n")
+    if args.variant == "line":
+        verify_line_endpoints(args.output)
     if args.case == "settled":
         report(args.output)
     else:

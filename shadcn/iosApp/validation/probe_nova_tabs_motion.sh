@@ -9,6 +9,8 @@ appearance="${4:-light}"
 case "$appearance" in light|dark) ;; *) echo "Use light or dark" >&2; exit 2;; esac
 mode="${5:-settled}"
 case "$mode" in settled|remaining) ;; *) echo "Use settled or remaining" >&2; exit 2;; esac
+variant="${6:-default}"
+case "$variant" in default|line) ;; *) echo "Use default or line" >&2; exit 2;; esac
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 swiftui=shadcn/iosApp
@@ -24,7 +26,7 @@ xcrun simctl install "$device" "$app"
 xcrun simctl ui "$device" appearance "$appearance"
 { git rev-parse HEAD; git rev-parse HEAD:shadcn/iosApp/Sources/ComposeFoundationSwiftUI
   xcodebuild -version; printf 'Appearance: %s\n' "$appearance"; } >"$output/environment.txt"
-probe=(python3 "$swiftui/validation/probe_nova_tabs_motion.py" --device "$device" --companion "$companion")
+probe=(python3 "$swiftui/validation/probe_nova_tabs_motion.py" --device "$device" --companion "$companion" --variant "$variant")
 if [[ "$mode" == settled ]]; then
   "${probe[@]}" "$output"
   exit
