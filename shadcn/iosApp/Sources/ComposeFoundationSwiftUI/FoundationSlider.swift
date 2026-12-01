@@ -51,6 +51,14 @@ private struct SliderScale {
         let steps = offset / step
         return clamped(bounds.lowerBound + (steps.isFinite ? steps.rounded() * step : offset))
     }
+
+    func keyboardValue(from value: Double, increasing: Bool) -> Double {
+        let offset = clamped(value) - bounds.lowerBound
+        let steps = offset / step
+        let direction = increasing ? 1.0 : -1.0
+        let nextOffset = steps.isFinite ? (steps.rounded() + direction) * step : offset + direction * step
+        return clamped(bounds.lowerBound + nextOffset)
+    }
 }
 
 @available(iOS 17, macOS 14, *)
@@ -133,7 +141,6 @@ private struct NovaSlider: View {
     }
 
     private func adjust(increasing: Bool) {
-        let current = scale.clamped(value)
-        value = scale.value(at: scale.fraction(at: current + (increasing ? scale.step : -scale.step)))
+        value = scale.keyboardValue(from: value, increasing: increasing)
     }
 }
