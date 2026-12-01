@@ -54,6 +54,25 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  swiftui-carousel-release:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'carousel-release-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify native Carousel release motion on macOS
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - name: Capture both layout directions and Reduce Motion settings
+        run: bash shadcn/iosApp/validation/verify_carousel_motion_macos.sh "$RUNNER_TEMP/carousel-motion" hosted-modes
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: swiftui-carousel-release-motion
+          path: ${{ runner.temp }}/carousel-motion
+          retention-days: 7
+
   ios-menu-keyboard:
     if: github.event_name == 'workflow_dispatch' && inputs.update == 'no' && startsWith(inputs.component, 'navigation-menu-hid-')
     name: SwiftUI menu hardware keyboard / ${{ inputs.component }}
@@ -85,6 +104,7 @@ jobs:
   baseline:
     if: >-
       (github.event_name != 'workflow_dispatch' || !startsWith(inputs.component, 'navigation-menu-hid-')) &&
+      (github.event_name != 'workflow_dispatch' || !(inputs.component == 'carousel-release-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no')) &&
       (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
