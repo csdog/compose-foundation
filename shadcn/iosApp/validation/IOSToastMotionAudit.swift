@@ -7,7 +7,7 @@ final class IOSToastMotionAudit: NSObject, UIApplicationDelegate {}
 
 @objc(IOSAuditSceneDelegate)
 final class IOSToastMotionAuditScene: NSObject, UIWindowSceneDelegate {
-    private var window: UIWindow?
+    var window: UIWindow?
     private var markers: UIWindow?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
