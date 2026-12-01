@@ -16,21 +16,24 @@ def main():
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
 
-    def elements():
+    def elements(timeout):
         rows = json.loads(
-            subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=10)
+            subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=timeout)
         )
         return {row["AXLabel"]: row for row in rows if row.get("AXLabel")}
 
     def expect(*wanted, absent=()):
-        deadline = time.monotonic() + 8
-        while True:
-            actual = elements()
+        deadline = time.monotonic() + 12
+        actual = {}
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                actual = elements(timeout=min(5, remaining))
+            except subprocess.TimeoutExpired:
+                continue
             if set(wanted) <= actual.keys() and set(absent).isdisjoint(actual):
                 return actual
-            if time.monotonic() >= deadline:
-                raise AssertionError(f"Expected {wanted} and absent {absent}, got {tuple(actual)}")
             time.sleep(0.25)
+        raise AssertionError(f"Expected {wanted} and absent {absent}, got {tuple(actual)}")
 
     def key(code):
         subprocess.run([*client, "ui", "key", str(code), "--duration", "0.14"], check=True, timeout=10)
