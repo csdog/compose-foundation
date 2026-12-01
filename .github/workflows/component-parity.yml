@@ -62,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 4
+          fetch-depth: 8
           persist-credentials: false
       - name: Compare native input before and after the Drawer fix
         run: >-
