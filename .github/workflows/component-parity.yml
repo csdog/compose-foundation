@@ -54,8 +54,29 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  swiftui-alert-dialog-exit:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'alert-dialog-exit-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify SwiftUI Alert Dialog exit and focus on macOS
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - name: Check native exit input, focus, presets and Reduce Motion
+        run: bash shadcn/iosApp/validation/verify_alert_dialog_exit_macos.sh "$RUNNER_TEMP/alert-dialog-exit" hosted-modes
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: swiftui-alert-dialog-exit
+          path: ${{ runner.temp }}/alert-dialog-exit
+          retention-days: 7
+
   baseline:
-    if: github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:'))
+    if: >-
+      (github.event_name != 'workflow_dispatch' || !(inputs.component == 'alert-dialog-exit-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no')) &&
+      (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:

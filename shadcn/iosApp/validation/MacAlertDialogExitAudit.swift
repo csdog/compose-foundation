@@ -7,6 +7,8 @@ private final class AlertExitState: ObservableObject {
     @Published var preset = FoundationStylePreset.nova
     var mediaMounted = false
     var mediaMounts = 0
+    var mediaRemovedAt: ContinuousClock.Instant?
+    var reduceMotion: Bool?
     var backgroundActions = 0
     var backgroundKeys = 0
     var cancellations = 0
@@ -16,6 +18,7 @@ private final class AlertExitState: ObservableObject {
 private struct AlertExitFixture: View {
     @ObservedObject var state: AlertExitState
     @FocusState private var triggerFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -40,12 +43,16 @@ private struct AlertExitFixture: View {
                     state.mediaMounted = true
                     state.mediaMounts += 1
                 }
-                .onDisappear { state.mediaMounted = false }
+                .onDisappear {
+                    state.mediaMounted = false
+                    state.mediaRemovedAt = .now
+                }
         }.onDismiss {
             state.dismissals += 1
             triggerFocused = true
         })
         .foundationTheme(FoundationTheme(preset: state.preset))
+        .onAppear { state.reduceMotion = reduceMotion }
     }
 }
 
@@ -67,8 +74,12 @@ enum MacAlertDialogExitAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(350))
             require(window.isKeyWindow, "The audit window never became key")
-            require(!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "Turn off Reduce Motion for this exit probe")
-            if CommandLine.arguments.contains("--preset") {
+            let reduced = CommandLine.arguments.contains("--reduced")
+            require(state.reduceMotion == reduced && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion == reduced,
+                    "SwiftUI and AppKit must both report the requested system Reduce Motion mode")
+            if reduced {
+                await verifyImmediateClose(state, window: window)
+            } else if CommandLine.arguments.contains("--preset") {
                 await verifyPresetChange(state)
             } else if CommandLine.arguments.contains("--reopen-focus") {
                 await verifyReopenedFocus(state, window: window)
@@ -159,6 +170,30 @@ enum MacAlertDialogExitAudit {
         try? await Task.sleep(for: .milliseconds(120))
         require(state.backgroundKeys == 1, "After final dismissal the restored trigger must receive its key")
         print("PASS: Alert Dialog restores panel focus on reversal and trigger focus after final close")
+    }
+
+    private static func verifyImmediateClose(_ state: AlertExitState, window: NSWindow) async {
+        state.isPresented = true
+        try? await Task.sleep(for: .milliseconds(180))
+        require(state.mediaMounted && state.mediaMounts == 1, "The reduced-motion dialog must open normally")
+        let clock = ContinuousClock()
+        let started = clock.now
+        state.isPresented = false
+        let deadline = started + .milliseconds(85)
+        while state.mediaMounted && clock.now < deadline {
+            try? await clock.sleep(for: .milliseconds(2))
+        }
+        guard let removed = state.mediaRemovedAt else {
+            require(false, "Reduce Motion must remove the panel without waiting for the normal exit")
+            return
+        }
+        let elapsed = started.duration(to: removed)
+        require(!state.mediaMounted && elapsed < .milliseconds(85), "Reduce Motion left the departing panel active: \(elapsed)")
+        click(NSPoint(x: 80, y: 298), in: window)
+        try? await Task.sleep(for: .milliseconds(120))
+        require(state.backgroundActions == 1 && state.dismissals == 1,
+                "Reduced-motion closure must deliver one callback and immediately restore pointer input")
+        print("PASS: Alert Dialog removes the panel and restores input with Reduce Motion (\(elapsed))")
     }
 
     private static func press(_ code: UInt16, _ characters: String, in window: NSWindow) {
