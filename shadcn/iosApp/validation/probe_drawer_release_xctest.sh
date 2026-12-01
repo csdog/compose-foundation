@@ -36,18 +36,21 @@ xcrun simctl ui "$device" appearance dark
 capture_case() (
   local scenario="$1" method="$2" case_output="$output/$1" docs
   trap stop_recording EXIT
-  mkdir -p "$case_output" || exit 1
+  if ! mkdir "$case_output"; then
+    printf 'Choose a fresh artifact directory. Already exists: %s\n' "$case_output" >&2
+    exit 1
+  fi
   if docs="$(xcrun simctl get_app_container "$device" "$bundle" data 2>/dev/null)"; then
     rm -f "$docs/Documents/"{drawer-touch-trace.json,drawer-appearance.json} || exit 1
   fi
   xcrun simctl io "$device" recordVideo --codec=h264 "$case_output/recording.mov" 2>"$case_output/recording.log" &
   recording=$!
   for _ in {1..80}; do
-    if rg -q "Recording started" "$case_output/recording.log"; then break; fi
+    if grep -Fq "Recording started" "$case_output/recording.log"; then break; fi
     kill -0 "$recording" || exit 1
     sleep 0.1
   done
-  rg -q "Recording started" "$case_output/recording.log" || exit 1
+  grep -Fq "Recording started" "$case_output/recording.log" || exit 1
   local test_status=0
   "${xcode[@]}" test-without-building -only-testing:"DrawerReleaseUITests/DrawerReleaseUITests/$method" \
     -resultBundlePath "$case_output/test.xcresult" >"$case_output/test.log" 2>&1 || test_status=$?
