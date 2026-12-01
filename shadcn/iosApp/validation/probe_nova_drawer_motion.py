@@ -16,6 +16,7 @@ SCREEN = (1206, 2622)
 SCALE = 3
 COLORS = {"red": (1, 0, 0), "green": (0, 1, 0), "blue": (0, 0, 1),
           "cyan": (0, 1, 1), "yellow": (1, 1, 0), "magenta": (1, 0, 1)}
+RELEASE_SWIPES = {"release-slow": 0.85, "release-fast": 0.20}
 
 
 def capture(output, device, companion, idb, scenario):
@@ -97,13 +98,20 @@ def capture(output, device, companion, idb, scenario):
             # Match the existing Drawer HID regression's handle coordinate.
             x = SCREEN[0] // SCALE // 2
             y = round(header["y"] - 24)
+            distance = round((SCREEN[1] / SCALE - y) * 0.64)
+            if scenario in RELEASE_SWIPES:
+                send("swipe", x, y, x, y + distance, "--duration", RELEASE_SWIPES[scenario], "--delta", 3)
+                expect(trigger, heading)
+                time.sleep(0.65)
+                draw("swipe-closed")
+                return
+
             send("swipe", x, y, x, y + 28, "--duration", 0.55, "--delta", 3)
             time.sleep(0.65)
             expect(heading, trigger)
             draw("short-released")
 
             # Travel beyond half the fixture panel's available height, slowly.
-            distance = round((SCREEN[1] / SCALE - y) * 0.64)
             send("swipe", x, y, x, y + distance, "--duration", 0.65, "--delta", 4)
             opener = expect(trigger, heading)
             time.sleep(0.65)
@@ -315,8 +323,28 @@ def native_lifecycle(trace, scenario):
             raise RuntimeError(f"Native reopen landed outside the 400 ms dismissal: {interval:.1f} ms")
         result["close_to_reopen_ms"] = round(interval, 3)
         print(f"PASS: native close interrupted after {interval:.1f} ms and final close called onDismiss once", flush=True)
-    else:
+    elif scenario == "reduced":
         print("PASS: UIKit and SwiftUI observed Reduce Motion and close called onDismiss once", flush=True)
+    else:
+        contacts = [event for event in trace
+                    if lifecycle[0]["seconds"] < event["seconds"] <= lifecycle[1]["seconds"]
+                    and event["kind"] in {"touchBegan", "touchMoved", "touchEnded"}]
+        assert len(contacts) >= 3, "Expected a drag with at least one movement sample"
+        down, up = contacts[0], contacts[-1]
+        assert down["kind"] == "touchBegan" and up["kind"] == "touchEnded", "Expected one released UIKit drag"
+        travel = up["y"] - down["y"]
+        duration = up["touchSeconds"] - down["touchSeconds"]
+        assert travel > 0 and duration > 0, "Drag had no downward travel or timing"
+        sample = next((event for event in reversed(contacts[:-1])
+                       if up["touchSeconds"] - event["touchSeconds"] >= 0.04), None)
+        assert sample is not None and up["touchSeconds"] - sample["touchSeconds"] <= 0.10, (
+            "No UIKit position sample within 40–100 ms before release"
+        )
+        release_velocity = (up["y"] - sample["y"]) / (up["touchSeconds"] - sample["touchSeconds"])
+        result["gesture"] = {"travel_pt": travel, "duration_ms": round(duration * 1000, 3),
+                             "estimated_release_velocity_pt_s": round(release_velocity, 2)}
+        print(f"PASS: UIKit drag traveled {travel:.1f} pt in {duration * 1000:.1f} ms "
+              f"and dismissed once, estimated release velocity {release_velocity:.1f} pt/s", flush=True)
     return result
 
 
@@ -328,7 +356,12 @@ def report_lifecycle(output, video, pts, sync, native, appearance, scenario):
     _, opened, closed, *remaining = binding_frames(sync, colors)
 
     positions, edges, luma = panel_samples(video, len(pts))
-    steady = [index for index in range(opened, closed) if pts[index] >= pts[closed] - 0.3]
+    settled_until = closed
+    if scenario in RELEASE_SWIPES:
+        settled_until = next((i for i in range(opened + 1, closed) if matches(sync[i][180:183], "cyan")), None)
+        if settled_until is None:
+            raise RuntimeError("No video marker for the beginning of the swipe")
+    steady = [index for index in range(opened, settled_until) if pts[index] >= pts[settled_until] - 0.3]
     swatches = [positions[index] for index in steady if positions[index] is not None]
     if not swatches:
         raise RuntimeError("The panel never reached a visible open pose")
@@ -362,7 +395,7 @@ def report_lifecycle(output, video, pts, sync, native, appearance, scenario):
         if not any(positions[index] is not None and abs(positions[index] - rest) <= 2 and ratio(index) >= 0.85
                    for index in range(reopened, final_close) if pts[index] >= pts[final_close] - 0.3):
             failures.append("The reopened panel and scrim did not visibly return to their settled pose")
-    else:
+    elif scenario == "reduced":
         # Retain both bracket frames so sparse sampling cannot turn an unsampled transition into a pass.
         for name, start, target in (("opening", opened, "open"), ("closing", closed, "closed")):
             limit = next((i for i in range(start, len(pts)) if pts[i] - pts[start] > 0.10), len(pts))
@@ -385,19 +418,31 @@ def report_lifecycle(output, video, pts, sync, native, appearance, scenario):
                 result[f"{name}_bracket_ms"] = round(bracket_ms, 3)
                 if bracket_ms > 100:
                     failures.append(f"Inconclusive {name}: {bracket_ms:.1f} ms between settled frames")
+    else:
+        settled = next((i for i in range(closed, len(pts))
+                        if positions[i] is None and edges[i] is None and abs(ratio(i)) <= 0.15), None)
+        if settled is None:
+            raise RuntimeError("No clear panel and scrim after the swipe")
+        # The binding change occurred between the prior frame and the marker frame.
+        result["exit_bracket_ms"] = [round((pts[max(closed, settled - 1)] - pts[closed]) * 1000, 3),
+                                     round((pts[settled] - pts[closed - 1]) * 1000, 3)]
+        result["closing"] = frames(closed, min(settled + 1, len(pts)))
+        print(f"VIDEO: {scenario} exit bracket {result['exit_bracket_ms']} ms", flush=True)
     if positions[-1] is not None or abs(ratio(len(pts) - 1)) > 0.15:
         failures.append("The final video frame still shows the Drawer or scrim")
     (output / f"drawer-{scenario}.json").write_text(json.dumps(result, indent=2) + "\n")
     if failures:
         raise RuntimeError("; ".join(failures))
-    print("PASS: visible close reversed and final close called onDismiss once" if reversing
-          else "PASS: UIKit and SwiftUI observed Reduce Motion; no intermediate frame within either 100 ms bracket")
+    if reversing:
+        print("PASS: visible close reversed and final close called onDismiss once")
+    elif scenario == "reduced":
+        print("PASS: UIKit and SwiftUI observed Reduce Motion; no intermediate frame within either 100 ms bracket")
 
 
 def report(output, scenario):
     appearance = appearance_for(output, scenario)
     trace = json.loads((output / "drawer-touch-trace.json").read_text())
-    native = native_lifecycle(trace, scenario) if scenario in ("reversal", "reduced") else None
+    native = native_lifecycle(trace, scenario) if scenario in ("reversal", "reduced", *RELEASE_SWIPES) else None
     video = output / "recording.mov"
     pts = timestamps(video)
     sync = samples(video, "format=rgb24,crop=61:1:24:216", len(pts), 61 * 3)
@@ -413,7 +458,8 @@ def main():
     parser.add_argument("--device")
     parser.add_argument("--companion")
     parser.add_argument("--idb", default="idb")
-    parser.add_argument("--case", choices=("gesture", "dark-gesture", "reversal", "reduced"), default="gesture")
+    parser.add_argument("--case", choices=("gesture", "dark-gesture", "reversal", "reduced", *RELEASE_SWIPES),
+                        default="gesture")
     args = parser.parse_args()
     if args.device or args.companion:
         if not args.device or not args.companion:

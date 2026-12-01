@@ -7,8 +7,8 @@ device="${2:?pass a booted iPhone 17 Pro (iOS 26.2) UDID}"
 companion_binary="${3:?pass the pinned idb_companion executable}"
 scope="${4:-all}"
 case "$scope" in
-  all|lifecycle) ;;
-  *) echo "Expected all or lifecycle, got $scope" >&2; exit 2 ;;
+  all|lifecycle|release) ;;
+  *) echo "Expected all, lifecycle, or release, got $scope" >&2; exit 2 ;;
 esac
 scratch="$(mktemp -d)"
 port=10882
@@ -62,6 +62,29 @@ run_case() {
 
 xcrun simctl ui "$device" appearance dark
 start_companion "$output/companion-motion.log"
+if [[ "$scope" == release ]]; then
+  run_case release-slow
+  run_case release-fast
+  (( failed == 0 )) || exit "$failed"
+  python3 - "$output" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+slow, fast = [json.loads((root / case / f"drawer-{case}.json").read_text())
+              for case in ("release-slow", "release-fast")]
+assert abs(slow["gesture"]["travel_pt"] - fast["gesture"]["travel_pt"]) <= 4, "Swipe travel differs"
+assert fast["gesture"]["estimated_release_velocity_pt_s"] > slow["gesture"]["estimated_release_velocity_pt_s"], (
+    "The fast swipe did not have a higher estimated release velocity"
+)
+slow_min, slow_max = slow["exit_bracket_ms"]
+fast_min, fast_max = fast["exit_bracket_ms"]
+assert fast_max < slow_min, f"Inconclusive exit timings: fast {fast_min}–{fast_max} ms, slow {slow_min}–{slow_max} ms"
+print(f"PASS: faster swipe exited in {fast_min}–{fast_max} ms, slower swipe in {slow_min}–{slow_max} ms")
+PY
+  exit
+fi
 if [[ "$scope" == all ]]; then
   run_case dark-gesture
 fi
