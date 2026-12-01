@@ -54,6 +54,25 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  swiftui-progress-motion:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'progress-motion-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify native Nova Progress motion on macOS
+    runs-on: macos-26
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - name: Measure width animation with both Reduce Motion settings
+        run: bash shadcn/iosApp/validation/verify_progress_motion_macos.sh "$RUNNER_TEMP/progress-motion" hosted-modes
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: swiftui-progress-motion
+          path: ${{ runner.temp }}/progress-motion
+          retention-days: 7
+
   ios-menu-keyboard:
     if: github.event_name == 'workflow_dispatch' && inputs.update == 'no' && startsWith(inputs.component, 'navigation-menu-hid-')
     name: SwiftUI menu hardware keyboard / ${{ inputs.component }}
@@ -85,6 +104,7 @@ jobs:
   baseline:
     if: >-
       (github.event_name != 'workflow_dispatch' || !startsWith(inputs.component, 'navigation-menu-hid-')) &&
+      (github.event_name != 'workflow_dispatch' || !(inputs.component == 'progress-motion-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no')) &&
       (github.event_name != 'pull_request_target' ||
        (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
         github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
