@@ -36,7 +36,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
         if ProcessInfo.processInfo.arguments.contains("--chart-interaction") {
             window.rootViewController = UIHostingController(rootView: ChartAxesScreenshotFixture(
-                showsLegend: true, fixedViewport: false
+                showsLegend: true, fixedViewport: false,
+                showsTooltip: ProcessInfo.processInfo.arguments.contains("--chart-tooltip")
             ))
             window.makeKeyAndVisible()
             return
@@ -193,6 +194,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             "chart": [
                 ("chart-example-axis-initial", { AnyView(ChartAxesScreenshotFixture(showsLegend: false)) }),
                 ("chart-example-legend-initial", { AnyView(ChartAxesScreenshotFixture(showsLegend: true)) }),
+                ("chart-example-tooltip-initial", {
+                    AnyView(ChartAxesScreenshotFixture(showsLegend: false, showsTooltip: true))
+                }),
+                ("chart-example-tooltip-selected", {
+                    AnyView(ChartAxesScreenshotFixture(showsLegend: false, showsTooltip: true, initialSelection: 1))
+                }),
             ],
             "theme": FoundationStylePreset.allCases.map { preset in
                 ("theme-\(preset.rawValue)-initial", { AnyView(ThemePresetScreenshotFixture(preset: preset)) })
@@ -691,24 +698,39 @@ private struct PopoverScreenshotFixture: View {
         let shape = RoundedRectangle(cornerRadius: radius)
         let mutedTrigger = open.wrappedValue && (item.variant != .default || item.status != .open)
         let fill = dark ? (mutedTrigger ? grey(28) : palette.novaDarkOutlineFill) : (open.wrappedValue ? grey(245) : .white)
-        return Button {
-            open.wrappedValue.toggle()
-        } label: {
-            Text(title)
-                .font(rightToLeft ? .system(size: 14) : .custom("Geist-Medium", size: compact ? 12.8 : 14))
-                .foregroundColor(dark ? palette.foreground : .black)
-                .padding(.horizontal, 11)
-                .frame(minWidth: minimumTriggerWidth)
-                .frame(height: height)
-                .background(shape.fill(fill))
-                .overlay(shape.strokeBorder(focus && !dark ? grey(161) : dark ? grey(46) : grey(229)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: radius + 1.5)
-                        .strokeBorder(focus ? (dark ? grey(63) : grey(208)) : .clear, lineWidth: 3)
-                        .padding(-3).allowsHitTesting(false)
-                )
+        return Group {
+            if item.variant == .default && item.status == .initial {
+                Button {
+                    open.wrappedValue.toggle()
+                } label: {
+                    Text(title)
+                        .font(.custom("Geist-Medium", size: 14, relativeTo: .subheadline))
+                        .foregroundColor(dark ? palette.foreground : .black)
+                }
+                .buttonStyle(FoundationButtonStyle(.outline))
+                // Position the visual border, centered within the 44-point hit target, at the canvas inset.
+                .padding(.top, -(44 - 32) / 2)
+            } else {
+                Button {
+                    open.wrappedValue.toggle()
+                } label: {
+                    Text(title)
+                        .font(rightToLeft ? .system(size: 14) : .custom("Geist-Medium", size: compact ? 12.8 : 14))
+                        .foregroundColor(dark ? palette.foreground : .black)
+                        .padding(.horizontal, 11)
+                        .frame(minWidth: minimumTriggerWidth)
+                        .frame(height: height)
+                        .background(shape.fill(fill))
+                        .overlay(shape.strokeBorder(focus && !dark ? grey(161) : dark ? grey(46) : grey(229)))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: radius + 1.5)
+                                .strokeBorder(focus ? (dark ? grey(63) : grey(208)) : .clear, lineWidth: 3)
+                                .padding(-3).allowsHitTesting(false)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
         .modifier(PopoverAuditTriggerFocus(requestFocus: focus))
         .modifier(FoundationPopover(isPresented: open, arrowEdge: edge, alignment: alignment, width: width) {
             panel()
@@ -3548,17 +3570,25 @@ private struct SwitchScreenshotFixture: View {
 
 private struct ChartAxesScreenshotFixture: View {
     let showsLegend: Bool
-    var fixedViewport = true
+    let fixedViewport: Bool
+    let showsTooltip: Bool
     @Environment(\.colorScheme) private var scheme
     @State private var selection: Int?
 
+    init(showsLegend: Bool, fixedViewport: Bool = true, showsTooltip: Bool = false, initialSelection: Int? = nil) {
+        self.showsLegend = showsLegend
+        self.fixedViewport = fixedViewport
+        self.showsTooltip = showsTooltip
+        _selection = State(initialValue: initialSelection)
+    }
+
     var body: some View {
         let theme = FoundationTheme(preset: .nova)
-        FoundationChart(labels: ["January", "February", "March", "April", "May", "June"], series: [
+        BarChart(labels: ["January", "February", "March", "April", "May", "June"], series: [
             .init("Desktop", values: [186, 305, 237, 73, 209, 214], color: Color(.sRGB, red: 37 / 255, green: 99 / 255, blue: 235 / 255)),
             .init("Mobile", values: [80, 200, 120, 190, 130, 140], color: Color(.sRGB, red: 96 / 255, green: 165 / 255, blue: 250 / 255)),
-        ], selection: $selection, axes: FoundationChart.Axes(preferredUpperBound: 320) { String($0.prefix(3)) },
-           showsLegend: showsLegend)
+        ], selection: $selection, axes: BarChart.Axes(preferredUpperBound: 320) { String($0.prefix(3)) },
+           showsLegend: showsLegend, showsTooltip: showsTooltip)
             .frame(width: fixedViewport ? 662 : nil, height: fixedViewport ? 364 : 260)
             .padding(.leading, 29)
             .padding(.trailing, fixedViewport ? 0 : 29)
