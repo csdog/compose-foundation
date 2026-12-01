@@ -3,6 +3,7 @@ package com.toutiaoyan.compose.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.toutiaoyan.compose.ui.components.sheet.Sheet
 import com.toutiaoyan.compose.ui.components.sheet.SheetContent
 import com.toutiaoyan.compose.ui.components.sheet.SheetHeader
@@ -75,6 +78,17 @@ fun sheetAnimationViewController(
     }
     Theme(preset = StylePreset.Nova, isDark = false) {
         Box(Modifier.fillMaxSize()) {
+            // Keep the simulator's overlay renderer attached while the real Sheet is closed.
+            Popup(
+                properties =
+                    PopupProperties(
+                        focusable = false,
+                        dismissOnBackPress = false,
+                        dismissOnClickOutside = false,
+                    ),
+            ) {
+                Box(Modifier.size(1.dp))
+            }
             Sheet(open = opened, onOpenChange = changeOpen) {
                 SheetTrigger(
                     "Edit profile",
