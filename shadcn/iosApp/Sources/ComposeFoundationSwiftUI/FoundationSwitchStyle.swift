@@ -11,12 +11,12 @@ public struct Switch<Label: View>: View {
 
     public var body: some View {
         Toggle(isOn: $isOn) { label }
-            .toggleStyle(FoundationSwitchStyle())
+            .toggleStyle(SwitchStyle())
     }
 }
 
-public struct FoundationSwitchStyle: ToggleStyle {
-    @Environment(\.foundationTheme) private var theme
+public struct SwitchStyle: ToggleStyle {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     public init() {}

@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationButtonGroup<Content: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct ButtonGroup<Content: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let axis: Axis
@@ -29,5 +29,3 @@ public struct FoundationButtonGroup<Content: View>: View {
         .accessibilityElement(children: .contain)
     }
 }
-
-public typealias ButtonGroup<Content: View> = FoundationButtonGroup<Content>

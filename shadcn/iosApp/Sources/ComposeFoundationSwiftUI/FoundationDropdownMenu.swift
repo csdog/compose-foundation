@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationDropdownMenu<Trigger: View, Items: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct DropdownMenu<Trigger: View, Items: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let trigger: Trigger
@@ -28,5 +28,3 @@ public struct FoundationDropdownMenu<Trigger: View, Items: View>: View {
         }
     }
 }
-
-public typealias DropdownMenu<Trigger: View, Items: View> = FoundationDropdownMenu<Trigger, Items>

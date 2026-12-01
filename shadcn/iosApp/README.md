@@ -39,7 +39,21 @@ struct SaveButton: View {
 Use the Compose component names in new SwiftUI code, including `Tabs`,
 `Popover`, `Select`, and `InputOTP`. Names shared with Apple frameworks
 use the `Shadcn` namespace, for example `Shadcn.Button`, `Shadcn.Calendar`,
-and `Shadcn.Text`. Existing `Foundation…` types remain available.
+and `Shadcn.Text`.
+
+### Migrating from the Foundation-prefixed API
+
+The SwiftUI naming change is a breaking API change. Update component and
+style names and rename the theme modifier when migrating.
+
+| Previous API | Current API |
+| --- | --- |
+| `FoundationSheet` | `Sheet` |
+| `FoundationInputOtp` | `InputOTP` |
+| `FoundationCalendar` | `Shadcn.Calendar` |
+| `FoundationButtonStyle` | `Shadcn.ButtonStyle` |
+| `FoundationCheckbox` | `CheckboxStyle` |
+| `.foundationTheme(FoundationTheme(...))` | `.shadcnTheme(Theme(...))` |
 
 ```swift
 struct EditProfile: View {
@@ -54,21 +68,21 @@ struct EditProfile: View {
 }
 ```
 
-Set `.foundationTheme(FoundationTheme(...))` on an ancestor view to customize
+Set `.shadcnTheme(Theme(...))` on an ancestor view to customize
 the light and dark palettes and corner radius. Components use the system's
 color scheme to select the palette.
 
-Opt in to a shadcn style with `.foundationTheme(FoundationTheme(preset: .nova))`.
+Opt in to a shadcn style with `.shadcnTheme(Theme(preset: .nova))`.
 The preset choices are Vega, Nova, Maia, Lyra, Mira, Luma, Sera, and Rhea.
 Presets use the same palette API and accept an optional `cornerRadius`
 override. Use the initializer without a preset for the original styling.
 
 Use `Shadcn.Button`, `Switch`, and `Checkbox` as controls. To style an existing
-SwiftUI button or toggle, use `FoundationButtonStyle`, `FoundationSwitchStyle`,
-or `FoundationCheckbox`. Apply overlays such as `Dialog`, `Popover`, and `Toast`
+SwiftUI button or toggle, use `Shadcn.ButtonStyle`, `SwitchStyle`,
+or `CheckboxStyle`. Apply overlays such as `Dialog`, `Popover`, and `Toast`
 with `.modifier(...)`.
 Selection components such as Tabs, Select, and Combobox accept
-`FoundationChoice` values. Native menus and presentations follow the platform's
+`Choice` values. Native menus and presentations follow the platform's
 keyboard, pointer, and adaptive presentation behavior.
 
 Combobox accepts `Binding<Value?>` for single selection and
@@ -76,17 +90,17 @@ Combobox accepts `Binding<Value?>` for single selection and
 removable chips. Combobox uses UIKit key commands on iOS and SwiftUI key events
 on macOS 14+ for Up, Down, Return, and Escape.
 
-Select and Combobox also accept `groups: [FoundationChoiceGroup<Value>]`.
+Select and Combobox also accept `groups: [ChoiceGroup<Value>]`.
 Combobox searches across the choices and hides groups with no matches. Use
 a distinct choice value for each item in the control.
 
 ```swift
 let groups = [
-    FoundationChoiceGroup("Fruit", choices: [
-        FoundationChoice("Apple", value: "apple"),
+    ChoiceGroup("Fruit", choices: [
+        Choice("Apple", value: "apple"),
     ]),
-    FoundationChoiceGroup("Vegetables", choices: [
-        FoundationChoice("Carrot", value: "carrot"),
+    ChoiceGroup("Vegetables", choices: [
+        Choice("Carrot", value: "carrot"),
     ]),
 ]
 
@@ -98,8 +112,8 @@ Pass `activationMode: .manual` to move focus with Left, Right, Home, or End and
 activate the focused tab with Return or Space.
 
 Use `Menubar(groups:)` or `NavigationMenu(groups:)` to
-provide named `FoundationMenuGroup` values and their
-`FoundationMenuAction` buttons. The grouped overloads handle horizontal
+provide named `MenuGroup` values and their
+`MenuAction` buttons. The grouped overloads handle horizontal
 navigation between triggers and vertical navigation within their panels
 on iOS 17+ and macOS 14+. The view-builder initializers continue to accept
 custom content.
@@ -129,7 +143,7 @@ keyboard focus to their close action on iOS 17+ and macOS 14+, and prefer the
 title with VoiceOver. Popover content can use its own `FocusState`.
 
 Calendar accepts single-date, range, and multiple-date bindings. Use
-`Shadcn.Calendar(range: $range)` with `FoundationCalendarRange?` for a
+`Shadcn.Calendar(range: $range)` with `CalendarRange?` for a
 two-step selection, or `Shadcn.Calendar(selectedDates: $dates)` with
 `Set<Date>` for independent days. Both initializers accept an optional
 inclusive `in:` bound.
@@ -144,9 +158,9 @@ The viewport takes the height of the selected page. Drag horizontally to
 reveal the adjacent page, or use Previous and Next. The selection binding
 updates when the carousel commits to a page.
 
-Use `FoundationTriStateCheckbox(state: $state) { Text("Select all") }` with
-`FoundationCheckboxState` to display `.mixed`. Activating a mixed checkbox
-checks it. The existing `FoundationCheckbox` toggle style can also render the
+Use `TriStateCheckbox(state: $state) { Text("Select all") }` with
+`CheckboxState` to display `.mixed`. Activating a mixed checkbox
+checks it. The `CheckboxStyle` toggle style can also render the
 mixed state supplied by SwiftUI on iOS 16+ and macOS 13+.
 
 See the [component audit](../../docs/swiftui-parity-audit.md) for the verified

@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationSheet<SheetContent: View>: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Sheet<SheetContent: View>: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var isPresented: Bool
 
@@ -50,8 +50,6 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     }
 }
 
-public typealias Sheet<SheetContent: View> = FoundationSheet<SheetContent>
-
 /// A button that toggles the same presentation binding used by a `Sheet`.
 public struct SheetTrigger<Label: View>: View {
     @Binding private var isPresented: Bool
@@ -72,7 +70,7 @@ public struct SheetTrigger<Label: View>: View {
         let button = Button(action: { isPresented.toggle() }) { label }
             .accessibilityValue(isPresented ? Text("Expanded") : Text("Collapsed"))
         if usesDefaultStyle {
-            button.buttonStyle(FoundationButtonStyle())
+            button.buttonStyle(Shadcn.ButtonStyle())
         } else {
             button
         }

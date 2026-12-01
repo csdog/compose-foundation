@@ -91,7 +91,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | text | 支持标题、headline、正文、caption 和 muted 文本。Compose 有更多主题字体角色及自定义内容和样式参数。 |
 | textarea | 原生 TextEditor，多行绑定与错误边框齐备。Compose 的变体、placeholder/尺寸参数及自定义焦点样式未对齐。 |
 | theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、卡片和 Popover 间距、部分字体和动效提供默认值。Compose 的配色集合、图表色及各组件状态样式仍有差别。 |
-| toast | 支持原有单条通知和 `FoundationToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。面板目前纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 |
+| toast | 支持原有单条通知和 `ToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。面板目前纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 |
 | toggle | 可绑定选中、禁用及 slot 内容。Compose 还提供多种样式、尺寸和图标位置。 |
 | toggle-group | 支持单选、多选、是否允许空选择、禁用。Compose 另有方向、附加状态与样式变体。 |
 | tooltip | macOS 使用系统 help，iOS 使用长按提示和无障碍 hint。Compose 支持 provider、延迟、位置与更广的触发策略。 |
@@ -99,19 +99,19 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 
 ## Button 逐帧对比
 
-将 shadcn/ui 官方 Base UI Button 的首个 Outline 示例与 iPhone 17 Pro 模拟器上的 `FoundationButtonStyle(.outline)` 对照。双方均用 Nova 浅色和相同的 “Button” 标签。Web 连续采集 25 张截图。旧版 SwiftUI 采集 34 帧，按住时文字和边框随整个按钮一起淡化。Web 在约 0.75 秒的触屏按压结束后测到 1 CSS px 的下移再复位。以 Web 的 `pointerup` 和 SwiftUI 点击计数首次变化的帧为各自的时间零点。[官方示例](https://ui.shadcn.com/docs/components/base/button)
+将 shadcn/ui 官方 Base UI Button 的首个 Outline 示例与 iPhone 17 Pro 模拟器上的 `Shadcn.ButtonStyle(.outline)` 对照。双方均用 Nova 浅色和相同的 “Button” 标签。Web 连续采集 25 张截图。旧版 SwiftUI 采集 34 帧，按住时文字和边框随整个按钮一起淡化。Web 在约 0.75 秒的触屏按压结束后测到 1 CSS px 的下移再复位。以 Web 的 `pointerup` 和 SwiftUI 点击计数首次变化的帧为各自的时间零点。[官方示例](https://ui.shadcn.com/docs/components/base/button)
 
 新版使用 SwiftUI `ButtonStyle` 的原生按压状态，以 150 ms 曲线平移 1 pt。开启减少动态效果后直接切换位置。新版模拟器复拍 39 帧，按住时文字下移约 3 个物理像素且亮度保持稳定，松手后回到起始位置。无障碍树确认触控区域仍高 44 pt，实际按钮动作只执行一次。iOS 14 模拟器目标编译、macOS 11 部署目标的 Swift Package 构建及 69 项 SwiftUI registry 重新生成均通过。当前对比覆盖触屏输入，Web 和 SwiftUI 下移动作的时机仍有差异。
 
 ## Popover 收起态视觉验收
 
-验收范围为 Nova 默认变体的收起态，覆盖浅色和深色。SwiftUI 审计应用用 `FoundationButtonStyle(.outline)` 和 `FoundationPopover` 组装可打开的触发器。审计应用复用仓库内的 Geist Medium 字体。按钮外观与点击区域分别高 32 pt 和 44 pt。
+验收范围为 Nova 默认变体的收起态，覆盖浅色和深色。SwiftUI 审计应用用 `Shadcn.ButtonStyle(.outline)` 和 `Popover` 组装可打开的触发器。审计应用复用仓库内的 Geist Medium 字体。按钮外观与点击区域分别高 32 pt 和 44 pt。
 
 iPhone 17 Pro（iOS 26.2、Xcode 26.2）每个主题各渲染两次。每对原生 PNG 完全一致。将上游 720 × 520 画布裁到同一 402 × 520 区域，按 1 pt 对 1 CSS px 比较，保留全部可见控件。浅色和深色的按钮均位于左上角 24 pt，文字位置和背景一致。像素差异限于按钮区域，涉及边缘及字形抗锯齿和深色填充的 1 级灰度差。展开态和键盘激活态有独立的参考图，本次审核覆盖收起态。[shadcn 参考与来源](https://github.com/csdog/compose-foundation-baselines/blob/df707eeb146db4b3bb2b23ba8306444039f6e541/shadcn/popover/Index.md) · [浅色与深色审核附件](https://github.com/csdog/compose-foundation/actions/runs/45975773617/artifacts/15187598129)
 
 ### 扩展 Popover 截图验收
 
-SwiftUI iOS 的计划包含默认态的收起、展开、键盘聚焦和键盘激活，以及 Basic、Alignments、Form 和 RTL 的收起与展开。每个用例采集浅色和深色，合计 24 张。Alignments 的参考图展开 Start，RTL 的参考图展开「يسار」。两个示例里的其他触发器仍可使用。布局使用 `FoundationPopover` 的 start、center、end 对齐与限宽，常规调用仍以安全区约束弹层。
+SwiftUI iOS 的计划包含默认态的收起、展开、键盘聚焦和键盘激活，以及 Basic、Alignments、Form 和 RTL 的收起与展开。每个用例采集浅色和深色，合计 24 张。Alignments 的参考图展开 Start，RTL 的参考图展开「يسار」。两个示例里的其他触发器仍可使用。布局使用 `Popover` 的 start、center、end 对齐与限宽，常规调用仍以安全区约束弹层。
 
 采集程序将触发器和弹层窗口绘制到同一张 PNG。它按 1 pt 对 1 CSS px 对照参考图。RTL 按计划内的原点裁切 Web 画布，完整保留两排触发器和弹层。键盘截图使用预设状态和原生输入框焦点，实际发送硬件按键的行为由下文焦点脚本独立验收。[shadcn Popover 截图及来源](https://github.com/csdog/compose-foundation-baselines/tree/main/shadcn/popover)
 

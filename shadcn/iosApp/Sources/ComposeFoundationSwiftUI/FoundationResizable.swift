@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationResizable<First: View, Second: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct ResizablePanelGroup<First: View, Second: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
     @Binding private var fraction: CGFloat
@@ -99,5 +99,3 @@ public struct FoundationResizable<First: View, Second: View>: View {
         min(max(value.isFinite ? value : 0.5, limits.lowerBound), limits.upperBound)
     }
 }
-
-public typealias ResizablePanelGroup<First: View, Second: View> = FoundationResizable<First, Second>

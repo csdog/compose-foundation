@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationKbd: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Kbd: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let key: String
@@ -23,5 +23,3 @@ public struct FoundationKbd: View {
             .overlay(shape.strokeBorder(palette.border))
     }
 }
-
-public typealias Kbd = FoundationKbd

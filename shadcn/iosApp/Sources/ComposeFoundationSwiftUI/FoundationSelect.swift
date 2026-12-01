@@ -1,18 +1,18 @@
 import SwiftUI
 
-public struct FoundationSelect<Value: Hashable>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Select<Value: Hashable>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var selection: Value?
 
     private let title: String
-    private let groups: [FoundationChoiceGroup<Value>]
+    private let groups: [ChoiceGroup<Value>]
 
-    public init(_ title: String, choices: [FoundationChoice<Value>], selection: Binding<Value?>) {
-        self.init(title, groups: [FoundationChoiceGroup(choices: choices)], selection: selection)
+    public init(_ title: String, choices: [Choice<Value>], selection: Binding<Value?>) {
+        self.init(title, groups: [ChoiceGroup(choices: choices)], selection: selection)
     }
 
-    public init(_ title: String, groups: [FoundationChoiceGroup<Value>], selection: Binding<Value?>) {
+    public init(_ title: String, groups: [ChoiceGroup<Value>], selection: Binding<Value?>) {
         self.title = title
         self.groups = groups.filter { !$0.choices.isEmpty }
         self._selection = selection
@@ -52,7 +52,7 @@ public struct FoundationSelect<Value: Hashable>: View {
         .disabled(groups.isEmpty)
     }
 
-    private func menuChoices(_ choices: [FoundationChoice<Value>]) -> some View {
+    private func menuChoices(_ choices: [Choice<Value>]) -> some View {
         ForEach(choices) { choice in
             Button {
                 selection = choice.value
@@ -67,5 +67,3 @@ public struct FoundationSelect<Value: Hashable>: View {
         }
     }
 }
-
-public typealias Select<Value: Hashable> = FoundationSelect<Value>

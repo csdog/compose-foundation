@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationNavigationMenu<Items: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct NavigationMenu<Items: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let items: Items
@@ -24,10 +24,8 @@ public struct FoundationNavigationMenu<Items: View>: View {
     }
 }
 
-public extension FoundationNavigationMenu where Items == AnyView {
-    init(groups: [FoundationMenuGroup]) {
+public extension NavigationMenu where Items == AnyView {
+    init(groups: [MenuGroup]) {
         self.init { AnyView(FoundationMenuGroups(groups: groups, spacing: 16)) }
     }
 }
-
-public typealias NavigationMenu<Items: View> = FoundationNavigationMenu<Items>

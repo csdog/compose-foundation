@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationTooltip: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Tooltip: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @State private var isVisible = false
     @State private var dismissal: Task<Void, Never>?
@@ -44,5 +44,3 @@ public struct FoundationTooltip: ViewModifier {
         #endif
     }
 }
-
-public typealias Tooltip = FoundationTooltip

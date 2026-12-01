@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationEmojiText: View {
-    @Environment(\.foundationTheme) private var theme
+public struct EmojiText: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let content: String
@@ -19,5 +19,3 @@ public struct FoundationEmojiText: View {
             .foregroundColor(theme.palette(for: colorScheme).foreground)
     }
 }
-
-public typealias EmojiText = FoundationEmojiText

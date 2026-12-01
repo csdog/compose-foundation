@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationMessageScroller<Revision: Equatable, Content: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct MessageScroller<Revision: Equatable, Content: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding private var followsLatest: Bool
@@ -68,5 +68,3 @@ public struct FoundationMessageScroller<Revision: Equatable, Content: View>: Vie
         }
     }
 }
-
-public typealias MessageScroller<Revision: Equatable, Content: View> = FoundationMessageScroller<Revision, Content>

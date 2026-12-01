@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationItem<Media: View, Actions: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Item<Media: View, Actions: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let title: String
@@ -41,5 +41,3 @@ public struct FoundationItem<Media: View, Actions: View>: View {
         .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
     }
 }
-
-public typealias Item<Media: View, Actions: View> = FoundationItem<Media, Actions>

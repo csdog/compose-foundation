@@ -1,17 +1,17 @@
 import SwiftUI
 
-public struct FoundationTabs<Value: Hashable, Panel: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Tabs<Value: Hashable, Panel: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .subheadline) private var novaLabelSize: CGFloat = 14
     @Binding private var selection: Value
 
-    private let choices: [FoundationChoice<Value>]
-    private let activationMode: FoundationTabsActivationMode
+    private let choices: [Choice<Value>]
+    private let activationMode: TabsActivationMode
     private let panel: (Value) -> Panel
 
     public init(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         selection: Binding<Value>,
         @ViewBuilder panel: @escaping (Value) -> Panel
     ) {
@@ -19,9 +19,9 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
     }
 
     public init(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         selection: Binding<Value>,
-        activationMode: FoundationTabsActivationMode,
+        activationMode: TabsActivationMode,
         @ViewBuilder panel: @escaping (Value) -> Panel
     ) {
         self.choices = choices
@@ -65,7 +65,7 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
     }
 
     private func tab(
-        _ choice: FoundationChoice<Value>, focused: Bool, palette: FoundationPalette, shape: RoundedRectangle
+        _ choice: Choice<Value>, focused: Bool, palette: Palette, shape: RoundedRectangle
     ) -> some View {
         let selected = choice.value == selection
         return Button {
@@ -90,7 +90,7 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
         .opacity(choice.isEnabled ? 1 : 0.5)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
-    private func novaLabel(_ title: String, selected: Bool, focused: Bool, palette: FoundationPalette) -> some View {
+    private func novaLabel(_ title: String, selected: Bool, focused: Bool, palette: Palette) -> some View {
         let dark = colorScheme == .dark
         let shape = RoundedRectangle(cornerRadius: max(0, theme.cornerRadius - 2))
         let selectedFill = dark ? palette.input.opacity(0.3) : palette.background
@@ -117,12 +117,12 @@ private struct FoundationKeyboardTabs<Value: Hashable, Row: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focused: Value?
-    let choices: [FoundationChoice<Value>]
+    let choices: [Choice<Value>]
     @Binding var selection: Value
-    let activationMode: FoundationTabsActivationMode
+    let activationMode: TabsActivationMode
     let spacing: CGFloat
     let scrollTo: (Value) -> Void
-    let row: (FoundationChoice<Value>, Bool) -> Row
+    let row: (Choice<Value>, Bool) -> Row
 
     private var navigation: FoundationTabsNavigation<Value> {
         FoundationTabsNavigation(enabledValues: isEnabled ? choices.filter(\.isEnabled).map(\.value) : [])
@@ -149,7 +149,7 @@ private struct FoundationKeyboardTabs<Value: Hashable, Row: View>: View {
         }
     }
 
-    private func handle(_ press: KeyPress, from choice: FoundationChoice<Value>) -> KeyPress.Result {
+    private func handle(_ press: KeyPress, from choice: Choice<Value>) -> KeyPress.Result {
         let navigation = self.navigation
         guard choice.isEnabled, navigation.enabledValues.contains(choice.value),
               press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
@@ -189,6 +189,3 @@ private struct FoundationKeyboardTabs<Value: Hashable, Row: View>: View {
         }
     }
 }
-
-public typealias Tabs<Value: Hashable, Panel: View> = FoundationTabs<Value, Panel>
-public typealias TabsActivationMode = FoundationTabsActivationMode

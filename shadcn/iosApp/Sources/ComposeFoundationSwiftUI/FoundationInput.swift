@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationInput: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Input: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @State private var isEditing = false
@@ -45,5 +45,3 @@ public struct FoundationInput: View {
             .opacity(isEnabled ? 1 : 0.5)
     }
 }
-
-public typealias Input = FoundationInput

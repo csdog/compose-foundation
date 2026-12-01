@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationDrawer<Panel: View>: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Drawer<Panel: View>: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding private var isPresented: Bool
@@ -75,5 +75,3 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isPresented)
     }
 }
-
-public typealias Drawer<Panel: View> = FoundationDrawer<Panel>

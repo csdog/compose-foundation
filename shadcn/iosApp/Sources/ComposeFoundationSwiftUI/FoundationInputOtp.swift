@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationInputOtp: View {
-    @Environment(\.foundationTheme) private var theme
+public struct InputOTP: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var code: String
 
@@ -53,5 +53,3 @@ public struct FoundationInputOtp: View {
         value.compactMap(\.wholeNumberValue).filter { (0...9).contains($0) }.prefix(length).map(String.init).joined()
     }
 }
-
-public typealias InputOTP = FoundationInputOtp

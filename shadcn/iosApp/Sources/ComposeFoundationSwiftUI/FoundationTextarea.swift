@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationTextarea: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Textarea: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var text: String
 
@@ -29,5 +29,3 @@ public struct FoundationTextarea: View {
             .accessibilityLabel(Text(title))
     }
 }
-
-public typealias Textarea = FoundationTextarea

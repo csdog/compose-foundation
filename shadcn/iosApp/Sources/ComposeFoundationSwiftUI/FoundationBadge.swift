@@ -1,6 +1,6 @@
 import SwiftUI
 
-public struct FoundationBadge<Label: View>: View {
+public struct Badge<Label: View>: View {
     public enum Variant: Sendable {
         case primary
         case secondary
@@ -8,7 +8,7 @@ public struct FoundationBadge<Label: View>: View {
         case destructive
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let variant: Variant
@@ -31,7 +31,7 @@ public struct FoundationBadge<Label: View>: View {
             .overlay(Capsule().strokeBorder(colors.border).allowsHitTesting(false))
     }
 
-    private func colors(for palette: FoundationPalette) -> (foreground: Color, background: Color, border: Color) {
+    private func colors(for palette: Palette) -> (foreground: Color, background: Color, border: Color) {
         switch variant {
         case .primary:
             (palette.primaryForeground, palette.primary, .clear)
@@ -44,5 +44,3 @@ public struct FoundationBadge<Label: View>: View {
         }
     }
 }
-
-public typealias Badge<Label: View> = FoundationBadge<Label>

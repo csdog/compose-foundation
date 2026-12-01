@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationSkeleton: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Skeleton: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let radius: CGFloat?
@@ -16,5 +16,3 @@ public struct FoundationSkeleton: View {
             .accessibilityHidden(true)
     }
 }
-
-public typealias Skeleton = FoundationSkeleton

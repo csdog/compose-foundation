@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationDialog<DialogContent: View>: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Dialog<DialogContent: View>: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var isPresented: Bool
 
@@ -60,5 +60,3 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
         }
     }
 }
-
-public typealias Dialog<DialogContent: View> = FoundationDialog<DialogContent>

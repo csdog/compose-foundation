@@ -1,11 +1,11 @@
 import SwiftUI
 
-public struct FoundationAttachment<Media: View>: View {
+public struct Attachment<Media: View>: View {
     public enum State: Equatable {
         case ready, uploading(Double), processing, failed(String), complete
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let title: String
@@ -62,7 +62,7 @@ public struct FoundationAttachment<Media: View>: View {
     }
 
     @ViewBuilder
-    private func status(palette: FoundationPalette) -> some View {
+    private func status(palette: Palette) -> some View {
         switch state {
         case .ready:
             EmptyView()
@@ -80,5 +80,3 @@ public struct FoundationAttachment<Media: View>: View {
         }
     }
 }
-
-public typealias Attachment<Media: View> = FoundationAttachment<Media>

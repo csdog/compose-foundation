@@ -1,19 +1,19 @@
 import SwiftUI
 
-public struct FoundationCommand<Value: Hashable>: View {
+public struct Command<Value: Hashable>: View {
     public struct Section: Identifiable {
         public let id: String
         public let title: String?
-        public let actions: [FoundationChoice<Value>]
+        public let actions: [Choice<Value>]
 
-        public init(id: String, title: String? = nil, actions: [FoundationChoice<Value>]) {
+        public init(id: String, title: String? = nil, actions: [Choice<Value>]) {
             self.id = id
             self.title = title
             self.actions = actions
         }
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @State private var query = ""
     private let sections: [Section]
@@ -84,5 +84,3 @@ public struct FoundationCommand<Value: Hashable>: View {
         }
     }
 }
-
-public typealias Command<Value: Hashable> = FoundationCommand<Value>

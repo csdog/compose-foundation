@@ -1,8 +1,6 @@
 import SwiftUI
 
-public typealias Shimmer = FoundationShimmer
-
-public struct FoundationShimmer: ViewModifier {
+public struct Shimmer: ViewModifier {
     private let active: Bool
 
     public init(active: Bool = true) {

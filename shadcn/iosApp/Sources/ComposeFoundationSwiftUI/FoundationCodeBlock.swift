@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationCodeBlock: View {
-    @Environment(\.foundationTheme) private var theme
+public struct CodeBlock: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let code: String
@@ -45,5 +45,3 @@ public struct FoundationCodeBlock: View {
         .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
     }
 }
-
-public typealias CodeBlock = FoundationCodeBlock

@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationCollapsible<Content: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Collapsible<Content: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var isExpanded: Bool
 
@@ -26,5 +26,3 @@ public struct FoundationCollapsible<Content: View>: View {
         .accentColor(palette.primary)
     }
 }
-
-public typealias Collapsible<Content: View> = FoundationCollapsible<Content>

@@ -1,6 +1,6 @@
 # SwiftUI 与 shadcn 对齐计划
 
-以固定提交的 shadcn Base UI / Nova 为默认参考，逐项核对 SwiftUI registry。保留 iOS 14、macOS 11 的最低版本和现有调用兼容性。组件清单见[逐项审计](swiftui-parity-audit.md)，当前状态和验证证据见[对齐进度](swiftui-parity-progress.md)。截图用例由 [Actions 采集配置](../shadcn/validation/plan.json)维护。
+以固定提交的 shadcn Base UI / Nova 为默认参考，逐项核对 SwiftUI registry。保留 iOS 14、macOS 11 的最低版本。组件清单见[逐项审计](swiftui-parity-audit.md)，当前状态和验证证据见[对齐进度](swiftui-parity-progress.md)。截图用例由 [Actions 采集配置](../shadcn/validation/plan.json)维护。
 
 ## 对齐与验收
 
@@ -13,7 +13,7 @@
 
 保持上游 token 的角色和公式，验证自定义配色和实时切换主题。禁止为了消除截图差异而写死颜色、透明度、尺寸或增加平台特例。记录的 Web 与 iOS 渲染差异不改变同平台的回归标准。
 
-SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`、`InputOTP`。与 Apple 框架重名时放在 `Shadcn` 下，例如 `Shadcn.Button`、`Shadcn.Calendar`。已有 `Foundation…` 调用继续有效。每个组件验收时对照现有 slot 和 Compose 实现，使用共同名称验证 Swift Package 与独立 registry 安装。缺少等价 slot 或组件结构时，随该组件的行为对齐一起补齐并验收。
+SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`、`InputOTP`。与 Apple 框架重名时放在 `Shadcn` 下，例如 `Shadcn.Button`、`Shadcn.Calendar`。旧的 `Foundation…` 调用迁移到新的公开名称。每个组件验收时对照现有 slot 和 Compose 实现，使用共同名称验证 Swift Package 与独立 registry 安装。缺少等价 slot 或组件结构时，随该组件的行为对齐一起补齐并验收。
 
 按现有优先级完成 Tabs、Menubar、Navigation Menu 与弹层焦点，再验收 Combobox、Select、Calendar、Toast、Carousel 和 Theme，之后继续覆盖其余 registry 条目。各阶段按实际证据更新进度，待测项保留到对应状态验证完成。 [组件验收 SOP](shadcn-component-sop.md)
 

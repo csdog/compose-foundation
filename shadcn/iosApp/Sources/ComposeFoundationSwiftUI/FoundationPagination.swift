@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationPagination: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Pagination: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var page: Int
 
@@ -62,5 +62,3 @@ public struct FoundationPagination: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
-
-public typealias Pagination = FoundationPagination

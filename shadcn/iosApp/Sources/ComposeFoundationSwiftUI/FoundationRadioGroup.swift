@@ -1,14 +1,14 @@
 import SwiftUI
 
-public struct FoundationRadioGroup<Value: Hashable>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct RadioGroup<Value: Hashable>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Binding private var selection: Value?
 
-    private let choices: [FoundationChoice<Value>]
+    private let choices: [Choice<Value>]
 
-    public init(_ choices: [FoundationChoice<Value>], selection: Binding<Value?>) {
+    public init(_ choices: [Choice<Value>], selection: Binding<Value?>) {
         self.choices = choices
         self._selection = selection
     }
@@ -42,5 +42,3 @@ public struct FoundationRadioGroup<Value: Hashable>: View {
         .accessibilityElement(children: .contain)
     }
 }
-
-public typealias RadioGroup<Value: Hashable> = FoundationRadioGroup<Value>

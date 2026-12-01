@@ -5,16 +5,16 @@ import UIKit
 import AppKit
 #endif
 
-public enum FoundationPopoverAlignment: Sendable {
+public enum PopoverAlignment: Sendable {
     case start, center, end
 }
 
-public struct FoundationPopover<PopoverContent: View>: ViewModifier {
+public struct Popover<PopoverContent: View>: ViewModifier {
     @Environment(\.self) private var environment
     @Binding private var isPresented: Bool
 
     private let arrowEdge: Edge
-    private let alignment: FoundationPopoverAlignment
+    private let alignment: PopoverAlignment
     private let width: CGFloat?
     private let onDismiss: () -> Void
     private let popoverContent: () -> PopoverContent
@@ -42,7 +42,7 @@ public struct FoundationPopover<PopoverContent: View>: ViewModifier {
     public init(
         isPresented: Binding<Bool>,
         arrowEdge: Edge = .top,
-        alignment: FoundationPopoverAlignment,
+        alignment: PopoverAlignment,
         width: CGFloat? = nil,
         onDismiss: @escaping () -> Void = {},
         @ViewBuilder content: @escaping () -> PopoverContent
@@ -86,7 +86,7 @@ public struct FoundationPopover<PopoverContent: View>: ViewModifier {
     }
 
     private var panel: some View {
-        let theme = environment.foundationTheme
+        let theme = environment.shadcnTheme
         let palette = theme.palette(for: environment.colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.popoverCornerRadius)
         return popoverContent()
@@ -98,7 +98,7 @@ public struct FoundationPopover<PopoverContent: View>: ViewModifier {
                 .allowsHitTesting(false))
             .accentColor(palette.primary)
             .accessibilityAction(.escape) { isPresented = false }
-            .environment(\.foundationTheme, theme)
+            .environment(\.shadcnTheme, theme)
             .environment(\.colorScheme, environment.colorScheme)
             .environment(\.layoutDirection, environment.layoutDirection)
             .environment(\.locale, environment.locale)
@@ -119,7 +119,7 @@ extension EnvironmentValues {
 
 private struct PopoverPlacement {
     let edge: Edge
-    let alignment: FoundationPopoverAlignment
+    let alignment: PopoverAlignment
     let rightToLeft: Bool
     let width: CGFloat?
     let usesSafeArea: Bool
@@ -491,5 +491,3 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
     }
 }
 #endif
-
-public typealias Popover<PopoverContent: View> = FoundationPopover<PopoverContent>
