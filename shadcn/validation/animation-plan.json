@@ -23,6 +23,7 @@
         "changedPixelFraction": 0.005,
         "timingToleranceMs": 48,
         "maxDisplayGapMsByPlatform": {
+          "cmp-ios": 64,
           "swiftui-ios": 64
         }
       }

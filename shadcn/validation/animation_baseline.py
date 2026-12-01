@@ -217,10 +217,6 @@ def main():
         threshold = case.get("channelTolerance", 0)
         budget = int(captured[-1].width * captured[-1].height * case.get("changedPixelFraction", 0))
         actual_end = settled_at(captured, times, threshold, budget)
-        if (changed_pixels(captured[0], captured[-1], threshold) <= budget
-                or not has_intermediate_frame(captured, threshold, budget)
-                or actual_end == times[-1]):
-            raise ValueError("Recording must capture opening in progress and a settled frame")
         if gap_limit is not None:
             largest_gap = longest_display_gap(display_times, trigger_us, trigger_us + actual_end * 1000)
             if largest_gap > gap_limit:
@@ -228,6 +224,10 @@ def main():
                       f"(limit {gap_limit} ms)")
                 return 75
             print(f"Largest display gap through the {actual_end} ms opening: {largest_gap:.3f} ms")
+        if (changed_pixels(captured[0], captured[-1], threshold) <= budget
+                or not has_intermediate_frame(captured, threshold, budget)
+                or actual_end == times[-1]):
+            raise ValueError("Recording must capture opening in progress and a settled frame")
         print(f"Imported {len(names)} frames into {actual_dir}")
         return 0
 
