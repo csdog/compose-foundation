@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from pathlib import Path
 import subprocess
 import time
 
@@ -70,8 +71,12 @@ def main():
             displacement = (center(rows["Slide 1"], "x") - original_x) * direction
             if 42 < displacement < 130 and process.poll() is None:
                 moved_during_drag = True
+                print(f"DRAG: binding stayed on page 1 with {displacement} pt horizontal movement", flush=True)
                 if args.capture_drag:
                     subprocess.run([*client, "screenshot", args.capture_drag], check=True, timeout=10)
+                    if process.poll() is not None:
+                        image = Path(args.capture_drag)
+                        image.rename(image.with_name(f"{image.stem}-release-unconfirmed{image.suffix}"))
                 break
         time.sleep(0.08)
     finish(process)

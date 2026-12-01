@@ -55,8 +55,8 @@ concurrency:
 
 jobs:
   ios-menu-keyboard:
-    if: github.event_name == 'workflow_dispatch' && inputs.update == 'no' && startsWith(inputs.component, 'navigation-menu-hid-')
-    name: SwiftUI menu hardware keyboard / ${{ inputs.component }}
+    if: github.event_name == 'workflow_dispatch' && inputs.update == 'no' && (startsWith(inputs.component, 'navigation-menu-hid-') || inputs.component == 'carousel-ios-hid')
+    name: SwiftUI simulator input / ${{ inputs.component }}
     runs-on: macos-26
     timeout-minutes: 25
     steps:
@@ -69,11 +69,14 @@ jobs:
           python-version: "3.12"
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Run native simulator keyboard audit
+      - name: Run native simulator input audit
         env:
           MENU_COMPONENT: ${{ inputs.component }}
-        run: bash shadcn/iosApp/validation/probe_menu_hid.sh "${MENU_COMPONENT#navigation-menu-hid-}" "$RUNNER_TEMP/menu-hid"
-      - name: Save simulator keyboard evidence
+        run: |
+          mode="${MENU_COMPONENT#navigation-menu-hid-}"
+          if [[ "$MENU_COMPONENT" == carousel-ios-hid ]]; then mode=carousel; fi
+          bash shadcn/iosApp/validation/probe_menu_hid.sh "$mode" "$RUNNER_TEMP/menu-hid"
+      - name: Save simulator input evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
@@ -84,7 +87,7 @@ jobs:
 
   baseline:
     if: >-
-      (github.event_name != 'workflow_dispatch' || !startsWith(inputs.component, 'navigation-menu-hid-')) &&
+      (github.event_name != 'workflow_dispatch' || (!startsWith(inputs.component, 'navigation-menu-hid-') && inputs.component != 'carousel-ios-hid')) &&
       (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
