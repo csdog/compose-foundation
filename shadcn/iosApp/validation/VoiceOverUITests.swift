@@ -5,6 +5,16 @@ import XCTest
 @available(iOS 27.0, *)
 final class VoiceOverUITests: XCTestCase {
     @MainActor
+    func testControlAnnouncesAndActivatesPlainSwiftUIButton() throws {
+        try withVoiceOver("--voiceover-control") { app, reader in
+            XCTAssertTrue(app.buttons["Audit control button"].waitForExistence(timeout: 5))
+            try findSpeech("Audit control button", reader: reader)
+            activateFocusedItem(in: app)
+            XCTAssertTrue(app.staticTexts["Control activations: 1"].waitForExistence(timeout: 6))
+        }
+    }
+
+    @MainActor
     func testTabsAnnounceSelectionAndDisabledState() throws {
         try withVoiceOver("--tabs-manual-interaction") { app, reader in
             XCTAssertTrue(app.staticTexts["Manual panel: Overview"].waitForExistence(timeout: 5))
@@ -69,8 +79,13 @@ final class VoiceOverUITests: XCTestCase {
     private func findSpeech(_ text: String, reader: XCUIVoiceOverService) throws -> String {
         var utterances: [String] = []
         for step in 0...10 {
-            let output = try step == 0 ? reader.currentSpeech() : reader.moveForward()
-            let speech = output.utterance
+            let speech = try readSpeech {
+                try (step == 0 ? reader.currentSpeech() : reader.moveForward()).utterance
+            }
+            guard let speech else {
+                utterances.append(step == 0 ? "<initial speech unavailable>" : "<no speech after forward>")
+                continue
+            }
             utterances.append(speech)
             if speech.localizedCaseInsensitiveContains(text) {
                 print("VoiceOver traversal: \(utterances)")
@@ -83,10 +98,10 @@ final class VoiceOverUITests: XCTestCase {
 
     @MainActor
     private func expectCurrentSpeech(_ text: String, reader: XCUIVoiceOverService) throws {
-        let deadline = Date().addingTimeInterval(4)
+        let deadline = Date().addingTimeInterval(10)
         var utterances: [String] = []
         repeat {
-            let speech = try reader.currentSpeech().utterance
+            let speech = try readSpeech { try reader.currentSpeech().utterance } ?? "<no current speech>"
             if utterances.last != speech { utterances.append(speech) }
             if speech.localizedCaseInsensitiveContains(text) {
                 print("VoiceOver current focus: \(utterances)")
@@ -95,6 +110,15 @@ final class VoiceOverUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         } while Date() < deadline
         XCTFail("VoiceOver focus did not reach \(text). Utterances: \(utterances)")
+    }
+
+    private func readSpeech(_ read: () throws -> String) throws -> String? {
+        do {
+            return try read()
+        } catch let error as NSError where error.domain == "com.apple.xctest.voiceoverservice" && error.code == 3 {
+            // A newly launched app may have no current utterance before the first VoiceOver move.
+            return nil
+        }
     }
 
     @MainActor

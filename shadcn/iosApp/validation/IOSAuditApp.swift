@@ -14,6 +14,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
         self.window = window
 
+        if ProcessInfo.processInfo.arguments.contains("--voiceover-control") {
+            window.rootViewController = UIHostingController(rootView: VoiceOverControlFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--combobox-interaction") {
             window.rootViewController = UIHostingController(rootView: ComboboxInteractionFixture())
             window.makeKeyAndVisible()
@@ -569,6 +575,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
         }
         try data.write(to: outputDirectory.appendingPathComponent(name + ".png"))
+    }
+}
+
+private struct VoiceOverControlFixture: View {
+    @State private var activations = 0
+
+    var body: some View {
+        VStack {
+            Button("Audit control button") { activations += 1 }
+            Text("Control activations: \(activations)")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
