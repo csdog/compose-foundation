@@ -1,0 +1,237 @@
+name: Animation baselines
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/animation-*.yml'
+      - 'app/**'
+      - 'shadcn/**'
+      - 'tailwind/**'
+      - 'scripts/*component_browser*.mjs'
+  workflow_dispatch:
+    inputs:
+      review:
+        description: Capture candidate frames without enforcing the baseline
+        type: boolean
+        default: false
+      platform:
+        description: Platform to capture
+        type: choice
+        default: all
+        options:
+          - all
+          - cmp-desktop
+          - cmp-web
+          - cmp-android
+          - jetpack-compose
+          - cmp-ios
+          - swiftui-ios
+  workflow_call:
+    inputs:
+      review:
+        type: boolean
+        default: false
+      platform:
+        type: string
+        default: all
+      source_revision:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sheet-animation-${{ github.workflow }}-${{ inputs.source_revision != '' && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  reference:
+    name: Resolve animation baseline revision
+    if: inputs.review != true
+    runs-on: ubuntu-24.04
+    outputs:
+      repository: ${{ steps.resolve.outputs.repository }}
+      revision: ${{ steps.resolve.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_revision || github.sha }}
+          persist-credentials: false
+      - name: Read the animation baseline commit
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repository="$(jq -er '.baseline.repository' shadcn/validation/plan.json)"
+          revision="$(jq -r '.baseline.revision // empty' shadcn/validation/plan.json)"
+          if [[ -z "$revision" ]]; then
+            revision="$(gh api "repos/$repository/commits/main" --jq .sha)"
+          fi
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          printf 'repository=%s\nrevision=%s\n' "$repository" "$revision" >> "$GITHUB_OUTPUT"
+
+  capture:
+    needs: reference
+    if: ${{ !cancelled() && (inputs.review == true || needs.reference.result == 'success') }}
+    name: Capture / ${{ matrix.platform }}${{ matrix.pass == 'repeat' && ' (repeat)' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ contains(fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]'), inputs.platform) && fromJSON(format('["{0}"]', inputs.platform)) || fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]') }}
+        pass: ${{ inputs.review == true && fromJSON('["first","repeat"]') || fromJSON('["first"]') }}
+    runs-on: ${{ endsWith(matrix.platform, '-ios') && 'macos-15' || 'ubuntu-24.04' }}
+    timeout-minutes: 50
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      OUTPUT: build/animation-candidates
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_revision || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        if: startsWith(matrix.platform, 'cmp-') || matrix.platform == 'jetpack-compose'
+        with:
+          distribution: zulu
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        if: startsWith(matrix.platform, 'cmp-') || matrix.platform == 'jetpack-compose'
+      - name: Capture JVM frames
+        if: matrix.platform == 'cmp-desktop'
+        run: |
+          ./gradlew :shadcn:core:jvmTest --tests '*SheetAnimationBaselineTest' --rerun
+          mkdir -p "$OUTPUT/$PLATFORM/sheet-open"
+          cp -r shadcn/shared/build/reports/animation-baselines/cmp-desktop/sheet-open/actual "$OUTPUT/$PLATFORM/sheet-open/"
+      - uses: actions/setup-node@v4
+        if: matrix.platform == 'cmp-web'
+        with:
+          node-version: '24'
+      - name: Capture Web frames
+        if: matrix.platform == 'cmp-web'
+        run: |
+          ./gradlew :app:webApp:wasmJsBrowserDistribution
+          npm install --prefix "$RUNNER_TEMP/animation-browser" --no-save playwright@1.62.1
+          "$RUNNER_TEMP/animation-browser/node_modules/.bin/playwright" install --with-deps chromium
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/animation-browser/node_modules/playwright/index.mjs"
+          node scripts/verify_component_browser.mjs --slug sheet --title Sheet --animation sheet-open \
+            --output "$OUTPUT/$PLATFORM/sheet-open/actual"
+      - name: Build Android fixture APKs
+        if: matrix.platform == 'cmp-android' || matrix.platform == 'jetpack-compose'
+        run: bash shadcn/validation/capture_sheet_android.sh "$PLATFORM" "$OUTPUT" --build-only
+      - name: Enable Android emulator hardware acceleration
+        if: matrix.platform == 'cmp-android' || matrix.platform == 'jetpack-compose'
+        run: sudo chown "$(id -u)" /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        if: matrix.platform == 'cmp-android' || matrix.platform == 'jetpack-compose'
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: false
+          script: bash shadcn/validation/capture_sheet_android.sh "$PLATFORM" "$OUTPUT" --skip-build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install Pillow==11.3.0
+      - name: Capture iOS frames
+        if: runner.os == 'macOS'
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
+          bash shadcn/validation/capture_sheet_ios.sh "$PLATFORM" "$OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.review == true && format('animation-review-{0}-sheet-open-{1}', matrix.platform, matrix.pass) || format('animation-candidate-{0}-sheet-open', matrix.platform) }}
+          path: build/animation-candidates/${{ matrix.platform }}/sheet-open/actual/*.png
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.review == true && matrix.platform == 'swiftui-ios' }}
+        with:
+          name: animation-recording-${{ matrix.platform }}-sheet-open-${{ matrix.pass }}
+          path: build/animation-candidates/${{ matrix.platform }}/sheet-open/recording.mov
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/checkout@v4
+        if: inputs.review != true
+        with:
+          repository: ${{ needs.reference.outputs.repository }}
+          ref: ${{ needs.reference.outputs.revision }}
+          path: build/animation-references
+          sparse-checkout: animations/${{ matrix.platform }}/sheet-open
+          persist-credentials: false
+      - name: Compare Sheet animation
+        if: inputs.review != true
+        run: |
+          python3 shadcn/validation/animation_baseline.py "$PLATFORM" sheet-open --strict \
+            --baselines build/animation-references/animations --output "$OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: animation-diffs-${{ matrix.platform }}-sheet-open-${{ matrix.pass }}-attempt-${{ github.run_attempt }}
+          path: |
+            build/animation-candidates/*/sheet-open/comparison.gif
+            build/animation-candidates/*/sheet-open/*-diff.png
+            build/animation-candidates/*/sheet-open/recording*.mov
+          if-no-files-found: ignore
+
+  review:
+    name: Verify reproducibility / ${{ matrix.platform }}
+    needs: capture
+    if: inputs.review == true && needs.capture.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ contains(fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]'), inputs.platform) && fromJSON(format('["{0}"]', inputs.platform)) || fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]') }}
+    runs-on: ubuntu-24.04
+    env:
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_revision || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: animation-review-${{ matrix.platform }}-sheet-open-first
+          path: build/animation-first/${{ matrix.platform }}/sheet-open
+      - uses: actions/download-artifact@v4
+        with:
+          name: animation-review-${{ matrix.platform }}-sheet-open-repeat
+          path: build/animation-repeat/${{ matrix.platform }}/sheet-open/actual
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install Pillow==11.3.0
+      - name: Compare both captures
+        run: |
+          python3 shadcn/validation/animation_baseline.py "$PLATFORM" sheet-open --strict \
+            --baselines build/animation-first --output build/animation-repeat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: animation-candidate-${{ matrix.platform }}-sheet-open
+          path: build/animation-first/${{ matrix.platform }}/sheet-open/*.png
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: animation-review-diffs-${{ matrix.platform }}-sheet-open-attempt-${{ github.run_attempt }}
+          path: |
+            build/animation-repeat/${{ matrix.platform }}/sheet-open/comparison.gif
+            build/animation-repeat/${{ matrix.platform }}/sheet-open/*-diff.png
+          if-no-files-found: ignore
+
+  gate:
+    name: All platform animation baselines
+    if: ${{ always() && inputs.review != true && (inputs.platform == '' || inputs.platform == 'all') }}
+    needs: [reference, capture]
+    runs-on: ubuntu-24.04
+    steps:
+      - env:
+          REFERENCE: ${{ needs.reference.result }}
+          CAPTURE: ${{ needs.capture.result }}
+        run: '[[ "$REFERENCE" == success && "$CAPTURE" == success ]]'
