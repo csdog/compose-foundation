@@ -54,6 +54,31 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  ios-toast-motion:
+    if: github.event_name == 'workflow_dispatch' && inputs.update == 'no' && inputs.component == 'toast-ios-motion'
+    name: Verify SwiftUI Toast motion on iPhone
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Find the video tools
+        run: command -v ffmpeg && command -v ffprobe
+      - name: Record and measure the Toast
+        run: bash shadcn/iosApp/validation/probe_toast_motion.sh "$RUNNER_TEMP/toast-motion"
+      - name: Save recordings and measurements
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: toast-ios-motion
+          path: ${{ runner.temp }}/toast-motion/
+          retention-days: 7
+          if-no-files-found: ignore
+
   ios-menu-keyboard:
     if: github.event_name == 'workflow_dispatch' && inputs.update == 'no' && startsWith(inputs.component, 'navigation-menu-hid-')
     name: SwiftUI menu hardware keyboard / ${{ inputs.component }}
@@ -84,7 +109,7 @@ jobs:
 
   baseline:
     if: >-
-      (github.event_name != 'workflow_dispatch' || !startsWith(inputs.component, 'navigation-menu-hid-')) &&
+      (github.event_name != 'workflow_dispatch' || (!startsWith(inputs.component, 'navigation-menu-hid-') && inputs.component != 'toast-ios-motion')) &&
       (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04

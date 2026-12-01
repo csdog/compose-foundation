@@ -1,0 +1,126 @@
+import QuartzCore
+import SwiftUI
+import UIKit
+
+@main
+final class IOSToastMotionAudit: NSObject, UIApplicationDelegate {}
+
+@objc(IOSAuditSceneDelegate)
+final class IOSToastMotionAuditScene: NSObject, UIWindowSceneDelegate {
+    private var window: UIWindow?
+    private var markers: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let scene = scene as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .light
+        self.window = window
+
+        let markers = UIWindow(windowScene: scene)
+        let markerController = UIViewController()
+        markers.rootViewController = markerController
+        markers.isUserInteractionEnabled = false
+        markers.windowLevel = .statusBar
+        let signal = UIView(frame: CGRect(x: 0, y: 64, width: 16, height: 16))
+        signal.backgroundColor = .red
+        let heartbeat = UIView(frame: CGRect(x: 20, y: 64, width: 16, height: 16))
+        heartbeat.backgroundColor = .white
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 0.1
+        pulse.toValue = 1
+        pulse.duration = 0.25
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        heartbeat.layer.add(pulse, forKey: "heartbeat")
+        markerController.view.addSubview(signal)
+        markerController.view.addSubview(heartbeat)
+        self.markers = markers
+
+        let arguments = CommandLine.arguments
+        let queued = arguments.contains("--queue") || arguments.contains("--queue-top")
+        window.rootViewController = UIHostingController(rootView: ToastMotionFixture(
+            queued: queued, top: arguments.contains("--queue-top"), expectsReducedMotion: arguments.contains("--reduced"),
+            signal: signal
+        ))
+        window.makeKeyAndVisible()
+        markers.isHidden = false
+    }
+}
+
+private struct ToastMotionFixture: View {
+    @State private var isPresented = false
+    @State private var hasStarted = false
+    @StateObject private var queue = FoundationToastState()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    let queued: Bool
+    let top: Bool
+    let expectsReducedMotion: Bool
+    let signal: UIView
+
+    private var theme: FoundationTheme {
+        var palette = FoundationPalette.neutralLight
+        palette.card = Color(red: 1, green: 0, blue: 1)
+        return FoundationTheme(preset: .nova, light: palette)
+    }
+
+    private var viewport: some View {
+        Rectangle().fill(Color(white: 0.35))
+            .frame(width: 350, height: 250)
+    }
+
+    var body: some View {
+        Group {
+            if queued {
+                viewport.modifier(FoundationToaster(state: queue, alignment: top ? .topTrailing : .bottomTrailing))
+            } else {
+                viewport.modifier(FoundationToast(
+                    isPresented: $isPresented, title: "Recorded toast", autoDismiss: false
+                ))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(white: 0.12))
+        .ignoresSafeArea()
+        .foundationTheme(theme)
+        .onAppear { Task { await record() } }
+    }
+
+    @MainActor
+    private func record() async {
+        guard !hasStarted else { return }
+        hasStarted = true
+        do {
+            let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+            let start = documents.appendingPathComponent("start-toast-motion").path
+            while !FileManager.default.fileExists(atPath: start) {
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            let result = documents.appendingPathComponent("toast-motion-result")
+            guard reduceMotion == expectsReducedMotion, UIAccessibility.isReduceMotionEnabled == expectsReducedMotion else {
+                try Data("Unexpected Reduce Motion: SwiftUI=\(reduceMotion), UIKit=\(UIAccessibility.isReduceMotionEnabled)".utf8)
+                    .write(to: result, options: .atomic)
+                return
+            }
+            signal.backgroundColor = .green
+            if queued {
+                queue.show("Recorded toast", durationMilliseconds: 0)
+            } else {
+                isPresented = true
+            }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+
+            signal.backgroundColor = .blue
+            if queued {
+                queue.dismissAll()
+            } else {
+                isPresented = false
+            }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            try Data("complete\n".utf8).write(to: result, options: .atomic)
+        } catch {
+            print("Toast motion audit: \(error)")
+        }
+    }
+}
