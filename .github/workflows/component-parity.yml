@@ -56,8 +56,8 @@ concurrency:
 jobs:
   nova-tabs-motion:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'tabs-nova-motion-diagnostic' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
-    name: Record Nova Tabs selection motion on iOS
-    runs-on: macos-15
+    name: Verify rapid Nova Tabs selection and Reduce Motion on iPhone
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -77,7 +77,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/idb-companion"
           tar -xzf "$archive" -C "$RUNNER_TEMP/idb-companion"
           python -m pip install Pillow==11.3.0 "$release/fb_idb-1.7.8-py3-none-any.whl"
-      - name: Record Nova Tabs in light and dark appearance
+      - name: Run both motion cases from one Simulator install
         run: |
           output="$RUNNER_TEMP/swiftui-nova-tabs-motion"
           mkdir -p "$output"
@@ -99,10 +99,8 @@ jobs:
             sleep 1
           done
           nc -z 127.0.0.1 "$port"
-          for appearance in light dark; do
-            bash shadcn/iosApp/validation/probe_nova_tabs_motion.sh \
-              "$output/$appearance" "$device" "127.0.0.1:$port" "$appearance"
-          done
+          bash shadcn/iosApp/validation/probe_nova_tabs_motion.sh \
+            "$output" "$device" "127.0.0.1:$port" dark remaining
       - name: Upload Nova Tabs motion evidence
         if: always()
         uses: actions/upload-artifact@v7
