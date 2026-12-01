@@ -139,7 +139,7 @@ jobs:
           python-version: '3.12'
       - run: python3 -m pip install Pillow==11.3.0
       - name: Install pinned idb for the recorder comparison
-        if: inputs.recorder_diagnostic == true && matrix.platform == 'swiftui-ios'
+        if: inputs.recorder_diagnostic == true && endsWith(matrix.platform, '-ios')
         run: |
           sdk="$RUNNER_TEMP/recorder-idb"
           mkdir -p "$sdk"
@@ -156,7 +156,7 @@ jobs:
       - name: Capture iOS frames
         if: runner.os == 'macOS'
         env:
-          SHEET_RECORDER_DIAGNOSTIC: ${{ inputs.recorder_diagnostic == true && matrix.platform == 'swiftui-ios' }}
+          SHEET_RECORDER_DIAGNOSTIC: ${{ inputs.recorder_diagnostic == true && endsWith(matrix.platform, '-ios') }}
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
@@ -176,7 +176,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v7
-        if: ${{ always() && inputs.recorder_diagnostic == true && matrix.platform == 'swiftui-ios' }}
+        if: ${{ always() && inputs.recorder_diagnostic == true && endsWith(matrix.platform, '-ios') }}
         with:
           name: sheet-recorder-native-comparison
           path: build/animation-candidates
