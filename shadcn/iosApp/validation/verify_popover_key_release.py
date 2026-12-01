@@ -106,10 +106,13 @@ def report(events, reverses):
     require(panel_phases(D, 0, close["time"]) == ["down"], "D did not start on the focused panel")
     require(panel_phases(A, reopen["time"], final_close["time"]) == ["down", "up"],
             "Control key could not reach the reopened panel")
-    return {
+    result = {
         "D_pressed_before_exit_and_released_after_reopen": panel_phases(D, 0, final_close["time"]),
         "B_pressed_during_exit_and_released_after_reopen": panel_phases(B, close["time"], final_close["time"]),
     }
+    if ended.get("pressEvent") is not None and released.get("pressEvent") is not None:
+        result["releases_shared_native_event"] = ended["pressEvent"] == released["pressEvent"]
+    return result
 
 
 def capture(args):

@@ -18,9 +18,15 @@ private final class KeyReleaseAppDelegate: NSObject, UIApplicationDelegate {}
 @objc(PopoverKeyReleaseApplication)
 private final class KeyReleaseApplication: UIApplication {
     weak var audit: KeyReleaseState?
+    private var pressEventNumber = 0
 
     override func sendEvent(_ event: UIEvent) {
-        let closes = (event as? UIPressesEvent)?.allPresses.reduce(into: false) { closes, press in
+        guard let presses = event as? UIPressesEvent else {
+            super.sendEvent(event)
+            return
+        }
+        pressEventNumber += 1
+        let closes = presses.allPresses.reduce(into: false) { closes, press in
             guard let code = press.key?.keyCode.rawValue else { return }
             let phase: String
             switch press.phase {
@@ -31,9 +37,9 @@ private final class KeyReleaseApplication: UIApplication {
             case .cancelled: phase = "cancelled"
             @unknown default: phase = "unknown"
             }
-            audit?.record("native", phase, code: code)
+            audit?.record("native", phase, code: code, pressEvent: pressEventNumber)
             if code == 6 && phase == "down" { closes = true } // USB C
-        } ?? false
+        }
         super.sendEvent(event)
         if closes { audit?.startTrial() }
     }
@@ -60,6 +66,7 @@ private final class KeyReleaseState: ObservableObject {
         let source: String
         let phase: String
         let code: Int?
+        let pressEvent: Int?
         let time: CFTimeInterval
         let presented: Bool
         let keyWindow: String?
@@ -83,8 +90,8 @@ private final class KeyReleaseState: ObservableObject {
 
     private var keyWindow: UIWindow? { window?.windowScene?.windows.first(where: \.isKeyWindow) }
 
-    func record(_ source: String, _ phase: String, code: Int? = nil) {
-        events.append(Event(source: source, phase: phase, code: code, time: CACurrentMediaTime(),
+    func record(_ source: String, _ phase: String, code: Int? = nil, pressEvent: Int? = nil) {
+        events.append(Event(source: source, phase: phase, code: code, pressEvent: pressEvent, time: CACurrentMediaTime(),
                             presented: presented, keyWindow: keyWindow.map { String(describing: ObjectIdentifier($0)) },
                             panelFocused: panelFocused))
         if didReopen, presented, source == "panel", phase == "up", code == 4 {
