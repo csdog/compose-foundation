@@ -17,6 +17,7 @@ private final class AlertExitState: ObservableObject {
 
 private struct AlertExitFixture: View {
     @ObservedObject var state: AlertExitState
+    let disableAnimations: Bool
     @FocusState private var triggerFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -52,6 +53,12 @@ private struct AlertExitFixture: View {
             triggerFocused = true
         })
         .foundationTheme(FoundationTheme(preset: state.preset))
+        .transaction { transaction in
+            if disableAnimations {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
         .onAppear { state.reduceMotion = reduceMotion }
     }
 }
@@ -63,7 +70,8 @@ enum MacAlertDialogExitAudit {
         let state = AlertExitState()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 340),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.contentView = NSHostingView(rootView: AlertExitFixture(state: state))
+        let disableAnimations = CommandLine.arguments.contains("--disable-animations")
+        window.contentView = NSHostingView(rootView: AlertExitFixture(state: state, disableAnimations: disableAnimations))
         app.setActivationPolicy(.regular)
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -79,6 +87,8 @@ enum MacAlertDialogExitAudit {
                     "SwiftUI and AppKit must both report the requested system Reduce Motion mode")
             if reduced {
                 await verifyImmediateClose(state, window: window)
+            } else if disableAnimations {
+                await verifyCallerAnimationOverride(state, window: window)
             } else if CommandLine.arguments.contains("--preset") {
                 await verifyPresetChange(state)
             } else if CommandLine.arguments.contains("--reopen-focus") {
@@ -194,6 +204,38 @@ enum MacAlertDialogExitAudit {
         require(state.backgroundActions == 1 && state.dismissals == 1,
                 "Reduced-motion closure must deliver one callback and immediately restore pointer input")
         print("PASS: Alert Dialog removes the panel and restores input with Reduce Motion (\(elapsed))")
+    }
+
+    private static func verifyCallerAnimationOverride(_ state: AlertExitState, window: NSWindow) async {
+        let point = NSPoint(x: 80, y: 298)
+        click(point, in: window)
+        try? await Task.sleep(for: .milliseconds(120))
+        require(state.backgroundActions == 1, "Background input must work before presentation")
+        state.isPresented = true
+        try? await Task.sleep(for: .milliseconds(180))
+        require(state.mediaMounted, "The transaction override must still present the panel")
+
+        let clock = ContinuousClock()
+        let started = clock.now
+        var deliveries: [(phase: NSEvent.EventType, time: Duration)] = []
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+            if event.windowNumber == window.windowNumber && event.locationInWindow == point {
+                deliveries.append((event.type, started.duration(to: clock.now)))
+            }
+            return event
+        }
+        state.isPresented = false
+        try? await clock.sleep(until: started + .milliseconds(32))
+        click(point, in: window)
+        try? await clock.sleep(until: started + .milliseconds(190))
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        print("Alert Dialog transaction override pointer deliveries: \(deliveries)")
+        require(deliveries.map(\.phase) == [.leftMouseDown, .leftMouseUp] &&
+                deliveries.allSatisfy { (.milliseconds(20)...(.milliseconds(85))).contains($0.time) },
+                "Both pointer phases must be delivered before the usual animation finishes")
+        require(!state.mediaMounted && state.dismissals == 1 && state.backgroundActions == 2,
+                "Disabling animations via the caller transaction must restore pointer input on close")
+        print("PASS: Alert Dialog restores input when the caller disables animations")
     }
 
     private static func press(_ code: UInt16, _ characters: String, in window: NSWindow) {

@@ -92,6 +92,7 @@ for motion in "${modes[@]}"; do
     run_case exit-pointer --exit-pointer
     run_case preset-change --preset
     run_case reopen-focus --reopen-focus
+    run_case caller-disabled-animations --disable-animations
   else
     run_case reduced-motion --reduced
   fi
