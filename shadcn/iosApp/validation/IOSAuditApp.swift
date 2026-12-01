@@ -12,18 +12,6 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
-        if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--overlay-focus-trace") {
-            let traceWindow = OverlayFocusAuditWindow(windowScene: windowScene)
-            window = traceWindow
-            traceWindow.rootViewController = UIHostingController(
-                rootView: OverlayFocusInteractionFixture(traceKey: { [weak traceWindow] event in
-                    traceWindow?.write(event)
-                }, observesActivationKeys: ProcessInfo.processInfo.arguments.contains("--overlay-observe-activation"))
-            )
-            traceWindow.write("window created")
-            traceWindow.makeKeyAndVisible()
-            return
-        }
         let window = UIWindow(windowScene: windowScene)
         self.window = window
 
@@ -328,32 +316,6 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
         }
         try data.write(to: outputDirectory.appendingPathComponent(name + ".png"))
-    }
-}
-
-private final class OverlayFocusAuditWindow: UIWindow {
-    private var events: [String] = []
-
-    func write(_ event: String) {
-        events.append(event)
-        do {
-            let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
-                                                        appropriateFor: nil, create: true)
-            try JSONEncoder().encode(events)
-                .write(to: documents.appendingPathComponent("overlay-focus-trace.json"), options: .atomic)
-        } catch {
-            print("Unable to write overlay focus trace: \(error)")
-        }
-    }
-
-    override func sendEvent(_ event: UIEvent) {
-        if let presses = event as? UIPressesEvent {
-            for press in presses.allPresses {
-                guard let key = press.key else { continue }
-                write("UIWindow code=\(key.keyCode.rawValue) phase=\(press.phase.rawValue)")
-            }
-        }
-        super.sendEvent(event)
     }
 }
 

@@ -232,7 +232,9 @@ open -F -n -W --stdout "$audit_dir/navigation.log" "$app_bundle" --args --naviga
 grep '^PASS' "$audit_dir/menubar.log" && grep '^PASS' "$audit_dir/navigation.log"
 ```
 
-启动审计应用时传入 `--overlay-focus` 可打开 Dialog 和 Sheet 测试页。在 iOS 完全键盘控制服务运行时，通过 `validation/verify_overlay_focus.py` 复验初始关闭焦点、Return 和 Escape 两种关闭方式，以及关闭后按 Space 从同一个触发器重新打开。用重新打开的结果判断系统焦点，关闭次数用于核对每次关闭只触发一次回调。
+启动审计应用时传入 `--overlay-focus` 可打开 Dialog 和 Sheet 测试页。运行 `validation/verify_overlay_focus.py`，分别从触控打开后用 Return、Escape 关闭，检查面板离开无障碍树、关闭回调只执行一次、对应触发器的 `FocusState` 恢复。脚本也验证通过公开的 `SheetTrigger` 点击打开和 Done 点击关闭。
+
+`SheetTrigger` 冷启动的 Tab 和 Space 激活由完整键盘控制专项覆盖。该专项先在系统设置确认开启，再验证普通 SwiftUI Button 的键盘激活，并用同样的按键打开真实 `SheetTrigger`。关闭 Sheet 后直接按 Space，验证从同一触发器重开。 [复现脚本](https://github.com/csdog/compose-foundation/blob/6502f9929ef07b4e8431e0f3a22a6f7bf7f1915d/shadcn/iosApp/validation/probe_overlay_focus.sh) · [iPhone 验收](https://github.com/csdog/compose-foundation/actions/runs/46615153006/job/142530199125)
 
 启动审计应用时传入 `--drawer-focus`，再运行 `validation/verify_drawer_focus.py`。在 iPhone 17 Pro 模拟器开启完全键盘控制后，Return、Escape、点击遮罩和拖动把手均能关闭 Drawer，每次关闭只触发一次回调。测试页通过只在触发器有焦点时处理的 D 键确认焦点已归还。打开时后台动作从无障碍树隐藏，点遮罩时后台动作计数保持为零。
 

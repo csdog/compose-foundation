@@ -63,9 +63,10 @@ The preset choices are Vega, Nova, Maia, Lyra, Mira, Luma, Sera, and Rhea.
 Presets use the same palette API and accept an optional `cornerRadius`
 override. Use the initializer without a preset for the original styling.
 
-Use `FoundationButtonStyle`, `FoundationSwitchStyle`, and `FoundationCheckbox`
-as styles for SwiftUI buttons and toggles. Apply overlays such as
-`FoundationDialog`, `FoundationPopover`, and `FoundationToast` with `.modifier(...)`.
+Use `Shadcn.Button`, `Switch`, and `Checkbox` as controls. To style an existing
+SwiftUI button or toggle, use `FoundationButtonStyle`, `FoundationSwitchStyle`,
+or `FoundationCheckbox`. Apply overlays such as `Dialog`, `Popover`, and `Toast`
+with `.modifier(...)`.
 Selection components such as Tabs, Select, and Combobox accept
 `FoundationChoice` values. Native menus and presentations follow the platform's
 keyboard, pointer, and adaptive presentation behavior.
@@ -89,35 +90,35 @@ let groups = [
     ]),
 ]
 
-FoundationSelect("Produce", groups: groups, selection: $selectedProduce)
+Select("Produce", groups: groups, selection: $selectedProduce)
 ```
 
 Tabs use automatic keyboard activation by default on iOS 17+ and macOS 14+.
 Pass `activationMode: .manual` to move focus with Left, Right, Home, or End and
 activate the focused tab with Return or Space.
 
-Use `FoundationMenubar(groups:)` or `FoundationNavigationMenu(groups:)` to
+Use `Menubar(groups:)` or `NavigationMenu(groups:)` to
 provide named `FoundationMenuGroup` values and their
 `FoundationMenuAction` buttons. The grouped overloads handle horizontal
 navigation between triggers and vertical navigation within their panels
 on iOS 17+ and macOS 14+. The view-builder initializers continue to accept
 custom content.
 
-Use `FoundationToaster` with a `@StateObject` to show multiple notifications.
+Use `Toaster` with a `@StateObject` to show multiple notifications.
 Apply the modifier at the root of your content. It shows the three newest
 notifications by default. Set `durationMilliseconds: 0` to keep a toast visible
 until it is dismissed.
 
 ```swift
 struct SavePanel: View {
-    @StateObject private var toasts = FoundationToastState()
+    @StateObject private var toasts = ToastState()
 
     var body: some View {
         Button("Save") {
             toasts.show("Changes saved", variant: .success)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(FoundationToaster(state: toasts))
+        .modifier(Toaster(state: toasts))
     }
 }
 ```
@@ -128,8 +129,8 @@ keyboard focus to their close action on iOS 17+ and macOS 14+, and prefer the
 title with VoiceOver. Popover content can use its own `FocusState`.
 
 Calendar accepts single-date, range, and multiple-date bindings. Use
-`FoundationCalendar(range: $range)` with `FoundationCalendarRange?` for a
-two-step selection, or `FoundationCalendar(selectedDates: $dates)` with
+`Shadcn.Calendar(range: $range)` with `FoundationCalendarRange?` for a
+two-step selection, or `Shadcn.Calendar(selectedDates: $dates)` with
 `Set<Date>` for independent days. Both initializers accept an optional
 inclusive `in:` bound.
 
@@ -138,7 +139,7 @@ Pass `numberOfMonths: 2` to display consecutive months and
 `.dropdownMonths` or `.dropdownYears` for just one menu. The date bounds
 also constrain the visible months and the available menu choices.
 
-Set the width of `FoundationCarousel` with a frame or its parent layout.
+Set the width of `Carousel` with a frame or its parent layout.
 The viewport takes the height of the selected page. Drag horizontally to
 reveal the adjacent page, or use Previous and Next. The selection binding
 updates when the carousel commits to a page.
