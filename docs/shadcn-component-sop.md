@@ -207,7 +207,7 @@ python3 shadcn/validation/animation_baseline.py "$platform" sheet-open --strict 
 
 在 **Animation baselines** 手动选择 `review=true`，可用 `platform` 限定范围。每个平台独立采集两次并做严格比对，通过后才上传 `animation-candidate-*` 供审核和发布。SwiftUI iOS Review 会保留两次原始录屏。回归失败时查看 `animation-diffs-*`，复拍不一致时查看 `animation-review-diffs-*`。其中的 `comparison.gif` 同步播放两组画面，并标出差异像素最多的帧。
 
-iOS 先预热同一个 Sheet，再录制从关闭到展开的过程。采样读取原始视频帧的呈现时间戳。0 毫秒使用触发时实际显示的帧，之后的每个采样点使用当时显示的帧。SwiftUI 用面板首次出现的标记对齐，Compose iOS 用打开状态的标记对齐。从触发前一帧到稳定展开的录屏间隔上限为 64 毫秒，超过时仅重试采集，最多三次。生成候选图前确认录屏同时包含关闭、展开中间帧和稳定展开态。先独立复拍核对，再走基准发布。
+iOS 先预热同一个 Sheet，再录制从关闭到展开的过程。采样读取原始视频帧的呈现时间戳。0 毫秒使用触发时实际显示的帧，之后的每个采样点使用当时显示的帧。SwiftUI 用面板首次出现的标记对齐，Compose iOS 用打开状态的标记对齐。从触发前一帧到稳定展开的录屏间隔上限为 64 毫秒，超过时仅重试采集，SwiftUI iOS 最多采集五次，Compose iOS 实录最多采集三次。生成候选图前确认录屏同时包含关闭、展开中间帧和稳定展开态。先独立复拍核对，再走基准发布。
 
 SwiftUI Sheet 中间帧按现有时间窗比对。相邻可用帧若恰好跨过基准的面板位置，先检查跨越发生在时间窗内，再对齐面板边缘，比对移动的面板及静止的遮罩。端点继续直接比对像素，使用相同的颜色阈值、差异像素预算和稳定时间容差。
 
