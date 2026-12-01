@@ -159,6 +159,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         ]
         typealias Capture = (filename: String, content: (() -> AnyView)?)
         let variantFixtures: [String: [Capture]] = [
+            "pagination": PaginationScreenshotFixture.Example.allCases.map { example in
+                ("pagination-\(example.rawValue)-initial", { AnyView(PaginationScreenshotFixture(example: example)) })
+            },
+            "scroll-area": ScrollAreaScreenshotFixture.Example.allCases.map { example in
+                ("scroll-area-\(example.rawValue)-initial", { AnyView(ScrollAreaScreenshotFixture(example: example)) })
+            },
+            "aspect-ratio": AspectRatioScreenshotFixture.Example.allCases.map { example in
+                ("aspect-ratio-\(example.rawValue)-initial", { AnyView(AspectRatioScreenshotFixture(example: example)) })
+            },
+            "item": ItemScreenshotFixture.Example.allCases.map { example in
+                ("item-\(example.rawValue)-initial", { AnyView(ItemScreenshotFixture(example: example)) })
+            },
             "avatar": AvatarScreenshotFixture.Example.allCases.map { example in
                 ("avatar-\(example.rawValue)-initial", { AnyView(AvatarScreenshotFixture(example: example)) })
             },
@@ -229,6 +241,10 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             && Bundle.main.url(forResource: "geist_medium", withExtension: "ttf") != nil
         if useVariantFixtures || !popoverCases.isEmpty {
             try registerParityFonts()
+        }
+        if useVariantFixtures, names.contains("scroll-area"),
+           !(0..<3).allSatisfy({ Bundle.main.url(forResource: "scroll_area_art_\($0)", withExtension: "jpg") != nil }) {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Scroll Area artwork is missing"])
         }
         let viewports = useVariantFixtures ? try loadComparisonViewports() : [:]
         var count = 0
@@ -865,6 +881,222 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct PaginationScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, simple, rtl }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var page = 2
+    let example: Example
+
+    var body: some View {
+        var light = FoundationPalette.neutralLight
+        light.foreground = .black
+        let theme = FoundationTheme(preset: .nova, light: light)
+        let controls: FoundationPaginationControls = switch example {
+        case .default: .labels(previous: "Previous", next: "Next")
+        case .simple: .none
+        case .rtl: .labels(previous: "السابق", next: "التالي")
+        }
+
+        return FoundationPagination(pageCount: example == .simple ? 5 : 10, page: $page,
+                                    controls: controls, window: example == .simple ? .standard : .compact)
+            .font(.custom("Geist-Medium", size: 14))
+            .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+            .environment(\.locale, Locale(identifier: example == .rtl ? "ar@numbers=arab" : "en_US"))
+            .foundationTheme(theme)
+            .padding(.top, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+}
+
+private struct ScrollAreaScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, horizontal = "horizontal-demo", rtl }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        var light = FoundationPalette.neutralLight
+        light.foreground = .black
+        let theme = FoundationTheme(preset: .nova, light: light)
+        let palette = theme.palette(for: scheme)
+        return Group {
+            if example == .horizontal {
+                artwork(palette: palette)
+                    .frame(width: 384, height: 458)
+            } else {
+                tags(palette: palette)
+                    .frame(width: 192, height: 288)
+                    .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+            }
+        }
+        .foregroundColor(palette.foreground)
+        .foundationTheme(theme)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func tags(palette: FoundationPalette) -> some View {
+        FoundationScrollArea(showsBorder: true) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(example == .rtl ? "العلامات" : "Tags")
+                    .font(.custom("Geist-Medium", size: 14))
+                    .frame(height: 14)
+                    .padding(.bottom, 16)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach((1...50).reversed(), id: \.self) { tag in
+                    Text("v1.2.0-beta.\(tag)")
+                        .font(.custom("Geist-Regular", size: 14))
+                        .frame(height: 20)
+                    Rectangle().fill(palette.border)
+                        .frame(height: 1)
+                        .padding(.vertical, 8)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+        }
+    }
+
+    private func artwork(palette: FoundationPalette) -> some View {
+        let artists = ["Ornella Binni", "Tom Byrom", "Vladimir Malyavko"]
+        return FoundationScrollArea(.horizontal, showsBorder: true) {
+            HStack(spacing: 16) {
+                ForEach(artists.indices, id: \.self) { index in
+                    let artist = artists[index]
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let photo = UIImage(named: "scroll_area_art_\(index).jpg") {
+                            Image(uiImage: photo)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 300, height: 400)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .accessibilityLabel(Text("Photo by \(artist)"))
+                        }
+                        (Text("Photo by ").foregroundColor(palette.mutedForeground)
+                            + Text(artist).font(.custom("Geist-Medium", size: 12)))
+                            .font(.custom("Geist-Regular", size: 12))
+                            .frame(height: 16)
+                    }
+                    .frame(width: 300, alignment: .leading)
+                }
+            }
+            .padding(16)
+        }
+    }
+}
+
+private struct AspectRatioScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case `default`, square, portrait
+
+        var ratio: CGFloat {
+            switch self {
+            case .default: 16 / 9
+            case .square: 1
+            case .portrait: 9 / 16
+            }
+        }
+
+        var width: CGFloat {
+            switch self {
+            case .default: 384
+            case .square: 192
+            case .portrait: 160
+            }
+        }
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        let side = max(example.width, example.width / example.ratio)
+        let brightness = scheme == .dark ? 0.2 : 1.0
+        let theme = FoundationTheme(preset: .nova)
+        return FoundationAspectRatio(example.ratio) {
+            LinearGradient(
+                gradient: Gradient(colors: [Color(white: 214.0 / 255 * brightness), Color(white: 195.0 / 255 * brightness)]),
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            .frame(width: side, height: side)
+            .accessibilityLabel(Text("Photo"))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius))
+        .frame(width: example.width)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct ItemScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, variant, size }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        var light = FoundationPalette.neutralLight
+        light.foreground = .black
+        let theme = FoundationTheme(preset: .nova, light: light)
+
+        return VStack(spacing: 24) {
+            switch example {
+            case .default:
+                FoundationItem("Basic Item", description: "A simple item with title and description.", variant: .outline) {
+                    EmptyView()
+                } actions: {
+                    Button("Action") {}
+                        .buttonStyle(FoundationButtonStyle(.outline, size: .small))
+                }
+                Button {} label: {
+                    FoundationItem("Your profile has been verified.", variant: .outline, size: .small) {
+                        Image(systemName: "checkmark.seal").font(.system(size: 20)).frame(width: 20, height: 20)
+                            .accessibilityHidden(true)
+                    } actions: {
+                        Image(systemName: "chevron.forward").font(.system(size: 11)).frame(width: 16)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .buttonStyle(PlainButtonStyle())
+            case .variant:
+                item("Default Variant", "Transparent background with no border.", variant: .standard)
+                item("Outline Variant", "Outlined style with a visible border.", variant: .outline)
+                item("Muted Variant", "Muted background for secondary content.", variant: .muted)
+            case .size:
+                item("Default Size", "The standard size for most use cases.", variant: .outline)
+                item("Small Size", "A compact size for dense layouts.", variant: .outline, size: .small)
+                item("Extra Small Size", "The most compact size available.", variant: .outline, size: .extraSmall)
+            }
+        }
+        .foregroundColor(theme.palette(for: scheme).foreground)
+        .foundationTheme(theme)
+        .frame(width: 448)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+
+    private func item(
+        _ title: String, _ description: String, variant: FoundationItemVariant, size: FoundationItemSize = .regular
+    ) -> some View {
+        FoundationItem(title, description: description, variant: variant, size: size) {
+            Image(systemName: "tray").font(.system(size: 16)).frame(width: 16, height: 16)
+                .accessibilityHidden(true)
+        } actions: {
+            EmptyView()
+        }
     }
 }
 

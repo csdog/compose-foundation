@@ -724,6 +724,94 @@ jobs:
           grep -q '^PASS:' "$log"
           grep -q 'GET /missing.png HTTP/1.1" 404' "$RUNNER_TEMP/avatar-server.log"
 
+      - name: Verify Nova Item actions on macOS
+        if: contains(needs.baseline.outputs.matrix, '"item"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/ItemAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string ItemAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.item-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationItem.swift" \
+            "$swiftui/validation/MacItemInteractionAudit.swift" \
+            -o "$app/Contents/MacOS/ItemAudit"
+          log="$RUNNER_TEMP/item.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
+      - name: Verify Aspect Ratio sizing and clipped actions on macOS
+        if: contains(needs.baseline.outputs.matrix, '"aspect-ratio"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/AspectRatioAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string AspectRatioAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.aspect-ratio-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAspectRatio.swift" \
+            "$swiftui/validation/MacAspectRatioAudit.swift" \
+            -o "$app/Contents/MacOS/AspectRatioAudit"
+          log="$RUNNER_TEMP/aspect-ratio.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
+      - name: Verify bordered Scroll Area wheels on macOS
+        if: contains(needs.baseline.outputs.matrix, '"scroll-area"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/ScrollAreaAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string ScrollAreaAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.scroll-area-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationScrollArea.swift" \
+            "$swiftui/validation/MacScrollAreaAudit.swift" \
+            -o "$app/Contents/MacOS/ScrollAreaAudit"
+          log="$RUNNER_TEMP/scroll-area.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
+      - name: Verify Nova Pagination clicks and bounds on macOS
+        if: contains(needs.baseline.outputs.matrix, '"pagination"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/PaginationAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string PaginationAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.pagination-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationButtonStyle.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationPagination.swift" \
+            "$swiftui/validation/MacPaginationAudit.swift" \
+            -o "$app/Contents/MacOS/PaginationAudit"
+          log="$RUNNER_TEMP/pagination.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
       - name: Verify SwiftUI Button, Tabs, and Badge typography
         run: |
           swiftui=shadcn/iosApp
