@@ -36,6 +36,7 @@ public struct FoundationCard<Content: View>: View {
     @ViewBuilder
     public var body: some View {
         let palette = theme.palette(for: colorScheme)
+        let isNova = theme.preset == .nova
         let shape = RoundedRectangle(cornerRadius: theme.cardCornerRadius)
         let inset = padding * (theme.preset?.metrics.cardPadding ?? 16) / 16 * (size == .small ? 0.75 : 1)
 
@@ -44,8 +45,12 @@ public struct FoundationCard<Content: View>: View {
                 content.padding(inset)
                 footer.padding(inset)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(palette.secondary.opacity(0.5))
-                    .overlay(Rectangle().fill(palette.border).frame(height: 1).allowsHitTesting(false), alignment: .top)
+                    .background(isNova ? palette.muted.opacity(0.5) : Color.clear)
+                    .overlay(Group {
+                        if isNova {
+                            Rectangle().fill(palette.border).frame(height: 1).allowsHitTesting(false)
+                        }
+                    }, alignment: .top)
             }
             .foregroundColor(palette.foreground)
             .background(shape.fill(palette.card))
