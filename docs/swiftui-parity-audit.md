@@ -119,6 +119,8 @@ SwiftUI iOS 的计划包含默认态的收起、展开、键盘聚焦和键盘�
 
 ## 复现
 
+运行 `python3 scripts/verify_swiftui_parity_audit.py` 可在 Linux 或 macOS 核对逐项表和生成的 SwiftUI registry。脚本报告缺项、多项及重复条目。原生验收结果见各条目的运行记录。
+
 ```sh
 python3 shadcn/registry/build.py
 xcrun swiftc -parse-as-library -target arm64-apple-macos11.0 -swift-version 6 \
