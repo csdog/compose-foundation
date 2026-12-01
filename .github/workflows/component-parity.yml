@@ -880,7 +880,10 @@ jobs:
             log="$RUNNER_TEMP/presentation-$kind.log"
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind"
             cat "$log"
-            test "$(grep -c '^PASS:' "$log")" -eq 2
+            expected=2
+            if [[ "$kind" == drawer-nova ]]; then expected=3; fi
+            test "$(grep -c '^PASS:' "$log")" -eq "$expected"
+            if grep -q '^FAIL' "$log"; then exit 1; fi
           done
 
   report:

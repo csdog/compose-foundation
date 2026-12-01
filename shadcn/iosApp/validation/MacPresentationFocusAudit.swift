@@ -7,6 +7,8 @@ private final class PresentationResult: ObservableObject {
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    var siblingActivations = 0
+    var reduceMotion = false
 }
 
 private enum PresentationKind: String {
@@ -19,6 +21,7 @@ private enum PresentationKind: String {
 private struct PresentationProbe: View {
     @ObservedObject var state: PresentationResult
     let kind: PresentationKind
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
 
     @ViewBuilder var body: some View {
@@ -56,10 +59,21 @@ private struct PresentationProbe: View {
                     state.presented = true
                     return .handled
                 }
-            Button("Background action") { state.backgroundActivations += 1 }
+            if kind != .drawerNova {
+                Button("Background action") { state.backgroundActivations += 1 }
+            }
             Spacer()
         }
         .frame(width: 420, height: 330)
+        .onAppear { state.reduceMotion = reduceMotion }
+        .overlay(alignment: .topLeading) {
+            if kind == .drawerNova {
+                Button("Background action") { state.backgroundActivations += 1 }
+                    .frame(width: 110, height: 40)
+                    .padding(.leading, 20)
+                    .padding(.top, 55)
+            }
+        }
     }
 
     private var content: some View {
@@ -86,7 +100,15 @@ struct MacPresentationFocusAudit {
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
-        window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind))
+        window.contentView = NSHostingView(rootView: ZStack(alignment: .topTrailing) {
+            if kind == .drawerNova {
+                Button("Sibling action") { state.siblingActivations += 1 }
+                    .frame(width: 110, height: 40)
+                    .padding(.trailing, 20)
+                    .padding(.top, 55)
+            }
+            PresentationProbe(state: state, kind: kind)
+        })
         window.center()
         app.activate()
         window.makeKeyAndOrderFront(nil)
@@ -119,9 +141,64 @@ struct MacPresentationFocusAudit {
             }
             guard state.backgroundActivations == 0 else { fail("Keyboard activated background content", state) }
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
+            if kind == .drawerNova {
+                await verifyNovaBackground(state, window: window, app: app)
+            }
             exit(0)
         }
         app.run()
+    }
+
+    @MainActor
+    private static func verifyNovaBackground(_ state: PresentationResult, window: NSWindow, app: NSApplication) async {
+        let points = [NSPoint(x: 75, y: 255), NSPoint(x: 345, y: 255)]
+        let systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        print("macOS Reduce Motion system=\(systemReduceMotion), SwiftUI=\(state.reduceMotion)")
+        guard state.reduceMotion == systemReduceMotion else { fail("Reduce Motion settings did not agree", state) }
+        var expectedDismissals = 2
+        if !state.reduceMotion {
+            press(2, "d", app: app)
+            guard await waitUntil({ state.presented }) else { fail("Could not reopen Nova Drawer", state) }
+            try? await Task.sleep(for: .milliseconds(500))
+            press(53, "\u{1b}", app: app)
+            guard await waitUntil({ !state.presented }) else { fail("Could not start Nova Drawer dismissal", state) }
+            try? await Task.sleep(for: .milliseconds(120))
+            var deliveries: [Int] = []
+            let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+                if points.contains(event.locationInWindow) { deliveries.append(state.dismissals) }
+                return event
+            }
+            click(points, window: window, app: app)
+            let receivedClicks = await waitUntil({ deliveries.count == points.count })
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            guard receivedClicks, deliveries.allSatisfy({ $0 == 2 }) else {
+                fail("AppKit did not deliver both clicks before Nova Drawer dismissal completed", state)
+            }
+            print("Nova Drawer delivered both pointer probes before its exit callback")
+            expectedDismissals += 1
+            guard await waitUntil({ state.dismissals == expectedDismissals && state.triggerFocused }),
+                  state.backgroundActivations == 0, state.siblingActivations == 0 else {
+                fail("A pointer probe reached the background during Nova Drawer exit", state)
+            }
+        }
+        click(points, window: window, app: app)
+        guard await waitUntil({ state.backgroundActivations == 1 && state.siblingActivations == 1 }),
+              state.dismissals == expectedDismissals else { fail("Nova Drawer did not restore background hit testing", state) }
+        print("PASS: drawer-nova restores background hit testing \(state.reduceMotion ? "with Reduce Motion" : "after blocking both exit clicks")")
+    }
+
+    @MainActor
+    private static func click(_ points: [NSPoint], window: NSWindow, app: NSApplication) {
+        for point in points {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(
+                    with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                    pressure: type == .leftMouseDown ? 1 : 0
+                ) else { continue }
+                app.postEvent(event, atStart: false)
+            }
+        }
     }
 
     @MainActor
