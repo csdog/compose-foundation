@@ -1,0 +1,192 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+private final class AlertExitState: ObservableObject {
+    @Published var isPresented = false
+    @Published var preset = FoundationStylePreset.nova
+    var mediaMounted = false
+    var mediaMounts = 0
+    var backgroundActions = 0
+    var backgroundKeys = 0
+    var cancellations = 0
+    var dismissals = 0
+}
+
+private struct AlertExitFixture: View {
+    @ObservedObject var state: AlertExitState
+    @FocusState private var triggerFocused: Bool
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Button("Background action") { state.backgroundActions += 1 }
+                .focusable(interactions: [.edit, .activate])
+                .focused($triggerFocused)
+                .onKeyPress(keys: ["m"], phases: .down) { _ in
+                    state.backgroundKeys += 1
+                    return .handled
+                }
+                .frame(width: 120, height: 44)
+                .padding(20)
+        }
+        .frame(width: 500, height: 340, alignment: .topLeading)
+        .background(Color.white)
+        .modifier(FoundationAlertDialog(
+            isPresented: $state.isPresented, title: "Confirm change", message: "Review the consequences.",
+            size: .regular, onCancel: { state.cancellations += 1 }
+        ) {
+            Color.clear.frame(width: 16, height: 16)
+                .onAppear {
+                    state.mediaMounted = true
+                    state.mediaMounts += 1
+                }
+                .onDisappear { state.mediaMounted = false }
+        }.onDismiss {
+            state.dismissals += 1
+            triggerFocused = true
+        })
+        .foundationTheme(FoundationTheme(preset: state.preset))
+    }
+}
+
+@main @MainActor
+enum MacAlertDialogExitAudit {
+    static func main() {
+        let app = NSApplication.shared
+        let state = AlertExitState()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 340),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: AlertExitFixture(state: state))
+        app.setActivationPolicy(.regular)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+
+        Task { @MainActor in
+            app.activate()
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+            window.makeKeyAndOrderFront(nil)
+            try? await Task.sleep(for: .milliseconds(350))
+            require(window.isKeyWindow, "The audit window never became key")
+            require(!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "Turn off Reduce Motion for this exit probe")
+            if CommandLine.arguments.contains("--preset") {
+                await verifyPresetChange(state)
+            } else if CommandLine.arguments.contains("--reopen-focus") {
+                await verifyReopenedFocus(state, window: window)
+            } else {
+                await verifyExitPointer(state, window: window)
+            }
+            exit(0)
+        }
+        app.run()
+    }
+
+    private static func verifyExitPointer(_ state: AlertExitState, window: NSWindow) async {
+        let point = NSPoint(x: 80, y: 298)
+        click(point, in: window)
+        try? await Task.sleep(for: .milliseconds(150))
+        require(state.backgroundActions == 1, "The background control must respond before opening the dialog")
+        state.isPresented = true
+        try? await Task.sleep(for: .milliseconds(250))
+        require(state.mediaMounted, "The Alert Dialog must be mounted before dismissal")
+
+        var deliveries: [(phase: NSEvent.EventType, time: Duration, mounted: Bool)] = []
+        let clock = ContinuousClock()
+        let started = clock.now
+        state.isPresented = false
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+            if event.windowNumber == window.windowNumber && event.locationInWindow == point {
+                deliveries.append((event.type, started.duration(to: clock.now), state.mediaMounted))
+            }
+            return event
+        }
+        try? await clock.sleep(until: started + .milliseconds(32))
+        click(point, in: window)
+        try? await clock.sleep(until: started + .milliseconds(190))
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        print("Alert Dialog pointer deliveries: \(deliveries)")
+        require(deliveries.map(\.phase) == [.leftMouseDown, .leftMouseUp] &&
+                deliveries.allSatisfy { $0.mounted && (.milliseconds(20)...(.milliseconds(85))).contains($0.time) },
+                "Both pointer phases must land while the departing panel is still mounted")
+        require(!state.mediaMounted && state.dismissals == 1 && state.backgroundActions == 1,
+                "The departing Alert Dialog must block background actions and dismiss once")
+        click(point, in: window)
+        try? await Task.sleep(for: .milliseconds(120))
+        require(state.backgroundActions == 2, "Background input must resume after the panel is removed")
+        print("PASS: Alert Dialog blocks pointer input until the panel is removed")
+    }
+
+    private static func verifyPresetChange(_ state: AlertExitState) async {
+        state.isPresented = true
+        try? await Task.sleep(for: .milliseconds(240))
+        require(state.mediaMounted, "The Nova Alert Dialog must mount its media")
+        state.preset = .rhea
+        try? await Task.sleep(for: .milliseconds(180))
+        require(state.isPresented && state.dismissals == 0, "Changing the open preset must keep the presentation open")
+        state.isPresented = false
+        try? await Task.sleep(for: .milliseconds(220))
+        require(!state.mediaMounted && state.dismissals == 1, "Closing the second preset must remove media once")
+        let closedMounts = state.mediaMounts
+        state.preset = .nova
+        try? await Task.sleep(for: .milliseconds(180))
+        require(!state.mediaMounted && state.mediaMounts == closedMounts && state.dismissals == 1,
+                "Returning to the closed Nova style must not mount caller media again")
+        print("PASS: Alert Dialog keeps caller media unmounted when returning to a closed preset")
+    }
+
+    private static func verifyReopenedFocus(_ state: AlertExitState, window: NSWindow) async {
+        state.isPresented = true
+        try? await Task.sleep(for: .milliseconds(240))
+        require(state.mediaMounted && state.mediaMounts == 1, "A single panel must mount initially")
+
+        state.isPresented = false
+        let clock = ContinuousClock()
+        let deadline = clock.now + .milliseconds(85)
+        while state.dismissals == 0 && clock.now < deadline {
+            try? await clock.sleep(for: .milliseconds(2))
+        }
+        require(state.dismissals == 1 && state.mediaMounted,
+                "The trigger focus callback must run before the departing panel unmounts")
+        state.isPresented = true
+        try? await Task.sleep(for: .milliseconds(180))
+        require(state.isPresented && state.mediaMounted && state.mediaMounts == 1,
+                "Reopening while departing must keep the original panel")
+
+        press(36, "\r", in: window)
+        try? await Task.sleep(for: .milliseconds(190))
+        require(!state.isPresented && !state.mediaMounted && state.cancellations == 1 && state.dismissals == 2,
+                "Return must cancel the reopened Alert Dialog without duplicating callbacks")
+        press(46, "m", in: window)
+        try? await Task.sleep(for: .milliseconds(120))
+        require(state.backgroundKeys == 1, "After final dismissal the restored trigger must receive its key")
+        print("PASS: Alert Dialog restores panel focus on reversal and trigger focus after final close")
+    }
+
+    private static func press(_ code: UInt16, _ characters: String, in window: NSWindow) {
+        for phase in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(
+                with: phase, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
+            ) else { continue }
+            NSApplication.shared.postEvent(event, atStart: false)
+        }
+    }
+
+    private static func click(_ point: NSPoint, in window: NSWindow) {
+        for phase in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(
+                with: phase, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                pressure: phase == .leftMouseUp ? 0 : 1
+            ) else { continue }
+            NSApplication.shared.postEvent(event, atStart: false)
+        }
+    }
+
+    private static func require(_ condition: Bool, _ message: String) {
+        guard condition else {
+            print("FAIL: \(message)")
+            exit(1)
+        }
+    }
+}
