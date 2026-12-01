@@ -72,7 +72,7 @@ def summarize(pr):
     if contexts:
         for check in contexts["nodes"]:
             outcome = check.get("conclusion") or check.get("state") or check.get("status")
-            if outcome not in {"SUCCESS", "SKIPPED", "NEUTRAL"}:
+            if outcome != "SUCCESS":
                 name = check.get("name", check.get("context"))
                 checks.append([name, outcome])
                 url = check.get("detailsUrl") or check.get("targetUrl")
