@@ -18,7 +18,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             traceWindow.rootViewController = UIHostingController(
                 rootView: OverlayFocusInteractionFixture(traceKey: { [weak traceWindow] event in
                     traceWindow?.write(event)
-                })
+                }, observesActivationKeys: ProcessInfo.processInfo.arguments.contains("--overlay-observe-activation"))
             )
             traceWindow.write("window created")
             traceWindow.makeKeyAndVisible()

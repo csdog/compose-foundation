@@ -461,6 +461,7 @@ struct ToastInteractionFixture: View {
 struct OverlayFocusInteractionFixture: View {
     private enum Trigger: Hashable { case dialog, sheet }
     var traceKey: ((String) -> Void)? = nil
+    var observesActivationKeys = false
 
     @FocusState private var focused: Trigger?
     @State private var dialog = false
@@ -470,26 +471,14 @@ struct OverlayFocusInteractionFixture: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Button("Open dialog") { dialog = true }
-                .focusable()
-                .focused($focused, equals: .dialog)
-                .onKeyPress(keys: [.space, .return], phases: .down) { press in
-                    traceKey?("SwiftUI dialog trigger \(press.characters)")
-                    return .ignored
-                }
+            observingActivation(of: .dialog, button: Button("Open dialog") { dialog = true })
                 .modifier(FoundationDialog(isPresented: $dialog, title: "Audit dialog", onDismiss: {
                     dialogDismissals += 1
                     focused = .dialog
                 }) {
                     Text("Dialog content")
                 })
-            Button("Open sheet") { sheet = true }
-                .focusable()
-                .focused($focused, equals: .sheet)
-                .onKeyPress(keys: [.space, .return], phases: .down) { press in
-                    traceKey?("SwiftUI sheet trigger \(press.characters)")
-                    return .ignored
-                }
+            observingActivation(of: .sheet, button: Button("Open sheet") { sheet = true })
                 .modifier(Sheet(isPresented: $sheet, title: "Audit sheet", onDismiss: {
                     sheetDismissals += 1
                     focused = .sheet
@@ -504,6 +493,19 @@ struct OverlayFocusInteractionFixture: View {
         }
         .padding()
         .onChange(of: focused) { _, _ in traceKey?(focusDescription) }
+    }
+
+    @ViewBuilder
+    private func observingActivation(of trigger: Trigger, button: Button<Text>) -> some View {
+        let focusableButton = button.focusable().focused($focused, equals: trigger)
+        if observesActivationKeys {
+            focusableButton.onKeyPress(keys: [.space, .return], phases: .down) { press in
+                traceKey?("SwiftUI \(trigger) trigger \(press.characters)")
+                return .ignored
+            }
+        } else {
+            focusableButton
+        }
     }
 
     private var focusDescription: String {

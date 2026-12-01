@@ -43,10 +43,13 @@ def main():
         subprocess.run([*client, "ui", "tap", str(x), str(y)], check=True, timeout=10)
         time.sleep(0.65)
 
-    def launch():
+    def launch(observe_keys=False):
+        arguments = ["--overlay-focus", "--overlay-focus-trace", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if observe_keys:
+            arguments.append("--overlay-observe-activation")
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-             "--overlay-focus", "--overlay-focus-trace", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+             *arguments],
             check=True,
             timeout=15,
         )
@@ -71,7 +74,7 @@ def main():
         tap("Done")
         expect("Sheet dismissals: 1")
 
-    def focus(trigger, title, close):
+    def restored_focus(trigger, title, close):
         tap(f"Open {trigger.lower()}")
         expect(title, close)
         key(40)  # Return should activate the initial focus on the close button.
@@ -86,8 +89,11 @@ def main():
             else:
                 print(f"DIAGNOSTIC: {trigger} did not reopen on Return either", flush=True)
             raise
+    def escape(trigger, title, close):
+        tap(f"Open {trigger.lower()}")
+        expect(title, close)
         key(41)
-        expect(f"{trigger} dismissals: 2", f"Trigger focus: {trigger}")
+        expect(f"{trigger} dismissals: 1", f"Trigger focus: {trigger}")
 
     def cold_dialog():
         for _ in range(2):
@@ -98,15 +104,18 @@ def main():
         expect("Audit dialog", "Close")
 
     cases = (
-        ("SheetTrigger tap to open and Done tap to dismiss", sheet_trigger),
-        ("Sheet Return, Space after focus return, and Escape", lambda: focus("Sheet", "Audit sheet", "Done")),
-        ("Dialog Return, Space after focus return, and Escape", lambda: focus("Dialog", "Audit dialog", "Close")),
-        ("Dialog cold Tab and Space", cold_dialog),
+        ("SheetTrigger tap to open and Done tap to dismiss", sheet_trigger, False),
+        ("Sheet reopens on Space without activation observer", lambda: restored_focus("Sheet", "Audit sheet", "Done"), False),
+        ("Dialog reopens on Space without activation observer", lambda: restored_focus("Dialog", "Audit dialog", "Close"), False),
+        ("Sheet reopens on Space with activation observer", lambda: restored_focus("Sheet", "Audit sheet", "Done"), True),
+        ("Sheet Escape after touch opening", lambda: escape("Sheet", "Audit sheet", "Done"), False),
+        ("Dialog Escape after touch opening", lambda: escape("Dialog", "Audit dialog", "Close"), False),
+        ("Dialog cold Tab and Space without activation observer", cold_dialog, False),
     )
     failures = []
-    for label, check in cases:
+    for label, check, observe_keys in cases:
         try:
-            launch()
+            launch(observe_keys)
             check()
         except (AssertionError, KeyError, subprocess.SubprocessError) as error:
             failures.append(f"{label}: {error}")
