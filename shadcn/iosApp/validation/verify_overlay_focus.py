@@ -22,8 +22,8 @@ def main():
         )
         return {row["AXLabel"]: row for row in rows if row.get("AXLabel")}
 
-    def expect(*wanted, absent=()):
-        deadline = time.monotonic() + 12
+    def expect(*wanted, absent=(), timeout=12):
+        deadline = time.monotonic() + timeout
         actual = {}
         while (remaining := deadline - time.monotonic()) > 0:
             try:
@@ -47,13 +47,15 @@ def main():
         time.sleep(0.65)
 
     def launch():
+        # A fresh simulator can return an empty accessibility tree while SpringBoard
+        # hands over to the audit app. Keep the longer wait scoped to startup.
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
              "--overlay-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
             check=True,
-            timeout=15,
+            timeout=45,
         )
-        expect("Open dialog", "Open sheet", "Open sheet by touch")
+        expect("Open dialog", "Open sheet", "Open sheet by touch", timeout=40)
 
     def sheet_trigger():
         tap("Open sheet by touch")
