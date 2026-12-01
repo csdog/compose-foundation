@@ -79,7 +79,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: ${{ contains(fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]'), inputs.platform) && fromJSON(format('["{0}"]', inputs.platform)) || fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]') }}
-    runs-on: ${{ endsWith(matrix.platform, '-ios') && 'macos-15' || 'ubuntu-24.04' }}
+    runs-on: ${{ matrix.platform == 'cmp-ios' && 'macos-26' || matrix.platform == 'swiftui-ios' && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 50
     env:
       PLATFORM: ${{ matrix.platform }}
