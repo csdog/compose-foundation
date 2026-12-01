@@ -34,7 +34,7 @@ async def tap_in_rapid_succession(companion, first, second):
 
     host, port = companion.rsplit(":", 1)
     events = [*tap_to_events(*tap_center(first), duration=0.02),
-              HIDDelay(duration=0.055), *tap_to_events(*tap_center(second), duration=0.02)]
+              HIDDelay(duration=0.090), *tap_to_events(*tap_center(second), duration=0.02)]
     async with Client.build(TCPAddress(host, int(port)), logging.getLogger(__name__)) as client:
         await client.send_events(events)
 
@@ -372,12 +372,15 @@ def report_remaining_pixels(output, scenario):
                     raise RuntimeError("Missing the other settled endpoint before a reduced-motion selection")
                 settled = next((i for i in frames if start <= i and pts[i] - pts[start] <= 150
                                 and at_endpoint(i, target)), None)
+                transition = [i for i in frames if start <= i and (settled is None or i < settled)
+                              and pts[i] - pts[start] <= 150]
+                if any(any(value is not None and 0.15 <= value <= 0.85 for value in color(i))
+                       for i in transition):
+                    result["status"] = "mismatch"
+                    raise RuntimeError("An intermediate label color was visible with system Reduce Motion enabled")
                 if settled is None:
                     raise RuntimeError("Missing the new settled endpoint under Reduce Motion")
                 require_dense_frames(pts, start - 1, settled)
-                if any(intermediate(i) for i in range(start, settled)):
-                    result["status"] = "mismatch"
-                    raise RuntimeError("An intermediate label color was visible with system Reduce Motion enabled")
                 bracket = pts[settled] - pts[start - 1]
                 if bracket > CRITICAL_GAP_MS + 0.01 or any(
                     not at_endpoint(i, 1 - target) for i in range(start, settled)

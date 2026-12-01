@@ -106,8 +106,13 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
             .background(shape.fill(selected ? selectedFill : .clear)
                 .shadow(color: selected ? .black.opacity(0.10) : .clear, radius: 1, y: 1))
         return Group {
-            if #available(iOS 15, macOS 12, *) {
-                label.animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.15), value: selected)
+            if reduceMotion {
+                label.transaction { transaction in
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
+            } else if #available(iOS 15, macOS 12, *) {
+                label.animation(.timingCurve(0.4, 0, 0.2, 1, duration: 0.15), value: selected)
             } else {
                 label
             }
