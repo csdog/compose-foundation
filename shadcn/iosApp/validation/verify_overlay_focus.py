@@ -21,62 +21,78 @@ def main():
         )
         return {row["AXLabel"]: row for row in rows if row.get("AXLabel")}
 
-    def labels():
-        return elements().keys()
-
     def expect(*wanted):
-        actual = labels()
-        assert set(wanted) <= actual, f"Expected {wanted}, got {actual}"
+        deadline = time.monotonic() + 8
+        while True:
+            actual = elements()
+            if set(wanted) <= actual.keys():
+                return actual
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"Expected {wanted}, got {tuple(actual)}")
+            time.sleep(0.25)
 
     def key(code):
         subprocess.run([*client, "ui", "key", str(code), "--duration", "0.14"], check=True, timeout=10)
         time.sleep(0.65)
 
     def tap(label):
-        frame = elements()[label]["frame"]
+        frame = expect(label)[label]["frame"]
         x = round(frame["x"] + frame["width"] / 2)
         y = round(frame["y"] + frame["height"] / 2)
         subprocess.run([*client, "ui", "tap", str(x), str(y)], check=True, timeout=10)
         time.sleep(0.65)
 
-    subprocess.run(
-        ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-         "--overlay-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
-        check=True,
-        timeout=15,
+    def launch():
+        subprocess.run(
+            ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
+             "--overlay-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+            check=True,
+            timeout=15,
+        )
+        expect("Open dialog", "Open sheet", "Open sheet by touch")
+
+    def sheet_trigger():
+        tap("Open sheet by touch")
+        expect("Audit sheet", "Done")
+        tap("Done")
+        expect("Sheet dismissals: 1")
+
+    def focus(trigger, title, close):
+        tap(f"Open {trigger.lower()}")
+        expect(title, close)
+        key(40)  # Return should activate the initial focus on the close button.
+        expect(f"{trigger} dismissals: 1", f"Trigger focus: {trigger}")
+        key(44)  # Space must reopen from the restored trigger focus.
+        expect(title, close)
+        key(41)
+        expect(f"{trigger} dismissals: 2", f"Trigger focus: {trigger}")
+
+    def cold_dialog():
+        for _ in range(2):
+            key(43)  # Tab
+            key(44)  # Space
+            if "Audit dialog" in elements():
+                break
+        expect("Audit dialog", "Close")
+
+    cases = (
+        ("SheetTrigger tap to open and Done tap to dismiss", sheet_trigger),
+        ("Sheet Return, Space after focus return, and Escape", lambda: focus("Sheet", "Audit sheet", "Done")),
+        ("Dialog Return, Space after focus return, and Escape", lambda: focus("Dialog", "Audit dialog", "Close")),
+        ("Dialog cold Tab and Space", cold_dialog),
     )
-    time.sleep(1)
-    expect("Open dialog", "Open sheet")
-
-    for _ in range(2):
-        key(43)  # Tab
-        key(44)  # Space
-        if "Audit dialog" in labels():
-            break
-    expect("Audit dialog", "Close")
-    key(40)  # Return activates the initially focused close button.
-    expect("Dialog dismissals: 1", "Open dialog")
-    key(44)  # Reopen from restored trigger focus.
-    expect("Audit dialog")
-    key(41)  # Escape
-    expect("Dialog dismissals: 2")
-
-    key(43)
-    key(44)
-    expect("Audit sheet", "Done")
-    key(40)
-    expect("Sheet dismissals: 1", "Open sheet")
-    key(44)
-    expect("Audit sheet")
-    key(41)
-    expect("Sheet dismissals: 2")
-    print("PASS: Dialog and Sheet initial close focus, native Escape, and trigger focus restoration")
-
-    tap("Open sheet by touch")
-    expect("Audit sheet", "Done")
-    tap("Done")
-    expect("Sheet dismissals: 3")
-    print("PASS: SheetTrigger activates the shared Sheet binding and Done dismisses once")
+    failures = []
+    for label, check in cases:
+        try:
+            launch()
+            check()
+        except (AssertionError, KeyError, subprocess.SubprocessError) as error:
+            failures.append(f"{label}: {error}")
+            print(f"FAIL: {failures[-1]}", flush=True)
+        else:
+            print(f"PASS: {label}", flush=True)
+    if failures:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
