@@ -8,6 +8,8 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
+    @State private var novaHostShield = false
+    @State private var novaShieldRelease: Task<Void, Never>?
     #if os(macOS)
     @State private var pendingDismissal: Task<Void, Never>?
     @State private var backdropDismissalID: UUID?
@@ -93,7 +95,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         if let edge {
             content
                 .disabled(isPresented)
-                .allowsHitTesting(!isPresented)
+                .allowsHitTesting(!isPresented && (theme.preset != .nova || !novaHostShield))
                 .accessibilityHidden(isPresented)
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
@@ -167,6 +169,24 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear { novaHostShield = isPresented }
+        .onChange(of: isPresented, perform: updateNovaHostShield)
+        .onDisappear { novaShieldRelease?.cancel() }
+    }
+
+    private func updateNovaHostShield(_ presented: Bool) {
+        novaShieldRelease?.cancel()
+        if presented || reduceMotion {
+            novaHostShield = presented
+            return
+        }
+        // The scrim fades before the panel finishes. Block host taps until the panel's exit ends.
+        novaShieldRelease = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: UInt64(transitionDuration * 1_000_000_000)) }
+            catch { return }
+            guard !Task.isCancelled, !isPresented else { return }
+            novaHostShield = false
         }
     }
 

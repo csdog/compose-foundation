@@ -877,12 +877,12 @@ jobs:
             "$swiftui/validation/MacPresentationFocusAudit.swift" \
             -o "$app/Contents/MacOS/PresentationFocusAudit"
           failed=0
-          for kind in drawer drawer-nova drawer-rhea dialog dialog-centered sheet sheet-trailing sheet-leading sheet-top sheet-bottom sheet-rtl; do
+          for kind in drawer drawer-nova drawer-rhea dialog dialog-centered sheet sheet-trailing sheet-trailing-nova sheet-leading sheet-top sheet-bottom sheet-rtl; do
             log="$RUNNER_TEMP/presentation-$kind.log"
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind" || failed=1
             cat "$log"
             expected=2
-            if [[ "$kind" == dialog-centered || "$kind" == sheet-trailing || "$kind" == sheet-rtl ]]; then expected=3; fi
+            if [[ "$kind" == dialog-centered || "$kind" == sheet-trailing || "$kind" == sheet-trailing-nova || "$kind" == sheet-rtl ]]; then expected=3; fi
             test "$(grep -c '^PASS:' "$log")" -eq "$expected" || failed=1
           done
           exit "$failed"
