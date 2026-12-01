@@ -153,11 +153,31 @@ enum MacTooltipInteractionAudit {
             pressEscape(in: window)
             try? await Task.sleep(for: .milliseconds(100))
             require(!state.visible && state.triggerFocused && state.parentEscapes == 1,
-                    "Escape dismisses the visible tooltip while keeping its trigger focused")
+                    "Escape dismisses the visible tooltip while keeping its trigger focused " +
+                    "(visible: \(state.visible), focused: \(state.triggerFocused), parent: \(state.parentEscapes))")
 
             pressEscape(in: window)
             try? await Task.sleep(for: .milliseconds(100))
             require(state.parentEscapes == 2, "Escape reaches the parent again after dismissal")
+            let otherState = TooltipAuditState()
+            let otherWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 150),
+                                       styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            otherWindow.isReleasedWhenClosed = false
+            otherWindow.contentView = NSHostingView(rootView: TooltipKeyboardFixture(state: otherState, usesTooltip: false))
+            otherWindow.makeKeyAndOrderFront(nil)
+            try? await Task.sleep(for: .milliseconds(200))
+            require(otherWindow.isKeyWindow && otherState.triggerFocused,
+                    "The second window must be key with a focused control")
+            state.visible = true
+            try? await Task.sleep(for: .milliseconds(100))
+            pressEscape(in: otherWindow)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(state.visible && otherState.parentEscapes == 1,
+                    "A visible tooltip in another window must leave Escape with the key window")
+            state.visible = false
+            otherWindow.close()
+            window.makeKeyAndOrderFront(nil)
+
             for direction in [LayoutDirection.leftToRight, .rightToLeft] {
                 for side in [Edge.leading, .trailing] {
                     let arrow = NSHostingView(rootView: TooltipArrowFixture(side: side, direction: direction))

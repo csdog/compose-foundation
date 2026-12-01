@@ -1,5 +1,9 @@
 import SwiftUI
 
+#if os(macOS)
+import AppKit
+#endif
+
 public struct FoundationTooltip: ViewModifier {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -76,17 +80,17 @@ public struct FoundationTooltip: ViewModifier {
             .onChange(of: presented.wrappedValue) { interaction.visibilityChanged($0) }
             .onDisappear { interaction.cancel() }
         #if os(macOS)
-        if #available(macOS 14, *) {
-            trigger.onKeyPress(.escape) {
-                guard presented.wrappedValue && isEnabled else { return .ignored }
-                interaction.pointerChanged(false, presented: presented, delay: 0)
-                return .handled
+        trigger.background(Group {
+            if presented.wrappedValue && isEnabled {
+                TooltipEscapeMonitor {
+                    guard presented.wrappedValue else { return false }
+                    interaction.pointerChanged(false, presented: presented, delay: 0)
+                    return true
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
-        } else {
-            trigger.onExitCommand(perform: presented.wrappedValue && isEnabled ? {
-                interaction.pointerChanged(false, presented: presented, delay: 0)
-            } : nil)
-        }
+        })
         #else
         trigger.simultaneousGesture(LongPressGesture().onEnded { _ in
             if isEnabled { interaction.longPressed(presented: presented) }
@@ -189,6 +193,39 @@ private struct TooltipArrow: Shape {
         return path
     }
 }
+
+#if os(macOS)
+private struct TooltipEscapeMonitor: NSViewRepresentable {
+    let dismiss: @MainActor () -> Bool
+
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
+        view.dismiss = dismiss
+        // Escape may belong to a parent command, and a hovered trigger may not have focus.
+        view.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view] event in
+            guard let view, let window = view.window, event.window === window, window.isKeyWindow,
+                  event.keyCode == 53, view.dismiss?() == true else { return event }
+            return nil
+        }
+        return view
+    }
+
+    func updateNSView(_ view: MonitorView, context: Context) {
+        view.dismiss = dismiss
+    }
+
+    static func dismantleNSView(_ view: MonitorView, coordinator: ()) {
+        if let monitor = view.monitor { NSEvent.removeMonitor(monitor) }
+        view.monitor = nil
+        view.dismiss = nil
+    }
+
+    final class MonitorView: NSView {
+        var monitor: Any?
+        var dismiss: (@MainActor () -> Bool)?
+    }
+}
+#endif
 
 final class FoundationTooltipInteraction: ObservableObject {
     private var transition: (task: Task<Void, Never>, startingVisibility: Bool)?
