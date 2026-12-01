@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
@@ -43,11 +44,11 @@ fun MainViewController() =
         App(inboundDeepLinks = iosInboundDeepLinks.events)
     }
 
-@OptIn(ExperimentalForeignApi::class)
+@OptIn(ExperimentalForeignApi::class, ExperimentalComposeUiApi::class)
 fun sheetAnimationViewController(
     markReady: () -> Unit,
     markTrigger: () -> Unit,
-) = ComposeUIViewController {
+) = ComposeUIViewController(configure = { parallelRendering = false }) {
     var opened by remember { mutableStateOf(false) }
     var triggerLaidOut by remember { mutableStateOf(false) }
     var warmPanelLaidOut by remember { mutableStateOf(false) }

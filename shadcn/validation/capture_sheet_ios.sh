@@ -112,7 +112,6 @@ for ((capture = 1; capture <= 3; capture++)); do
   python3 shadcn/validation/animation_baseline.py "$platform" sheet-open --capture-only \
     --video "$diagnostics" --trigger-marker 24 216 --crop-top 246 --output "$output" || status=$?
   if [[ "$status" != 75 || "$capture" == 3 ]]; then exit "$status"; fi
-  printf 'Retrying incomplete simulator sampling (%s/3)
-' "$capture"
+  printf 'Retrying incomplete simulator recording (%s/3)\n' "$capture"
   mv "$diagnostics" "${diagnostics%.mov}-retry-$capture.mov"
 done

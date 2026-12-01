@@ -53,7 +53,8 @@ def find_trigger(video, times, marker):
         [
             "ffmpeg", "-nostdin", "-v", "error", "-i", str(video), "-map", "0:v:0",
             "-vf", f"format=rgb24,crop=1:1:{x}:{y},settb=1/600,setpts=N",
-            "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+            "-enc_time_base", "1:600", "-fps_mode", "passthrough",
+            "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
         ],
         capture_output=True,
         check=True,
@@ -89,7 +90,8 @@ def extract_frames(video, times, trigger_us, offsets, names, output, crop_top=0)
         subprocess.run(
             [
                 "ffmpeg", "-nostdin", "-v", "error",
-                "-i", str(video), "-map", "0:v:0", "-vf", filters, "-fps_mode", "passthrough",
+                "-i", str(video), "-map", "0:v:0", "-vf", filters,
+                "-enc_time_base", "1:600", "-fps_mode", "passthrough",
                 "-frames:v", str(len(unique)), "-start_number", "0", str(scratch / "%03d.png"),
             ],
             check=True,
@@ -263,7 +265,11 @@ def main():
         if (changed_pixels(captured[0], captured[-1], threshold) <= budget
                 or not has_intermediate_frame(captured, threshold, budget)
                 or actual_end == times[-1]):
-            raise ValueError("Recording must capture opening in progress and a settled frame")
+            message = "Recording must capture opening in progress and a settled frame"
+            if gap_limit is not None:
+                print(message)
+                return 75
+            raise ValueError(message)
         print(f"Imported {len(names)} frames into {actual_dir}")
         return 0
 
