@@ -68,9 +68,11 @@ record_cycle() {
   done
   grep -q 'Recording started' "$destination/recording.log"
   sleep 0.75
+  printf '%s Request opening\n' "$(date -u '+%FT%TZ')"
   touch "$documents/open-popover"
   sleep 0.75
   wait_for_marker 1 "$destination/opened.png"
+  printf '%s Request closing\n' "$(date -u '+%FT%TZ')"
   touch "$documents/close-popover"
   # Prove that the close trigger reached the display before stopping the recording.
   wait_for_marker 2 "$destination/closed.png"

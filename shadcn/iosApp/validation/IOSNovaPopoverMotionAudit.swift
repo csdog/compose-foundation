@@ -83,7 +83,9 @@ private final class NovaPopoverMotionState: ObservableObject {
                                                          appropriateFor: nil, create: true)
             let opens = documents.appendingPathComponent("open-popover").path
             let closes = documents.appendingPathComponent("close-popover").path
-            for _ in 0..<600 {
+            // Hosted simulator screenshots can take longer than the command sequence.
+            // The workflow owns the time limit for this audit process.
+            while !Task.isCancelled {
                 if FileManager.default.fileExists(atPath: opens) { open() }
                 if presented, FileManager.default.fileExists(atPath: closes) {
                     trace.closed = CACurrentMediaTime()
