@@ -49,13 +49,14 @@ public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
         .accentColor(palette.primary)
     }
 
+    @ViewBuilder
     private func novaItem(_ choice: FoundationChoice<Value>, palette: FoundationPalette) -> some View {
         let expansion = expansion(for: choice.value)
         let isOpen = expansion.wrappedValue
 
-        return VStack(alignment: .leading, spacing: 0) {
+        let row = VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                withAnimation(novaAnimation) {
                     expansion.wrappedValue.toggle()
                 }
             } label: {
@@ -86,9 +87,30 @@ public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
                     .padding(.horizontal, 1)
                     .padding(.bottom, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .transition(.opacity)
+                    .transition(novaPanelTransition)
             }
         }
+        if #available(iOS 16, macOS 13, *) {
+            row.animation(novaAnimation, value: isOpen)
+        } else {
+            row
+        }
+    }
+
+    private var novaAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        if #available(iOS 16, macOS 13, *) {
+            return .easeOut(duration: 0.2)
+        }
+        return .easeInOut(duration: 0.2)
+    }
+
+    private var novaPanelTransition: AnyTransition {
+        guard !reduceMotion else { return .identity }
+        if #available(iOS 16, macOS 13, *) {
+            return .modifier(active: NovaAccordionReveal(progress: 0), identity: NovaAccordionReveal(progress: 1))
+        }
+        return .opacity
     }
 
     private func expansion(for value: Value) -> Binding<Bool> {
@@ -104,5 +126,36 @@ public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
                 expanded = next
             }
         )
+    }
+}
+
+@available(iOS 16, macOS 13, *)
+private struct NovaAccordionReveal: ViewModifier, Animatable {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        NovaAccordionPanelLayout(progress: progress) { content }
+            .clipped()
+            .contentShape(Rectangle())
+    }
+}
+
+@available(iOS 16, macOS 13, *)
+private struct NovaAccordionPanelLayout: Layout {
+    var progress: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let natural = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+        return CGSize(width: natural.width, height: natural.height * min(1, max(0, progress)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
