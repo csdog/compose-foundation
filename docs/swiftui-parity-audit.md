@@ -387,9 +387,11 @@ iPad mini（A17 Pro，iOS 26.2）在 720 × 520 画布上采集默认触发和�
 
 ### Carousel Nova 双侧翻页与 RTL
 
-对照 shadcn Base UI / Nova 的 `carousel-demo.tsx` 和 RTL 示例。新增 `navigation: .sides` 可把前后按钮放在视口两侧，原有初始化器使用底部控件。Nova 使用 28 pt 圆形描边按钮及 44 pt 点按区。RTL 镜像按钮位置和箭头方向，视口继续提供带页码的无障碍调节操作。
+对照 shadcn Base UI / Nova 的 `carousel-demo.tsx` 和 RTL 示例。新增 `navigation: .sides` 可把前后按钮放在视口两侧，原有初始化器使用底部控件。Nova 使用 28 pt 圆形描边按钮及 44 pt 点按区。首尾禁用箭头沿用 Nova 通用按钮 50% 的不透明度。RTL 镜像按钮位置和箭头方向，视口继续提供带页码的无障碍调节操作。
 
 macOS 实际窗口在 LTR 与 RTL 下均验证拖动过程中相邻页已进入视口，绑定等到松手吸附后才更新。侧边按钮可以翻页，向首屏边界外拖动停在第一页。[macOS 拖动日志](https://github.com/csdog/compose-foundation/actions/runs/46094533306/job/140822790736)
+
+iPhone 17 Pro（iOS 26.2）的实测无障碍树包含带 `Adjustable` 特征的分页元素，以及独立的前后箭头和当前页内容。试验脚本也核对了第一页 Previous 和最后一页 Next 的禁用状态。VoiceOver 聚焦分页元素、上下轻扫调节及逐项朗读仍待真机验收。 [iPhone 交互日志](https://github.com/csdog/compose-foundation/actions/runs/46609300982/job/142510103973)
 
 iPad mini（A17 Pro，iOS 26.2）的默认和 RTL 共 4 张深浅色截图复拍逐字节一致。RTL 使用阿拉伯文页码。卡片取样底色与 shadcn 一致，浅色 `#FFFFFF`，深色 `#171717`。左侧按钮在截图中随上游示例画布裁切。SwiftUI 审计应用以 iOS 14 模拟器部署目标编译。[iOS 截图与差异报告](https://github.com/csdog/compose-foundation/actions/runs/46094533306/artifacts/15242433307)
 
