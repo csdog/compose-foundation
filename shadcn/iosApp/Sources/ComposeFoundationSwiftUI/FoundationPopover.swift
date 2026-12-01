@@ -118,13 +118,42 @@ extension EnvironmentValues {
 }
 
 private struct PopoverPlacement {
+    enum Side {
+        case above, below, left, right
+    }
+
+    struct Resolved {
+        let frame: CGRect
+        let side: Side
+
+        var openingDisplacement: CGSize {
+            switch side {
+            case .above: CGSize(width: 0, height: 8)
+            case .below: CGSize(width: 0, height: -8)
+            case .left: CGSize(width: 8, height: 0)
+            case .right: CGSize(width: -8, height: 0)
+            }
+        }
+
+        func contactPoint(for anchor: CGRect) -> CGPoint {
+            let x = min(max(0, anchor.midX - frame.minX), frame.width)
+            let y = min(max(0, anchor.midY - frame.minY), frame.height)
+            switch side {
+            case .above: return CGPoint(x: x, y: frame.height)
+            case .below: return CGPoint(x: x, y: 0)
+            case .left: return CGPoint(x: frame.width, y: y)
+            case .right: return CGPoint(x: 0, y: y)
+            }
+        }
+    }
+
     let edge: Edge
     let alignment: FoundationPopoverAlignment
     let rightToLeft: Bool
     let width: CGFloat?
     let usesSafeArea: Bool
 
-    func frame(size: CGSize, anchor: CGRect, viewport: CGRect) -> CGRect {
+    func resolve(size: CGSize, anchor: CGRect, viewport: CGRect) -> Resolved {
         let gap: CGFloat = 4
         let beforeX = anchor.minX - gap - size.width
         let afterX = anchor.maxX + gap
@@ -143,19 +172,24 @@ private struct PopoverPlacement {
                 y = alignment == .start ? anchor.minY : anchor.maxY - size.height
             }
         }
+        let side: Side
         switch edge {
         case .top:
-            y = afterY + size.height <= viewport.maxY ? afterY : beforeY
+            side = afterY + size.height <= viewport.maxY ? .below : .above
+            y = side == .below ? afterY : beforeY
         case .bottom:
-            y = beforeY >= viewport.minY ? beforeY : afterY
+            side = beforeY >= viewport.minY ? .above : .below
+            y = side == .above ? beforeY : afterY
         case .leading:
-            x = afterX + size.width <= viewport.maxX ? afterX : beforeX
+            side = afterX + size.width <= viewport.maxX ? .right : .left
+            x = side == .right ? afterX : beforeX
         case .trailing:
-            x = beforeX >= viewport.minX ? beforeX : afterX
+            side = beforeX >= viewport.minX ? .left : .right
+            x = side == .left ? beforeX : afterX
         }
         x = min(max(x, viewport.minX), viewport.maxX - size.width)
         y = min(max(y, viewport.minY), viewport.maxY - size.height)
-        return CGRect(origin: CGPoint(x: x, y: y), size: size)
+        return Resolved(frame: CGRect(origin: CGPoint(x: x, y: y), size: size), side: side)
     }
 }
 
@@ -258,7 +292,7 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                 height: min(max(1, measured.height), viewport.height)
             )
             let anchorFrame = anchor.convert(anchor.bounds, to: window)
-            let frame = placement.frame(size: size, anchor: anchorFrame, viewport: viewport)
+            let frame = placement.resolve(size: size, anchor: anchorFrame, viewport: viewport).frame
             let surface = Surface(panel: configuration.panel, frame: frame) { [weak self] in self?.dismiss() }
             if let host, let overlayWindow {
                 overlayWindow.frame = window.frame
@@ -447,7 +481,7 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
             let trigger = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
             let localAnchor = CGRect(x: trigger.minX - viewport.minX, y: viewport.maxY - trigger.maxY,
                                      width: trigger.width, height: trigger.height)
-            let frame = placement.frame(size: size, anchor: localAnchor, viewport: bounds)
+            let frame = placement.resolve(size: size, anchor: localAnchor, viewport: bounds).frame
             popover.setFrame(
                 CGRect(x: viewport.minX + frame.minX, y: viewport.maxY - frame.maxY,
                        width: frame.width, height: frame.height),
