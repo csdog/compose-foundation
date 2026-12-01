@@ -10,7 +10,7 @@ public struct FoundationBadge<Label: View>: View {
 
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.font) private var labelFont
+    @ScaledMetric(relativeTo: .caption) private var novaLabelSize: CGFloat = 12
 
     private let variant: Variant
     private let label: Label
@@ -23,7 +23,7 @@ public struct FoundationBadge<Label: View>: View {
     public var body: some View {
         let colors = colors(for: theme.palette(for: colorScheme))
         let nova = theme.preset == .nova
-        let font = nova ? labelFont ?? .system(size: 12, weight: .medium) : .caption.weight(.medium)
+        let font = nova ? Font.system(size: novaLabelSize, weight: .medium) : .caption.weight(.medium)
 
         return label
             .font(font)
