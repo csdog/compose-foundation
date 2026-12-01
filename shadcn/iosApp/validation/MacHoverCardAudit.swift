@@ -93,7 +93,28 @@ enum MacHoverCardAudit {
             click(NSPoint(x: 20, y: 20), in: window)
             require(await waitUntil({ !state.presented && window.childWindows?.isEmpty != false }),
                     "Clicking outside the card and trigger still dismisses it")
-            print("PASS: Hover Card keeps trigger clicks and re-entry while closing on pointer exit and outside clicks")
+            state.hover(true, trigger: true)
+            require(await waitUntil({ state.presented && window.childWindows?.first != nil }),
+                    "The card is available for Escape verification")
+            pressEscape(in: window, modifiers: .shift)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(state.presented, "Modified Escape must leave the card open")
+
+            let other = NSWindow(contentRect: NSRect(x: window.frame.minX, y: window.frame.maxY + 10, width: 120, height: 60),
+                                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            other.isReleasedWhenClosed = false
+            other.makeKeyAndOrderFront(nil)
+            require(await waitUntil({ other.isKeyWindow && state.presented }), "The unrelated window must be key")
+            pressEscape(in: other)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(state.presented, "Escape in an unrelated window must leave the card open")
+            other.close()
+            window.makeKeyAndOrderFront(nil)
+            require(await waitUntil({ window.isKeyWindow }), "The original window must recover focus")
+            pressEscape(in: window)
+            require(await waitUntil({ !state.presented && window.childWindows?.isEmpty != false }),
+                    "Unmodified Escape in the parent window dismisses the passive card")
+            print("PASS: Hover Card preserves trigger clicks and re-entry, closes on exit, and scopes Escape")
             exit(0)
         }
         app.run()
@@ -105,6 +126,19 @@ enum MacHoverCardAudit {
                 with: type, location: point, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            ) {
+                NSApplication.shared.postEvent(event, atStart: false)
+            }
+        }
+    }
+
+    private static func pressEscape(in window: NSWindow, modifiers: NSEvent.ModifierFlags = []) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            if let event = NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                isARepeat: false, keyCode: 53
             ) {
                 NSApplication.shared.postEvent(event, atStart: false)
             }

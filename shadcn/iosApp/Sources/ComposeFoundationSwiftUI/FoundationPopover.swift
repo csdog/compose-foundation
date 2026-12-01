@@ -486,7 +486,9 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
                 mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) {
                     [weak self, weak popover, weak anchor] event in
                     if event.type == .keyDown {
-                        if self?.configuration?.takesFocus == false, event.keyCode == 53 {
+                        if self?.configuration?.takesFocus == false, event.keyCode == 53,
+                           let window = anchor?.window, event.window === window,
+                           event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty {
                             self?.dismiss()
                             return nil
                         }
