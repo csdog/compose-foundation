@@ -106,18 +106,22 @@ enum MacCarouselDragAudit {
     ) async {
         let dragStart = 250 - direction * 80
         // The fixture's 272 pt viewport uses the same 15% and 62% displacements as the Web probe.
+        let viewport: Range<CGFloat> = 114..<386
+        let viewportWidth = viewport.upperBound - viewport.lowerBound
         for (distance, expectedSelection) in [(CGFloat(41), 0), (CGFloat(169), 1)] {
             await mouse(.leftMouseDown, x: dragStart, in: window)
             for step in 1...5 {
                 await mouse(.leftMouseDragged, x: dragStart + direction * distance * CGFloat(step) / 5, in: window)
             }
-            let heldWidth = neighborWidth(in: host)
+            let heldWidth = neighborWidth(in: host, viewport: viewport)
             require(state.selection == 0 && heldWidth > 20, "Dragging should reveal page two without selecting it")
             let endX = dragStart + direction * distance
             let clock = ContinuousClock()
             var delivered: ContinuousClock.Instant?
             let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
-                if event.windowNumber == window.windowNumber { delivered = clock.now }
+                if event.windowNumber == window.windowNumber, event.locationInWindow == NSPoint(x: endX, y: 170) {
+                    delivered = clock.now
+                }
                 return event
             }
             postMouse(.leftMouseUp, x: endX, in: window)
@@ -133,13 +137,13 @@ enum MacCarouselDragAudit {
             var samples: [(elapsed: Duration, width: CGFloat)] = []
             for time in stride(from: 8, through: 1000, by: 16) {
                 try? await clock.sleep(until: delivered + .milliseconds(time))
-                samples.append((delivered.duration(to: clock.now), neighborWidth(in: host)))
+                samples.append((delivered.duration(to: clock.now), neighborWidth(in: host, viewport: viewport)))
             }
             let finalWidth = samples.last!.width
             let stable = samples.lastIndex { abs($0.width - finalWidth) > 1 }.map { $0 + 1 } ?? 0
             print("Carousel release distance=\(distance) held=\(heldWidth) stable=\(samples[stable].elapsed) samples=\(samples)")
             require(state.selection == expectedSelection, "The selection must reflect the settled page")
-            require(expectedSelection == 0 ? finalWidth < 2 : finalWidth > heldWidth + 45,
+            require(expectedSelection == 0 ? finalWidth < 2 : finalWidth > viewportWidth - 2,
                     "Release must visibly return to page one or snap to page two")
             if reduced {
                 require(samples[stable].elapsed <= .milliseconds(45), "Reduce Motion must settle without a visible transition")
@@ -148,7 +152,7 @@ enum MacCarouselDragAudit {
                 require(samples.contains { range.contains($0.width) }, "Normal release must show a moving intermediate frame")
             }
         }
-        print("PASS: \(direction > 0 ? "RTL" : "LTR") Carousel release timing with system Reduce Motion \(reduced)")
+        print("PASS: \(direction > 0 ? "RTL" : "LTR") Carousel release trace with system Reduce Motion \(reduced)")
     }
 
     private static func renderedBitmap(of view: NSView) -> NSBitmapImageRep? {
@@ -166,18 +170,20 @@ enum MacCarouselDragAudit {
         return color.blueComponent > color.redComponent
     }
 
-    private static func neighborWidth(in view: NSView) -> CGFloat {
+    private static func neighborWidth(in view: NSView, viewport: Range<CGFloat>) -> CGFloat {
         guard let bitmap = renderedBitmap(of: view) else {
             require(false, "Could not capture the Carousel viewport")
             return 0
         }
-        let pixelCount = (0..<bitmap.pixelsWide).count { x in
+        let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+        let pixels = Int(viewport.lowerBound * scale)..<Int(viewport.upperBound * scale)
+        let pixelCount = pixels.count { x in
             guard let color = bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB) else {
                 return false
             }
             return color.blueComponent > color.redComponent + 0.2 && color.blueComponent > color.greenComponent + 0.2
         }
-        return CGFloat(pixelCount) * view.bounds.width / CGFloat(bitmap.pixelsWide)
+        return CGFloat(pixelCount) / scale
     }
 
     private static func arrowInk(in view: NSView, x: CGFloat) -> CGFloat {
