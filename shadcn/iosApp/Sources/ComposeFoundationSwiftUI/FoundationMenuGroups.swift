@@ -275,7 +275,7 @@ private struct FoundationKeyboardMenuGroups: View {
         }
         self.returnID = nil
         popoverFocusRecovery?.cancel()
-        guard focus == nil else { return }
+        guard focus == nil || focus == anchor else { return }
 
         let recovery = FoundationMenuPopoverFocusRecovery(
             focusSystem: focusSystem, windowScene: windowScene, anchor: anchor
@@ -287,7 +287,7 @@ private struct FoundationKeyboardMenuGroups: View {
             focus = returnID
         }
         popoverFocusRecovery = recovery
-        recovery.observeNextUpdate()
+        recovery.observeNextUpdate(anchorAlreadyFocused: focus == anchor)
     }
     #endif
 
@@ -410,6 +410,7 @@ private final class FoundationMenuPopoverFocusRecovery: NSObject {
     private weak var focusSystem: UIFocusSystem?
     private weak var windowScene: UIWindowScene?
     private let anchor: String
+    private var initialFocusItem: ObjectIdentifier?
     private var automaticFocusItem: ObjectIdentifier?
     private var sawAnchor = false
     private var displayLink: CADisplayLink?
@@ -429,11 +430,13 @@ private final class FoundationMenuPopoverFocusRecovery: NSObject {
         super.init()
     }
 
-    func observeNextUpdate() {
+    func observeNextUpdate(anchorAlreadyFocused: Bool) {
         guard let windowScene else {
             cancel()
             return
         }
+        sawAnchor = anchorAlreadyFocused
+        initialFocusItem = focusSystem?.focusedItem.map { ObjectIdentifier($0) }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(focusDidUpdate(_:)), name: UIFocusSystem.didUpdateNotification, object: nil)
         center.addObserver(self, selector: #selector(focusMovementDidFail(_:)), name: UIFocusSystem.movementDidFailNotification, object: nil)
@@ -441,6 +444,9 @@ private final class FoundationMenuPopoverFocusRecovery: NSObject {
         let link = CADisplayLink(target: self, selector: #selector(checkExpiry(_:)))
         link.add(to: .main, forMode: .common)
         displayLink = link
+        if sawAnchor {
+            DispatchQueue.main.async { [weak self] in self?.finishIfReady() }
+        }
     }
 
     func observeSwiftUIFocus(previous: String?, current: String?) {
@@ -448,7 +454,7 @@ private final class FoundationMenuPopoverFocusRecovery: NSObject {
             if sawAnchor { cancel() }
             return
         }
-        guard previous == nil, current == anchor, !sawAnchor else {
+        guard previous == nil, current == anchor else {
             cancel()
             return
         }
@@ -468,11 +474,21 @@ private final class FoundationMenuPopoverFocusRecovery: NSObject {
         let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
         let next = context?.nextFocusedItem
         guard system != nil || (next != nil && next === focusSystem.focusedItem) else { return }
-        guard let context, context.focusHeading.isEmpty, let next, automaticFocusItem == nil else {
+        guard let context, context.focusHeading.isEmpty else {
             cancel()
             return
         }
-        automaticFocusItem = ObjectIdentifier(next)
+        guard let next else {
+            if sawAnchor || automaticFocusItem != nil { cancel() }
+            initialFocusItem = nil
+            return
+        }
+        let item = ObjectIdentifier(next)
+        if let automaticFocusItem, automaticFocusItem != item {
+            cancel()
+            return
+        }
+        automaticFocusItem = item
         finishIfReady()
     }
 
@@ -491,13 +507,18 @@ private final class FoundationMenuPopoverFocusRecovery: NSObject {
     }
 
     private func finishIfReady() {
-        guard sawAnchor, let automaticFocusItem else { return }
+        guard sawAnchor else { return }
         guard windowScene?.activationState == .foregroundActive else {
             cancel()
             return
         }
         let currentItem = focusSystem?.focusedItem.map { ObjectIdentifier($0) }
-        finish(restoredAnchor: automaticFocusItem == currentItem)
+        if let automaticFocusItem {
+            finish(restoredAnchor: automaticFocusItem == currentItem)
+        } else if let initialFocusItem, initialFocusItem == currentItem {
+            // UIKit may have restored the anchor before viewDidDisappear installed the observer.
+            finish(restoredAnchor: true)
+        }
     }
 
     private func finish(restoredAnchor: Bool) {
