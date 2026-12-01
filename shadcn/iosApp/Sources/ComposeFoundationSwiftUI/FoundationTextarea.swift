@@ -45,7 +45,7 @@ public struct FoundationTextarea: View {
                     if text.isEmpty && !placeholder.isEmpty {
                         Text(placeholder)
                             .font(editorFont)
-                            .foregroundColor(palette.mutedForeground.opacity(nova && !isEnabled ? 0.5 : 1))
+                            .foregroundColor(palette.mutedForeground)
                             .padding(.leading, 11)
                             .padding(.top, nova ? 10 : 13)
                             .allowsHitTesting(false)
@@ -60,18 +60,18 @@ public struct FoundationTextarea: View {
                 .strokeBorder(ring, lineWidth: 3)
                 .padding(-3)
                 .allowsHitTesting(false))
+            .opacity(nova && !isEnabled ? 0.5 : 1)
             .accessibilityLabel(Text(title))
     }
 
     private func novaFill(_ palette: FoundationPalette) -> Color {
-        if !isEnabled { return colorScheme == .dark ? palette.secondary.opacity(0.5) : palette.input.opacity(0.27) }
+        if !isEnabled { return palette.input.opacity(colorScheme == .dark ? 0.8 : 0.5) }
         return colorScheme == .dark ? palette.novaDarkOutlineFill : .clear
     }
 
     private func novaBorder(_ palette: FoundationPalette) -> Color {
         if invalid { return palette.destructive.opacity(colorScheme == .dark ? 0.5 : 1) }
-        if !isEnabled { return palette.input.opacity(colorScheme == .dark ? 0.5 : 0.36) }
-        return isFocused ? palette.ring : palette.input
+        return isEnabled && isFocused ? palette.ring : palette.input
     }
 
     private func novaRing(_ palette: FoundationPalette) -> Color {

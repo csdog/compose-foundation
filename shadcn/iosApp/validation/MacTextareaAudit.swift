@@ -6,6 +6,7 @@ private final class TextareaAuditState: ObservableObject {
     @Published var value = ""
     @Published var other = ""
     @Published var invalid = false
+    @Published var disabled = false
 }
 
 private struct TextareaAuditFixture: View {
@@ -14,9 +15,12 @@ private struct TextareaAuditFixture: View {
     var body: some View {
         var light = FoundationPalette.neutralLight
         light.ring = .red
+        light.input = Color(red: 0, green: 0, blue: 1)
+        light.secondary = .green
         let theme = FoundationTheme(preset: .nova, light: light)
         return VStack(spacing: 24) {
             FoundationTextarea("Message", text: $state.value, placeholder: "Enter a message", invalid: state.invalid)
+                .disabled(state.disabled)
                 .frame(width: 240, height: 80)
             TextField("Other field", text: $state.other)
                 .frame(width: 180, height: 44)
@@ -63,22 +67,46 @@ enum MacTextareaAudit {
             try? await Task.sleep(for: .milliseconds(160))
             require(ringPixels(in: host) > idle + 10, "The invalid ring must appear without focus")
             require(state.value == "h\ni", "Changing validation state must preserve the text")
-            print("PASS: Textarea focus, multiline editing, focus removal, and invalid state")
+
+            state.invalid = false
+            state.disabled = true
+            try? await Task.sleep(for: .milliseconds(160))
+            require(disabledInputFill(in: host), "Disabled Nova Textarea must fill with the input token")
+            await click(x: 130, y: 164, in: window)
+            press(0, "a", in: window)
+            try? await Task.sleep(for: .milliseconds(120))
+            require(state.value == "h\ni", "A disabled editor must ignore typing")
+            print("PASS: Textarea focus, multiline editing, invalid state and disabled input token")
             exit(0)
         }
         app.run()
     }
 
-    private static func ringPixels(in view: NSView) -> Int {
+    private static func renderedBitmap(of view: NSView) -> NSBitmapImageRep? {
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
-        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return 0 }
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
         view.cacheDisplay(in: view.bounds, to: bitmap)
+        return bitmap
+    }
+
+    private static func ringPixels(in view: NSView) -> Int {
+        guard let bitmap = renderedBitmap(of: view) else { return 0 }
         let x = Int(78 * CGFloat(bitmap.pixelsWide) / view.bounds.width)
         return (0..<bitmap.pixelsHigh).filter { y in
             guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
             return color.redComponent - color.greenComponent > 0.13
         }.count
+    }
+
+    private static func disabledInputFill(in view: NSView) -> Bool {
+        guard let bitmap = renderedBitmap(of: view) else { return false }
+        let x = Int(300 * CGFloat(bitmap.pixelsWide) / view.bounds.width)
+        let blueRows = (0..<bitmap.pixelsHigh).filter { y in
+            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+            return color.blueComponent - color.redComponent > 0.08
+        }
+        return CGFloat(blueRows.count) * view.bounds.height / CGFloat(bitmap.pixelsHigh) > 35
     }
 
     private static func click(x: CGFloat, y: CGFloat, in window: NSWindow) async {
