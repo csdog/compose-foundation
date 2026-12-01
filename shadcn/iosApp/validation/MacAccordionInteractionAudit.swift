@@ -97,8 +97,6 @@ enum MacAccordionInteractionAudit {
             await expect([2], writes: 6, after: 42)
             await expect([2], writes: 6, after: 124)
             require(result.panelActions == [2], "Disabling the whole Accordion should disable its panel controls")
-            print("PASS: Nova Accordion opens and closes independently, respects disabled states, and writes once per action")
-
             result.isEnabled = true
             result.expanded = []
             try? await Task.sleep(for: .milliseconds(300))
@@ -118,6 +116,7 @@ enum MacAccordionInteractionAudit {
                     "Expected an intermediate layout height during the close")
             require(abs((result.lowerEdges.last ?? opened) - closed) < 1 && result.writes == 6,
                     "The final close should restore layout with no control writes")
+            print("PASS: Nova Accordion opens and closes independently, respects disabled states, and writes once per action")
             print("PASS: Nova Accordion animates intrinsic height and restores its initial layout")
             exit(0)
         }
