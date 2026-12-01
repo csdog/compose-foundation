@@ -536,6 +536,10 @@ done
 
 启动审计应用时传入 `--menus-interaction` 可打开 Menubar 和 Navigation Menu 测试页。上述 iOS 14 部署目标构建在 iPhone 17 Pro（iOS 26.2）上通过 `validation/verify_menu_keyboard.py`。实测 Menubar 触控打开后 Down 跳过禁用项，Return 执行选项，右键跳过禁用分组后切至 Edit，Escape 关闭后保留原操作结果。Navigation Menu 的右键从 Project 切至 Resources，Return 执行 User guide。
 
+常规宽度 iPad 上，若系统在弹层关闭后将焦点送回最初的按钮，Menubar 和 Navigation Menu 会在确认这次自动更新后尝试归还给实际目标。只在呈现菜单的 UIKit 窗口场景处于前台时处理一次恢复。方向输入、菜单重开、呈现场景失活或可用项变化会取消请求。iPad 键盘验收覆盖 LTR、RTL、禁用项跳过和关闭后用方向键回到 File。文本框验收先点开 File，再用硬件键切换到 Edit 并关闭。脚本逐次检查 Tab 是否聚焦菜单外的文本框。如未进入，则记录 Tab 未到达，并单独验证触控接管后两次输入是否仍留在文本框。
+
+在 macOS runner 上选择 Component parity 的 `component=navigation-menu-hid-ipad`、`platform=swiftui-ios`、`update=no`。也可从仓库根目录运行 `bash shadcn/iosApp/validation/probe_menu_hid.sh ipad build/shadcn-audit/menu-hid`，查看逐键截图、无障碍树与日志。
+
 iPhone 紧凑布局在原生 sheet 的关闭回调里归还焦点。模拟器回归用硬件 Down 验证两类菜单的焦点归还。Menubar 从 File 切到 Edit 后按 Escape，再按 Down 会重开 Edit。Navigation Menu 从 Project 切到 Resources 后，Escape 或 Return 关闭，再按 Down 都会重开 Resources。每次关闭也会检查菜单项已经退出无障碍树。完全键盘控制服务开启时，系统可能接管横向键。
 
 macOS 15.6.1 上，触发器栏和打开的菜单面板各持有自己的键盘焦点。两者记录方向键选定的活动项，按该项绘制焦点环并处理 Return。Menubar 和 Navigation Menu 都通过了 AppKit 完整回归。Down 跳过禁用项并执行 Save。Right 跳过禁用组切到 Edit，Escape 关闭后 Down 重开 Edit 并执行 Copy。在面板中切回 File 后可直接按 Return 执行 New。
