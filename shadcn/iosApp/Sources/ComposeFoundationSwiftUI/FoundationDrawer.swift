@@ -219,7 +219,9 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
 
     private func novaAnimation(opening: Bool, backdrop: Bool = false) -> Animation? {
         guard !reduceMotion else { return nil }
-        let duration = opening ? 0.45 : novaExitDuration
+        // Base UI applies swipe strength to the panel while the backdrop keeps its default exit duration.
+        let exitDuration = backdrop ? novaDrawerDefaultExitDuration : novaExitDuration
+        let duration = opening ? 0.45 : exitDuration
         // Base UI uses separate curves for travel and backdrop opacity.
         return backdrop ? .timingCurve(0.32, 0.72, 0, 1, duration: duration)
                         : .timingCurve(0.22, 1, 0.36, 1, duration: duration)
