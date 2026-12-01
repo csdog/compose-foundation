@@ -140,6 +140,13 @@ private final class DrawerMotionState: ObservableObject {
     func dismissed() {
         events.append(Event(seconds: CACurrentMediaTime(), kind: "onDismiss"))
         save(events, as: "drawer-touch-trace.json")
+        #if DRAWER_RELEASE_MODEL_TRACE
+        save(DrawerReleaseModelTrace.shared.snapshot(), as: "drawer-release-model.json")
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            save(DrawerReleaseModelTrace.shared.snapshot(), as: "drawer-release-model.json")
+        }
+        #endif
     }
 
     private func save<Value: Encodable>(_ value: Value, as filename: String) {
@@ -152,6 +159,70 @@ private final class DrawerMotionState: ObservableObject {
         }
     }
 }
+
+#if DRAWER_RELEASE_MODEL_TRACE
+// Only the scratch copy of FoundationDrawer built by the XCTest probe calls this.
+// GeometryEffect evaluation may happen off the main actor. Protect the small
+// in-memory buffer without changing SwiftUI state or doing I/O during evaluation.
+final class DrawerReleaseModelTrace: @unchecked Sendable {
+    struct Selection: Encodable {
+        let seconds: Double
+        let velocityPtPerSecond: Double
+        let heightPt: Double
+        let releasedOffsetPt: Double
+        let durationSeconds: Double
+    }
+
+    struct Animation: Encodable {
+        let seconds: Double
+        let durationSeconds: Double
+    }
+
+    struct Sample: Encodable {
+        let seconds: Double
+        let progress: Double
+        let heightPt: Double
+        let releasedOffsetPt: Double
+    }
+
+    struct Snapshot: Encodable {
+        var selections: [Selection] = []
+        var animations: [Animation] = []
+        var samples: [Sample] = []
+    }
+
+    static let shared = DrawerReleaseModelTrace()
+    private let lock = NSLock()
+    private var trace = Snapshot()
+
+    func select(velocity: CGFloat, height: CGFloat, offset: CGFloat, duration: Double) {
+        lock.withLock {
+            trace.selections.append(Selection(seconds: CACurrentMediaTime(), velocityPtPerSecond: Double(velocity),
+                                               heightPt: Double(height), releasedOffsetPt: Double(offset),
+                                               durationSeconds: duration))
+        }
+    }
+
+    func configure(duration: Double) {
+        lock.withLock {
+            guard !trace.selections.isEmpty else { return }
+            trace.animations.append(Animation(seconds: CACurrentMediaTime(), durationSeconds: duration))
+        }
+    }
+
+    func evaluate(progress: CGFloat, height: CGFloat, offset: CGFloat) {
+        lock.withLock {
+            guard !trace.selections.isEmpty, trace.samples.count < 512 else { return }
+            trace.samples.append(Sample(seconds: CACurrentMediaTime(), progress: Double(progress),
+                                        heightPt: Double(height), releasedOffsetPt: Double(offset)))
+        }
+    }
+
+    func snapshot() -> Snapshot {
+        lock.withLock { trace }
+    }
+}
+#endif
 
 private struct DrawerMotionFixture: View {
     @Environment(\.colorScheme) private var colorScheme

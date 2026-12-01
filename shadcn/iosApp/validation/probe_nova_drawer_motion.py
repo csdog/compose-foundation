@@ -2,14 +2,12 @@
 
 import argparse
 import json
+from math import isfinite
 from pathlib import Path
 import signal
 from statistics import median
 import subprocess
 import time
-
-from PIL import Image
-
 
 BUNDLE = "com.toutiaoyan.compose.foundation.audit"
 SCREEN = (1206, 2622)
@@ -221,6 +219,8 @@ def appearance_for(output, scenario):
 
 
 def report_gestures(output, video, pts, sync, trace, appearance):
+    from PIL import Image
+
     count = len(pts)
     markers = binding_frames(sync, ("red", "green", "blue", "green", "blue"))
     lifecycle = [event for event in trace if event["kind"] in {"openBinding", "closeBinding", "onDismiss"}]
@@ -465,6 +465,91 @@ def compare_releases(output):
     print(f"PASS: faster swipe exited in {fast_min}–{fast_max} ms, slower swipe in {slow_min}–{slow_max} ms")
 
 
+def instrument_release_model(source):
+    replacements = [
+        (
+            "                    close(novaDuration: novaSwipeExitDuration(remaining: remaining, velocity: value.velocity.height))",
+            """                    let velocity = value.velocity.height
+                    let duration = novaSwipeExitDuration(remaining: remaining, velocity: velocity)
+                    DrawerReleaseModelTrace.shared.select(velocity: velocity, height: novaPanelHeight,
+                                                          offset: novaDrag, duration: duration)
+                    close(novaDuration: duration)""",
+        ),
+        (
+            "        let duration = opening ? 0.45 : novaExitDuration",
+            """        let duration = opening ? 0.45 : novaExitDuration
+        if !opening && !backdrop { DrawerReleaseModelTrace.shared.configure(duration: duration) }""",
+        ),
+        (
+            "        return ProjectionTransform(CGAffineTransform(translationX: 0, y: progress * remaining))",
+            """        DrawerReleaseModelTrace.shared.evaluate(progress: progress, height: size.height, offset: releasedOffset)
+        return ProjectionTransform(CGAffineTransform(translationX: 0, y: progress * remaining))""",
+        ),
+    ]
+    contents = source.read_text()
+    for original, instrumented in replacements:
+        if contents.count(original) != 1:
+            raise RuntimeError(f"Cannot locate the unique Drawer model probe source line: {original}")
+        contents = contents.replace(original, instrumented)
+    print(contents, end="")
+
+
+def release_model_case(output, scenario):
+    appearance_for(output, scenario)
+    trace = json.loads((output / "drawer-touch-trace.json").read_text())
+    model = json.loads((output / "drawer-release-model.json").read_text())
+    native = native_lifecycle(trace, scenario)
+    _, close, dismiss = (event["seconds"] for event in native["native_events"])
+    selections = model["selections"]
+    if len(selections) != 1:
+        raise RuntimeError(f"Expected exactly one configured swipe decision: {selections}")
+    decision = selections[0]
+    picked, velocity, height, offset, duration = (
+        decision[key] for key in ("seconds", "velocityPtPerSecond", "heightPt", "releasedOffsetPt", "durationSeconds")
+    )
+    if (not all(isfinite(value) for value in (picked, velocity, height, offset, duration))
+            or not picked <= close <= dismiss or close - picked > 0.1
+            or not 0 < offset < height or not 0 < duration <= 0.4):
+        raise RuntimeError(f"Invalid release decision or native timing: {decision}")
+    if not any(picked <= animation["seconds"] <= dismiss
+               and abs(animation["durationSeconds"] - duration) < 1e-6 for animation in model["animations"]):
+        raise RuntimeError(f"SwiftUI did not configure the observed release duration: {decision}")
+
+    samples = [sample for sample in model["samples"]
+               if close <= sample["seconds"] <= dismiss
+               and abs(sample["heightPt"] - height) <= 1
+               and abs(sample["releasedOffsetPt"] - offset) <= 1
+               and 0.001 < sample["progress"] < 0.999]
+    interpolated = any(a["seconds"] < b["seconds"] and a["progress"] + 0.001 < b["progress"]
+                       for a, b in zip(samples, samples[1:]))
+    return {"uiKitGesture": native["gesture"], "swiftUIReleaseVelocityPtPerSecond": velocity,
+            "swiftUIReleasedOffsetPt": offset, "swiftUIPanelHeightPt": height,
+            "swiftUIRemainingTravelPt": height - offset, "configuredExitMs": round(duration * 1000, 3),
+            "bindingToDismissCallbackMs": round((dismiss - close) * 1000, 3),
+            "swiftUIInterpolationObserved": interpolated, "matchingInteriorEvaluations": len(samples)}
+
+
+def compare_release_model(output):
+    result = {scenario: release_model_case(output / scenario, scenario) for scenario in RELEASE_SWIPES}
+    (output / "drawer-release-model-comparison.json").write_text(json.dumps(result, indent=2) + "\n")
+    slow, fast = (result[scenario] for scenario in RELEASE_SWIPES)
+    if (abs(slow["uiKitGesture"]["travel_pt"] - fast["uiKitGesture"]["travel_pt"]) > 4
+            or abs(slow["swiftUIRemainingTravelPt"] - fast["swiftUIRemainingTravelPt"]) > 4
+            or abs(slow["swiftUIPanelHeightPt"] - fast["swiftUIPanelHeightPt"]) > 1):
+        raise RuntimeError("The release swipes do not have comparable UIKit and SwiftUI travel")
+    if not (fast["swiftUIReleaseVelocityPtPerSecond"] > max(200, slow["swiftUIReleaseVelocityPtPerSecond"])
+            and fast["uiKitGesture"]["estimated_release_velocity_pt_s"] >
+            slow["uiKitGesture"]["estimated_release_velocity_pt_s"]):
+        raise RuntimeError("The fast swipe did not have a higher UIKit estimate and SwiftUI release velocity")
+    if not fast["configuredExitMs"] + 1 < slow["configuredExitMs"]:
+        raise RuntimeError("SwiftUI did not configure a shorter exit for the measured faster release")
+    print(f"PASS: configured SwiftUI exit fast {fast['configuredExitMs']:.3f} ms, "
+          f"slow {slow['configuredExitMs']:.3f} ms; release velocities "
+          f"{fast['swiftUIReleaseVelocityPtPerSecond']:.1f} / {slow['swiftUIReleaseVelocityPtPerSecond']:.1f} pt/s")
+    print("SwiftUI geometry evaluations and dismissal callback times are diagnostic. "
+          "This mode does not measure pixels presented by the compositor.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -472,9 +557,17 @@ def main():
     parser.add_argument("--companion")
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--compare-releases", action="store_true")
+    parser.add_argument("--compare-release-model", action="store_true")
+    parser.add_argument("--instrument-release-model", action="store_true")
     parser.add_argument("--case", choices=("gesture", "dark-gesture", "reversal", "reduced", *RELEASE_SWIPES),
                         default="gesture")
     args = parser.parse_args()
+    if args.instrument_release_model:
+        instrument_release_model(args.output)
+        return
+    if args.compare_release_model:
+        compare_release_model(args.output)
+        return
     if args.compare_releases:
         compare_releases(args.output)
         return
