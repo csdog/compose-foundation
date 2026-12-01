@@ -20,7 +20,7 @@ public struct FoundationProgress: View {
 
         return GeometryReader { geometry in
             ZStack(alignment: .leading) {
-                Capsule().fill(palette.secondary)
+                Capsule().fill(nova ? palette.muted : palette.secondary)
                 if nova {
                     Rectangle().fill(palette.primary)
                         .frame(width: geometry.size.width * fraction)

@@ -14,6 +14,14 @@ public struct FoundationPalette: Sendable {
     public var ring: Color
     public var destructive: Color
 
+    private var mutedOverride: Color? = nil
+
+    /// The muted surface shares the neutral secondary color unless the palette overrides it.
+    public var muted: Color {
+        get { mutedOverride ?? secondary }
+        set { mutedOverride = newValue }
+    }
+
     public static let neutralLight = Self(
         background: .white,
         foreground: Color(rgb: 0x0a0a0a),
