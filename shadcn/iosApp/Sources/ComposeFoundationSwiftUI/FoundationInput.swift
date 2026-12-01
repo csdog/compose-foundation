@@ -44,6 +44,7 @@ public struct FoundationInput: View {
             .background(Group {
                 if nova && text.isEmpty {
                     Text(placeholder)
+                        .lineLimit(1)
                         .foregroundColor(palette.mutedForeground)
                         .accessibilityHidden(true)
                 }

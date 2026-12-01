@@ -47,7 +47,6 @@ public struct FoundationButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.textCase) private var textCase
-    @Environment(\.font) private var labelFont
     @ScaledMetric(relativeTo: .subheadline) private var horizontalPadding: CGFloat = 12
 
     private let variant: Variant
@@ -74,7 +73,11 @@ public struct FoundationButtonStyle: ButtonStyle {
         let pressed = isEnabled && configuration.isPressed
         let novaOutline = theme.preset == .nova && variant == .outline
         let darkNovaOutline = novaOutline && colorScheme == .dark
-        let font = labelFont ?? size.map { Font.system(size: $0.textSize, weight: .medium) }
+        // Derive the factor from a point size to preserve smaller Dynamic Type steps.
+        let subheadlineScale = horizontalPadding / 12
+        let font = size.map { size in
+            Font.system(size: size.textSize * (size.iconOnly ? 1 : subheadlineScale), weight: .medium)
+        }
             ?? theme.font(editorial ? .caption : .subheadline, weight: editorial ? .semibold : .medium)
         let padding = size?.horizontalPadding ?? metrics?.buttonPadding ?? 12
         let iconOnly = size?.iconOnly == true
@@ -83,7 +86,7 @@ public struct FoundationButtonStyle: ButtonStyle {
             .font(font)
             .textCase(editorial ? .uppercase : textCase)
             .foregroundColor(colors.foreground)
-            .padding(.horizontal, horizontalPadding * padding / 12 + (novaOutline && !iconOnly ? 1 : 0))
+            .padding(.horizontal, padding * subheadlineScale + (novaOutline && !iconOnly ? 1 : 0))
             .padding(.vertical, size == nil ? 6 : 2)
             .frame(minHeight: height)
             .frame(width: iconOnly ? height : nil)
