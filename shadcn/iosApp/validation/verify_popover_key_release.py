@@ -4,6 +4,7 @@ Compile IOSPopoverKeyReleaseAudit.swift with the SwiftUI package sources and
 IOSAuditInfo.plist, install/boot the app, and pass the device UDID and idb
 companion address. Use a US keyboard layout. The default run reports native
 delivery without treating an observed regression as a harness failure.
+Use --replay with an archived --output directory to recheck existing traces.
 """
 
 import argparse
@@ -18,6 +19,7 @@ import time
 
 READY = "popover-key-ready.json"
 TRACE = "popover-key-trace.json"
+CASES = (("exit", False), ("reversal", True))
 # USB HID usages, independent of simulator screen or SwiftUI state.
 A, B, C, D = 4, 5, 6, 7
 
@@ -110,25 +112,14 @@ def report(events, reverses):
     }
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--device", required=True)
-    parser.add_argument("--companion", required=True, help="host:port or absolute Unix socket path")
-    parser.add_argument("--bundle", default="com.toutiaoyan.compose.foundation.audit")
-    parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--require-isolated-input", action="store_true",
-                        default=os.environ.get("POPOVER_REQUIRE_ISOLATED_INPUT") == "1",
-                        help="require balanced input across closing and reopening the panel")
-    args = parser.parse_args()
-
+def capture(args):
     simctl = ["xcrun", "simctl"]
     subprocess.run([*simctl, "terminate", args.device, args.bundle], check=False, capture_output=True, timeout=15)
     container = subprocess.check_output([*simctl, "get_app_container", args.device, args.bundle, "data"],
                                         text=True, timeout=15).strip()
     documents = Path(container) / "Documents"
     args.output.mkdir(parents=True, exist_ok=True)
-    results = {}
-    for name, reverses in (("exit", False), ("reversal", True)):
+    for name, reverses in CASES:
         for filename in (READY, TRACE):
             (documents / filename).unlink(missing_ok=True)
         modes = ["--key-release-reversal"] if reverses else []
@@ -138,8 +129,34 @@ def main():
         asyncio.run(asyncio.wait_for(send_hardware_keys(args.companion, reverses), timeout=15))
         events = wait_for_file(documents / TRACE)
         (args.output / f"{name}.json").write_text(json.dumps(events, indent=2) + "\n")
-        results.update(report(events, reverses))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--device")
+    parser.add_argument("--companion", help="host:port or absolute Unix socket path")
+    parser.add_argument("--bundle", default="com.toutiaoyan.compose.foundation.audit")
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--replay", action="store_true", help="read exit.json and reversal.json without Xcode")
+    parser.add_argument("--require-isolated-input", action="store_true",
+                        default=os.environ.get("POPOVER_REQUIRE_ISOLATED_INPUT") == "1",
+                        help="require balanced input across closing and reopening the panel")
+    args = parser.parse_args()
+    if not args.replay:
+        if not args.device or not args.companion:
+            parser.error("live capture requires --device and --companion")
+        capture(args)
+    results = {}
+    errors = []
+    for name, reverses in CASES:
+        try:
+            events = json.loads((args.output / f"{name}.json").read_text())
+            results.update(report(events, reverses))
+        except (OSError, ValueError, RuntimeError) as error:
+            errors.append(f"{name}: {error}")
     print(json.dumps(results, indent=2))
+    if errors:
+        raise SystemExit("\n".join(errors))
     if args.require_isolated_input and any(phases for case, phases in results.items() if case.startswith("B_")):
         raise SystemExit("A key that started during dismissal reached the panel")
     if args.require_isolated_input and results["D_pressed_before_exit_and_released_after_reopen"] != ["down", "up"]:
