@@ -61,7 +61,7 @@ enum MacCardInteractionAudit {
             await click(y: 72, window: window)
             await click(y: 148, window: window)
             require(result.actions == ["body", "footer", "body"], "Disabling the footer should preserve the body action")
-            print("PASS: Nova Card body and footer controls remain independently actionable")
+            print("PASS: Nova Card footer styling and independent body and footer controls")
             exit(0)
         }
         app.run()
@@ -102,7 +102,6 @@ enum MacCardInteractionAudit {
             require(hasMutedFill == (preset == .nova), "Only Nova applies the muted footer fill")
             require(hasDivider == (preset == .nova), "Only Nova draws the footer divider")
         }
-        print("PASS: Card footer respects the Nova preset and custom muted token")
     }
 
     private static func require(_ condition: Bool, _ message: String) {

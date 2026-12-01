@@ -553,7 +553,8 @@ jobs:
           log="$RUNNER_TEMP/card.log"
           open -n -W --stdout "$log" --stderr "$log" "$app"
           cat "$log"
-          grep -q '^PASS:' "$log"
+          grep -Fxq 'PASS: Nova Card footer styling and independent body and footer controls' "$log"
+          if grep -q '^FAIL:' "$log"; then exit 1; fi
 
       - name: Verify Nova Accordion on macOS
         if: contains(needs.baseline.outputs.matrix, '"accordion"')
