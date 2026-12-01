@@ -196,7 +196,7 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
         _ config: Styled, heading: Heading, close: Close, palette: FoundationPalette, rhea: Bool
     ) -> some View {
         VStack(spacing: 0) {
-            handle(width: rhea ? 100 : 96, height: rhea ? 6 : 4, color: palette.secondary, inset: 6)
+            handle(width: rhea ? 100 : 96, height: rhea ? 6 : 4, color: palette.muted, inset: 6)
             VStack(spacing: 2) {
                 heading
                 if let description = config.description {
