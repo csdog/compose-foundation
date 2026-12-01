@@ -4,7 +4,6 @@ public struct FoundationInput: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.foundationSurface) private var surface
     @Environment(\.font) private var font
     @Environment(\.layoutDirection) private var layoutDirection
     @ScaledMetric(relativeTo: .subheadline) private var scaledFieldHeight: CGFloat = 32
@@ -42,13 +41,14 @@ public struct FoundationInput: View {
             let height = preset.metrics.inputHeight
             return max(height, scaledFieldHeight * height / 32)
         }
-        let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill(in: surface) : .clear) : palette.card
+        let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill : .clear) : palette.card
 
         alignedEditor(nova ? "" : placeholder, nova: nova)
             .textFieldStyle(.plain)
             .background(Group {
                 if nova && text.isEmpty {
                     Text(placeholder)
+                        .lineLimit(1)
                         .foregroundColor(palette.mutedForeground)
                         .accessibilityHidden(true)
                 }
