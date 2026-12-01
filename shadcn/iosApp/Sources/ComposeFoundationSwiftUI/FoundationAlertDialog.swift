@@ -184,9 +184,10 @@ public struct FoundationAlertDialog: ViewModifier {
             }
             let header = Group {
                 if let media {
+                    let mediaFill = theme.preset == .nova ? palette.muted : palette.secondary
                     let badge = media
                         .frame(width: 40, height: 40)
-                        .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.secondary))
+                        .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(mediaFill))
                     if wide {
                         HStack(alignment: .top, spacing: 16) {
                             badge
