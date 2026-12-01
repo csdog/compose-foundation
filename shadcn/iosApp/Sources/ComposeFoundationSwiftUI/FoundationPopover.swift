@@ -446,13 +446,39 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
     @MainActor
     private final class PopoverWindow: UIWindow {
         var blocksKeyPresses = false
+        private var suppressedKeys: Set<UIKeyboardHIDUsage> = []
 
         override func sendEvent(_ event: UIEvent) {
-            if blocksKeyPresses, let presses = event as? UIPressesEvent,
-               presses.allPresses.contains(where: { $0.key != nil && ($0.phase == .began || $0.phase == .changed) }) {
+            if (blocksKeyPresses || !suppressedKeys.isEmpty),
+               let presses = event as? UIPressesEvent, suppressesKeyboardEvent(presses) {
                 return
             }
             super.sendEvent(event)
+        }
+
+        private func suppressesKeyboardEvent(_ event: UIPressesEvent) -> Bool {
+            let keys: [(code: UIKeyboardHIDUsage, phase: UIPress.Phase)] = event.allPresses.compactMap { press in
+                press.key.map { ($0.keyCode, press.phase) }
+            }
+            let suppress = keys.contains { key in
+                switch key.phase {
+                case .began: return blocksKeyPresses
+                case .changed: return blocksKeyPresses || suppressedKeys.contains(key.code)
+                case .ended, .cancelled: return suppressedKeys.contains(key.code)
+                default: return false
+                }
+            }
+
+            // UIKit dispatches the whole event. Remember any down events we drop so a later
+            // release does not reach the panel, even if the same window has reopened.
+            for key in keys {
+                switch key.phase {
+                case .began where suppress: suppressedKeys.insert(key.code)
+                case .began, .ended, .cancelled: suppressedKeys.remove(key.code)
+                default: break
+                }
+            }
+            return suppress
         }
     }
 
