@@ -1,0 +1,142 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+private final class ProgressMotionState: ObservableObject {
+    @Published var value = 0.25
+    @Published var direction: LayoutDirection = .leftToRight
+    var reduceMotion: Bool?
+}
+
+private struct ProgressMotionFixture: View {
+    @ObservedObject var state: ProgressMotionState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        var palette = FoundationTheme(preset: .nova).light
+        palette.primary = .black
+        palette.secondary = .red
+        palette.muted = Color(red: 1, green: 0.75, blue: 0.25)
+
+        return FoundationProgress(value: state.value)
+            .frame(width: 200)
+            .foundationTheme(FoundationTheme(preset: .nova, light: palette))
+            .environment(\.layoutDirection, state.direction)
+            .environment(\.colorScheme, .light)
+            .frame(width: 200, height: 48)
+            .background(Color.white)
+            .onAppear { state.reduceMotion = reduceMotion }
+    }
+}
+
+@main @MainActor
+enum MacProgressMotionAudit {
+    static func main() {
+        guard CommandLine.arguments.count == 2, ["normal", "reduced"].contains(CommandLine.arguments[1]) else {
+            fail("Pass the expected system mode: normal or reduced")
+        }
+        let reduced = CommandLine.arguments[1] == "reduced"
+        let state = ProgressMotionState()
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        let host = NSHostingView(rootView: ProgressMotionFixture(state: state))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 48),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.contentView = host
+        window.center()
+        app.activate()
+        window.makeKeyAndOrderFront(nil)
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(160))
+            guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion == reduced,
+                  state.reduceMotion == reduced else {
+                fail("AppKit and SwiftUI must both read the expected system Reduce Motion value")
+            }
+            for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+                state.direction = direction
+                state.value = 0.25
+                try? await Task.sleep(for: .milliseconds(220))
+                let initial = fill(host, direction: direction)
+                let increasingAt = ContinuousClock.now
+                state.value = 0.75
+                let increase = await sampleWidths(host, direction: direction, since: increasingAt)
+                print("Progress increase \(direction): \(increase)")
+                let increaseWidths = increase.map { $0.width }
+                guard abs(initial - 50) < 4, let final = increaseWidths.last, abs(final - 150) < 4 else {
+                    fail("The progress fill must grow from 25% to 75% in \(direction): \(increase)")
+                }
+                if reduced {
+                    guard increaseWidths.dropFirst(2).allSatisfy({ abs($0 - final) < 4 }) else {
+                        fail("Reduce Motion left animated progress frames in \(direction): \(increase)")
+                    }
+                } else {
+                    guard increaseWidths.contains(where: { (60...140).contains($0) }) else {
+                        fail("No intermediate progress width was sampled in \(direction): \(increase)")
+                    }
+                    state.value = 0.25
+                    try? await Task.sleep(for: .milliseconds(220))
+                    state.value = 0.75
+                    try? await Task.sleep(for: .milliseconds(65))
+                    let before = fill(host, direction: direction)
+                    let reversingAt = ContinuousClock.now
+                    state.value = 0.25
+                    let reversal = await sampleWidths(host, direction: direction, since: reversingAt)
+                    print("Progress reversal \(direction) at width \(before): \(reversal)")
+                    guard (60...140).contains(before),
+                          let first = reversal.first, abs(first.width - before) < 45,
+                          let end = reversal.last, abs(end.width - 50) < 4 else {
+                        fail("Progress must reverse from the presented width in \(direction): \(before) → \(reversal)")
+                    }
+                }
+            }
+            print("PASS: Nova Progress width, LTR and RTL anchoring, and \(CommandLine.arguments[1]) motion")
+            exit(0)
+        }
+        app.run()
+    }
+
+    private static func sampleWidths(
+        _ host: NSView, direction: LayoutDirection, since start: ContinuousClock.Instant
+    ) async -> [(elapsed: Duration, width: CGFloat)] {
+        var samples: [(elapsed: Duration, width: CGFloat)] = []
+        let clock = ContinuousClock()
+        for millisecond in stride(from: 16, through: 240, by: 16) {
+            try? await clock.sleep(until: start.advanced(by: .milliseconds(millisecond)))
+            let elapsed = start.duration(to: clock.now)
+            samples.append((elapsed, fill(host, direction: direction)))
+        }
+        return samples
+    }
+
+    private static func fill(_ host: NSView, direction: LayoutDirection) -> CGFloat {
+        host.layoutSubtreeIfNeeded()
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            fail("Could not capture the Progress host")
+        }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let y = bitmap.pixelsHigh / 2
+        let trailingOffset = bitmap.pixelsWide / 8
+        let trailingSample = direction == .leftToRight ? bitmap.pixelsWide - 1 - trailingOffset : trailingOffset
+        guard let track = bitmap.colorAt(x: trailingSample, y: y)?.usingColorSpace(.sRGB),
+              track.redComponent > 0.9,
+              abs(track.greenComponent - 0.75) < 0.12,
+              abs(track.blueComponent - 0.25) < 0.12 else {
+            fail("The uncovered Nova track must use the custom muted token")
+        }
+        let covered = (0..<bitmap.pixelsWide).filter { x in
+            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+            return color.redComponent < 0.3
+        }
+        guard let first = covered.first, let last = covered.last else { fail("No Progress fill was drawn") }
+        let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+        let leadingInset = direction == .leftToRight ? first : bitmap.pixelsWide - 1 - last
+        guard CGFloat(leadingInset) / scale < 4 else { fail("Progress is not pinned to the leading edge") }
+        return CGFloat(last - first + 1) / scale
+    }
+
+    private static func fail(_ message: String) -> Never {
+        print("FAIL: \(message)")
+        exit(1)
+    }
+}
