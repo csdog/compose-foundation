@@ -54,6 +54,29 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  swiftui-voiceover-caption-control:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'swiftui-voiceover-caption-control' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify iOS 26 VoiceOver system captions with native buttons
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Run the iPhone VoiceOver caption control
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          bash shadcn/iosApp/validation/probe_voiceover_caption_control.sh "$RUNNER_TEMP/voiceover-caption-control"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: voiceover-caption-control
+          path: ${{ runner.temp }}/voiceover-caption-control
+          retention-days: 7
+
   swiftui-voiceover:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'swiftui-voiceover-diagnostic' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     name: Verify native SwiftUI VoiceOver speech and activation
@@ -94,7 +117,8 @@ jobs:
 
   baseline:
     if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.component != 'swiftui-voiceover-diagnostic') &&
+      (github.event_name != 'workflow_dispatch' || (inputs.component != 'swiftui-voiceover-diagnostic' &&
+       inputs.component != 'swiftui-voiceover-caption-control')) &&
       (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
