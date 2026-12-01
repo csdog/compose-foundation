@@ -478,7 +478,7 @@ struct OverlayFocusInteractionFixture: View {
                 }) {
                     Text("Dialog content")
                 })
-            SheetTrigger(isPresented: $sheet) { Text("Open sheet") }
+            Button("Open sheet") { sheet = true }
                 .focusable()
                 .focused($focused, equals: .sheet)
                 .modifier(Sheet(isPresented: $sheet, title: "Audit sheet", onDismiss: {
@@ -490,6 +490,7 @@ struct OverlayFocusInteractionFixture: View {
             Text("Dialog dismissals: \(dialogDismissals)")
             Text("Sheet dismissals: \(sheetDismissals)")
             Text(focusDescription)
+            SheetTrigger("Open sheet by touch", isPresented: $sheet)
             Spacer()
         }
         .padding()

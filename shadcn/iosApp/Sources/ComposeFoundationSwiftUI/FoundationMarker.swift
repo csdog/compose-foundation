@@ -39,4 +39,6 @@ public struct FoundationMarker: View {
     }
 }
 
-public typealias Marker = FoundationMarker
+public extension Shadcn {
+    typealias Marker = FoundationMarker
+}

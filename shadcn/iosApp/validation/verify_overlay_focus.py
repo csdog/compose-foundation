@@ -15,11 +15,14 @@ def main():
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
 
-    def labels():
+    def elements():
         rows = json.loads(
             subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=10)
         )
-        return {row["AXLabel"] for row in rows if row.get("AXLabel")}
+        return {row["AXLabel"]: row for row in rows if row.get("AXLabel")}
+
+    def labels():
+        return elements().keys()
 
     def expect(*wanted):
         actual = labels()
@@ -27,6 +30,13 @@ def main():
 
     def key(code):
         subprocess.run([*client, "ui", "key", str(code), "--duration", "0.14"], check=True, timeout=10)
+        time.sleep(0.65)
+
+    def tap(label):
+        frame = elements()[label]["frame"]
+        x = round(frame["x"] + frame["width"] / 2)
+        y = round(frame["y"] + frame["height"] / 2)
+        subprocess.run([*client, "ui", "tap", str(x), str(y)], check=True, timeout=10)
         time.sleep(0.65)
 
     subprocess.run(
@@ -61,6 +71,12 @@ def main():
     key(41)
     expect("Sheet dismissals: 2")
     print("PASS: Dialog and Sheet initial close focus, native Escape, and trigger focus restoration")
+
+    tap("Open sheet by touch")
+    expect("Audit sheet", "Done")
+    tap("Done")
+    expect("Sheet dismissals: 3")
+    print("PASS: SheetTrigger activates the shared Sheet binding and Done dismisses once")
 
 
 if __name__ == "__main__":
