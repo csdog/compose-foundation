@@ -1,11 +1,15 @@
 package com.toutiaoyan.compose.ui.components.sheet
 
 import android.graphics.Bitmap
+import android.os.Build
 import android.view.Choreographer
+import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -37,13 +41,25 @@ class SheetAndroidAnimationTest {
         val storage = checkNotNull(instrumentation.targetContext.getExternalFilesDir(null))
         val output = File(storage, "sheet-animation")
         check(output.isDirectory || output.mkdirs())
+        var hostView: View? = null
+        var sheetView: View? = null
 
         compose.setContent {
+            val view = LocalView.current
+            DisposableEffect(view) {
+                hostView = view
+                onDispose { hostView = null }
+            }
             Theme(preset = StylePreset.Nova, isDark = false) {
                 Box(Modifier.fillMaxSize().background(currentTheme.colors.background)) {
                     Sheet {
                         SheetTrigger("Edit profile")
                         SheetContent(side = SheetSide.End) {
+                            val popupView = LocalView.current
+                            DisposableEffect(popupView) {
+                                sheetView = popupView
+                                onDispose { if (sheetView === popupView) sheetView = null }
+                            }
                             SheetHeader("Profile", description = "Update your profile details.")
                         }
                     }
@@ -61,12 +77,22 @@ class SheetAndroidAnimationTest {
 
         fun capture(name: String) {
             compose.waitForIdle()
-            // The Compose test clock is frozen, but SurfaceFlinger still presents on display vsync.
+            // The Compose clock is frozen. Wait for the window drawing this frame,
+            // then let SurfaceFlinger present the submitted buffer on display vsync.
             val presented = CountDownLatch(1)
             instrumentation.runOnMainSync {
                 val scheduler = Choreographer.getInstance()
-                scheduler.postFrameCallback {
-                    scheduler.postFrameCallback { presented.countDown() }
+                val afterCommit = Runnable {
+                    scheduler.postFrameCallback {
+                        scheduler.postFrameCallback { presented.countDown() }
+                    }
+                }
+                val captureView = sheetView?.takeIf { it.isAttachedToWindow } ?: checkNotNull(hostView)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && captureView.isHardwareAccelerated) {
+                    captureView.viewTreeObserver.registerFrameCommitCallback(afterCommit)
+                    captureView.invalidate()
+                } else {
+                    afterCommit.run()
                 }
             }
             check(presented.await(SCREENSHOT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
