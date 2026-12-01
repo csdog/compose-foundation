@@ -565,6 +565,18 @@ xcrun swiftc -parse-as-library -target arm64-apple-macos11.0 -swift-version 6 \
 
 iOS 26.2 的 iPhone 17 Pro 模拟器运行了实际 VoiceOver。使用 VoiceOver 左右导航键移动焦点，并从 VoiceOver 字幕面板核对朗读。多选触发器会读出当前值，搜索框朗读一次 “Search” 和文本栏角色，General 会读出已选中，Restricted 会读出不可用。VoiceOver 运行期间，通过无障碍按下操作选中 Advanced、关闭列表并移除 “Remove Advanced” chip。字幕面板确认了 Advanced 的已选状态、移除按钮名称，以及移除后触发器只读出 General。
 
+复验时在可交互的 iPhone 17 Pro（iOS 26.2）模拟器中，先打开设置中的辅助功能 → VoiceOver，开启 VoiceOver 和字幕面板。关闭完全键盘访问以避免方向键被拦截。安装当前 iOS 审计应用，启动 idb 1.7.8 companion，并保留 `git rev-parse HEAD`、`xcodebuild -version` 和模拟器运行时。对照应用使用 `--voiceover-control`。
+
+```bash
+bundle=com.toutiaoyan.compose.foundation.audit
+xcrun simctl launch --terminate-running-process "$device" "$bundle" \
+  --voiceover-control -AppleLanguages '(en)' -AppleLocale en_US
+shadcn/iosApp/validation/capture_voiceover_navigation.sh "$device" "$companion" \
+  "$output/control-navigation" snapshot next previous
+```
+
+确认两个方向的系统焦点框和朗读字幕随目标变化。焦点停在 `Audit control button` 时，另存一组 `snapshot activate`，核对 `Control activations` 从 0 到 1。对照通过后复用同一个 `.app`，分别用 `--tabs-manual-interaction` 和 `--overlay-focus` 重启应用。Tabs 记录当前选中、不可用和实际切换，Dialog 和 Sheet 记录打开后标题及关闭后触发器的字幕。移动步骤只用于定位操作项。自动归还焦点的截图应在任何下一步导航之前采集。
+
 iOS 模拟器的自动回归也核对了触发器当前值、移除按钮名称和选项的已选与禁用状态。列表展开后的自动描述审计另外报告了三个缺少描述的系统键盘预测词单元格。
 
 iOS 模拟器的 `ComboboxUITests.swift` 覆盖方向键高亮、软键盘提交、触控和无障碍语义，可加入以 iOS 审计应用为目标的 UI 测试 target。硬件 Return 和 Escape 在 iOS 26.2 上另用 idb USB HID 事件验收。打开单选框后依次发送键码 81、81、40，应关闭列表、选中 Advanced。重新打开后发送 82、41，应关闭列表并保留 Advanced。
