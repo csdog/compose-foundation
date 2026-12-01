@@ -69,7 +69,7 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
         _ choice: FoundationChoice<Value>, focused: Bool, palette: FoundationPalette, shape: RoundedRectangle
     ) -> some View {
         let selected = choice.value == selection
-        return Button {
+        let button = Button {
             selection = choice.value
         } label: {
             if theme.preset == .nova {
@@ -86,7 +86,13 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
                     .contentShape(Rectangle())
             }
         }
-        .buttonStyle(PlainButtonStyle())
+        return Group {
+            if theme.preset == .nova && reduceMotion {
+                button.buttonStyle(FoundationImmediateTabButtonStyle())
+            } else {
+                button.buttonStyle(PlainButtonStyle())
+            }
+        }
         .disabled(!choice.isEnabled)
         .opacity(choice.isEnabled ? 1 : 0.5)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -122,6 +128,12 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
         .padding(.vertical, 9)
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
+    }
+}
+
+private struct FoundationImmediateTabButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
 

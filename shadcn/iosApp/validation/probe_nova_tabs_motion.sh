@@ -50,7 +50,14 @@ set_motion() {
 mkdir "$output/reversal" "$output/reduced"
 failed=0
 if set_motion disable disabled NO >"$output/reversal/settings.log" 2>&1; then
-  "${probe[@]}" "$output/reversal" --case reversal || failed=1
+  status=0
+  "${probe[@]}" "$output/reversal" --case reversal || status=$?
+  if [[ "$status" == 75 ]]; then
+    mkdir "$output/reversal-retry"
+    status=0
+    "${probe[@]}" "$output/reversal-retry" --case reversal || status=$?
+  fi
+  if [[ "$status" != 0 ]]; then failed=1; fi
 else
   cat "$output/reversal/settings.log"
   failed=1

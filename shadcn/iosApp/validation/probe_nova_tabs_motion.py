@@ -282,6 +282,10 @@ def report(output):
     (output / "tabs-motion.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
+class TapTimingError(RuntimeError):
+    """The simulator delivered real taps outside the test's reversal window."""
+
+
 def report_remaining_native(output, scenario):
     native = json.loads((output / "tabs-trace.json").read_text())
     touches, changes, panels = (
@@ -302,7 +306,7 @@ def report_remaining_native(output, scenario):
     if any(not 0 <= value <= 100 for value in (*latency, *attachment)) or attachment[0] >= interval:
         raise RuntimeError("Selection or panel attachment did not respond before the next transition")
     if scenario == "reversal" and not 20 <= interval < UPSTREAM["duration_ms"]:
-        raise RuntimeError(f"Native tab changes were {interval:.1f} ms apart, outside the reversal window")
+        raise TapTimingError(f"Native tab changes were {interval:.1f} ms apart, outside the reversal window")
     return {"status": "verified", "UIKitReduceMotion": native["reduceMotion"],
             "SwiftUIReduceMotion": native["swiftUIReduceMotion"],
             "touchToSelectionMs": [round(value, 3) for value in latency],
@@ -433,7 +437,11 @@ def main():
     if args.case == "settled":
         report(args.output)
     else:
-        report_remaining(args.output, args.case)
+        try:
+            report_remaining(args.output, args.case)
+        except TapTimingError as error:
+            print(f"RETRY: {error}", flush=True)
+            raise SystemExit(75)
 
 
 if __name__ == "__main__":
