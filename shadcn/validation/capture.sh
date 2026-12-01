@@ -5,8 +5,10 @@ platform="${1:?Pass the platform name}"
 output="${2:?Pass an absolute artifact directory}"
 shift 2
 passes=(actual)
+update=false
 if [[ "${1:-}" == --update-baselines ]]; then
   passes+=(repeat)
+  update=true
   shift
 fi
 swiftui=shadcn/iosApp
@@ -26,10 +28,31 @@ case "$platform" in
     printf 'Playwright %s\n' "${PLAYWRIGHT_MODULE:?Set PLAYWRIGHT_MODULE to the installed Playwright entry point}"
     ;;
   cmp-desktop)
-    if [[ "${components[*]}" != popover ]]; then
-      echo "CMP Desktop capture currently supports Popover. Select --component popover." >&2
-      exit 2
-    fi
+    desktop_tests=()
+    declare -A desktop_images
+    for component in "${components[@]}"; do
+      case "$component" in
+        button)
+          desktop_tests+=(--tests '*ButtonNovaParityTest')
+          desktop_images[button]=button_nova_parity
+          ;;
+        tabs)
+          desktop_tests+=(--tests '*TabsNovaParityTest.nova_*')
+          desktop_images[tabs]=tabs_nova
+          ;;
+        popover)
+          desktop_tests+=(--tests '*PopoverNovaScreenshotTest')
+          desktop_images[popover]=popover_nova_basic
+          ;;
+        *) echo "No CMP Desktop capture for $component" >&2; exit 2 ;;
+      esac
+    done
+    ;;
+  cmp-ios)
+    exec bash shadcn/validation/capture_component_ios.sh "$output" "$update" "${components[@]}"
+    ;;
+  jetpack-compose)
+    exec bash shadcn/validation/capture_jetpack_screenshots.sh "$output" "$update" "${components[@]}"
     ;;
   cmp-android)
     android_device="${ANDROID_SERIAL:?Set ANDROID_SERIAL to the running CMP simulator}"
@@ -98,7 +121,7 @@ for pass in "${passes[@]}"; do
       COMPONENT_PARITY_SCREENSHOT_DIR="$work/$pass" \
         JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Droborazzi.test.record=true" \
         xvfb-run -a -s '-screen 0 1024x768x24' ./gradlew :shadcn:core:jvmTest \
-          --tests '*PopoverNovaScreenshotTest' --rerun --console=plain || capture_status=1
+          "${desktop_tests[@]}" --rerun --console=plain || capture_status=1
       ;;
     swiftui-ios)
       mobile_output="$container/Documents/ParityAudit"
@@ -157,7 +180,7 @@ PYTHON
       case "$platform" in
         cmp-web) source="$output/browser/$pass/$component/desktop-$theme.png" ;;
         cmp-android) source="$output/device/$pass/$theme/$component.png" ;;
-        cmp-desktop) source="$work/$pass/popover_nova_basic_$theme.png" ;;
+        cmp-desktop) source="$work/$pass/${desktop_images[$component]}_$theme.png" ;;
         swiftui-ios) source="$work/$pass/$component-$theme.png" ;;
       esac
       if [[ "$platform" == cmp-android ]]; then

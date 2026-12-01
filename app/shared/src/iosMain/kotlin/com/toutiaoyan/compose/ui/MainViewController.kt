@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import androidx.compose.ui.window.ComposeUIViewController
+import com.toutiaoyan.compose.ui.catalog.ComponentScreenshotFixture
 import com.toutiaoyan.compose.ui.components.sheet.Sheet
 import com.toutiaoyan.compose.ui.components.sheet.SheetContent
 import com.toutiaoyan.compose.ui.components.sheet.SheetHeader
@@ -55,6 +56,7 @@ private const val SHEET_CAPTURE_WIDTH_PX = 1206
 private const val SHEET_CAPTURE_HEIGHT_PX = 2622
 private const val SHEET_CAPTURE_DENSITY = 3f
 private const val SHEET_FRAME_NAME_DIGITS = 3
+private const val SCREENSHOT_HEIGHT_PX = 1560
 private val sheetCaptureTriggerInset = 104.dp
 
 /** Called from Swift `onOpenURL` to hand the URI to [App]. */
@@ -156,7 +158,7 @@ fun captureSheetAnimationFrames(
         }.use { scene ->
             val startMs = SHEET_CLOCK_START_MILLIS
             scene.render((startMs - stepMs).milliseconds.inWholeNanoseconds).use { image ->
-                image.writeSheetFrame("$outputDirectory/before.png")
+                image.writePng("$outputDirectory/before.png")
             }
             check(triggerCenter != Offset.Unspecified) { "The Sheet trigger did not lay out" }
             scene.sendPointerEvent(
@@ -174,15 +176,35 @@ fun captureSheetAnimationFrames(
             for (elapsed in 0..endMs step stepMs) {
                 val name = elapsed.toString().padStart(SHEET_FRAME_NAME_DIGITS, '0')
                 scene.render((startMs + elapsed).milliseconds.inWholeNanoseconds).use { image ->
-                    image.writeSheetFrame("$outputDirectory/$name.png")
+                    image.writePng("$outputDirectory/$name.png")
                 }
             }
             check(opened) { "The Sheet trigger did not open the panel" }
         }
     }.exceptionOrNull()?.let { it.message ?: it.toString() }
 
+/** Renders a static catalog component on the iOS Simulator. */
+@OptIn(ExperimentalComposeUiApi::class)
+fun captureComponentScreenshot(
+    component: String,
+    dark: Boolean,
+    output: String,
+): String? =
+    runCatching {
+        ImageComposeScene(
+            width = SHEET_CAPTURE_WIDTH_PX,
+            height = SCREENSHOT_HEIGHT_PX,
+            density = Density(SHEET_CAPTURE_DENSITY),
+            layoutDirection = LayoutDirection.Ltr,
+        ) {
+            ComponentScreenshotFixture(component, dark)
+        }.use { scene ->
+            scene.render(SHEET_CLOCK_START_MILLIS.milliseconds.inWholeNanoseconds).use { it.writePng(output) }
+        }
+    }.exceptionOrNull()?.let { it.message ?: it.toString() }
+
 @OptIn(ExperimentalForeignApi::class)
-private fun Image.writeSheetFrame(path: String) {
+private fun Image.writePng(path: String) {
     val encoded = checkNotNull(encodeToData(EncodedImageFormat.PNG)) { "Cannot encode $path" }
     val bytes = encoded.use { it.bytes }
     val file = checkNotNull(fopen(path, "wb")) { "Cannot open $path" }
