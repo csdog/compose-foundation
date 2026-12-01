@@ -978,10 +978,7 @@ private struct AlertDialogScreenshotFixture: View {
     }
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = FoundationTheme(preset: .nova)
         return Button(example.trigger) { isOpen = true }
             .buttonStyle(FoundationButtonStyle(.outline))
             .padding(.horizontal, 24)
@@ -1044,10 +1041,7 @@ private struct AlertDialogRTLScreenshotFixture: View {
     }
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = FoundationTheme(preset: .nova)
 
         return HStack(spacing: 16) {
             Button("إظهار الحوار") { present(.regular) }

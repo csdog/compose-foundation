@@ -917,10 +917,12 @@ jobs:
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAlertDialog.swift" \
             "$swiftui/validation/MacAlertDialogAudit.swift" \
             -o "$app/Contents/MacOS/AlertDialogAudit"
-          log="$RUNNER_TEMP/alert-dialog.log"
-          open -n -W --stdout "$log" --stderr "$log" "$app"
-          cat "$log"
-          grep -q '^PASS:' "$log"
+          for direction in ltr rtl; do
+            log="$RUNNER_TEMP/alert-dialog-$direction.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$direction"
+            cat "$log"
+            grep -q '^PASS:' "$log"
+          done
 
       - name: Verify SwiftUI Button, Tabs, and Badge typography
         run: |
