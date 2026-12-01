@@ -55,7 +55,9 @@ concurrency:
 
 jobs:
   ios-toast-motion:
-    if: github.event_name == 'workflow_dispatch' && inputs.update == 'no' && inputs.component == 'toast-ios-motion'
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.update == 'no' && inputs.platform == 'swiftui-ios' &&
+      (inputs.component == 'toast-ios-motion' || inputs.component == 'toast-ios-motion-remaining')
     name: Verify SwiftUI Toast motion on iPhone
     runs-on: macos-26
     timeout-minutes: 25
@@ -72,7 +74,9 @@ jobs:
           command -v ffmpeg && command -v ffprobe
       - name: Record and measure the Toast
         timeout-minutes: 18
-        run: bash shadcn/iosApp/validation/probe_toast_motion.sh "$RUNNER_TEMP/toast-motion"
+        env:
+          TOAST_AUDIT_MODE: ${{ inputs.component == 'toast-ios-motion-remaining' && 'remaining' || 'all' }}
+        run: bash shadcn/iosApp/validation/probe_toast_motion.sh "$RUNNER_TEMP/toast-motion" "$TOAST_AUDIT_MODE"
       - name: Save recordings and measurements
         if: always()
         uses: actions/upload-artifact@v7
@@ -112,7 +116,8 @@ jobs:
 
   baseline:
     if: >-
-      (github.event_name != 'workflow_dispatch' || (!startsWith(inputs.component, 'navigation-menu-hid-') && inputs.component != 'toast-ios-motion')) &&
+      (github.event_name != 'workflow_dispatch' || (!startsWith(inputs.component, 'navigation-menu-hid-') &&
+       inputs.component != 'toast-ios-motion' && inputs.component != 'toast-ios-motion-remaining')) &&
       (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04

@@ -1,6 +1,7 @@
 """Read the Toast's real position inside its notification area from an iPhone recording."""
 
 import json
+from itertools import groupby
 from pathlib import Path
 import subprocess
 import sys
@@ -47,6 +48,20 @@ def span(pixel_row, predicate):
     return [indices[0], indices[-1] + 1] if len(indices) >= 6 else None
 
 
+def viewport_bounds(column):
+    def is_viewport(pixel):
+        red, green, blue = pixel
+        return 70 < green < 110 and abs(red - blue) < 12
+
+    start = 0
+    for matches, pixels in groupby(rgb(column), key=is_viewport):
+        end = start + sum(1 for _ in pixels)
+        if matches and start <= HEIGHT // 2 < end and 740 <= end - start <= 760:
+            return [start, end]
+        start = end
+    return None
+
+
 def measured_frames(video):
     times = read_times(video)
     markers = samples(video, "1:1:24:216", len(times), 3)
@@ -56,8 +71,8 @@ def measured_frames(video):
          "card": span(column, lambda red, green, blue: min(red, blue) - green > 110)}
         for time, marker, column in zip(times, markers, columns)
     ]
-    idle = next(index for index, frame in enumerate(frames) if frame["marker"] == "idle")
-    viewport = span(columns[idle], lambda red, green, blue: 70 < green < 110 and abs(red - blue) < 12)
+    viewport = next((bounds for frame, column in zip(frames, columns) if frame["marker"] == "idle"
+                     and (bounds := viewport_bounds(column)) is not None), None)
     return frames, viewport
 
 
