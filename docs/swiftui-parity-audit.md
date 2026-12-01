@@ -248,6 +248,8 @@ iPad mini（A17 Pro，iOS 26.2）以 720 × 520 画布拍摄开合的四张深�
 
 macOS 实际窗口复跑原版 Drawer、Nova Drawer、Rhea Drawer、Dialog 和 Sheet。五种面板均通过初始 Return、Escape、单次回调和触发器焦点归还。Drawer 回调在关闭及背景更新后执行，触发器可再次从键盘打开面板。新版布局的触控拖动和 VoiceOver 待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46073531801/job/140755923260)
 
+Nova 拖动关闭按面板剩余距离与原生手势的释放速度计算时长，沿用 Base UI 的限幅与 Nova 的 400 ms 基准时长。面板和遮罩共用时长，各用自己的缓动曲线。低速、无有效速度与普通按钮关闭沿用 400 ms。Swift 计算检查覆盖 11 组距离和速度。受控绑定拒绝一次快速拖动关闭时，下一次普通关闭仍使用 400 ms。实际录屏的快慢滑动、取消与快速反向待验。 [Base UI 1.6.0 释放逻辑](https://unpkg.com/@base-ui/react@1.6.0/drawer/viewport/DrawerViewport.mjs)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |

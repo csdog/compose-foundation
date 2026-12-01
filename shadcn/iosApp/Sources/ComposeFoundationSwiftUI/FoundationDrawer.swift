@@ -1,5 +1,7 @@
 import SwiftUI
 
+private let novaDrawerDefaultExitDuration = 0.40
+
 public struct FoundationDrawer<Panel: View>: ViewModifier {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -10,6 +12,7 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     @GestureState private var novaDragActive = false
     @State private var novaDrag: CGFloat = 0
     @State private var novaPanelHeight: CGFloat = 0
+    @State private var novaExitDuration = novaDrawerDefaultExitDuration
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
 
@@ -132,15 +135,11 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     private func novaOverlay(_ styled: Styled, palette: FoundationPalette) -> some View {
         GeometryReader { geometry in
             ZStack(alignment: .bottom) {
-                if isPresented {
-                    backdrop(opacity: 0.10)
-                        .opacity(Double(novaVisibleFraction))
-                        .transition(.asymmetric(
-                            insertion: .opacity.animation(novaAnimation(opening: true, backdrop: true)),
-                            removal: .opacity.animation(novaAnimation(opening: false, backdrop: true))
-                        ))
-                        .zIndex(1)
-                }
+                backdrop(opacity: 0.10)
+                    .opacity(isPresented ? Double(novaVisibleFraction) : 0)
+                    .allowsHitTesting(isPresented)
+                    .animation(novaAnimation(opening: isPresented, backdrop: true), value: isPresented)
+                    .zIndex(1)
                 // Keep the viewport cap outside the surface that supplies height and travel.
                 ZStack(alignment: .bottom) {
                     if isPresented {
@@ -182,7 +181,9 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
             }
         }
         .onChange(of: isPresented) { presented in
-            if presented && novaDrag > 0 { settleNovaDrag() }
+            guard presented else { return }
+            novaExitDuration = novaDrawerDefaultExitDuration
+            if novaDrag > 0 { settleNovaDrag() }
         }
     }
 
@@ -193,7 +194,7 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
 
     private func novaAnimation(opening: Bool, backdrop: Bool = false) -> Animation? {
         guard !reduceMotion else { return nil }
-        let duration = opening ? 0.45 : 0.40
+        let duration = opening ? 0.45 : novaExitDuration
         // Base UI uses separate curves for travel and backdrop opacity.
         return backdrop ? .timingCurve(0.32, 0.72, 0, 1, duration: duration)
                         : .timingCurve(0.22, 1, 0.36, 1, duration: duration)
@@ -220,11 +221,22 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
                 // Project momentum with the native gesture on the older supported OS versions.
                 let projectedTravel = max(value.translation.height, value.predictedEndTranslation.height)
                 if novaPanelHeight > 0, value.translation.height > 0, projectedTravel > novaPanelHeight / 2 {
-                    close()
+                    let remaining = novaPanelHeight - novaDrag
+                    close(novaDuration: novaSwipeExitDuration(remaining: remaining, velocity: value.velocity.height))
                 } else {
                     settleNovaDrag()
                 }
             }
+    }
+
+    // Base UI uses CSS px per millisecond and scales Nova's 400 ms exit.
+    private func novaSwipeExitDuration(remaining: CGFloat, velocity: CGFloat) -> Double {
+        let velocityPerMillisecond = velocity / 1_000
+        guard remaining.isFinite, remaining > 0, velocityPerMillisecond.isFinite,
+              velocityPerMillisecond > 0.2 else { return novaDrawerDefaultExitDuration }
+        let milliseconds = min(360, max(80, remaining / min(4, velocityPerMillisecond)))
+        let progress = Double((milliseconds - 80) / (360 - 80))
+        return novaDrawerDefaultExitDuration * (0.1 + progress * 0.9)
     }
 
     @ViewBuilder
@@ -345,8 +357,19 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     }
 
     private func close() {
-        if styled != nil, theme.preset == .nova, !isPresented { return }
+        close(novaDuration: novaDrawerDefaultExitDuration)
+    }
+
+    private func close(novaDuration: Double) {
+        if styled != nil, theme.preset == .nova {
+            guard isPresented else { return }
+            novaExitDuration = novaDuration
+        }
         isPresented = false
+        if novaDuration != novaDrawerDefaultExitDuration, isPresented {
+            // A caller-controlled binding can decline the close.
+            novaExitDuration = novaDrawerDefaultExitDuration
+        }
     }
 }
 
