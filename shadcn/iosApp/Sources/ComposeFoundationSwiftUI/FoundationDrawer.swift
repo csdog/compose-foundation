@@ -120,7 +120,8 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
             .accessibilityHidden(true)
     }
 
-    private func handle(width: CGFloat, height: CGFloat, color: Color, inset: CGFloat) -> some View {
+    private func handle(width: CGFloat, height: CGFloat, color: Color, inset: CGFloat,
+                        requiresDownwardTravel: Bool = false) -> some View {
         Capsule()
             .fill(color)
             .frame(width: width, height: height)
@@ -131,6 +132,7 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
                 DragGesture(coordinateSpace: .global)
                     .updating($drag) { value, offset, _ in offset = max(0, value.translation.height) }
                     .onEnded { value in
+                        guard !requiresDownwardTravel || value.translation.height > 0 else { return }
                         if value.predictedEndTranslation.height > 90 { close() }
                     }
             )
@@ -196,7 +198,8 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
         _ config: Styled, heading: Heading, close: Close, palette: FoundationPalette, rhea: Bool
     ) -> some View {
         VStack(spacing: 0) {
-            handle(width: rhea ? 100 : 96, height: rhea ? 6 : 4, color: palette.muted, inset: 6)
+            handle(width: rhea ? 100 : 96, height: rhea ? 6 : 4, color: palette.muted,
+                   inset: 6, requiresDownwardTravel: true)
             VStack(spacing: 2) {
                 heading
                 if let description = config.description {
