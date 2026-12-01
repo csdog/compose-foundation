@@ -13,7 +13,6 @@ final class IOSNovaDrawerMotionScene: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         let window = DrawerTouchAuditWindow(windowScene: scene)
-        window.overrideUserInterfaceStyle = .light
         self.window = window
 
         let markers = UIWindow(windowScene: scene)
@@ -40,7 +39,8 @@ final class IOSNovaDrawerMotionScene: NSObject, UIWindowSceneDelegate {
             markers.rootViewController?.view.addSubview(marker)
         }
 
-        let state = DrawerMotionState(bindingMarker: binding, touchMarker: touch)
+        let state = DrawerMotionState(bindingMarker: binding, touchMarker: touch,
+                                      reverseFirstClose: CommandLine.arguments.contains("--drawer-motion-reversal"))
         window.audit = state
         window.rootViewController = UIHostingController(rootView: DrawerMotionFixture(state: state))
         window.makeKeyAndVisible()
@@ -69,20 +69,42 @@ private final class DrawerMotionState: ObservableObject {
         var touchSeconds: Double? = nil
     }
 
+    private struct Appearance: Encodable {
+        let colorScheme: String
+        let swiftUIReduceMotion: Bool
+        let uiKitReduceMotion: Bool
+    }
+
     @Published var presented = false {
         didSet {
             guard presented != oldValue else { return }
             events.append(Event(seconds: CACurrentMediaTime(), kind: presented ? "openBinding" : "closeBinding"))
             bindingMarker.backgroundColor = presented ? .green : .blue
+            if !presented && reverseFirstClose {
+                reverseFirstClose = false
+                // Schedule from the actual close binding change, independent of idb latency.
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: 75_000_000)
+                    if let self, !self.presented { self.presented = true }
+                }
+            }
         }
     }
     private let bindingMarker: UIView
     private let touchMarker: UIView
+    private var reverseFirstClose: Bool
     private var events: [Event] = []
 
-    init(bindingMarker: UIView, touchMarker: UIView) {
+    init(bindingMarker: UIView, touchMarker: UIView, reverseFirstClose: Bool) {
         self.bindingMarker = bindingMarker
         self.touchMarker = touchMarker
+        self.reverseFirstClose = reverseFirstClose
+    }
+
+    func recordAppearance(colorScheme: ColorScheme, reduceMotion: Bool) {
+        save(Appearance(colorScheme: colorScheme == .dark ? "dark" : "light",
+                        swiftUIReduceMotion: reduceMotion, uiKitReduceMotion: UIAccessibility.isReduceMotionEnabled),
+             as: "drawer-appearance.json")
     }
 
     func recordTouch(_ touch: UITouch, in window: UIWindow) {
@@ -100,29 +122,30 @@ private final class DrawerMotionState: ObservableObject {
         if kind == "touchEnded" || kind == "touchCancelled" {
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 380_000_000)
-                saveTrace()
+                save(events, as: "drawer-touch-trace.json")
             }
         }
     }
 
     func dismissed() {
         events.append(Event(seconds: CACurrentMediaTime(), kind: "onDismiss"))
-        saveTrace()
+        save(events, as: "drawer-touch-trace.json")
     }
 
-    private func saveTrace() {
+    private func save<Value: Encodable>(_ value: Value, as filename: String) {
         do {
             let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                          appropriateFor: nil, create: true)
-            try JSONEncoder().encode(events).write(to: documents.appendingPathComponent("drawer-touch-trace.json"),
-                                                   options: .atomic)
+            try JSONEncoder().encode(value).write(to: documents.appendingPathComponent(filename), options: .atomic)
         } catch {
-            print("Could not save Drawer touch trace: \(error)")
+            print("Could not save Drawer audit data: \(error)")
         }
     }
 }
 
 private struct DrawerMotionFixture: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var state: DrawerMotionState
 
     var body: some View {
@@ -144,5 +167,8 @@ private struct DrawerMotionFixture: View {
                     .accessibilityHidden(true)
             })
             .foundationTheme(FoundationTheme(preset: .nova))
+            .onAppear { state.recordAppearance(colorScheme: colorScheme, reduceMotion: reduceMotion) }
+            .onChange(of: colorScheme) { state.recordAppearance(colorScheme: $0, reduceMotion: reduceMotion) }
+            .onChange(of: reduceMotion) { state.recordAppearance(colorScheme: colorScheme, reduceMotion: $0) }
     }
 }

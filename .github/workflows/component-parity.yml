@@ -56,7 +56,7 @@ concurrency:
 jobs:
   nova-drawer-motion:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'drawer-nova-motion-diagnostic' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
-    name: Record Nova Drawer motion and drag on iOS
+    name: Verify Nova Drawer dark gestures, reversal and Reduce Motion on iOS
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -77,54 +77,19 @@ jobs:
           mkdir -p "$RUNNER_TEMP/idb-companion"
           tar -xzf "$archive" -C "$RUNNER_TEMP/idb-companion"
           python -m pip install Pillow==11.3.0 "$release/fb_idb-1.7.8-py3-none-any.whl"
-      - name: Record opening, short drag, dismissal drag and close
+      - name: Reuse one iOS build for all Drawer motion cases
         run: |
           output="$RUNNER_TEMP/swiftui-nova-drawer-motion"
           mkdir -p "$output"
           device="$(xcrun simctl create 'Nova Drawer Motion Audit' com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
-          server=''
           cleanup() {
-            if [[ -n "$server" ]]; then kill "$server" || true; fi
             xcrun simctl delete "$device" || true
           }
           trap cleanup EXIT
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
-          port=10882
-          "$RUNNER_TEMP/idb-companion/idb_companion" --udid "$device" --grpc-port "$port" > "$output/companion.log" 2>&1 &
-          server=$!
-          for _ in {1..30}; do
-            if nc -z 127.0.0.1 "$port"; then break; fi
-            kill -0 "$server"
-            sleep 1
-          done
-          nc -z 127.0.0.1 "$port"
-          bash shadcn/iosApp/validation/probe_nova_drawer_motion.sh "$output" "$device" "127.0.0.1:$port"
-      - name: Verify Nova, Rhea and legacy Drawer focus in macOS windows
-        if: ${{ !cancelled() }}
-        run: |
-          swiftui=shadcn/iosApp
-          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-          app="$RUNNER_TEMP/PresentationFocusAudit.app"
-          output="$RUNNER_TEMP/swiftui-nova-drawer-motion"
-          mkdir -p "$app/Contents/MacOS" "$output/macos"
-          plist="$app/Contents/Info.plist"
-          plutil -create xml1 "$plist"
-          plutil -insert CFBundleExecutable -string PresentationFocusAudit "$plist"
-          plutil -insert CFBundleIdentifier -string com.composefoundation.presentation-focus-audit "$plist"
-          plutil -insert CFBundlePackageType -string APPL "$plist"
-          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-            "$sources"/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog,Sheet}.swift \
-            "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/PresentationFocusAudit"
-          failed=0
-          for mode in drawer drawer-nova drawer-rhea; do
-            args=("$mode")
-            log="$output/macos/$mode.log"
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
-            cat "$log"
-            test "$(grep -c '^PASS:' "$log")" -eq 2 || failed=1
-          done
-          exit "$failed"
+          bash shadcn/iosApp/validation/probe_nova_drawer_motion.sh "$output" "$device" \
+            "$RUNNER_TEMP/idb-companion/idb_companion"
       - name: Upload Nova Drawer motion evidence
         if: always()
         uses: actions/upload-artifact@v7

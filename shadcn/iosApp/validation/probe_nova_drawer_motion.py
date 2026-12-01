@@ -1,4 +1,4 @@
-"""Record and replay the iPhone Nova Drawer without making a parity judgment."""
+"""Record and check the iPhone Nova Drawer gesture and dismissal paths."""
 
 import argparse
 import json
@@ -18,7 +18,7 @@ COLORS = {"red": (1, 0, 0), "green": (0, 1, 0), "blue": (0, 0, 1),
           "cyan": (0, 1, 1), "yellow": (1, 1, 0)}
 
 
-def capture(output, device, companion, idb):
+def capture(output, device, companion, idb, scenario):
     simctl = ["xcrun", "simctl"]
     client = [idb, "--companion", companion, "ui"]
 
@@ -51,9 +51,11 @@ def capture(output, device, companion, idb):
 
     docs = Path(subprocess.check_output([*simctl, "get_app_container", device, BUNDLE, "data"],
                                         text=True).strip()) / "Documents"
-    native = docs / "drawer-touch-trace.json"
-    native.unlink(missing_ok=True)
-    subprocess.run([*simctl, "launch", "--terminate-running-process", device, BUNDLE], check=True)
+    artifacts = ("drawer-touch-trace.json", "drawer-appearance.json")
+    for filename in artifacts:
+        (docs / filename).unlink(missing_ok=True)
+    arguments = ["--drawer-motion-reversal"] if scenario == "reversal" else []
+    subprocess.run([*simctl, "launch", "--terminate-running-process", device, BUNDLE, *arguments], check=True)
     trigger, heading, close = "Open audit drawer", "Audit drawer", "Close audit drawer"
     try:
         opener = expect(trigger, heading)
@@ -78,6 +80,19 @@ def capture(output, device, companion, idb):
             header = expect(heading, trigger)
             time.sleep(0.6)
             draw("opened")
+
+            if scenario in ("reversal", "reduced"):
+                tap(expect(close, trigger))
+                if scenario == "reversal":
+                    # The fixture reopens from its binding change, not from an idb round trip.
+                    time.sleep(0.8)
+                    close_button = expect(close, trigger)
+                    draw("reopened")
+                    tap(close_button)
+                expect(trigger, heading)
+                time.sleep(0.8)
+                draw("button-closed")
+                return
 
             # Match the existing Drawer HID regression's handle coordinate.
             x = SCREEN[0] // SCALE // 2
@@ -105,8 +120,9 @@ def capture(output, device, companion, idb):
             if recording.poll() is None:
                 recording.send_signal(signal.SIGINT)
             recording.wait(timeout=15)
-            if native.is_file():
-                (output / native.name).write_bytes(native.read_bytes())
+            for filename in artifacts:
+                if (docs / filename).is_file():
+                    (output / filename).write_bytes((docs / filename).read_bytes())
 
 
 def matches(pixel, color):
@@ -147,32 +163,62 @@ def swatch(pixels, y0):
 def panel_edge(pixels, y0, backdrop):
     brightness = [sum(rgb) / 3 for rgb in zip(pixels[::3], pixels[1::3], pixels[2::3])]
     panel = median(brightness[-240:-160])
-    if panel - backdrop < 12:
+    contrast = panel - backdrop
+    if abs(contrast) < 12:
         return None
     threshold = (panel + backdrop) / 2
     # This lane misses the heading, handle, buttons and content swatch.
-    index = next((i for i in range(len(brightness) - 240) if min(brightness[i:i + 18]) > threshold), None)
+    extreme = min if contrast > 0 else max
+    index = next((i for i in range(len(brightness) - 240)
+                  if (extreme(brightness[i:i + 18]) - threshold) * contrast > 0), None)
     return round((index + y0) / SCALE, 3) if index is not None else None
 
 
-def report(output):
-    video = output / "recording.mov"
-    pts = timestamps(video)
-    sync = samples(video, "format=rgb24,crop=61:1:24:216", len(pts), 61 * 3)
-    count = len(pts)
+def binding_frames(sync, colors):
     markers = []
     start = 0
-    for color in ("red", "green", "blue", "green", "blue"):
-        start = next((index for index in range(start, count) if matches(sync[index][:3], color)), None)
+    for color in colors:
+        start = next((index for index in range(start, len(sync)) if matches(sync[index][:3], color)), None)
         if start is None:
             raise RuntimeError(f"No video binding marker {color} for transition {len(markers)}")
         markers.append(start)
         start += 1
+    return markers
 
-    trace = json.loads((output / "drawer-touch-trace.json").read_text())
-    bindings = [event for event in trace if event["kind"] in {"openBinding", "closeBinding"}]
-    if [event["kind"] for event in bindings] != ["openBinding", "closeBinding"] * 2:
-        raise RuntimeError("Expected exactly two open and two close binding updates")
+
+def panel_samples(video, count):
+    y0, height = 1200, SCREEN[1] - 1200
+    panel = samples(video, f"format=rgb24,crop=16:{height}:593:{y0},scale=1:{height}:flags=area",
+                    count, height * 3)
+    edges = samples(video, f"format=rgb24,crop=24:{height}:18:{y0},scale=1:{height}:flags=area",
+                    count, height * 3)
+    backdrop = samples(video, "format=rgb24,crop=48:48:296:330,scale=1:1:flags=area", count, 3)
+    luma = [round(sum(rgb) / 3, 3) for rgb in backdrop]
+    positions = [swatch(row, y0) for row in panel]
+    boundaries = [panel_edge(row, y0, value) for row, value in zip(edges, luma)]
+    return positions, boundaries, luma
+
+
+def appearance_for(output, scenario):
+    path = output / "drawer-appearance.json"
+    if scenario == "gesture" and not path.is_file():
+        return None  # Offline replay of the original light capture.
+    appearance = json.loads(path.read_text())
+    expected_color = "light" if scenario == "gesture" else "dark"
+    expected_motion = scenario == "reduced"
+    if appearance != {"colorScheme": expected_color, "swiftUIReduceMotion": expected_motion,
+                      "uiKitReduceMotion": expected_motion}:
+        raise RuntimeError(f"Unexpected system appearance for {scenario}: {appearance}")
+    return appearance
+
+
+def report_gestures(output, video, pts, sync, trace, appearance):
+    count = len(pts)
+    markers = binding_frames(sync, ("red", "green", "blue", "green", "blue"))
+    lifecycle = [event for event in trace if event["kind"] in {"openBinding", "closeBinding", "onDismiss"}]
+    if [event["kind"] for event in lifecycle] != ["openBinding", "closeBinding", "onDismiss"] * 2:
+        raise RuntimeError(f"Expected exactly one callback for each of the two dismissals: {lifecycle}")
+    bindings = [event for event in lifecycle if event["kind"] != "onDismiss"]
     first_open, swipe_close, second_open, _ = markers[1:]
     fingers = []
     for index in range(first_open + 1, swipe_close + 1):
@@ -190,15 +236,7 @@ def report(output):
     if [kind for kind, _ in fingers] != ["down", "up"] * 2:
         raise RuntimeError("Expected real touch markers for the short and long drags")
 
-    y0, height = 1200, SCREEN[1] - 1200
-    panel = samples(video, f"format=rgb24,crop=16:{height}:593:{y0},scale=1:{height}:flags=area",
-                    count, height * 3)
-    edges = samples(video, f"format=rgb24,crop=24:{height}:18:{y0},scale=1:{height}:flags=area",
-                    count, height * 3)
-    backdrop = samples(video, "format=rgb24,crop=48:48:296:330,scale=1:1:flags=area", count, 3)
-    luma = [round(sum(rgb) / 3, 3) for rgb in backdrop]
-    positions = [swatch(row, y0) for row in panel]
-    boundaries = [panel_edge(row, y0, value) for row, value in zip(edges, luma)]
+    positions, boundaries, luma = panel_samples(video, count)
     short_down, short_up, long_down, long_up = [index for _, index in fingers]
     closed_luma = median(luma[markers[0]:first_open])
     open_pose = [index for index in range(first_open, short_down) if pts[index] >= pts[short_down] - 0.3]
@@ -239,7 +277,8 @@ def report(output):
                                                        - touches[transitions[3]]["seconds"]) * 1000, 3)
 
     result = {
-        "source": "iPhone 17 Pro Nova Drawer, no snap points", "resting_swatch_y_pt": resting,
+        "source": "iPhone 17 Pro Nova Drawer, no snap points", "appearance": appearance,
+        "resting_swatch_y_pt": resting,
         "resting_edge_y_pt": resting_edge, "closed_scrim_luma": closed_luma, "open_scrim_luma": open_luma,
         "video_binding_marker_seconds": [pts[i] for i in markers[1:]], "native_events": trace,
         "opening": frames(first_open, motion_end(first_open, short_down)),
@@ -249,6 +288,106 @@ def report(output):
         "screenshot_sizes": {path.name: Image.open(path).size for path in output.glob("*.png")},
     }
     (output / "drawer-motion.json").write_text(json.dumps(result, indent=2) + "\n")
+    short_peak = max((frame["swatch_y_pt"] - resting for frame in gestures[0]["frames"]
+                      if frame["swatch_y_pt"] is not None), default=0)
+    long_peak = max((frame["swatch_y_pt"] - resting for frame in gestures[1]["frames"]
+                     if frame["swatch_y_pt"] is not None), default=0)
+    if short_peak < 14 or long_peak <= short_peak:
+        raise RuntimeError(f"Missing follow-through during touch drags: {short_peak:.1f} pt and {long_peak:.1f} pt")
+    if not any(abs(frame["swatch_y_pt"] - resting) <= 2 for frame in result["short_release"]
+               if frame["swatch_y_pt"] is not None):
+        raise RuntimeError("The short drag did not visibly return to its settled position")
+    if min(frame["scrim_opacity_relative_to_open"] for frame in gestures[1]["frames"]) >= 0.80:
+        raise RuntimeError("The scrim did not visibly lighten during the dismissal drag")
+    print("PASS: native short drag returns, long drag moves the panel and scrim, two close callbacks")
+
+
+def report_lifecycle(output, video, pts, sync, trace, appearance, scenario):
+    reversing = scenario == "reversal"
+    colors = ("red", "green", "blue", "green", "blue") if reversing else ("red", "green", "blue")
+    _, opened, closed, *remaining = binding_frames(sync, colors)
+    lifecycle = [event for event in trace if event["kind"] in {"openBinding", "closeBinding", "onDismiss"}]
+    expected = ["openBinding", "closeBinding"] * (2 if reversing else 1) + ["onDismiss"]
+    if [event["kind"] for event in lifecycle] != expected:
+        raise RuntimeError(f"Expected exactly one onDismiss, after the final close: {lifecycle}")
+
+    positions, edges, luma = panel_samples(video, len(pts))
+    steady = [index for index in range(opened, closed) if pts[index] >= pts[closed] - 0.3]
+    swatches = [positions[index] for index in steady if positions[index] is not None]
+    if not swatches:
+        raise RuntimeError("The panel never reached a visible open pose")
+    rest = median(swatches)
+    rest_edges = [edges[index] for index in steady if edges[index] is not None]
+    rest_edge = median(rest_edges) if rest_edges else None
+    closed_luma = median(luma[:opened])
+    open_luma = median(luma[index] for index in steady)
+    if closed_luma - open_luma < 6:
+        raise RuntimeError("The open/closed scrim contrast is too low to measure")
+
+    def ratio(index):
+        return (closed_luma - luma[index]) / (closed_luma - open_luma)
+
+    def frames(start, end):
+        return [{"ms": round((pts[i] - pts[start]) * 1000, 3), "swatch_y_pt": positions[i],
+                 "edge_y_pt": edges[i], "scrim_opacity_relative_to_open": round(ratio(i), 4)}
+                for i in range(start, end)]
+
+    result = {"appearance": appearance, "native_events": lifecycle, "resting_swatch_y_pt": rest,
+              "resting_edge_y_pt": rest_edge}
+    failures = []
+    if reversing:
+        reopened, final_close = remaining
+        interval = (lifecycle[2]["seconds"] - lifecycle[1]["seconds"]) * 1000
+        result["close_to_reopen_ms"] = round(interval, 3)
+        result["interrupted_close"] = frames(closed, reopened)
+        result["reopen"] = frames(reopened, final_close)
+        if not 0 < interval < 400:
+            failures.append(f"Native reopen landed outside the 400 ms dismissal: {interval:.1f} ms")
+        if not any((positions[index] is not None and positions[index] > rest + 2)
+                   or (edges[index] is not None and rest_edge is not None and edges[index] > rest_edge + 2)
+                   for index in range(closed, reopened)):
+            failures.append("Inconclusive video: no visible intermediate dismissal before reopen")
+        if not any(positions[index] is not None and abs(positions[index] - rest) <= 2 and ratio(index) >= 0.85
+                   for index in range(reopened, final_close) if pts[index] >= pts[final_close] - 0.3):
+            failures.append("The reopened panel and scrim did not visibly return to their settled pose")
+    else:
+        # Retain both bracket frames so sparse sampling cannot turn an unsampled transition into a pass.
+        for name, start, target in (("opening", opened, "open"), ("closing", closed, "closed")):
+            limit = next((i for i in range(start, len(pts)) if pts[i] - pts[start] > 0.10), len(pts))
+            states = []
+            for index in range(start - 1, limit):
+                if positions[index] is None and abs(ratio(index)) <= 0.15:
+                    states.append("closed")
+                elif positions[index] is not None and abs(positions[index] - rest) <= 2 and abs(ratio(index) - 1) <= 0.15:
+                    states.append("open")
+                else:
+                    states.append("intermediate")
+            result[name] = frames(start - 1, limit)
+            for frame, state in zip(result[name], states):
+                frame["state"] = state
+            if (len(states) < 2 or states[0] == target or target not in states or "intermediate" in states
+                    or not all(state == target for state in states[states.index(target):])
+                    or pts[start - 1 + states.index(target)] - pts[start - 1] > 0.10):
+                failures.append(f"Inconclusive or animated {name} with system Reduce Motion: {states}")
+    if positions[-1] is not None or abs(ratio(len(pts) - 1)) > 0.15:
+        failures.append("The final video frame still shows the Drawer or scrim")
+    (output / f"drawer-{scenario}.json").write_text(json.dumps(result, indent=2) + "\n")
+    if failures:
+        raise RuntimeError("; ".join(failures))
+    print("PASS: visible close reversed and final close called onDismiss once" if reversing
+          else "PASS: UIKit and SwiftUI observed Reduce Motion; no intermediate frame within either 100 ms bracket")
+
+
+def report(output, scenario):
+    appearance = appearance_for(output, scenario)
+    video = output / "recording.mov"
+    pts = timestamps(video)
+    sync = samples(video, "format=rgb24,crop=61:1:24:216", len(pts), 61 * 3)
+    trace = json.loads((output / "drawer-touch-trace.json").read_text())
+    if scenario in ("reversal", "reduced"):
+        report_lifecycle(output, video, pts, sync, trace, appearance, scenario)
+    else:
+        report_gestures(output, video, pts, sync, trace, appearance)
 
 
 def main():
@@ -257,12 +396,13 @@ def main():
     parser.add_argument("--device")
     parser.add_argument("--companion")
     parser.add_argument("--idb", default="idb")
+    parser.add_argument("--case", choices=("gesture", "dark-gesture", "reversal", "reduced"), default="gesture")
     args = parser.parse_args()
     if args.device or args.companion:
         if not args.device or not args.companion:
             parser.error("--device and --companion must be supplied together")
-        capture(args.output, args.device, args.companion, args.idb)
-    report(args.output)
+        capture(args.output, args.device, args.companion, args.idb, args.case)
+    report(args.output, args.case)
 
 
 if __name__ == "__main__":

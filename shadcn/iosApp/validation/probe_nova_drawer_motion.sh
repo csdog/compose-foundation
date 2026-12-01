@@ -4,9 +4,35 @@ cd "$(dirname "$0")/../../.."
 
 output="$(mkdir -p "${1:?pass an artifact directory}" && cd "$1" && pwd)"
 device="${2:?pass a booted iPhone 17 Pro (iOS 26.2) UDID}"
-companion="${3:?pass its running idb_companion endpoint}"
+companion_binary="${3:?pass the pinned idb_companion executable}"
 scratch="$(mktemp -d)"
-trap 'rm -rf "$scratch"' EXIT
+port=10882
+server=''
+
+stop_companion() {
+  if [[ -n "$server" ]]; then
+    kill "$server" 2>/dev/null || true
+    wait "$server" 2>/dev/null || true
+    server=''
+  fi
+}
+
+cleanup() {
+  stop_companion
+  rm -rf "$scratch"
+}
+trap cleanup EXIT
+
+start_companion() {
+  "$companion_binary" --udid "$device" --grpc-port "$port" >"$1" 2>&1 &
+  server=$!
+  for _ in {1..30}; do
+    if nc -z 127.0.0.1 "$port"; then return; fi
+    kill -0 "$server"
+    sleep 1
+  done
+  nc -z 127.0.0.1 "$port"
+}
 
 swiftui=shadcn/iosApp
 app="$scratch/ComposeFoundationAudit.app"
@@ -19,6 +45,28 @@ xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 
   "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
   "$swiftui/validation/IOSNovaDrawerMotionAudit.swift" -o "$app/ComposeFoundationAudit"
 xcrun simctl install "$device" "$app"
-xcrun simctl ui "$device" appearance light
 { git rev-parse HEAD; xcodebuild -version; xcrun simctl list devices booted; } >"$output/environment.txt"
-python3 "$swiftui/validation/probe_nova_drawer_motion.py" "$output" --device "$device" --companion "$companion"
+
+failed=0
+run_case() {
+  local scenario="$1"
+  mkdir -p "$output/$scenario"
+  python3 "$swiftui/validation/probe_nova_drawer_motion.py" "$output/$scenario" \
+    --device "$device" --companion "127.0.0.1:$port" --case "$scenario" || failed=1
+}
+
+xcrun simctl ui "$device" appearance dark
+start_companion "$output/companion-motion.log"
+run_case dark-gesture
+run_case reversal
+stop_companion
+
+# The system accessibility setting takes effect across a reboot. The installed app is reused.
+xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool YES
+xcrun simctl shutdown "$device"
+xcrun simctl boot "$device"
+xcrun simctl bootstatus "$device" -b
+xcrun simctl ui "$device" appearance dark
+start_companion "$output/companion-reduced.log"
+run_case reduced
+exit "$failed"
