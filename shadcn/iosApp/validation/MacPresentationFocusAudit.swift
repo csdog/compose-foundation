@@ -184,6 +184,26 @@ struct MacPresentationFocusAudit {
         click(points, window: window, app: app)
         guard await waitUntil({ state.backgroundActivations == 1 && state.siblingActivations == 1 }),
               state.dismissals == expectedDismissals else { fail("Nova Drawer did not restore background hit testing", state) }
+        if !state.reduceMotion {
+            state.presented = true
+            try? await Task.sleep(for: .milliseconds(500))
+            let started = ProcessInfo.processInfo.systemUptime
+            state.presented = false
+            try? await Task.sleep(for: .milliseconds(90))
+            guard ProcessInfo.processInfo.systemUptime - started < 0.3, state.dismissals == expectedDismissals else {
+                fail("Could not reverse the Drawer before its ordinary dismissal completed", state)
+            }
+            state.presented = true
+            try? await Task.sleep(for: .milliseconds(500))
+            guard state.presented, state.dismissals == expectedDismissals else {
+                fail("Reopening Nova Drawer must cancel the pending dismissal callback", state)
+            }
+            state.presented = false
+            guard await waitUntil({ state.dismissals == expectedDismissals + 1 && state.triggerFocused }) else {
+                fail("The final Drawer closing must restore focus and report one dismissal", state)
+            }
+            print("Nova Drawer reverses before removal and reports only its final dismissal")
+        }
         print("PASS: drawer-nova restores background hit testing \(state.reduceMotion ? "with Reduce Motion" : "after blocking both exit clicks")")
     }
 
