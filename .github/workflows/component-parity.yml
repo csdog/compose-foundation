@@ -71,9 +71,10 @@ jobs:
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
           command -v ffmpeg && command -v ffprobe
       - name: Record and measure the Toast
+        timeout-minutes: 18
         run: bash shadcn/iosApp/validation/probe_toast_motion.sh "$RUNNER_TEMP/toast-motion"
       - name: Save recordings and measurements
-        if: ${{ !cancelled() }}
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: toast-ios-motion

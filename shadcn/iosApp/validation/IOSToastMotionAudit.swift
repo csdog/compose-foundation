@@ -103,6 +103,7 @@ private struct ToastMotionFixture: View {
                     .write(to: result, options: .atomic)
                 return
             }
+            let opened = CACurrentMediaTime()
             signal.backgroundColor = .green
             if queued {
                 queue.show("Recorded toast", durationMilliseconds: 0)
@@ -111,12 +112,15 @@ private struct ToastMotionFixture: View {
             }
             try await Task.sleep(nanoseconds: 1_000_000_000)
 
+            let elapsedMilliseconds = (CACurrentMediaTime() - opened) * 1000
             signal.backgroundColor = .blue
             if queued {
                 queue.dismissAll()
             } else {
                 isPresented = false
             }
+            try Data("\(elapsedMilliseconds)\n".utf8)
+                .write(to: documents.appendingPathComponent("toast-motion-native-ms"), options: .atomic)
             try await Task.sleep(nanoseconds: 1_000_000_000)
             try Data("complete\n".utf8).write(to: result, options: .atomic)
         } catch {

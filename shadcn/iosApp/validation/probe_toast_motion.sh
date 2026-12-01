@@ -9,12 +9,23 @@ recording=
 stop_recording() {
     if [[ -n "$recording" ]]; then
         kill -INT "$recording" 2>/dev/null || true
+        for _ in {1..60}; do
+            if ! kill -0 "$recording" 2>/dev/null; then break; fi
+            sleep 0.25
+        done
+        if kill -0 "$recording" 2>/dev/null; then
+            echo 'Simulator recording did not finish within 15 seconds' >&2
+            kill -KILL "$recording" 2>/dev/null || true
+            wait "$recording" 2>/dev/null || true
+            recording=
+            return 1
+        fi
         wait "$recording" || true
         recording=
     fi
 }
 cleanup() {
-    stop_recording
+    stop_recording || true
     if [[ -n "$device" ]]; then xcrun simctl delete "$device" || true; fi
     rm -rf "$scratch"
 }
@@ -43,7 +54,7 @@ record_cycle() (
     local scenario="$1" destination="$output/$1" attempt
     trap stop_recording EXIT
     mkdir "$destination" || exit 1
-    rm -f "$documents"/{start-toast-motion,toast-motion-result} || exit 1
+    rm -f "$documents"/{start-toast-motion,toast-motion-result,toast-motion-native-ms} || exit 1
     xcrun simctl launch --terminate-running-process "$device" "$bundle" "--$scenario" || exit 1
     xcrun simctl io "$device" recordVideo --codec=h264 "$destination/recording.mov" >"$destination/recording.log" 2>&1 &
     recording=$!
@@ -61,7 +72,10 @@ record_cycle() (
         sleep 0.25
     done
     [[ -s "$documents/toast-motion-result" ]] || exit 1
-    stop_recording
+    if [[ -s "$documents/toast-motion-native-ms" ]]; then
+        cp "$documents/toast-motion-native-ms" "$destination/native-marker-ms.txt" || exit 1
+    fi
+    stop_recording || exit 1
     grep -Fxq complete "$documents/toast-motion-result" || { cat "$documents/toast-motion-result" >&2; exit 1; }
     python3 "$swiftui/validation/report_toast_motion.py" "$destination" "$scenario"
 )
