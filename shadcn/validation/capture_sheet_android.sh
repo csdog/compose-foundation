@@ -45,7 +45,7 @@ adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 094
 adb shell am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false
 adb shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false
 if [[ -n "$app_apk" ]]; then adb install -r "$app_apk"; fi
-adb install -r "$test_apk"
+adb install -r -t "$test_apk"
 adb shell pm clear "$package"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
