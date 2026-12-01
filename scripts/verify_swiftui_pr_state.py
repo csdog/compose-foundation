@@ -24,8 +24,8 @@ PULL_REQUEST = """
   commits(last: 1) {
     nodes { commit { oid statusCheckRollup { contexts(first: 100) {
       nodes {
-        ... on CheckRun { name status conclusion }
-        ... on StatusContext { context state }
+        ... on CheckRun { name status conclusion detailsUrl }
+        ... on StatusContext { context state targetUrl }
       }
       pageInfo { hasNextPage }
     } } } }
@@ -68,11 +68,16 @@ def summarize(pr):
     rollup = check_commit["statusCheckRollup"] if check_commit else None
     contexts = rollup["contexts"] if rollup else None
     checks = []
+    check_links = []
     if contexts:
         for check in contexts["nodes"]:
             outcome = check.get("conclusion") or check.get("state") or check.get("status")
             if outcome not in {"SUCCESS", "SKIPPED", "NEUTRAL"}:
-                checks.append([check.get("name", check.get("context")), outcome])
+                name = check.get("name", check.get("context"))
+                checks.append([name, outcome])
+                url = check.get("detailsUrl") or check.get("targetUrl")
+                if url:
+                    check_links.append({"name": name, "outcome": outcome, "url": url})
     return {
         "pr": pr["number"],
         "state": pr["state"],
@@ -87,6 +92,7 @@ def summarize(pr):
         "decisionsOnCurrentHead": decisions,
         "checkRollupCommit": check_commit["oid"] if check_commit else None,
         "checksOutsideSuccess": checks,
+        "checkLinksOutsideSuccess": check_links,
         "checkCount": len(contexts["nodes"]) if contexts else 0,
         "reviewHistoryTruncated": reviews["pageInfo"]["hasPreviousPage"],
         "checksTruncated": contexts["pageInfo"]["hasNextPage"] if contexts else False,

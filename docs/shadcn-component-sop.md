@@ -269,7 +269,7 @@ ffprobe -v error -select_streams v:0 -show_frames -show_entries frame=best_effor
 python3 scripts/verify_swiftui_pr_state.py 47 50 83 84 88
 ```
 
-通过 `decisionsOnCurrentHead` 的链接核对正式批准是否覆盖目标分支。若 `mergeTestMatchesCurrentRefs` 为 false，查看两份文件树的差异，并核对成功检查所用的实际提交。若报告标记历史记录或检查已截断，继续读取完整记录。合并与基准发布按仓库已有的审核规则执行。
+通过 `decisionsOnCurrentHead` 的链接核对正式批准是否覆盖目标分支，并从 `checkLinksOutsideSuccess` 打开待运行或失败的作业。若 `mergeTestMatchesCurrentRefs` 为 false，查看两份文件树的差异，并核对成功检查所用的实际提交。若报告标记历史记录或检查已截断，继续读取完整记录。合并与基准发布按仓库已有的审核规则执行。
 
 ## 5. 图像与验收结论存放
 
