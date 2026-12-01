@@ -331,6 +331,7 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                 host.view.isOpaque = false
                 host.view.accessibilityViewIsModal = true
                 let overlay = PopoverWindow(windowScene: scene)
+                overlay.isPresentationOpen = { [weak self] in self?.configuration?.isPresented == true }
                 overlay.backgroundColor = .clear
                 overlay.isOpaque = false
                 overlay.windowLevel = UIWindow.Level(rawValue: window.windowLevel.rawValue + 1)
@@ -446,24 +447,28 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
     @MainActor
     private final class PopoverWindow: UIWindow {
         var blocksKeyPresses = false
+        var isPresentationOpen: (() -> Bool)?
         private var suppressedKeys: Set<UIKeyboardHIDUsage> = []
 
         override func sendEvent(_ event: UIEvent) {
-            if (blocksKeyPresses || !suppressedKeys.isEmpty),
-               let presses = event as? UIPressesEvent, suppressesKeyboardEvent(presses) {
-                return
+            if let presses = event as? UIPressesEvent {
+                // The binding may close the presentation before SwiftUI refreshes the overlay.
+                let blocksKeys = blocksKeyPresses || isPresentationOpen?() == false
+                if (blocksKeys || !suppressedKeys.isEmpty), suppressesKeyboardEvent(presses, blocksKeys: blocksKeys) {
+                    return
+                }
             }
             super.sendEvent(event)
         }
 
-        private func suppressesKeyboardEvent(_ event: UIPressesEvent) -> Bool {
+        private func suppressesKeyboardEvent(_ event: UIPressesEvent, blocksKeys: Bool) -> Bool {
             let keys: [(code: UIKeyboardHIDUsage, phase: UIPress.Phase)] = event.allPresses.compactMap { press in
                 press.key.map { ($0.keyCode, press.phase) }
             }
             let suppress = keys.contains { key in
                 switch key.phase {
-                case .began: return blocksKeyPresses
-                case .changed: return blocksKeyPresses || suppressedKeys.contains(key.code)
+                case .began: return blocksKeys
+                case .changed: return blocksKeys || suppressedKeys.contains(key.code)
                 case .ended, .cancelled: return suppressedKeys.contains(key.code)
                 default: return false
                 }
