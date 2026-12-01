@@ -82,9 +82,7 @@ public struct FoundationItem<Media: View, Actions: View>: View {
         let compact = size == .extraSmall
         let gap: CGFloat = compact ? 8 : 10
         return HStack(alignment: description == nil ? .center : .top, spacing: gap) {
-            if Media.self != EmptyView.self {
-                media.padding(.top, description == nil ? 0 : 2)
-            }
+            Group { media }.padding(.top, description == nil ? 0 : 2)
             HStack(spacing: gap) {
                 textContent(
                     palette: palette, titleFont: .system(size: textSize, weight: .medium),
@@ -94,9 +92,7 @@ public struct FoundationItem<Media: View, Actions: View>: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if Actions.self != EmptyView.self {
-                    actions.layoutPriority(1)
-                }
+                Group { actions }.layoutPriority(1)
             }
         }
         .padding(.horizontal, compact ? 11 : 13)

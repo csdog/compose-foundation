@@ -51,6 +51,7 @@ enum MacCardInteractionAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(nanoseconds: 400_000_000)
             require(window.isKeyWindow, "The audit window needs focus")
+            verifyFooterSurface()
             await click(y: 148, window: window)
             await click(y: 72, window: window)
             require(result.actions == ["body", "footer"], "The body and footer should respond separately")
@@ -64,6 +65,44 @@ enum MacCardInteractionAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyFooterSurface() {
+        var palette = FoundationPalette.neutralLight
+        palette.card = .black
+        palette.secondary = .red
+        palette.muted = .blue
+        palette.border = Color(red: 0, green: 1, blue: 0)
+
+        for preset: FoundationStylePreset? in [.nova, .vega, nil] {
+            let theme = preset.map { FoundationTheme(preset: $0, light: palette) } ?? FoundationTheme(light: palette)
+            let card = FoundationCard {
+                Color.clear.frame(width: 160, height: 24)
+            } footer: {
+                Color.clear.frame(height: 24)
+            }
+            .frame(width: 200)
+            .foundationTheme(theme)
+            .environment(\.colorScheme, .light)
+            let renderer = ImageRenderer(content: card)
+            renderer.scale = 1
+            guard let image = renderer.cgImage, image.height > 6 else {
+                require(false, "The Card surface probe did not render")
+                return
+            }
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            let pixels = (3..<(image.height - 3)).compactMap { y in
+                bitmap.colorAt(x: image.width / 2, y: y)?.usingColorSpace(.sRGB)
+            }
+            require(pixels.count == image.height - 6, "The Card surface probe needs valid sRGB pixels")
+            let hasMutedFill = pixels.filter { $0.blueComponent > 0.25 && $0.redComponent < 0.1 }.count >= 12
+            let hasSecondaryFill = pixels.contains { $0.redComponent > 0.25 }
+            let hasDivider = pixels.contains { $0.greenComponent > 0.6 }
+            require(!hasSecondaryFill, "The Card footer must follow muted even when secondary differs")
+            require(hasMutedFill == (preset == .nova), "Only Nova applies the muted footer fill")
+            require(hasDivider == (preset == .nova), "Only Nova draws the footer divider")
+        }
+        print("PASS: Card footer respects the Nova preset and custom muted token")
     }
 
     private static func require(_ condition: Bool, _ message: String) {
