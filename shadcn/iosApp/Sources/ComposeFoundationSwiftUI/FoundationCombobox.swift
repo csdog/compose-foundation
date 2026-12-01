@@ -57,8 +57,13 @@ public struct FoundationCombobox<Value: Hashable>: View {
                 isPresented = true
             } label: {
                 HStack {
-                    Text(selectedTitle ?? title)
+                    let label = Text(selectedTitle ?? title)
                         .foregroundColor(isNova && selectedTitle == nil ? palette.mutedForeground : palette.foreground)
+                    if isNova {
+                        label.lineLimit(1)
+                    } else {
+                        label
+                    }
                     Spacer(minLength: 0)
                     Image(systemName: isNova ? "chevron.down" : "chevron.up.chevron.down")
                         .font(isNova ? .system(size: 10, weight: .medium) : .caption)
