@@ -122,6 +122,8 @@ extension EnvironmentValues {
 }
 
 private struct PopoverPlacement {
+    private static let gap: CGFloat = 4
+
     enum Side {
         case above, below, left, right
     }
@@ -142,11 +144,16 @@ private struct PopoverPlacement {
         func contactPoint(for anchor: CGRect) -> CGPoint {
             let x = min(max(0, anchor.midX - frame.minX), frame.width)
             let y = min(max(0, anchor.midY - frame.minY), frame.height)
+            let overlapsVertically = frame.minY < anchor.maxY && frame.maxY > anchor.minY
             switch side {
-            case .above: return CGPoint(x: x, y: frame.height)
-            case .below: return CGPoint(x: x, y: 0)
-            case .left: return CGPoint(x: frame.width, y: y)
-            case .right: return CGPoint(x: 0, y: y)
+            case .above:
+                return CGPoint(x: x, y: overlapsVertically ? anchor.midY - frame.minY : frame.height + PopoverPlacement.gap)
+            case .below:
+                return CGPoint(x: x, y: overlapsVertically ? anchor.midY - frame.minY : -PopoverPlacement.gap)
+            case .left:
+                return CGPoint(x: frame.width + PopoverPlacement.gap, y: y)
+            case .right:
+                return CGPoint(x: -PopoverPlacement.gap, y: y)
             }
         }
     }
@@ -158,7 +165,7 @@ private struct PopoverPlacement {
     let usesSafeArea: Bool
 
     func resolve(size: CGSize, anchor: CGRect, viewport: CGRect) -> Resolved {
-        let gap: CGFloat = 4
+        let gap = Self.gap
         let beforeX = anchor.minX - gap - size.width
         let afterX = anchor.maxX + gap
         let beforeY = anchor.minY - gap - size.height
