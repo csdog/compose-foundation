@@ -150,10 +150,22 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             "spinner": { AnyView(StatusInitialScreenshotFixture(example: .spinner)) },
             "progress": { AnyView(StatusInitialScreenshotFixture(example: .progress)) },
         ]
+        typealias Capture = (filename: String, content: (() -> AnyView)?)
+        let variantFixtures: [String: [Capture]] = [
+            "switch": SwitchScreenshotFixture.Example.allCases.map { example in
+                ("switch-\(example.rawValue)", { AnyView(SwitchScreenshotFixture(example: example)) })
+            },
+            "checkbox": CheckboxScreenshotFixture.Example.allCases.map { example in
+                ("checkbox-\(example.rawValue)", { AnyView(CheckboxScreenshotFixture(example: example)) })
+            },
+            "radio-group": RadioGroupScreenshotFixture.Example.allCases.map { example in
+                ("radio-group-\(example.rawValue)", { AnyView(RadioGroupScreenshotFixture(example: example)) })
+            },
+        ]
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
-        let useSwitchCases = names.contains("switch")
+        let useVariantFixtures = !names.isDisjoint(with: variantFixtures.keys)
             && Bundle.main.url(forResource: "geist_medium", withExtension: "ttf") != nil
-        if useSwitchCases || !popoverCases.isEmpty {
+        if useVariantFixtures || !popoverCases.isEmpty {
             try registerParityFonts()
         }
         var count = 0
@@ -169,11 +181,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 continue
             }
             guard let fixture = fixtures[name] else { continue }
-            let captures: [(filename: String, content: (() -> AnyView)?)]
-            if useSwitchCases, name == "switch" {
-                captures = SwitchScreenshotFixture.Example.allCases.map { example in
-                    ("switch-\(example.rawValue)", { AnyView(SwitchScreenshotFixture(example: example)) })
-                }
+            let captures: [Capture]
+            if useVariantFixtures, let variants = variantFixtures[name] {
+                captures = variants
             } else {
                 captures = [(name, comparisonFixtures[name])]
             }
@@ -753,6 +763,129 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct RadioGroupScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case initial = "default-initial"
+        case compactSelected = "default-compact"
+        case disabled = "disabled-initial"
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: String?
+    let example: Example
+
+    init(example: Example) {
+        self.example = example
+        switch example {
+        case .initial: _selection = State(initialValue: "comfortable")
+        case .compactSelected: _selection = State(initialValue: "compact")
+        case .disabled: _selection = State(initialValue: "option2")
+        }
+    }
+
+    var body: some View {
+        let theme = FoundationTheme(preset: .nova)
+        let disabled = example == .disabled
+        let choices = disabled ? [
+            FoundationChoice("Disabled", value: "option1", isEnabled: false),
+            FoundationChoice("Option 2", value: "option2"),
+            FoundationChoice("Option 3", value: "option3"),
+        ] : [
+            FoundationChoice("Default", value: "default"),
+            FoundationChoice("Comfortable", value: "comfortable"),
+            FoundationChoice("Compact", value: "compact"),
+        ]
+        return FoundationRadioGroup(choices, selection: $selection)
+            .font(.custom(disabled ? "Geist-Regular" : "Geist-Medium", size: 14))
+            .foundationTheme(theme)
+            .padding(.horizontal, 24)
+            .padding(.top, disabled ? 12 : 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+}
+
+private struct CheckboxScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case initial = "default-initial"
+        case checked = "default-checked"
+        case basic = "basic-initial"
+        case disabled = "disabled-initial"
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var termsAccepted: Bool
+    @State private var additionalTerms = true
+    @State private var unavailableNotifications = false
+    @State private var notifications = false
+    let example: Example
+
+    init(example: Example) {
+        self.example = example
+        _termsAccepted = State(initialValue: example == .checked)
+    }
+
+    var body: some View {
+        let theme = FoundationTheme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        let simple = example == .basic || example == .disabled
+        return Group {
+            if simple {
+                if example == .basic {
+                    Toggle("Accept terms and conditions", isOn: $termsAccepted)
+                } else {
+                    Toggle("Enable notifications", isOn: $unavailableNotifications).disabled(true)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    Toggle("Accept terms and conditions", isOn: $termsAccepted)
+                    Toggle(isOn: $additionalTerms) {
+                        fieldLabel(
+                            "Accept terms and conditions",
+                            description: "By clicking this checkbox, you agree to the terms.",
+                            palette: palette
+                        )
+                    }
+                    .padding(.top, 5)
+                    Toggle("Enable notifications", isOn: $unavailableNotifications)
+                        .disabled(true)
+                        .padding(.top, 7)
+                    Toggle(isOn: $notifications) {
+                        fieldLabel(
+                            "Enable notifications",
+                            description: "You can enable or disable notifications at any time.",
+                            palette: palette
+                        )
+                    }
+                    .padding(.horizontal, 11)
+                    .frame(width: 384, height: 65, alignment: .leading)
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.border))
+                    .padding(.top, 8)
+                }
+            }
+        }
+        .toggleStyle(FoundationCheckbox())
+        .font(.custom("Geist-Medium", size: 14))
+        .foundationTheme(theme)
+        .padding(.leading, simple ? 89 : 12)
+        .padding(.top, simple ? 12 : 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func fieldLabel(_ title: String, description: String, palette: FoundationPalette) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).frame(height: 18)
+            Text(description)
+                .font(.custom("Geist-Regular", size: 14))
+                .foregroundColor(palette.mutedForeground)
+                .frame(height: 20)
+        }
     }
 }
 
