@@ -72,7 +72,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--command-dialog-interaction") {
-            window.rootViewController = UIHostingController(rootView: CommandDialogInteractionFixture())
+            let arguments = ProcessInfo.processInfo.arguments
+            window.rootViewController = UIHostingController(rootView: CommandDialogInteractionFixture(
+                reopenAfterAction: arguments.contains("--command-dialog-reopen"),
+                focusSearchOnOpen: !arguments.contains("--command-dialog-focus-close")
+            ))
             window.makeKeyAndVisible()
             return
         }
@@ -3031,14 +3035,22 @@ private struct CommandInteractionFixture: View {
 }
 
 private struct CommandDialogInteractionFixture: View {
+    let reopenAfterAction: Bool
+    let focusSearchOnOpen: Bool
     @State private var presented = false
     @State private var result = "No action"
+    @State private var actionCount = 0
+    @State private var dismissalCount = 0
+    @State private var reopenDelayMilliseconds = 0
 
     var body: some View {
         VStack(spacing: 16) {
             Button("Open command palette") { presented = true }
                 .keyboardShortcut("j")
-            Text(result).accessibilityIdentifier("command-dialog-result")
+                .accessibilityValue("\(actionCount),\(dismissalCount),\(reopenDelayMilliseconds)")
+            if !reopenAfterAction {
+                Text(result).accessibilityIdentifier("command-dialog-result")
+            }
             Spacer(minLength: 0)
         }
         .padding(24)
@@ -3046,7 +3058,17 @@ private struct CommandDialogInteractionFixture: View {
         .modifier(FoundationCommandDialog(isPresented: $presented, sections: [
             .init(id: "suggestions", title: "Suggestions", actions: [.init("Calendar", value: "Calendar")]),
             .init(id: "settings", title: "Settings", actions: [.init("Billing", value: "Billing")]),
-        ]) { result = $0 })
+        ], focusSearchOnOpen: focusSearchOnOpen, onDismiss: { dismissalCount += 1 }) { selection in
+            result = selection
+            actionCount += 1
+            if reopenAfterAction && actionCount == 1 {
+                let start = ProcessInfo.processInfo.systemUptime
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(66)) {
+                    reopenDelayMilliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1_000)
+                    presented = true
+                }
+            }
+        })
         .foundationTheme(FoundationTheme(preset: .nova))
     }
 }

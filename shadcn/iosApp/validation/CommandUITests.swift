@@ -67,6 +67,48 @@ final class CommandUITests: XCTestCase {
     }
 
     @MainActor
+    func testReversedDialogRestoresSearchFocusAndDismissesOnce() throws {
+        let app = launchFixture("--command-dialog-interaction", options: ["--command-dialog-reopen"])
+        let trigger = app.buttons["Open command palette"]
+        let field = app.textFields["Search commands"]
+        captureMotionFrame("Command Dialog before opening")
+
+        trigger.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("bi")
+        app.buttons["Billing"].tap()
+
+        let calendar = app.buttons["Calendar"]
+        XCTAssertTrue(calendar.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("cal")
+        XCTAssertTrue(calendar.exists)
+        XCTAssertFalse(app.buttons["Billing"].exists)
+        app.buttons["Close"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(trigger.isHittable)
+
+        let result = try XCTUnwrap(trigger.value as? String)
+        let counters = result.split(separator: ",").compactMap { Int($0) }
+        XCTAssertEqual(counters.count, 3)
+        XCTAssertEqual(Array(counters.prefix(2)), [1, 1])
+        let delay = try XCTUnwrap(counters.last)
+        XCTAssertTrue((55...90).contains(delay), "The dialog must reopen during its 100 ms exit, got \(delay) ms")
+        captureMotionFrame("Command Dialog after final close")
+    }
+
+    @MainActor
+    func testDialogWithSearchAutofocusDisabledKeepsKeyboardHidden() {
+        let app = launchFixture("--command-dialog-interaction", options: ["--command-dialog-focus-close"])
+        app.buttons["Open command palette"].tap()
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["Search commands"].exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+    }
+
+    @MainActor
     func testFooterRemainsAvailableDuringLoadingAndWhenSearchIsEmpty() {
         let app = launchFixture("--command-states-interaction")
         let help = app.buttons["Command help"]
@@ -98,10 +140,18 @@ final class CommandUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchFixture(_ mode: String = "--command-interaction") -> XCUIApplication {
+    private func captureMotionFrame(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    private func launchFixture(_ mode: String = "--command-interaction", options: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = [mode, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = [mode, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + options
         app.launch()
         return app
     }
