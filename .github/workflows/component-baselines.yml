@@ -28,6 +28,9 @@ on:
           - swiftui-ios
           - cmp-web
           - cmp-android
+          - cmp-ios
+          - cmp-desktop
+          - jetpack-compose
         default: all
       update:
         description: Compare screenshots, review screenshots, or publish screenshots and animations from main
@@ -163,12 +166,12 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-java@v5
-        if: startsWith(matrix.platform, 'cmp-')
+        if: startsWith(matrix.platform, 'cmp-') || matrix.platform == 'jetpack-compose'
         with:
           distribution: zulu
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v5
-        if: startsWith(matrix.platform, 'cmp-')
+        if: startsWith(matrix.platform, 'cmp-') || matrix.platform == 'jetpack-compose'
       - uses: actions/setup-node@v5
         if: matrix.platform == 'cmp-web'
         with:
@@ -183,19 +186,19 @@ jobs:
           "$RUNNER_TEMP/parity-browser/node_modules/.bin/playwright" install --with-deps chromium
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/parity-browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       - name: Select Xcode
-        if: matrix.platform == 'swiftui-ios'
+        if: runner.os == 'macOS'
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
 
       - name: Free disk space for the Android emulator
-        if: matrix.platform == 'cmp-android'
+        if: matrix.platform == 'cmp-android' || matrix.platform == 'jetpack-compose'
         run: |
           sudo rm -rf -- /usr/share/dotnet /usr/local/.ghcup /opt/ghc /usr/local/share/boost
           df -h "$RUNNER_TEMP"
       - name: Build the CMP Android catalog
         if: matrix.platform == 'cmp-android'
         run: ./gradlew :app:androidApp:assembleDebug
-      - name: Boot the Android emulator and install the CMP catalog
-        if: matrix.platform == 'cmp-android'
+      - name: Boot the Android emulator
+        if: matrix.platform == 'cmp-android' || matrix.platform == 'jetpack-compose'
         run: |
           output="$PWD/build/component-parity/$PLATFORM"
           mkdir -p "$output"
@@ -249,7 +252,9 @@ jobs:
           adb shell am broadcast -a com.android.systemui.demo -e command clock -e hhmm 0941
           adb shell am broadcast -a com.android.systemui.demo -e command battery -e level 100 -e plugged false
           adb shell am broadcast -a com.android.systemui.demo -e command notifications -e visible false
-          adb install -r -t shadcn/androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          if [[ "$PLATFORM" == cmp-android ]]; then
+            adb install -r -t shadcn/androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          fi
           echo "ANDROID_SERIAL=$ANDROID_SERIAL" >> "$GITHUB_ENV"
 
       - name: Capture screenshots and check the results
@@ -405,14 +410,19 @@ jobs:
           plan=shadcn/validation/plan.json
           published_paths="$RUNNER_TEMP/published-paths.txt"
           : > "$published_paths"
+          platform_count="$(jq '.include | length' <<< "$CAPTURE_MATRIX")"
           while IFS= read -r capture; do
             platform="$(jq -er '.platform' <<< "$capture")"
+            candidates="$RUNNER_TEMP/candidates/component-parity-candidates-$platform"
+            if [[ "$platform_count" == 1 && ! -d "$candidates" ]]; then
+              candidates="$RUNNER_TEMP/candidates"
+            fi
             flags=()
             while IFS= read -r component; do
               flags+=(--component "$component")
             done < <(jq -r '.components[]' <<< "$capture")
             python shadcn/validation/publish_baselines.py --plan "$plan" --platform "$platform" "${flags[@]}" \
-              --candidates "$RUNNER_TEMP/candidates/component-parity-candidates-$platform" \
+              --candidates "$candidates" \
               --baselines baseline-repository >> "$published_paths"
             python shadcn/validation/update_baseline_indexes.py --plan "$plan" --platform "$platform" \
               --baselines baseline-repository >> "$published_paths"

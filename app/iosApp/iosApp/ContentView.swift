@@ -26,7 +26,12 @@ struct ContentView: View {
 
     var body: some View {
         let arguments = ProcessInfo.processInfo.arguments
-        if let index = arguments.firstIndex(of: "--sheet-animation-clock"),
+        if let index = arguments.firstIndex(of: "--component-screenshot"),
+           arguments.count > index + 2 {
+            Color.clear.onAppear {
+                captureComponent(component: arguments[index + 1], dark: arguments[index + 2] == "dark")
+            }
+        } else if let index = arguments.firstIndex(of: "--sheet-animation-clock"),
            arguments.count > index + 2,
            let stepMs = Int32(arguments[index + 1]),
            let endMs = Int32(arguments[index + 2]) {
@@ -66,6 +71,23 @@ struct ContentView: View {
                 }
         } else {
             ComposeView().ignoresSafeArea()
+        }
+    }
+
+    @MainActor
+    private func captureComponent(component: String, dark: Bool) {
+        do {
+            let documents = try FileManager.default.url(
+                for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+            )
+            let error = MainViewControllerKt.captureComponentScreenshot(
+                component: component, dark: dark, output: documents.appendingPathComponent("component.png").path
+            )
+            try Data((error ?? "PASS").utf8).write(
+                to: documents.appendingPathComponent("component-result"), options: .atomic
+            )
+        } catch {
+            print("Component screenshot failed: \(error)")
         }
     }
 

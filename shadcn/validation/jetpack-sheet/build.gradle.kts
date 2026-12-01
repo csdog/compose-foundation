@@ -30,4 +30,7 @@ dependencies {
 
     androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.12.1")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    if (providers.gradleProperty("componentScreenshotFixture").isPresent) {
+        androidTestImplementation("com.composables:icons-lucide-cmp:2.2.1")
+    }
 }
