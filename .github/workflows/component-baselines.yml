@@ -60,7 +60,7 @@ jobs:
   overlay-focus:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'swiftui-overlay-focus' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     name: Verify SwiftUI Sheet and Dialog focus and SheetTrigger
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
