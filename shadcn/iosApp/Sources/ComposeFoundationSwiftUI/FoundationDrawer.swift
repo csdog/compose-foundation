@@ -13,6 +13,8 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     @State private var novaDrag: CGFloat = 0
     @State private var novaPanelHeight: CGFloat = 0
     @State private var novaExitDuration = novaDrawerDefaultExitDuration
+    @State private var novaPanelMounted = false
+    @State private var novaPresentation = UUID()
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
 
@@ -73,10 +75,11 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
 
     @ViewBuilder
     public func body(content: Content) -> some View {
+        let blocksBackground = isPresented || (styled != nil && theme.preset == .nova && novaPanelMounted)
         let background = content
-            .disabled(isPresented)
-            .allowsHitTesting(!isPresented)
-            .accessibilityHidden(isPresented)
+            .disabled(blocksBackground)
+            .allowsHitTesting(!blocksBackground)
+            .accessibilityHidden(blocksBackground)
         let palette = theme.palette(for: colorScheme)
 
         if let styled, theme.preset == .nova {
@@ -85,6 +88,7 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
                 .blur(radius: isPresented && !reduceTransparency ? 4 * novaVisibleFraction : 0)
                 .overlay(novaOverlay(styled, palette: palette))
                 .animation(novaAnimation(opening: isPresented), value: isPresented)
+                .overlay(novaExitShield)
         } else if let styled {
             let rhea = theme.preset == .rhea
             let inset: CGFloat = rhea ? 8 : 0
@@ -133,7 +137,8 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     }
 
     private func novaOverlay(_ styled: Styled, palette: FoundationPalette) -> some View {
-        GeometryReader { geometry in
+        let presentation = novaPresentation
+        return GeometryReader { geometry in
             ZStack(alignment: .bottom) {
                 backdrop(opacity: 0.10)
                     .opacity(isPresented ? Double(novaVisibleFraction) : 0)
@@ -152,13 +157,19 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
                             .transition(novaSlide)
                             .accessibilityElement(children: .contain)
                             .accessibilityAction(.escape) { close() }
+                            .onAppear { novaPanelMounted = true }
                             .onDisappear {
                                 guard !isPresented else { return }
                                 DispatchQueue.main.async {
-                                    guard !isPresented else { return }
+                                    guard !isPresented, novaPresentation == presentation else { return }
                                     // Keep the released drag until the departing panel is gone.
                                     novaDrag = 0
-                                    onDismiss()
+                                    novaPanelMounted = false
+                                    // Re-enable the trigger before the caller restores focus.
+                                    DispatchQueue.main.async {
+                                        guard !isPresented, novaPresentation == presentation else { return }
+                                        onDismiss()
+                                    }
                                 }
                             }
                     }
@@ -182,9 +193,23 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
         }
         .onChange(of: isPresented) { presented in
             guard presented else { return }
+            novaPresentation = UUID()
             novaExitDuration = novaDrawerDefaultExitDuration
             if novaDrag > 0 { settleNovaDrag() }
         }
+    }
+
+    private var novaExitShield: some View {
+        // Keep an independent hit target while the visible backdrop fades to zero.
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture {}
+            .allowsHitTesting(!isPresented && novaPanelMounted)
+            .accessibilityHidden(true)
+            .transaction { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
     }
 
     private var novaVisibleFraction: CGFloat {
