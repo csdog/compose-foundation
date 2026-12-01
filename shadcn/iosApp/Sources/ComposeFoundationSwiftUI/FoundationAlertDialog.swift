@@ -10,7 +10,10 @@ public struct FoundationAlertDialog: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Binding private var isPresented: Bool
+    @State private var retainsNovaOverlay = false
+    @State private var releaseNovaOverlay: Task<Void, Never>?
 
+    private let styledDuration = 0.10
     private let title: String
     private let message: String
     private let confirmTitle: String
@@ -129,8 +132,8 @@ public struct FoundationAlertDialog: ViewModifier {
     private var styledAnimation: Animation? {
         guard !reduceMotion else { return nil }
         return theme.preset == .nova
-            ? .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.10)
-            : .easeOut(duration: 0.10)
+            ? .timingCurve(0.25, 0.1, 0.25, 1, duration: styledDuration)
+            : .easeOut(duration: styledDuration)
     }
 
     @ViewBuilder
@@ -139,19 +142,26 @@ public struct FoundationAlertDialog: ViewModifier {
             GeometryReader { geometry in
                 // Keep the scrim and panel as separate transitions in a persistent stack.
                 ZStack {
-                    if isPresented {
+                    if isPresented || retainsNovaOverlay {
                         backdrop
-                            .transition(.opacity)
+                            .opacity(isPresented ? 1 : 0)
+                            .transition(.asymmetric(insertion: .opacity, removal: .identity))
                             .zIndex(1)
-                    }
-                    if isPresented {
                         positionedPanel(size, availableWidth: geometry.size.width)
-                            .transition(.scale(scale: 0.95).combined(with: .opacity))
+                            .scaleEffect(isPresented ? 1 : 0.95)
+                            .opacity(isPresented ? 1 : 0)
+                            .allowsHitTesting(isPresented)
+                            .accessibilityHidden(!isPresented)
+                            .transition(.asymmetric(insertion: .scale(scale: 0.95).combined(with: .opacity),
+                                                    removal: .identity))
                             .zIndex(2)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .onAppear { retainsNovaOverlay = isPresented }
+            .onChange(of: isPresented, perform: updateNovaOverlayRetention)
+            .onDisappear { releaseNovaOverlay?.cancel() }
         } else if isPresented {
             GeometryReader { geometry in
                 ZStack {
@@ -161,6 +171,21 @@ public struct FoundationAlertDialog: ViewModifier {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .transition(.opacity)
+        }
+    }
+
+    private func updateNovaOverlayRetention(_ presented: Bool) {
+        releaseNovaOverlay?.cancel()
+        if presented || reduceMotion {
+            retainsNovaOverlay = presented
+            return
+        }
+        // Keep the same panel alive so that reopening reverses its current animation.
+        releaseNovaOverlay = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: UInt64(styledDuration * 1_000_000_000)) }
+            catch { return }
+            guard !Task.isCancelled, !isPresented else { return }
+            retainsNovaOverlay = false
         }
     }
 
