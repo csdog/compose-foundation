@@ -83,6 +83,7 @@ public struct FoundationToastAction {
         for task in dismissals.values { task.cancel() }
     }
 
+    /// Pass an empty title with a message for a description-only toast.
     /// Set durationMilliseconds to zero for a toast that stays until dismissed.
     @discardableResult
     public func show(
@@ -150,10 +151,11 @@ public struct FoundationToaster: ViewModifier {
         content.overlay(
             VStack(spacing: 8) {
                 ForEach(messages) { toast in
+                    let label = toast.title.isEmpty ? toast.message : toast.title
                     FoundationToastCard(
                         title: toast.title, message: toast.message, variant: toast.variant,
                         actionTitle: toast.action?.title,
-                        closeLabel: Text("Dismiss \(toast.title)"),
+                        closeLabel: label.map { Text("Dismiss \($0)") } ?? Text("Dismiss"),
                         performAction: { state.performAction(for: toast.id) }
                     ) {
                         state.dismiss(toast.id)
@@ -189,6 +191,7 @@ private struct FoundationToastCard: View {
     var body: some View {
         let palette = theme.palette(for: colorScheme)
         let nova = theme.preset == .nova
+        let hasTitle = !title.isEmpty
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius + (nova ? 6 : 0))
         HStack(spacing: nova ? 8 : 12) {
             if let variant {
@@ -199,10 +202,12 @@ private struct FoundationToastCard: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: nova ? 4 : 3) {
-                Text(title)
-                    .font(nova ? .system(size: novaTextSize, weight: variant == nil ? .medium : .regular)
-                          : theme.font(.subheadline, weight: .semibold))
-                    .foregroundColor(nova && variant != nil && message == nil ? palette.mutedForeground : palette.foreground)
+                if hasTitle {
+                    Text(title)
+                        .font(nova ? .system(size: novaTextSize, weight: .medium)
+                              : theme.font(.subheadline, weight: .semibold))
+                        .foregroundColor(palette.foreground)
+                }
                 if let message {
                     Text(message)
                         .font(nova ? .system(size: novaTextSize) : theme.font(.caption))
@@ -232,7 +237,7 @@ private struct FoundationToastCard: View {
         .foregroundColor(palette.foreground)
         .padding(.leading, nova ? 16 : 12)
         .padding(.trailing, nova ? 9 : 12)
-        .padding(.vertical, nova ? (message == nil ? 9 : 17) : 12)
+        .padding(.vertical, nova ? (hasTitle && message != nil ? 17 : 9) : 12)
         .background(shape.fill(palette.card).shadow(color: nova ? .black.opacity(0.12) : .clear, radius: 6, y: 4))
         .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
         .shadow(color: nova ? .clear : .black.opacity(0.12), radius: 6, y: 2)
