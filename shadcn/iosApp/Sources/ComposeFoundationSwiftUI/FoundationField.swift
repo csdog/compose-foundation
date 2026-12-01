@@ -48,7 +48,7 @@ public struct FoundationField<Content: View>: View {
         VStack(alignment: .leading, spacing: nova ? 8 : 6) {
             if nova {
                 FoundationLabel(title)
-                    .font(font?.weight(.medium))
+                    .environment(\.font, nil)
                     .frame(minHeight: novaTextSize * (19.0 / 14))
             } else {
                 Text(title).font(.subheadline.weight(.medium)).foregroundColor(palette.foreground)

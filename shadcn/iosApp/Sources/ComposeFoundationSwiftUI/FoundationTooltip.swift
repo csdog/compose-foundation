@@ -73,9 +73,12 @@ public struct FoundationTooltip: ViewModifier {
             .onChange(of: isEnabled) { enabled in
                 if !enabled { interaction.pointerChanged(false, presented: presented, delay: 0) }
             }
+            .onChange(of: presented.wrappedValue) { interaction.visibilityChanged($0) }
             .onDisappear { interaction.cancel() }
         #if os(macOS)
-        trigger.onExitCommand { interaction.pointerChanged(false, presented: presented, delay: 0) }
+        trigger.onExitCommand(perform: presented.wrappedValue && isEnabled ? {
+            interaction.pointerChanged(false, presented: presented, delay: 0)
+        } : nil)
         #else
         trigger.simultaneousGesture(LongPressGesture().onEnded { _ in
             if isEnabled { interaction.longPressed(presented: presented) }
@@ -109,6 +112,8 @@ public struct FoundationTooltip: ViewModifier {
             let vertical = side == .top || side == .bottom
             let arrow = TooltipArrow(side: side, direction: direction)
                 .fill(palette.foreground)
+                // The path already points toward the trigger for both layout directions.
+                .environment(\.layoutDirection, .leftToRight)
                 .frame(width: vertical ? 10 : 4, height: vertical ? 4 : 10)
             switch side {
             case .top:
@@ -178,7 +183,7 @@ private struct TooltipArrow: Shape {
 }
 
 final class FoundationTooltipInteraction: ObservableObject {
-    private var transition: Task<Void, Never>?
+    private var transition: (task: Task<Void, Never>, startingVisibility: Bool)?
 
     @MainActor
     func pointerChanged(_ inside: Bool, presented: Binding<Bool>, delay: UInt64) {
@@ -198,17 +203,26 @@ final class FoundationTooltipInteraction: ObservableObject {
 
     @MainActor
     func cancel() {
-        transition?.cancel()
+        transition?.task.cancel()
         transition = nil
+    }
+
+    @MainActor
+    func visibilityChanged(_ visible: Bool) {
+        if let transition, visible != transition.startingVisibility { cancel() }
     }
 
     @MainActor
     private func schedule(_ show: Bool, presented: Binding<Bool>, delay: UInt64) {
         cancel()
-        transition = Task { @MainActor [weak self] in
+        let startingVisibility = presented.wrappedValue
+        let task = Task { @MainActor [weak self] in
             do { try await Task.sleep(nanoseconds: delay) } catch { return }
-            self?.transition = nil
+            guard let self else { return }
+            self.transition = nil
+            guard presented.wrappedValue == startingVisibility else { return }
             presented.wrappedValue = show
         }
+        transition = (task, startingVisibility)
     }
 }
