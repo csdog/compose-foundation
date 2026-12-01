@@ -147,7 +147,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
       - uses: actions/upload-artifact@v4
-        if: ${{ inputs.review == true && runner.os == 'macOS' }}
+        if: ${{ inputs.review == true && matrix.platform == 'swiftui-ios' }}
         with:
           name: animation-recording-${{ matrix.platform }}-sheet-open
           path: build/animation-candidates/${{ matrix.platform }}/sheet-open/recording.mov

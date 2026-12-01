@@ -17,9 +17,9 @@ from report import differences
 PLAN = json.loads(Path(__file__).with_name("animation-plan.json").read_text())
 
 
-def sampling_timeline(platform, case_id):
+def sampling_timeline(platform, case_id, *, from_video=False):
     case = PLAN["cases"][case_id]
-    if PLAN["platforms"][platform] == "recording":
+    if from_video or PLAN["platforms"][platform] == "recording":
         case = {**case, **case["recording"]}
     times = list(range(0, case["endMs"] + 1, case["stepMs"]))
     names = ["before", *(f"{time:03}" for time in times)]
@@ -222,8 +222,8 @@ def main():
     args = parser.parse_args()
     if not args.capture_only and args.baselines is None:
         parser.error("Comparison requires --baselines")
-    case, times, names = sampling_timeline(args.platform, args.case)
-    recorded = PLAN["platforms"][args.platform] == "recording"
+    case, times, names = sampling_timeline(args.platform, args.case, from_video=args.video is not None)
+    recorded = args.video is not None or PLAN["platforms"][args.platform] == "recording"
     step = case["stepMs"]
     keyframes = {"before", *(f"{time:03}" for time in case["keyframes"])}
     lane = Path(args.platform) / args.case

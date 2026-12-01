@@ -1,5 +1,6 @@
 package com.toutiaoyan.compose.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -10,9 +11,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.use
 import androidx.compose.ui.window.ComposeUIViewController
 import com.toutiaoyan.compose.ui.components.sheet.Sheet
 import com.toutiaoyan.compose.ui.components.sheet.SheetContent
@@ -21,12 +30,19 @@ import com.toutiaoyan.compose.ui.components.sheet.SheetSide
 import com.toutiaoyan.compose.ui.components.sheet.SheetTrigger
 import com.toutiaoyan.compose.ui.navigation.InboundDeepLinks
 import com.toutiaoyan.compose.ui.theme.Theme
+import com.toutiaoyan.compose.ui.theme.currentTheme
 import com.toutiaoyan.compose.ui.tokens.StylePreset
 import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
+import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHomeDirectory
+import platform.Foundation.create
 
 private val iosInboundDeepLinks = InboundDeepLinks()
 private const val SHEET_CAPTURE_SETTLE_MILLIS = 500L
@@ -92,4 +108,73 @@ fun sheetAnimationViewController(
             }
         }
     }
+}
+
+/** Captures the production Sheet in a software Compose scene on the iOS Simulator. */
+@OptIn(ExperimentalComposeUiApi::class)
+fun captureSheetAnimationFrames(
+    outputDirectory: String,
+    stepMs: Int,
+    endMs: Int,
+): String? =
+    runCatching {
+        require(stepMs > 0 && endMs > 0 && endMs % stepMs == 0)
+        var triggerCenter = Offset.Unspecified
+        var opened by mutableStateOf(false)
+        ImageComposeScene(width = 1206, height = 2622, density = Density(3f), layoutDirection = LayoutDirection.Ltr) {
+            Theme(preset = StylePreset.Nova, isDark = false) {
+                Box(Modifier.fillMaxSize().background(currentTheme.colors.background)) {
+                    Sheet(open = opened, onOpenChange = { opened = it }) {
+                        Box(Modifier.padding(top = sheetCaptureTriggerInset)) {
+                            SheetTrigger(
+                                "Edit profile",
+                                modifier =
+                                    Modifier.onGloballyPositioned {
+                                        triggerCenter = it.boundsInRoot().center
+                                    },
+                            )
+                        }
+                        SheetContent(side = SheetSide.End) {
+                            SheetHeader("Profile", description = "Update your profile details.")
+                        }
+                    }
+                }
+            }
+        }.use { scene ->
+            val startMs = 1_000L
+            scene.render((startMs - stepMs) * 1_000_000).use { image ->
+                image.writeSheetFrame("$outputDirectory/before.png")
+            }
+            check(triggerCenter != Offset.Unspecified) { "The Sheet trigger did not lay out" }
+            scene.sendPointerEvent(
+                PointerEventType.Press,
+                triggerCenter,
+                timeMillis = startMs - 1,
+                type = PointerType.Touch,
+            )
+            scene.sendPointerEvent(
+                PointerEventType.Release,
+                triggerCenter,
+                timeMillis = startMs,
+                type = PointerType.Touch,
+            )
+            for (elapsed in 0..endMs step stepMs) {
+                val name = elapsed.toString().padStart(3, '0')
+                scene.render((startMs + elapsed) * 1_000_000).use { image ->
+                    image.writeSheetFrame("$outputDirectory/$name.png")
+                }
+            }
+            check(opened) { "The Sheet trigger did not open the panel" }
+        }
+    }.exceptionOrNull()?.let { it.message ?: it.toString() }
+
+@OptIn(ExperimentalForeignApi::class)
+private fun Image.writeSheetFrame(path: String) {
+    val encoded = checkNotNull(encodeToData(EncodedImageFormat.PNG)) { "Cannot encode $path" }
+    val bytes = encoded.use { it.bytes }
+    val saved =
+        bytes.usePinned {
+            NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()).writeToFile(path, atomically = true)
+        }
+    check(saved) { "Cannot write $path" }
 }

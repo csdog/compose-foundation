@@ -3,7 +3,7 @@
     "cmp-desktop": "test-clock",
     "cmp-web": "test-clock",
     "cmp-android": "test-clock",
-    "cmp-ios": "recording",
+    "cmp-ios": "test-clock",
     "jetpack-compose": "test-clock",
     "swiftui-ios": "recording"
   },

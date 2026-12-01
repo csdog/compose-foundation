@@ -164,7 +164,7 @@ cp "$sim_data"/Documents/ParityAudit/*.png "$sim_data/Documents/ParityAudit/resu
 | Compose Web（`cmp-web`） | Playwright 在 Wasm Catalog 中点击触发器，推进浏览器时钟并逐帧截图。 |
 | Compose Android（`cmp-android`） | 在 Android 模拟器运行 Compose Multiplatform 的设备测试，用 Compose 测试时钟逐帧截图。 |
 | Jetpack Compose（`jetpack-compose`） | 将 registry 生成的 Sheet 装入独立 Android 测试应用，用同一个设备测试和测试时钟逐帧截图。 |
-| Compose iOS（`cmp-ios`） | 录制 iPhone 模拟器上的 Compose Catalog，按触发标记取帧。 |
+| Compose iOS（`cmp-ios`） | 在 iPhone 模拟器的 Compose 软件渲染场景里点击实际 Sheet 触发器，按指定时间渲染 PNG。可另录原生窗口供评审。 |
 | SwiftUI iOS（`swiftui-ios`） | 录制 iPhone 模拟器上的 SwiftUI 验收应用，按触发标记取帧。 |
 
 从仓库根目录执行目标平台的采集命令。比对和 iOS 取帧使用 Python，需安装 `Pillow==11.3.0`。
@@ -194,6 +194,8 @@ bash shadcn/validation/capture_sheet_android.sh jetpack-compose "$output"
 # iOS（macOS，Xcode 26.2、iOS 26.2 模拟器运行时、ffmpeg）
 bash shadcn/validation/capture_sheet_ios.sh cmp-ios "$output"
 bash shadcn/validation/capture_sheet_ios.sh swiftui-ios "$output"
+# Compose iOS 原生实录使用独立目录供评审
+bash shadcn/validation/capture_sheet_ios.sh cmp-ios "$output/recorded-review" --recording
 ```
 
 将 `platform` 设为表中的平台标识，`baseline_checkout` 指向已检出的基准仓库。各平台统一使用以下命令比对。
@@ -203,7 +205,7 @@ python3 shadcn/validation/animation_baseline.py "$platform" sheet-open --strict 
   --baselines "$baseline_checkout/animations" --output "$output"
 ```
 
-在 **Animation baselines** 手动选择 `review=true` 可生成候选帧，也可用 `platform` 单独重拍一个平台。下载 `animation-candidate-*` 核对候选图。iOS Review 还会上传 `animation-recording-*`，保留原始录屏供复核。回归失败时查看 `animation-diffs-*`，其中的 `comparison.gif` 同步播放基准和当前画面，并标出差异像素最多的帧。
+在 **Animation baselines** 手动选择 `review=true` 可生成候选帧，也可用 `platform` 单独重拍一个平台。下载 `animation-candidate-*` 核对候选图。SwiftUI iOS Review 还会上传 `animation-recording-*`。回归失败时查看 `animation-diffs-*`，其中的 `comparison.gif` 同步播放基准和当前画面，并标出差异像素最多的帧。
 
 iOS 先预热同一个 Sheet，再录制从关闭到展开的过程。采样读取原始视频帧的呈现时间戳。0 毫秒使用触发时实际显示的帧，之后的每个采样点使用当时显示的帧。SwiftUI 用面板首次出现的标记对齐，Compose iOS 用打开状态的标记对齐。从触发前一帧到稳定展开的录屏间隔上限为 64 毫秒，超过时仅重试采集，最多三次。生成候选图前确认录屏同时包含关闭、展开中间帧和稳定展开态。先独立复拍核对，再走基准发布。
 

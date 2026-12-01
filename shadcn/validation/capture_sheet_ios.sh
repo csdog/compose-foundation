@@ -3,6 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 platform="${1:?Pass cmp-ios or swiftui-ios}"
 output="${2:?Pass the output root}"
+mode="${3:-}"
+if [[ -n "$mode" && "$mode" != --recording ]]; then
+  echo "Unknown capture option: $mode" >&2
+  exit 2
+fi
 work="$(mktemp -d)"
 device=
 recording=
@@ -46,6 +51,31 @@ xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi \
 xcrun simctl install "$device" "$app"
 documents="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 mkdir -p "$documents"
+
+if [[ "$platform" == cmp-ios && "$mode" != --recording ]]; then
+  read -r step_ms end_ms < <(python3 -c '
+import json
+case = json.load(open("shadcn/validation/animation-plan.json"))["cases"]["sheet-open"]
+print(case["stepMs"], case["endMs"])
+')
+  xcrun simctl launch "$device" "$bundle" --sheet-animation-clock "$step_ms" "$end_ms"
+  for ((attempt = 0; attempt < 90; attempt++)); do
+    if [[ -f "$documents/sheet-clock-result" ]]; then break; fi
+    sleep 1
+  done
+  if [[ ! -f "$documents/sheet-clock-result" ]]; then
+    echo "The Compose iOS fixture did not finish the test-clock capture" >&2
+    exit 1
+  fi
+  if [[ "$(cat "$documents/sheet-clock-result")" != PASS ]]; then
+    cat "$documents/sheet-clock-result" >&2
+    exit 1
+  fi
+  frames="$output/$platform/sheet-open/actual"
+  mkdir -p "$frames"
+  cp "$documents/sheet-clock-frames/"*.png "$frames/"
+  exit 0
+fi
 
 record_sheet() {
   rm -f "$documents"/{warm-sheet,sheet-warmed,open-sheet}

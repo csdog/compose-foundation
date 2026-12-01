@@ -25,7 +25,13 @@ struct ContentView: View {
     @State private var signal = Color.clear
 
     var body: some View {
-        if ProcessInfo.processInfo.arguments.contains("--sheet-animation") {
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "--sheet-animation-clock"),
+           arguments.count > index + 2,
+           let stepMs = Int32(arguments[index + 1]),
+           let endMs = Int32(arguments[index + 2]) {
+            Color.clear.onAppear { captureSheetFrames(stepMs: stepMs, endMs: endMs) }
+        } else if arguments.contains("--sheet-animation") {
             ComposeView(
                 markSheetReady: {
                     DispatchQueue.main.async {
@@ -60,6 +66,24 @@ struct ContentView: View {
                 }
         } else {
             ComposeView().ignoresSafeArea()
+        }
+    }
+
+    @MainActor
+    private func captureSheetFrames(stepMs: Int32, endMs: Int32) {
+        do {
+            let documents = try FileManager.default.url(
+                for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+            )
+            let output = documents.appendingPathComponent("sheet-clock-frames", isDirectory: true)
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+            let error = MainViewControllerKt.captureSheetAnimationFrames(
+                outputDirectory: output.path, stepMs: stepMs, endMs: endMs
+            )
+            let result = error ?? "PASS"
+            try Data(result.utf8).write(to: documents.appendingPathComponent("sheet-clock-result"), options: .atomic)
+        } catch {
+            print("Sheet animation capture failed: \(error)")
         }
     }
 }
