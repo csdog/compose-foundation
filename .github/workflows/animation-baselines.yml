@@ -10,6 +10,10 @@ on:
       - 'scripts/*component_browser*.mjs'
   workflow_dispatch:
     inputs:
+      recorder_diagnostic:
+        description: Compare the Simulator and idb screen recorders on the same device
+        type: boolean
+        default: false
       review:
         description: Capture candidate frames without enforcing the baseline
         type: boolean
@@ -134,24 +138,49 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -m pip install Pillow==11.3.0
+      - name: Install pinned idb for the recorder comparison
+        if: inputs.recorder_diagnostic == true && matrix.platform == 'swiftui-ios'
+        run: |
+          sdk="$RUNNER_TEMP/recorder-idb"
+          mkdir -p "$sdk"
+          release=https://github.com/facebook/idb/releases/download/v1.7.8
+          wheel=fb_idb-1.7.8-py3-none-any.whl
+          curl --retry 3 --retry-all-errors -fsSL "$release/idb-companion.macos-arm64.tar.gz" -o "$sdk/companion.tar.gz"
+          curl --retry 3 --retry-all-errors -fsSL "$release/$wheel?download=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o "$sdk/$wheel"
+          printf '%s  %s\n' '44369a2df0b62e3a1764de61bd09280999c7e9b27ea8f20bff1ea3a9db0302a2' "$sdk/companion.tar.gz" | shasum -a 256 -c
+          printf '%s  %s\n' 'ed8557a4c54ffee53006c1fe63f070cda567949312ab24be56faf987c5a3d04b' "$sdk/$wheel" | shasum -a 256 -c
+          tar -xzf "$sdk/companion.tar.gz" -C "$sdk"
+          python3 -m venv "$sdk/venv"
+          "$sdk/venv/bin/pip" install "$sdk/$wheel"
+          printf 'IDB_CLIENT=%s/venv/bin/idb\nIDB_COMPANION=%s/idb_companion\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
       - name: Capture iOS frames
         if: runner.os == 'macOS'
+        env:
+          SHEET_RECORDER_DIAGNOSTIC: ${{ inputs.recorder_diagnostic == true && matrix.platform == 'swiftui-ios' }}
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
           bash shadcn/validation/capture_sheet_ios.sh "$PLATFORM" "$OUTPUT"
       - uses: actions/upload-artifact@v4
+        if: inputs.recorder_diagnostic != true
         with:
           name: animation-candidate-${{ matrix.platform }}-sheet-open
           path: build/animation-candidates/${{ matrix.platform }}/sheet-open/actual/
           if-no-files-found: error
           overwrite: true
       - uses: actions/upload-artifact@v4
-        if: ${{ inputs.review == true && runner.os == 'macOS' }}
+        if: ${{ inputs.review == true && inputs.recorder_diagnostic != true && runner.os == 'macOS' }}
         with:
           name: animation-recording-${{ matrix.platform }}-sheet-open
           path: build/animation-candidates/${{ matrix.platform }}/sheet-open/recording.mov
           if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() && inputs.recorder_diagnostic == true && matrix.platform == 'swiftui-ios' }}
+        with:
+          name: sheet-recorder-native-comparison
+          path: build/animation-candidates
+          if-no-files-found: ignore
           retention-days: 7
 
       - uses: actions/checkout@v4

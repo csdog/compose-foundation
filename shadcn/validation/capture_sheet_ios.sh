@@ -6,9 +6,11 @@ output="${2:?Pass the output root}"
 work="$(mktemp -d)"
 device=
 recording=
+companion=
 diagnostics="$output/$platform/sheet-open/recording.mov"
 cleanup() {
   if [[ -n "$recording" ]]; then kill -INT "$recording" 2>/dev/null || true; fi
+  if [[ -n "$companion" ]]; then kill "$companion" 2>/dev/null || true; fi
   if [[ -n "$device" ]]; then xcrun simctl delete "$device" || true; fi
   rm -rf "$work"
 }
@@ -46,8 +48,10 @@ xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi \
 xcrun simctl install "$device" "$app"
 documents="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
 mkdir -p "$documents"
+backend=simctl
 
 record_sheet() {
+  local video="$work/sheet.mov"
   rm -f "$documents"/{warm-sheet,sheet-warmed,open-sheet}
   xcrun simctl launch --terminate-running-process "$device" "$bundle" --sheet-animation
   ready=false
@@ -82,16 +86,27 @@ PY
       exit 1
     fi
   fi
-  rm -f "$work/sheet.mov"
-  xcrun simctl io "$device" recordVideo --codec=h264 "$work/sheet.mov" >"$work/recording.log" 2>&1 &
+  if [[ "$backend" == idb ]]; then video="$work/sheet.mp4"; fi
+  rm -f "$video"
+  if [[ "$backend" == idb ]]; then
+    "${IDB_CLIENT:?}" --companion 127.0.0.1:10882 video --fps 60 "$video" >"$work/recording.log" 2>&1 &
+  else
+    xcrun simctl io "$device" recordVideo --codec=h264 "$video" >"$work/recording.log" 2>&1 &
+  fi
   recording=$!
-  for ((attempt = 0; attempt < 60; attempt++)); do
-    if grep -q 'Recording started' "$work/recording.log"; then break; fi
-    kill -0 "$recording"
-    sleep 1
+  ready=false
+  for ((attempt = 0; attempt < 80; attempt++)); do
+    if [[ "$backend" == idb && -s "$video" ]] ||
+       { [[ "$backend" == simctl ]] && grep -q 'Recording started' "$work/recording.log"; }; then
+      ready=true
+      break
+    fi
+    if ! kill -0 "$recording"; then break; fi
+    sleep 0.25
   done
-  if ! grep -q 'Recording started' "$work/recording.log"; then
+  if [[ "$ready" != true ]]; then
     cat "$work/recording.log"
+    echo "$backend recorder did not deliver an initial frame" >&2
     exit 1
   fi
   sleep 0.75
@@ -102,9 +117,34 @@ PY
   recording=
   cat "$work/recording.log"
   mkdir -p "$(dirname "$diagnostics")"
-  cp "$work/sheet.mov" "$diagnostics"
+  cp "$video" "$diagnostics"
   ffprobe -v error -select_streams v:0 -show_entries stream=width,height,avg_frame_rate,duration "$diagnostics"
 }
+
+if [[ "${SHEET_RECORDER_DIAGNOSTIC:-}" == true ]]; then
+  diagnostic_root="$output"
+  for backend in simctl idb; do
+    output="$diagnostic_root/$backend"
+    diagnostics="$output/$platform/sheet-open/recording.mov"
+    if [[ "$backend" == idb ]]; then
+      diagnostics="${diagnostics%.mov}.mp4"
+      "${IDB_COMPANION:?}" --udid "$device" --grpc-port 10882 >"$diagnostic_root/companion.log" 2>&1 &
+      companion=$!
+      for ((attempt = 0; attempt < 60; attempt++)); do
+        if nc -z 127.0.0.1 10882; then break; fi
+        kill -0 "$companion"
+        sleep 0.25
+      done
+      nc -z 127.0.0.1 10882
+    fi
+    record_sheet
+    status=0
+    python3 shadcn/validation/animation_baseline.py "$platform" sheet-open --capture-only \
+      --video "$diagnostics" --trigger-marker 24 216 --crop-top 246 --output "$output" || status=$?
+    printf '%s extraction exit status %s\n' "$backend" "$status"
+  done
+  exit 0
+fi
 
 for ((capture = 1; capture <= 3; capture++)); do
   record_sheet
