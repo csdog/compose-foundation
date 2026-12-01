@@ -167,7 +167,7 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
         let border = rhea && colorScheme == .light ? palette.card : palette.border
 
         let layout = Group {
-            if #available(iOS 17, macOS 14, *) {
+            if #available(iOS 15, macOS 12, *) {
                 FoundationPresentationFocus(heading: heading, close: closeButton, onActivate: close) { heading, close in
                     regions(config, heading: heading, close: close, palette: palette, rhea: rhea)
                 }
