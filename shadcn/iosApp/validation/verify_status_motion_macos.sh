@@ -7,7 +7,7 @@ output_dir=$(cd "$output_dir" && pwd)
 swiftui=$(cd "$(dirname "$0")/.." && pwd)
 build_dir=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/swiftui-status-motion.XXXXXX")
 trap 'rm -rf "$build_dir"' EXIT
-target="$(uname -m)-apple-macos13.0"
+target="$(uname -m)-apple-macos14.0"
 
 sources="$swiftui/Sources/ComposeFoundationSwiftUI"
 xcrun swiftc -swift-version 6 -parse-as-library -target "$target" \
