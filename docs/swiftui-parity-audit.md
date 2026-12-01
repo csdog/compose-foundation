@@ -338,6 +338,8 @@ iPad mini（A17 Pro，iOS 26.2）的 8 张深浅色截图复拍逐字节一致�
 
 对照 shadcn Base UI / Nova 的 `toast-demo.tsx`、类型示例及 Sonner 的卡片样式。Nova 使用 16 pt 圆角、16 pt 起始内边距和可缩放的 14 pt 文案。Undo 使用紧凑描边按钮，Undo 与关闭操作保留至少 44 pt 高的点击区域。成功图标保留圆形标记，错误图标改用八角形并使用主题错误色。
 
+状态类型与文案角色独立。Nova 标题使用 medium 字重和主题前景色，说明使用常规字重和 muted 前景色。上游的类型样例只传说明，iOS 对照样例传空标题和说明，保持单行布局。
+
 macOS 实际窗口点击 Undo 后回调恰好执行一次，对应通知退出队列，最早的排队通知补位。关闭按钮只移除当前通知。另验证单条到期和清空队列后的计时器取消。[macOS 队列日志](https://github.com/csdog/compose-foundation/actions/runs/46092913983/job/140817763434)
 
 iPad mini（A17 Pro，iOS 26.2）在 720 × 520 画布上采集默认触发和展开、类型触发、成功及错误共 10 张深浅色图。复拍逐字节一致。通知卡片的取样底色与 shadcn 一致，浅色为 `#FFFFFF`，深色为 `#171717`。Nova 的阴影应用于卡片轮廓。审计应用以 iOS 14 模拟器部署目标编译。[iOS 截图及 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/46092913983/artifacts/15241424116)

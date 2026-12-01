@@ -967,8 +967,8 @@ private struct ToastScreenshotFixture: View {
         let toasts = FoundationToastState()
         switch example {
         case .defaultVisible: Self.showEvent(in: toasts)
-        case .typesSuccess: toasts.show("Event has been created.", variant: .success, durationMilliseconds: 0)
-        case .typesError: toasts.show("The event could not be created.", variant: .error, durationMilliseconds: 0)
+        case .typesSuccess: toasts.show("", message: "Event has been created.", variant: .success, durationMilliseconds: 0)
+        case .typesError: toasts.show("", message: "The event could not be created.", variant: .error, durationMilliseconds: 0)
         default: break
         }
         _toasts = StateObject(wrappedValue: toasts)
@@ -1003,7 +1003,7 @@ private struct ToastScreenshotFixture: View {
     }
 
     private func typeButton(_ title: String, message: String, variant: FoundationToastVariant? = nil) -> some View {
-        Button(title) { toasts.show(message, variant: variant, durationMilliseconds: 0) }
+        Button(title) { toasts.show("", message: message, variant: variant, durationMilliseconds: 0) }
             .buttonStyle(FoundationButtonStyle(.outline, size: .regular))
     }
 
