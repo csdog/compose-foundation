@@ -36,6 +36,23 @@ private struct AlertDialogAuditFixture: View {
     }
 }
 
+private struct AlertDialogMediaFixture: View {
+    let preset: FoundationStylePreset
+
+    var body: some View {
+        var palette = FoundationPalette.neutralLight
+        palette.muted = Color(red: 0, green: 0, blue: 1)
+        palette.secondary = Color(red: 1, green: 0, blue: 0)
+        return Color.white.frame(width: 720, height: 400)
+            .modifier(FoundationAlertDialog(
+                isPresented: .constant(true), title: "Media", message: "Media badge example",
+                size: .small, onConfirm: {}
+            ) { Image(systemName: "star.fill") })
+            .foundationTheme(FoundationTheme(preset: preset, light: palette))
+            .environment(\.colorScheme, .light)
+    }
+}
+
 @main @MainActor
 enum MacAlertDialogAudit {
     static func main() {
@@ -74,10 +91,39 @@ enum MacAlertDialogAudit {
             require(state.visible, "The dialog can open after keyboard dismissal")
             await click(x: 495, y: 139, in: window)
             require(!state.visible && state.cancelled == 2 && state.confirmed == 1, "Confirm runs exactly once")
+            for preset in [FoundationStylePreset.nova, .vega] {
+                let media = NSHostingView(rootView: AlertDialogMediaFixture(preset: preset))
+                window.contentView = media
+                try? await Task.sleep(for: .milliseconds(250))
+                require(mediaUsesExpectedRole(in: media, expectsMuted: preset == .nova),
+                        "The \(preset) media badge did not use its expected theme role")
+            }
+            print("Nova and Vega media badges use their own theme roles")
             print("PASS: Alert Dialog blocks background clicks, defaults to Cancel, dismisses on Escape, and confirms once")
             exit(0)
         }
         app.run()
+    }
+
+    private static func mediaUsesExpectedRole(in host: NSView, expectsMuted: Bool) -> Bool {
+        guard host.bounds.width > 0, let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            return false
+        }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+        let columns = Int(320 * scale)..<Int(400 * scale)
+        var matches = 0
+        for x in columns {
+            for y in 0..<bitmap.pixelsHigh {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.greenComponent < 0.15 else {
+                    continue
+                }
+                let selected = expectsMuted ? color.blueComponent : color.redComponent
+                let other = expectsMuted ? color.redComponent : color.blueComponent
+                if selected > 0.8 && other < 0.15 { matches += 1 }
+            }
+        }
+        return CGFloat(matches) / (scale * scale) > 400
     }
 
     private static func footerUsesMutedRole(in host: NSView) -> Bool {
