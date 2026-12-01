@@ -1,5 +1,49 @@
 import SwiftUI
 
+/// A grouped bar chart with the same selection, axes, legend, and tooltip options as `FoundationChart`.
+public struct BarChart: View {
+    public typealias Series = FoundationChart.Series
+    public typealias Axes = FoundationChart.Axes
+
+    private let chart: FoundationChart
+
+    public init(
+        labels: [String],
+        series: [Series],
+        selection: Binding<Int?> = .constant(nil),
+        axes: Axes? = nil,
+        showsLegend: Bool = false,
+        showsTooltip: Bool = false
+    ) {
+        chart = FoundationChart(labels: labels, series: series, variant: .bar, selection: selection,
+                                axes: axes, showsLegend: showsLegend, showsTooltip: showsTooltip)
+    }
+
+    public var body: some View { chart }
+}
+
+/// A multi-series line chart with the same selection, axes, legend, and tooltip options as `FoundationChart`.
+public struct LineChart: View {
+    public typealias Series = FoundationChart.Series
+    public typealias Axes = FoundationChart.Axes
+
+    private let chart: FoundationChart
+
+    public init(
+        labels: [String],
+        series: [Series],
+        selection: Binding<Int?> = .constant(nil),
+        axes: Axes? = nil,
+        showsLegend: Bool = false,
+        showsTooltip: Bool = false
+    ) {
+        chart = FoundationChart(labels: labels, series: series, variant: .line, selection: selection,
+                                axes: axes, showsLegend: showsLegend, showsTooltip: showsTooltip)
+    }
+
+    public var body: some View { chart }
+}
+
 public struct FoundationChart: View {
     public enum Variant: Sendable { case bar, line, area }
 
