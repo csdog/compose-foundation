@@ -75,7 +75,7 @@ enum MacItemInteractionAudit {
         let title = "Export monthly report"
         let description = "The archived report is available for review."
         func media() -> some View { Color.purple.frame(width: 20, height: 20) }
-        func action() -> some View { Color.teal.frame(width: 40, height: 24) }
+        func action(width: CGFloat = 40) -> some View { Color.teal.frame(width: width, height: 24) }
 
         func rendered(_ item: some View, width: CGFloat) -> Data? {
             let renderer = ImageRenderer(content: item
@@ -97,10 +97,11 @@ enum MacItemInteractionAudit {
             action()
         }
         func conditional(visible: Bool) -> some View {
-            FoundationItem(title, description: description, variant: .outline) {
+            let actionWidth: CGFloat? = visible ? 40 : nil
+            return FoundationItem(title, description: description, variant: .outline) {
                 if visible { media() }
             } actions: {
-                if visible { action() }
+                if let actionWidth { action(width: actionWidth) }
             }
         }
         let hidden = conditional(visible: false)
