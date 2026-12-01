@@ -21,7 +21,7 @@
 
 | 优先级 | 组件与验收用例 |
 | --- | --- |
-| 1 | Sheet、Dialog、Alert Dialog、Drawer、Popover。先用 Sheet 验证开合及面板与遮罩的动画顺序，再覆盖其他弹层。验证快速开关、动画中反向、键盘和遮罩关闭、触发器焦点归还及关闭回调只调用一次。Drawer 另测拖动、取消和释放后的回弹或关闭。 |
+| 1 | Sheet、Dialog、Alert Dialog、Drawer、Popover，以及 iOS 上复用 Dialog 的 Command Dialog。先用 Sheet 验证开合及面板与遮罩的动画顺序，再覆盖其他弹层。验证快速开关、动画中反向、键盘和遮罩关闭、触发器焦点归还及关闭回调只调用一次。Drawer 另测拖动、取消和释放后的回弹或关闭。 |
 | 2 | Accordion、Collapsible、Tabs、Menubar、Navigation Menu、Dropdown Menu、Select、Combobox。验收适用的展开与收起、选中指示、分组和子菜单切换。快速切换时核对状态、可点击区域和焦点。 |
 | 3 | Carousel、Toast、Progress、Spinner、Skeleton。验收跟手拖动、反向和吸附，Toast 队列进出场和超时，进度值更新，以及持续动效在隐藏或离场后的停止。按同样标准检查 registry 其余组件，并在逐项审计中标记无动效的状态。 |
 
