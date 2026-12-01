@@ -217,14 +217,14 @@ SwiftUI Sheet 中间帧按现有时间窗比对。相邻可用帧若恰好跨过
 
 手动发布时，在源仓库的 `main` 运行 [Component baselines](../.github/workflows/component-baselines.yml)，选择 `update=publish`。保持 `platform=all`，`component` 留空时发布试点 UI 截图和六个平台的 Sheet 入场动画，填 `sheet` 时只发布 Sheet 入场动画。选择截图组件或单个截图平台时，按所选范围发布 UI 截图。发布提交记录采集源码 SHA 和 Actions run，Actions Summary 提供基准提交链接。
 
-UI 截图和动画帧发布到同一个 [csdog/compose-foundation-baselines](https://github.com/csdog/compose-foundation-baselines) 仓库的 `main`。动画使用 `animations/<platform>/<case>/<frame>.png`，其中 `platform` 使用上表标识，`case` 使用动画采集计划里的用例名，例如 `sheet-open`。
+UI 截图和动画帧发布到同一个 [csdog/compose-foundation-baselines](https://github.com/csdog/compose-foundation-baselines) 仓库的 `main`。动画使用 `animations/<platform>/<component>/<case>/<frame>.png`，其中 `platform` 使用上表标识，`component` 使用动画采集计划中的组件名，`case` 使用用例名，例如 `sheet-open`。比对优先使用新目录，只有新目录不存在时才读取旧的 `animations/<platform>/<case>/`。
 
 | 文件示例 | 含义 |
 | --- | --- |
-| `animations/cmp-web/sheet-open/before.png` | 触发前一帧。 |
-| `animations/cmp-web/sheet-open/000.png` | 触发时刻，记为 0 ms。 |
-| `animations/cmp-web/sheet-open/016.png` | 触发后 16 ms。时间以毫秒命名，至少三位，左侧补零。 |
-| `animations/swiftui-ios/sheet-open/768.png` | SwiftUI iOS 录屏用例的最后一个采样点。当前测试时钟用例采到 480 ms，iOS 录屏用例采到 768 ms。 |
+| `animations/cmp-web/sheet/sheet-open/before.png` | 触发前一帧。 |
+| `animations/cmp-web/sheet/sheet-open/000.png` | 触发时刻，记为 0 ms。 |
+| `animations/cmp-web/sheet/sheet-open/016.png` | 触发后 16 ms。时间以毫秒命名，至少三位，左侧补零。 |
+| `animations/swiftui-ios/sheet/sheet-open/768.png` | SwiftUI iOS 录屏用例的最后一个采样点。当前测试时钟用例采到 480 ms，iOS 录屏用例采到 768 ms。 |
 
 发布完整的 PNG 帧序列。候选目录 `actual/` 中的帧直接存入用例目录。并排 GIF、差异图和录屏保存在评审产物中。
 
@@ -233,8 +233,8 @@ UI 截图和动画帧发布到同一个 [csdog/compose-foundation-baselines](htt
 ```sh
 python3 shadcn/validation/animation_baseline.py swiftui-ios sheet-open --capture-only \
   --video "$baseline_video" --trigger-ms "$baseline_trigger_ms" --output "$audit/reference-capture"
-mkdir -p "$audit/baselines/swiftui-ios/sheet-open"
-cp "$audit/reference-capture/swiftui-ios/sheet-open/actual/"*.png "$audit/baselines/swiftui-ios/sheet-open/"
+mkdir -p "$audit/baselines/swiftui-ios/sheet/sheet-open"
+cp "$audit/reference-capture/swiftui-ios/sheet-open/actual/"*.png "$audit/baselines/swiftui-ios/sheet/sheet-open/"
 python3 shadcn/validation/animation_baseline.py swiftui-ios sheet-open --gif \
   --video "$candidate_video" --trigger-ms "$candidate_trigger_ms" \
   --baselines "$audit/baselines" --output "$audit/candidate"

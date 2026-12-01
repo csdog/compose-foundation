@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from animation_baseline import PLAN, sampling_timeline
+from animation_baseline import PLAN, baseline_case_path, sampling_timeline
 from report import copy_image
 
 
@@ -33,9 +33,10 @@ def main():
             )
 
         frame_size = None
+        destination = Path("animations") / baseline_case_path(platform, args.case)
         for name in names:
             source = artifact / f"{name}.png"
-            relative = Path("animations", platform, args.case, source.name)
+            relative = destination / source.name
             target = checkout / relative
             if not source.resolve().is_relative_to(candidates):
                 raise ValueError(f"Frame resolves outside the candidate directory: {source}")

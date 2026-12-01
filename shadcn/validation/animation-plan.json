@@ -9,6 +9,7 @@
   },
   "cases": {
     "sheet-open": {
+      "component": "sheet",
       "stepMs": 16,
       "endMs": 480,
       "keyframes": [0, 48, 96, 192, 224, 480],
