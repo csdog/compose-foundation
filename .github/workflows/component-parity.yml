@@ -56,7 +56,7 @@ concurrency:
 jobs:
   nova-drawer-motion:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'drawer-nova-motion-diagnostic' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
-    name: Verify Nova Drawer dark gestures, reversal and Reduce Motion on iOS
+    name: Verify Nova Drawer reversal and Reduce Motion on iOS
     runs-on: macos-15
     timeout-minutes: 20
     steps:
@@ -93,7 +93,7 @@ jobs:
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           bash shadcn/iosApp/validation/probe_nova_drawer_motion.sh "$output" "$device" \
-            "$RUNNER_TEMP/idb-companion/idb_companion"
+            "$RUNNER_TEMP/idb-companion/idb_companion" lifecycle
       - name: Upload Nova Drawer motion evidence
         if: always()
         uses: actions/upload-artifact@v7

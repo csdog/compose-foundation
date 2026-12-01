@@ -15,7 +15,7 @@ BUNDLE = "com.toutiaoyan.compose.foundation.audit"
 SCREEN = (1206, 2622)
 SCALE = 3
 COLORS = {"red": (1, 0, 0), "green": (0, 1, 0), "blue": (0, 0, 1),
-          "cyan": (0, 1, 1), "yellow": (1, 1, 0)}
+          "cyan": (0, 1, 1), "yellow": (1, 1, 0), "magenta": (1, 0, 1)}
 
 
 def capture(output, device, companion, idb, scenario):
@@ -302,14 +302,30 @@ def report_gestures(output, video, pts, sync, trace, appearance):
     print("PASS: native short drag returns, long drag moves the panel and scrim, two close callbacks")
 
 
-def report_lifecycle(output, video, pts, sync, trace, appearance, scenario):
+def native_lifecycle(trace, scenario):
     reversing = scenario == "reversal"
-    colors = ("red", "green", "blue", "green", "blue") if reversing else ("red", "green", "blue")
-    _, opened, closed, *remaining = binding_frames(sync, colors)
     lifecycle = [event for event in trace if event["kind"] in {"openBinding", "closeBinding", "onDismiss"}]
     expected = ["openBinding", "closeBinding"] * (2 if reversing else 1) + ["onDismiss"]
     if [event["kind"] for event in lifecycle] != expected:
         raise RuntimeError(f"Expected exactly one onDismiss, after the final close: {lifecycle}")
+    result = {"native_events": lifecycle}
+    if reversing:
+        interval = (lifecycle[2]["seconds"] - lifecycle[1]["seconds"]) * 1000
+        if not 0 < interval < 400:
+            raise RuntimeError(f"Native reopen landed outside the 400 ms dismissal: {interval:.1f} ms")
+        result["close_to_reopen_ms"] = round(interval, 3)
+        print(f"PASS: native close interrupted after {interval:.1f} ms and final close called onDismiss once", flush=True)
+    else:
+        print("PASS: UIKit and SwiftUI observed Reduce Motion and close called onDismiss once", flush=True)
+    return result
+
+
+def report_lifecycle(output, video, pts, sync, native, appearance, scenario):
+    reversing = scenario == "reversal"
+    # Old recordings reuse green and blue. New reversal recordings mark each transition separately.
+    old_colors = ("green", "blue", "green", "blue") if reversing else ("green", "blue")
+    colors = ("red", *(event.get("marker", old) for event, old in zip(native["native_events"][:-1], old_colors)))
+    _, opened, closed, *remaining = binding_frames(sync, colors)
 
     positions, edges, luma = panel_samples(video, len(pts))
     steady = [index for index in range(opened, closed) if pts[index] >= pts[closed] - 0.3]
@@ -332,17 +348,13 @@ def report_lifecycle(output, video, pts, sync, trace, appearance, scenario):
                  "edge_y_pt": edges[i], "scrim_opacity_relative_to_open": round(ratio(i), 4)}
                 for i in range(start, end)]
 
-    result = {"appearance": appearance, "native_events": lifecycle, "resting_swatch_y_pt": rest,
+    result = {"appearance": appearance, **native, "resting_swatch_y_pt": rest,
               "resting_edge_y_pt": rest_edge}
     failures = []
     if reversing:
         reopened, final_close = remaining
-        interval = (lifecycle[2]["seconds"] - lifecycle[1]["seconds"]) * 1000
-        result["close_to_reopen_ms"] = round(interval, 3)
         result["interrupted_close"] = frames(closed, reopened)
         result["reopen"] = frames(reopened, final_close)
-        if not 0 < interval < 400:
-            failures.append(f"Native reopen landed outside the 400 ms dismissal: {interval:.1f} ms")
         if not any((positions[index] is not None and positions[index] > rest + 2)
                    or (edges[index] is not None and rest_edge is not None and edges[index] > rest_edge + 2)
                    for index in range(closed, reopened)):
@@ -366,9 +378,13 @@ def report_lifecycle(output, video, pts, sync, trace, appearance, scenario):
             for frame, state in zip(result[name], states):
                 frame["state"] = state
             if (len(states) < 2 or states[0] == target or target not in states or "intermediate" in states
-                    or not all(state == target for state in states[states.index(target):])
-                    or pts[start - 1 + states.index(target)] - pts[start - 1] > 0.10):
+                    or not all(state == target for state in states[states.index(target):])):
                 failures.append(f"Inconclusive or animated {name} with system Reduce Motion: {states}")
+            else:
+                bracket_ms = (pts[start - 1 + states.index(target)] - pts[start - 1]) * 1000
+                result[f"{name}_bracket_ms"] = round(bracket_ms, 3)
+                if bracket_ms > 100:
+                    failures.append(f"Inconclusive {name}: {bracket_ms:.1f} ms between settled frames")
     if positions[-1] is not None or abs(ratio(len(pts) - 1)) > 0.15:
         failures.append("The final video frame still shows the Drawer or scrim")
     (output / f"drawer-{scenario}.json").write_text(json.dumps(result, indent=2) + "\n")
@@ -380,12 +396,13 @@ def report_lifecycle(output, video, pts, sync, trace, appearance, scenario):
 
 def report(output, scenario):
     appearance = appearance_for(output, scenario)
+    trace = json.loads((output / "drawer-touch-trace.json").read_text())
+    native = native_lifecycle(trace, scenario) if scenario in ("reversal", "reduced") else None
     video = output / "recording.mov"
     pts = timestamps(video)
     sync = samples(video, "format=rgb24,crop=61:1:24:216", len(pts), 61 * 3)
-    trace = json.loads((output / "drawer-touch-trace.json").read_text())
-    if scenario in ("reversal", "reduced"):
-        report_lifecycle(output, video, pts, sync, trace, appearance, scenario)
+    if native is not None:
+        report_lifecycle(output, video, pts, sync, native, appearance, scenario)
     else:
         report_gestures(output, video, pts, sync, trace, appearance)
 

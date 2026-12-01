@@ -67,6 +67,7 @@ private final class DrawerMotionState: ObservableObject {
         var x: Double? = nil
         var y: Double? = nil
         var touchSeconds: Double? = nil
+        var marker: String? = nil
     }
 
     private struct Appearance: Encodable {
@@ -78,10 +79,18 @@ private final class DrawerMotionState: ObservableObject {
     @Published var presented = false {
         didSet {
             guard presented != oldValue else { return }
-            events.append(Event(seconds: CACurrentMediaTime(), kind: presented ? "openBinding" : "closeBinding"))
-            bindingMarker.backgroundColor = presented ? .green : .blue
+            let (color, marker): (UIColor, String)
+            if didScheduleReopen {
+                (color, marker) = presented ? (.cyan, "cyan") : (.magenta, "magenta")
+            } else {
+                (color, marker) = presented ? (.green, "green") : (.blue, "blue")
+            }
+            events.append(Event(seconds: CACurrentMediaTime(), kind: presented ? "openBinding" : "closeBinding",
+                                marker: marker))
+            bindingMarker.backgroundColor = color
             if !presented && reverseFirstClose {
                 reverseFirstClose = false
+                didScheduleReopen = true
                 // Schedule from the actual close binding change, independent of idb latency.
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(nanoseconds: 75_000_000)
@@ -93,6 +102,7 @@ private final class DrawerMotionState: ObservableObject {
     private let bindingMarker: UIView
     private let touchMarker: UIView
     private var reverseFirstClose: Bool
+    private var didScheduleReopen = false
     private var events: [Event] = []
 
     init(bindingMarker: UIView, touchMarker: UIView, reverseFirstClose: Bool) {

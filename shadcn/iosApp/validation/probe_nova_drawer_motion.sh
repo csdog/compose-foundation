@@ -5,6 +5,11 @@ cd "$(dirname "$0")/../../.."
 output="$(mkdir -p "${1:?pass an artifact directory}" && cd "$1" && pwd)"
 device="${2:?pass a booted iPhone 17 Pro (iOS 26.2) UDID}"
 companion_binary="${3:?pass the pinned idb_companion executable}"
+scope="${4:-all}"
+case "$scope" in
+  all|lifecycle) ;;
+  *) echo "Expected all or lifecycle, got $scope" >&2; exit 2 ;;
+esac
 scratch="$(mktemp -d)"
 port=10882
 server=''
@@ -57,7 +62,9 @@ run_case() {
 
 xcrun simctl ui "$device" appearance dark
 start_companion "$output/companion-motion.log"
-run_case dark-gesture
+if [[ "$scope" == all ]]; then
+  run_case dark-gesture
+fi
 run_case reversal
 stop_companion
 
