@@ -85,7 +85,7 @@ public struct FoundationTooltip: ViewModifier {
                 TooltipEscapeMonitor {
                     guard presented.wrappedValue else { return false }
                     interaction.pointerChanged(false, presented: presented, delay: 0)
-                    return true
+                    return !presented.wrappedValue
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -204,7 +204,9 @@ private struct TooltipEscapeMonitor: NSViewRepresentable {
         // Escape may belong to a parent command, and a hovered trigger may not have focus.
         view.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view] event in
             guard let view, let window = view.window, event.window === window, window.isKeyWindow,
-                  event.keyCode == 53, view.dismiss?() == true else { return event }
+                  event.keyCode == 53,
+                  event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty,
+                  view.dismiss?() == true else { return event }
             return nil
         }
         return view
