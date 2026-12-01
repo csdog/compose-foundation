@@ -249,7 +249,11 @@ struct MacPresentationFocusAudit {
     private static func verifyNovaDismissalHitTesting(_ state: PresentationResult, app: NSApplication) async {
         let background = NSPoint(x: 72, y: 34)
         let underlying = NSPoint(x: 72, y: 88)
-        print("macOS Reduce Motion system=\(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion), SwiftUI=\(state.reduceMotion)")
+        let systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        print("macOS Reduce Motion system=\(systemReduceMotion), SwiftUI=\(state.reduceMotion)")
+        guard systemReduceMotion == state.reduceMotion else {
+            fail("System and SwiftUI Reduce Motion disagree before the Nova Sheet click probe", state)
+        }
         if state.reduceMotion {
             click(background, app: app)
             click(underlying, app: app)
@@ -334,7 +338,11 @@ struct MacPresentationFocusAudit {
 
     @MainActor
     private static func fail(_ message: String, _ state: PresentationResult) -> Never {
-        print("FAIL \(message): presented=\(state.presented), triggerFocused=\(state.triggerFocused), dismissals=\(state.dismissals), firstResponder=\(String(describing: NSApp.keyWindow?.firstResponder))")
+        let firstResponder = String(describing: NSApp.keyWindow?.firstResponder)
+        print("FAIL \(message): presented=\(state.presented), triggerFocused=\(state.triggerFocused), "
+              + "dismissals=\(state.dismissals), backgroundActivations=\(state.backgroundActivations), "
+              + "underlyingActivations=\(state.underlyingActivations), reduceMotion=\(state.reduceMotion), "
+              + "firstResponder=\(firstResponder)")
         exit(1)
     }
 
