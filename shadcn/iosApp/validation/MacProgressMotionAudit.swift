@@ -71,8 +71,11 @@ enum MacProgressMotionAudit {
                         fail("Reduce Motion left animated progress frames in \(direction): \(increase)")
                     }
                 } else {
-                    guard increaseWidths.contains(where: { (60...140).contains($0) }) else {
-                        fail("No intermediate progress width was sampled in \(direction): \(increase)")
+                    guard increaseWidths.contains(where: { (60...140).contains($0) }),
+                          zip(increaseWidths, increaseWidths.dropFirst()).allSatisfy({ $1 >= $0 - 3 }),
+                          let settled = increase.first(where: { abs($0.width - 150) < 4 }),
+                          (.milliseconds(80)...(.milliseconds(200))).contains(settled.elapsed) else {
+                        fail("Progress must rise continuously and settle near the Nova duration in \(direction): \(increase)")
                     }
                     state.value = 0.25
                     try? await Task.sleep(for: .milliseconds(220))
@@ -83,9 +86,12 @@ enum MacProgressMotionAudit {
                     state.value = 0.25
                     let reversal = await sampleWidths(host, direction: direction, since: reversingAt)
                     print("Progress reversal \(direction) at width \(before): \(reversal)")
+                    let reversalWidths = reversal.map { $0.width }
                     guard (60...140).contains(before),
-                          let first = reversal.first, abs(first.width - before) < 45,
-                          let end = reversal.last, abs(end.width - 50) < 4 else {
+                          let first = reversalWidths.first, abs(first - before) < 30,
+                          reversalWidths.dropFirst().contains(where: { $0 > 54 && $0 < first - 4 }),
+                          zip(reversalWidths.dropFirst(), reversalWidths.dropFirst(2)).allSatisfy({ $1 <= $0 + 3 }),
+                          let end = reversalWidths.last, abs(end - 50) < 4 else {
                         fail("Progress must reverse from the presented width in \(direction): \(before) → \(reversal)")
                     }
                 }
