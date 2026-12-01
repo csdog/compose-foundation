@@ -2,9 +2,9 @@
 set -euo pipefail
 
 case "${1:-}" in
-    iphone|carousel) model=iPhone-17-Pro; size_class=compact ;;
+    iphone|carousel|carousel-ltr) model=iPhone-17-Pro; size_class=compact ;;
     ipad) model=iPad-mini-A17-Pro; size_class=regular ;;
-    *) echo "Select iphone, ipad, or carousel." >&2; exit 2 ;;
+    *) echo "Select iphone, ipad, carousel, or carousel-ltr." >&2; exit 2 ;;
 esac
 mode="$1"
 output="${2:?Pass an artifact directory}"
@@ -66,9 +66,11 @@ done
 nc -z 127.0.0.1 "$port"
 
 {
-    if [[ "$mode" == carousel ]]; then
+    if [[ "$mode" == carousel* ]]; then
         failures=0
-        for direction in ltr rtl; do
+        directions=(ltr)
+        if [[ "$mode" == carousel ]]; then directions+=(rtl); fi
+        for direction in "${directions[@]}"; do
             launch=(--carousel-interaction)
             verify=(--idb "$work/venv/bin/idb" --companion "127.0.0.1:$port"
                     --capture-drag "$output/$direction-drag.png")

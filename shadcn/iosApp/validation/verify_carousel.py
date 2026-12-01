@@ -17,13 +17,24 @@ def main():
     client = [args.idb, "--companion", args.companion]
 
     def elements():
-        rows = subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=10)
+        rows = subprocess.check_output(
+            [*client, "ui", "describe-all", "--api", "ax"], stderr=subprocess.STDOUT, timeout=10
+        )
         return {row["AXLabel"]: row for row in json.loads(rows) if row.get("AXLabel")}
 
-    def expect(*present, absent=()):
-        deadline = time.monotonic() + 4
+    def expect(*present, absent=(), launching=False):
+        deadline = time.monotonic() + (25 if launching else 4)
         while True:
-            rows = elements()
+            try:
+                rows = elements()
+            except subprocess.CalledProcessError as error:
+                detail = error.output.decode(errors="replace").strip()
+                if not launching or "accessibility service named no frontmost application" not in detail:
+                    raise RuntimeError(detail) from error
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(detail) from error
+                time.sleep(0.25)
+                continue
             if set(present) <= rows.keys() and not rows.keys() & absent:
                 return rows
             if time.monotonic() >= deadline:
@@ -47,7 +58,10 @@ def main():
         assert process.wait(timeout=10) == 0
         time.sleep(0.35)
 
-    rows = expect("Slide 1", "Bound selection: 1", "Previous", "Next", "Page 1 of 3", absent=("Slide 2", "Slide 3"))
+    rows = expect(
+        "Slide 1", "Bound selection: 1", "Previous", "Next", "Page 1 of 3",
+        absent=("Slide 2", "Slide 3"), launching=True,
+    )
     assert not rows["Previous"]["enabled"]
     assert "Adjustable" in rows["Page 1 of 3"]["traits"]
     arrows = center(rows["Next"], "x") - center(rows["Previous"], "x")

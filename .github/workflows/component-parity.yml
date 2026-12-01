@@ -55,7 +55,7 @@ concurrency:
 
 jobs:
   ios-menu-keyboard:
-    if: github.event_name == 'workflow_dispatch' && inputs.update == 'no' && (startsWith(inputs.component, 'navigation-menu-hid-') || inputs.component == 'carousel-ios-hid')
+    if: github.event_name == 'workflow_dispatch' && inputs.update == 'no' && (startsWith(inputs.component, 'navigation-menu-hid-') || startsWith(inputs.component, 'carousel-ios-hid'))
     name: SwiftUI simulator input / ${{ inputs.component }}
     runs-on: macos-26
     timeout-minutes: 25
@@ -74,7 +74,10 @@ jobs:
           MENU_COMPONENT: ${{ inputs.component }}
         run: |
           mode="${MENU_COMPONENT#navigation-menu-hid-}"
-          if [[ "$MENU_COMPONENT" == carousel-ios-hid ]]; then mode=carousel; fi
+          case "$MENU_COMPONENT" in
+            carousel-ios-hid) mode=carousel ;;
+            carousel-ios-hid-ltr) mode=carousel-ltr ;;
+          esac
           bash shadcn/iosApp/validation/probe_menu_hid.sh "$mode" "$RUNNER_TEMP/menu-hid"
       - name: Save simulator input evidence
         if: ${{ !cancelled() }}
@@ -87,7 +90,7 @@ jobs:
 
   baseline:
     if: >-
-      (github.event_name != 'workflow_dispatch' || (!startsWith(inputs.component, 'navigation-menu-hid-') && inputs.component != 'carousel-ios-hid')) &&
+      (github.event_name != 'workflow_dispatch' || (!startsWith(inputs.component, 'navigation-menu-hid-') && !startsWith(inputs.component, 'carousel-ios-hid'))) &&
       (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
