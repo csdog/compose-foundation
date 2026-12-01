@@ -616,6 +616,87 @@ jobs:
           cat "$log"
           grep -q '^PASS:' "$log"
 
+      - name: Verify Avatar images and fallback on macOS
+        if: contains(needs.baseline.outputs.matrix, '"avatar"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/AvatarAudit.app"
+          assets="$RUNNER_TEMP/avatar-assets"
+          mkdir -p "$app/Contents/MacOS" "$assets"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string AvatarAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.avatar-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          plutil -insert NSAppTransportSecurity -xml '<dict><key>NSAllowsLocalNetworking</key><true/></dict>' "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAvatar.swift" \
+            "$swiftui/validation/MacAvatarImageAudit.swift" \
+            -o "$app/Contents/MacOS/AvatarAudit"
+          python3 - "$assets" > "$RUNNER_TEMP/avatar-server.log" 2>&1 <<'PY' &
+          import base64
+          import http.server
+          import pathlib
+          import sys
+          import threading
+          assets = pathlib.Path(sys.argv[1])
+          red = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGO8LWjNwMDAxMDAwMDAAAAOngEr1LhkiwAAAABJRU5ErkJggg=="
+          blue = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOU1H3GwMDAxMDAwMDAAAANbQEw8uuQ+QAAAABJRU5ErkJggg=="
+          green = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOUvKPLwMDAxMDAwMDAAAANrgEm3bnmQwAAAABJRU5ErkJggg=="
+          for name, image in (("avatar", red), ("slow-avatar", red), ("blue", blue), ("green", green)):
+              (assets / f"{name}.png").write_bytes(base64.b64decode(image))
+          started = threading.Event()
+          released = threading.Event()
+          finished = threading.Event()
+
+          class Handler(http.server.SimpleHTTPRequestHandler):
+              def __init__(self, *args, **kwargs):
+                  super().__init__(*args, directory=assets, **kwargs)
+
+              def respond(self, payload):
+                  self.send_response(200)
+                  self.send_header("Cache-Control", "no-store")
+                  self.end_headers()
+                  self.wfile.write(payload)
+
+              def do_GET(self):
+                  if self.path == "/slow-state":
+                      self.respond(b"finished" if finished.is_set() else b"started" if started.is_set() else b"idle")
+                  elif self.path == "/release-slow":
+                      released.set()
+                      self.respond(b"released")
+                  elif self.path == "/slow-avatar.png":
+                      started.set()
+                      if not released.wait(timeout=15):
+                          self.send_error(504, "Slow response was not released")
+                          return
+                      try:
+                          super().do_GET()
+                      except (BrokenPipeError, ConnectionResetError):
+                          pass
+                      finally:
+                          finished.set()
+                  else:
+                      super().do_GET()
+
+          with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+              (assets / "port").write_text(str(server.server_port))
+              server.serve_forever()
+          PY
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            [[ -s "$assets/port" ]] && break
+            sleep 0.1
+          done
+          log="$RUNNER_TEMP/avatar.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app" --args "http://127.0.0.1:$(cat "$assets/port")/" "$assets/avatar.png"
+          cat "$log" "$RUNNER_TEMP/avatar-server.log"
+          grep -q '^PASS:' "$log"
+          grep -q 'GET /missing.png HTTP/1.1" 404' "$RUNNER_TEMP/avatar-server.log"
+
   report:
     name: Component parity report
     needs: [baseline, capture, cmp-behavior, swift-logic, publish]
