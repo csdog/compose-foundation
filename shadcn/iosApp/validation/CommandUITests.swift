@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class CommandUITests: XCTestCase {
@@ -71,7 +72,7 @@ final class CommandUITests: XCTestCase {
         let app = launchFixture("--command-dialog-interaction", options: ["--command-dialog-reopen"])
         let trigger = app.buttons["Open command palette"]
         let field = app.textFields["Search commands"]
-        captureMotionFrame("Command Dialog before opening")
+        let before = captureMotionFrame("Command Dialog before opening")
 
         trigger.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -96,7 +97,10 @@ final class CommandUITests: XCTestCase {
         XCTAssertEqual(Array(counters.prefix(2)), [1, 1])
         let delay = try XCTUnwrap(counters.last)
         XCTAssertTrue((55...90).contains(delay), "The dialog must reopen during its 100 ms exit, got \(delay) ms")
-        captureMotionFrame("Command Dialog after final close")
+        let after = captureMotionFrame("Command Dialog after final close")
+        let baseline = try XCTUnwrap(dialogViewportPixels(before))
+        let closed = try XCTUnwrap(dialogViewportPixels(after))
+        XCTAssertTrue(closed == baseline, "The closed panel and scrim must leave the viewport unchanged")
     }
 
     @MainActor
@@ -140,11 +144,28 @@ final class CommandUITests: XCTestCase {
     }
 
     @MainActor
-    private func captureMotionFrame(_ name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    private func captureMotionFrame(_ name: String) -> XCUIScreenshot {
+        let screenshot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        return screenshot
+    }
+
+    @MainActor
+    private func dialogViewportPixels(_ screenshot: XCUIScreenshot) -> Data? {
+        guard let image = screenshot.image.cgImage else { return nil }
+        // Compare the middle of the app viewport, excluding the status bar and home indicator.
+        let height = image.height / 2
+        let rect = CGRect(x: 0, y: image.height / 4, width: image.width, height: height)
+        guard let crop = image.cropping(to: rect),
+              let context = CGContext(data: nil, width: crop.width, height: crop.height, bitsPerComponent: 8,
+                                      bytesPerRow: crop.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let bytes = context.data else { return nil }
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+        return Data(bytes: bytes, count: context.bytesPerRow * context.height)
     }
 
     @MainActor
