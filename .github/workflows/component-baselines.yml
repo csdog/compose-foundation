@@ -57,11 +57,55 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  overlay-focus:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'swiftui-overlay-focus' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify SwiftUI Sheet and Dialog focus and SheetTrigger
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Select Xcode and compile names with MapKit
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          swift build --package-path shadcn/iosApp
+          modules="$(swift build --show-bin-path --package-path shadcn/iosApp)/Modules"
+          cat > "$RUNNER_TEMP/component-names.swift" <<'EOF'
+          import ComposeFoundationSwiftUI
+          import MapKit
+          import SwiftUI
+
+          @available(macOS 14, *)
+          @MainActor
+          func existingMapMarker() -> some MapContent {
+              Marker("Map", coordinate: CLLocationCoordinate2D(latitude: 0, longitude: 0))
+          }
+
+          let _: FoundationMarker.Type = Shadcn.Marker.self
+          let _: FoundationText.Type = Shadcn.Text.self
+          EOF
+          xcrun swiftc -swift-version 6 -typecheck -I "$modules" "$RUNNER_TEMP/component-names.swift"
+      - name: Run the simulator focus audit
+        run: bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/overlay-focus"
+      - name: Save simulator evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-overlay-focus
+          path: ${{ runner.temp }}/overlay-focus
+          retention-days: 7
+          if-no-files-found: ignore
+
   baseline:
     if: >-
-      github.event_name != 'pull_request_target' ||
+      (github.event_name != 'workflow_dispatch' || inputs.component != 'swiftui-overlay-focus') &&
+      (github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
-       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
+       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
