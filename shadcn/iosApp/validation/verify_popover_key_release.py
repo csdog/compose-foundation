@@ -1,0 +1,145 @@
+"""Trace hardware press phases around Nova Popover dismissal on an iOS simulator.
+
+Compile IOSPopoverKeyReleaseAudit.swift with the SwiftUI package sources and
+IOSAuditInfo.plist, install/boot the app, and pass the device UDID and idb
+companion address. Use a US keyboard layout. The default run reports native
+delivery without treating an observed regression as a harness failure.
+"""
+
+import argparse
+import asyncio
+import json
+import logging
+from pathlib import Path
+import subprocess
+import time
+
+
+READY = "popover-key-ready.json"
+TRACE = "popover-key-trace.json"
+# USB HID usages, independent of simulator screen or SwiftUI state.
+A, B, C, D = 4, 5, 6, 7
+
+
+def wait_for_file(path):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if path.is_file():
+            return json.loads(path.read_text())
+        time.sleep(0.05)
+    raise RuntimeError(f"No audit trace at {path}. Verify app focus and native input delivery.")
+
+
+async def send_hardware_keys(companion, reverses):
+    from idb.common.types import DomainSocketAddress, HIDDelay, HIDDirection, HIDKey, HIDPress, TCPAddress
+    from idb.grpc.client import Client
+
+    def down(code):
+        return HIDPress(HIDKey(code), HIDDirection.DOWN)
+
+    def up(code):
+        return HIDPress(HIDKey(code), HIDDirection.UP)
+
+    sequence = [down(A), HIDDelay(0.02), up(A), HIDDelay(0.05)]
+    if reverses:
+        sequence += [down(D), HIDDelay(0.02)]  # D already routed before closing starts.
+    sequence += [down(C), HIDDelay(0.008), up(C), HIDDelay(0.025), down(B)]
+    if reverses:
+        # The fixture reopens 60 ms after C. B started while the overlay was closing.
+        sequence += [HIDDelay(0.08), up(D), HIDDelay(0.005), up(B), HIDDelay(0.07), down(A), HIDDelay(0.02), up(A)]
+    else:
+        sequence += [HIDDelay(0.018), up(B)]
+
+    if companion.startswith("/"):
+        address = DomainSocketAddress(companion)
+    else:
+        host, port = companion.rsplit(":", 1)
+        address = TCPAddress(host, int(port))
+    async with Client.build(address, logger=logging.getLogger(__name__)) as client:
+        await client.send_events(sequence)
+
+
+def report(events, reverses):
+    def unique(source, phase, code=None):
+        matches = [event for event in events if event["source"] == source and event["phase"] == phase
+                   and event.get("code") == code]
+        if len(matches) != 1:
+            raise RuntimeError(f"Expected one {source} {phase} {code}, got {len(matches)}. Timing is inconclusive.")
+        return matches[0]
+
+    def panel_phases(code, start, end):
+        return [event["phase"] for event in events if event["source"] == "panel" and event.get("code") == code
+                and start <= event["time"] < end and event["phase"] in ("down", "up")]
+
+    def require(condition, problem):
+        if not condition:
+            raise RuntimeError(f"{problem}. Timing or focus is inconclusive.")
+
+    close = unique("fixture", "close")
+    dismissed = unique("fixture", "dismissed")
+    overlay = close.get("keyWindow")
+    require(overlay is not None, "Close had no key window")
+    require(dismissed.get("keyWindow") not in (None, overlay), "Final dismissal did not return key")
+    require(panel_phases(A, 0, close["time"]) == ["down", "up"], "Open-panel control key was not matched")
+    began = unique("native", "down", B)
+    ended = unique("native", "up", B)
+    require(began.get("keyWindow") == ended.get("keyWindow") == overlay, "B was delivered outside the original overlay")
+    require(close["time"] < began["time"] < ended["time"] < dismissed["time"] and not began["presented"],
+            "B did not begin during animated dismissal")
+
+    if not reverses:
+        require(not ended["presented"], "B was released after a reopen")
+        return {"B_pressed_and_released_during_exit": panel_phases(B, close["time"], dismissed["time"])}
+
+    reopen = unique("fixture", "reopen")
+    final_close = unique("fixture", "final-close")
+    require(began["time"] < reopen["time"] < ended["time"] < final_close["time"] and ended["presented"],
+            "B did not span exit to reopen")
+    held = unique("native", "down", D)
+    released = unique("native", "up", D)
+    require(held.get("keyWindow") == released.get("keyWindow") == overlay and
+            held["time"] < close["time"] < reopen["time"] < released["time"] < final_close["time"],
+            "D did not span the original opening and reopen")
+    require(panel_phases(D, 0, close["time"]) == ["down"], "D did not start on the focused panel")
+    require(panel_phases(A, reopen["time"], final_close["time"]) == ["down", "up"],
+            "Control key could not reach the reopened panel")
+    return {
+        "D_pressed_before_exit_and_released_after_reopen": panel_phases(D, 0, final_close["time"]),
+        "B_pressed_during_exit_and_released_after_reopen": panel_phases(B, close["time"], final_close["time"]),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--device", required=True)
+    parser.add_argument("--companion", required=True, help="host:port or absolute Unix socket path")
+    parser.add_argument("--bundle", default="com.toutiaoyan.compose.foundation.audit")
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--require-isolated-input", action="store_true", help="fail if an exit-only key reached the panel")
+    args = parser.parse_args()
+
+    simctl = ["xcrun", "simctl"]
+    subprocess.run([*simctl, "terminate", args.device, args.bundle], check=False, capture_output=True, timeout=15)
+    container = subprocess.check_output([*simctl, "get_app_container", args.device, args.bundle, "data"],
+                                        text=True, timeout=15).strip()
+    documents = Path(container) / "Documents"
+    args.output.mkdir(parents=True, exist_ok=True)
+    results = {}
+    for name, reverses in (("exit", False), ("reversal", True)):
+        for filename in (READY, TRACE):
+            (documents / filename).unlink(missing_ok=True)
+        modes = ["--key-release-reversal"] if reverses else []
+        subprocess.run([*simctl, "launch", "--terminate-running-process", args.device, args.bundle, *modes,
+                        "-AppleLanguages", "(en)", "-AppleLocale", "en_US"], check=True, timeout=15)
+        wait_for_file(documents / READY)
+        asyncio.run(asyncio.wait_for(send_hardware_keys(args.companion, reverses), timeout=15))
+        events = wait_for_file(documents / TRACE)
+        (args.output / f"{name}.json").write_text(json.dumps(events, indent=2) + "\n")
+        results.update(report(events, reverses))
+    print(json.dumps(results, indent=2))
+    if args.require_isolated_input and any(phases for case, phases in results.items() if case.startswith("B_")):
+        raise SystemExit("A key that started during dismissal reached the panel")
+
+
+if __name__ == "__main__":
+    main()
