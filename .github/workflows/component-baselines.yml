@@ -60,7 +60,7 @@ jobs:
   nova-popover-motion:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'popover-nova-motion-diagnostic' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     name: Verify Nova Popover animation and interrupted dismissal on iOS
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
