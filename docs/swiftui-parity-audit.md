@@ -164,6 +164,24 @@ iPhone 17 Pro Max（iOS 26.2）在 440 × 520 画布上复拍六张深浅色图�
 
 macOS 原生渲染测得 160 × 90、160 × 160 和 90 × 160 三种尺寸。零、负数、无穷大和 NaN 都回退到 80 × 80。实际窗口通过 AppKit 点击验证，可见区内的超尺寸按钮仍可操作，横向与纵向裁剪区外的点击交给下层按钮。iOS 实际触控及 RTL 参考示例待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46055187678/job/140695915025)
 
+### Scroll Area 纵向列表、横向照片与 RTL
+
+对照 shadcn Base UI / Nova 的 `scroll-area-demo.tsx`、`scroll-area-horizontal-demo.tsx` 和 `scroll-area-rtl.tsx`。英文和阿拉伯文标签列表使用 192 × 288 pt 视口，横向照片使用 384 × 458 pt 视口。照片沿用仓库内已有的三张资源。`showsBorder: true` 启用主题边框、圆角裁剪和 1 pt 视口内边距。滚动轴、指示器和无障碍操作继续由原生 ScrollView 提供。
+
+iPhone 17 Pro Max（iOS 26.2）以 440 × 520 画布复拍六张深浅色图，逐字节一致。三组视口可见边缘与 shadcn 参考最多相差 1 pt。RTL 标题和标签在右侧对齐，横向视口裁剪第二张照片。首张照片内部的平均 RGB 通道差约为 4/255。Web 默认示例的初始图可见滚动条，iOS 静止截图由系统隐藏指示器。[截图报告](https://github.com/csdog/compose-foundation/actions/runs/46056329426/artifacts/15227071393)
+
+macOS 通过原生 NSScrollView 接收滚轮事件，验证纵向和横向分别沿指定轴滚动，正交轴偏移不变。iOS 实际拖动、硬件键盘、VoiceOver 和滚动指示器的拖动待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46056329426/job/140699684536)
+
+### Pagination 文字按钮、纯页码和 RTL
+
+对照 shadcn Base UI / Nova 的 `pagination-demo.tsx`、`pagination-simple.tsx` 和 `pagination-rtl.tsx`。原有初始化器继续提供图标控制和包含首末页的标准窗口。新增控制可显示自定义前后页文字或仅显示页码。紧凑窗口显示连续的最多三个页码，在有隐藏页的一侧显示省略号。Nova 当前页使用描边和选中语义，前后控制在翻页边界禁用，阿拉伯文示例使用本地化数字与 RTL 方向图标。
+
+iPhone 17 Pro（iOS 26.2）以 402 × 520 画布复拍六张深浅色图，逐字节一致。RTL 使用 `ar@numbers=arab`，数字、按钮顺序和箭头方向与示例一致。原生按钮保留 44 pt 的操作区域，默认、纯页码和 RTL 的可见内容分别比参考宽 28–30、48–50 和 22–24 pt。[最终截图报告](https://github.com/csdog/compose-foundation/actions/runs/46058083580/artifacts/15227653258)
+
+macOS 原生窗口的点击回归验证首页和末页的禁用按钮不写入绑定、直接选页、逐页翻页及 RTL 镜像。iOS 实际触控、硬件键盘、VoiceOver 和窄屏滚动仍待验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46058083580/job/140705454124)
+
+非 Nova 的图标按钮沿用原有控件的 `.subheadline.monospacedDigit()` 字体。Nova 继续使用 12 pt 系统图标。当前提交的非 Nova 图标尺寸待原生复验。 [字体审查意见](https://github.com/csdog/compose-foundation/pull/29#discussion_r4723160243)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
@@ -209,13 +227,13 @@ macOS 原生渲染测得 160 × 90、160 × 160 和 90 × 160 三种尺寸。零
 | message | 收发对齐、作者、时间和内容。没有 Compose 的头像、消息组、独立 header/footer slots。 |
 | message-scroller | 内容更新时跟随末尾、触摸拖动暂停、恢复跟随和到达顶部回调。缺少 Compose 的任意锚点寻址、可见 ID，以及对桌面滚轮的完整跟随判定。 |
 | navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。iOS 26.2 模拟器已验证打开后通过方向键切换导航组和以 Return 执行操作。Compose 另有独立 viewport 和 indicator API。 |
-| pagination | 前后按钮、页码窗口、省略和当前页绑定。Compose 另有专门的首末按钮和内容 slots。 |
+| pagination | 支持前后页图标或文字、纯页码布局、标准和紧凑窗口、省略及当前页绑定。独立的首末按钮和自定义内容 slots 待对齐。 |
 | popover | iOS 和 macOS 使用锚定的无箭头圆角面板，默认居中显示在触发器下方，间距 4 pt，并根据可用空间翻转或调整位置。`arrowEdge` 指定首选方向，`onDismiss` 在窗口关闭后调用。iOS 模拟器已验证面板内键盘焦点、Return、Escape、触控关闭和跨窗口还原触发器焦点。 |
 | progress | 支持范围归一化、动画、减少动态效果与百分比无障碍语义。Compose 可插入 label、value、track 和 indicator。 |
 | questionnaire | 单选、多选、文本题、验证、回退、跳过及提交可用。缺少 Compose 的快捷键、题定义 slots、重置与部分进度状态 API。 |
 | radio-group | 支持纵向单选和禁用。Nova 使用 16 pt 圆形控件、8 pt 选中圆点和深色未选中底色。iOS 每项至少保留 44 × 44 pt 点按区域。横向布局、键盘方向键导航和其他示例仍待验收。 |
 | resizable | 支持双窗格纵向/横向比例、拖动限制、RTL 和无障碍增减。拖动读取全局坐标，避免手柄移动改变手势参考点。Compose 另有专门的状态与面板 slots。 |
-| scroll-area | 使用原生 ScrollView，支持滚动轴和指示器。缺少 Compose 的独立滚动条、显隐策略、lazy API 和拖动 thumb 配置。 |
+| scroll-area | 使用原生 ScrollView，支持滚动轴、系统指示器与可选主题边框和圆角裁剪。自定义滚动条及其显隐和拖动配置待对齐。 |
 | scroll-fade | 按所选边缘和固定距离加渐变遮罩。和 Compose 的静态 overload 对应，缺少按可滚动方向和偏移量驱动的 overload。 |
 | select | 原生 Menu 支持单选、占位、选中图标、禁用项和原生分区标题。iOS 模拟器及 macOS 已验证分区、禁用状态、指针选择及无障碍值。Compose 另有尺寸、变体及不同面板位置。 |
 | separator | 横纵向装饰性分隔线可用。边缘颜色和屏幕像素由 SwiftUI/theme 决定。 |
