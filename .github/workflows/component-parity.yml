@@ -857,7 +857,7 @@ jobs:
           open -n -W --stdout "$log" --stderr "$log" "$app"
           cat "$log"
           grep -q '^PASS:' "$log"
-      - name: Verify Table sorting and narrow scrolling on macOS
+      - name: Verify Table sorting, row actions and narrow scrolling in LTR and RTL on macOS
         if: contains(needs.baseline.outputs.matrix, '"table"')
         timeout-minutes: 2
         run: |
@@ -874,10 +874,14 @@ jobs:
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTable.swift" \
             "$swiftui/validation/MacTableInteractionAudit.swift" \
             -o "$app/Contents/MacOS/TableInteractionAudit"
-          log="$RUNNER_TEMP/table.log"
-          open -n -W --stdout "$log" --stderr "$log" "$app"
-          cat "$log"
-          grep -q '^PASS:' "$log"
+          for direction in ltr rtl; do
+            log="$RUNNER_TEMP/table-$direction.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$direction"
+            cat "$log"
+            grep -q "^PASS: $direction Table " "$log"
+            if grep -q '^FAIL' "$log"; then exit 1; fi
+          done
+
       - name: Verify Tooltip hover timing and dismissal on macOS
         if: contains(needs.baseline.outputs.matrix, '"tooltip"')
         timeout-minutes: 2

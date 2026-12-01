@@ -46,6 +46,24 @@ private struct TooltipAuditFixture: View {
     }
 }
 
+private struct TooltipArrowFixture: View {
+    let side: Edge
+    let direction: LayoutDirection
+
+    var body: some View {
+        var palette = FoundationPalette.neutralLight
+        palette.foreground = Color(red: 1, green: 0, blue: 1)
+        return Color.clear.frame(width: 64, height: 32)
+            .modifier(FoundationTooltip("Hint", isPresented: .constant(true), side: side))
+            .position(x: 100, y: 75)
+            .frame(width: 200, height: 150)
+            .background(Color.white)
+            .foundationTheme(FoundationTheme(preset: .nova, light: palette))
+            .environment(\.colorScheme, .light)
+            .environment(\.layoutDirection, direction)
+    }
+}
+
 @main @MainActor
 enum MacTooltipInteractionAudit {
     static func main() {
@@ -122,10 +140,43 @@ enum MacTooltipInteractionAudit {
             pressEscape(in: window)
             try? await Task.sleep(for: .milliseconds(100))
             require(state.parentEscapes == 2, "Escape reaches the parent again after dismissal")
-            print("PASS: Tooltip delays hover, cancels on exit, preserves focus and hides on disable")
+            for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+                for side in [Edge.leading, .trailing] {
+                    let arrow = NSHostingView(rootView: TooltipArrowFixture(side: side, direction: direction))
+                    window.contentView = arrow
+                    try? await Task.sleep(for: .milliseconds(100))
+                    let bubbleOnLeft = (side == .leading) == (direction == .leftToRight)
+                    verifyArrow(in: arrow, bubbleOnLeft: bubbleOnLeft)
+                    print("Tooltip arrow passed for \(direction), \(side)")
+                }
+            }
+            print("PASS: Tooltip preserves hover and keyboard behavior and points toward its trigger in LTR and RTL")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyArrow(in view: NSView, bubbleOnLeft: Bool) {
+        guard view.bounds.width > 0, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            require(false, "Could not capture the Tooltip arrow")
+            return
+        }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+        let xCoordinates = bubbleOnLeft ? Array((60..<68).reversed()) : Array(132..<140)
+        let columns = xCoordinates.map { x in
+            (70..<80).filter { y in
+                let pixel = bitmap.colorAt(x: Int((CGFloat(x) + 0.5) * scale), y: Int((CGFloat(y) + 0.5) * scale))
+                guard let color = pixel?.usingColorSpace(.sRGB) else { return false }
+                return color.redComponent > 0.7 && color.blueComponent > 0.7 && color.greenComponent < 0.45
+            }.count
+        }
+        guard let tip = columns.firstIndex(where: { $0 > 0 }) else {
+            require(false, "No Tooltip was drawn on the expected side of its trigger")
+            return
+        }
+        require(tip + 2 < columns.count && columns[tip] + 2 <= columns[tip + 2],
+                "The Tooltip arrow must taper toward its trigger, measured columns \(columns)")
     }
 
     private static func pressEscape(in window: NSWindow) {
