@@ -99,6 +99,14 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--sheet-trigger-fka") {
+            window.rootViewController = UIHostingController(rootView: SheetTriggerFKAFixture(
+                usesSheetTrigger: ProcessInfo.processInfo.arguments.contains("--sheet-trigger")
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--overlay-focus") {
             window.rootViewController = UIHostingController(rootView: OverlayFocusInteractionFixture())
             window.makeKeyAndVisible()

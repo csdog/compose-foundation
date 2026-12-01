@@ -2,6 +2,11 @@
 set -euo pipefail
 
 output="${1:?Pass an artifact directory}"
+mode="${2:-ordinary}"
+case "$mode" in
+    ordinary|fka) ;;
+    *) echo "Select ordinary or fka." >&2; exit 2 ;;
+esac
 model=iPhone-17-Pro
 mkdir -p "$output"
 
@@ -34,6 +39,13 @@ curl --retry 3 --retry-all-errors --max-time 60 -fsSL \
 printf '%s  %s\n' 'ed8557a4c54ffee53006c1fe63f070cda567949312ab24be56faf987c5a3d04b' "$work/$wheel" | shasum -a 256 -c
 python3 -m venv "$work/venv"
 "$work/venv/bin/pip" install "$work/$wheel"
+verification_script=verify_overlay_focus.py
+verification_args=()
+if [[ "$mode" == fka ]]; then
+    "$work/venv/bin/pip" install Pillow==11.3.0
+    verification_script=verify_sheet_trigger_fka.py
+    verification_args=(--output "$output/fka")
+fi
 swiftui=shadcn/iosApp
 app="$work/ComposeFoundationAudit.app"
 bundle=com.toutiaoyan.compose.foundation.audit
@@ -48,6 +60,9 @@ xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 
     "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
     "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
 xcrun simctl bootstatus "$device" -b
+if [[ "$mode" == fka ]]; then
+    xcrun simctl ui "$device" appearance light
+fi
 xcrun simctl install "$device" "$app"
 
 port=10882
@@ -62,6 +77,7 @@ nc -z 127.0.0.1 "$port"
 
 {
     printf 'Simulator %s, runtime %s\n' "$model" "$runtime"
-    "$work/venv/bin/python" "$swiftui/validation/verify_overlay_focus.py" \
-        --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device"
+    "$work/venv/bin/python" "$swiftui/validation/$verification_script" \
+        --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device" \
+        ${verification_args[@]+"${verification_args[@]}"}
 } 2>&1 | tee "$output/verification.log"

@@ -58,7 +58,10 @@ concurrency:
 
 jobs:
   overlay-focus:
-    if: github.event_name == 'workflow_dispatch' && inputs.component == 'swiftui-overlay-focus' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.component == 'swiftui-overlay-focus' || inputs.component == 'swiftui-sheet-trigger-fka') &&
+      inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     name: Verify SwiftUI Sheet and Dialog focus and SheetTrigger
     runs-on: macos-26
     timeout-minutes: 15
@@ -69,9 +72,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Select Xcode and compile names with MapKit
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Compile public names with MapKit
+        if: inputs.component == 'swiftui-overlay-focus'
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           swift build --package-path shadcn/iosApp
           modules="$(swift build --show-bin-path --package-path shadcn/iosApp)/Modules"
           cat > "$RUNNER_TEMP/component-names.swift" <<'EOF'
@@ -90,7 +95,11 @@ jobs:
           EOF
           xcrun swiftc -swift-version 6 -typecheck -I "$modules" "$RUNNER_TEMP/component-names.swift"
       - name: Run the simulator focus audit
+        if: inputs.component == 'swiftui-overlay-focus'
         run: bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/overlay-focus"
+      - name: Compare the native button and SheetTrigger with Full Keyboard Access
+        if: inputs.component == 'swiftui-sheet-trigger-fka'
+        run: bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/overlay-focus" fka
       - name: Save simulator evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -102,7 +111,8 @@ jobs:
 
   baseline:
     if: >-
-      (github.event_name != 'workflow_dispatch' || inputs.component != 'swiftui-overlay-focus') &&
+      (github.event_name != 'workflow_dispatch' || (inputs.component != 'swiftui-overlay-focus' &&
+       inputs.component != 'swiftui-sheet-trigger-fka')) &&
       (github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
        github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
