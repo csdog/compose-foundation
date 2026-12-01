@@ -15,7 +15,7 @@ device="${ANDROID_SERIAL:?Set ANDROID_SERIAL to the running Android emulator}"
 package=com.toutiaoyan.compose.ui.animation
 test_class=com.toutiaoyan.compose.ui.validation.ComponentScreenshotTest
 python3 shadcn/validation/prepare_jetpack_sheet.py "$work" "$@"
-./gradlew -p "$work" assembleDebug assembleDebugAndroidTest --max-workers=2 --stacktrace
+./gradlew -p "$work" -PcomponentScreenshotFixture assembleDebug assembleDebugAndroidTest --max-workers=2 --stacktrace
 adb -s "$device" install -r "$work/build/outputs/apk/debug/jetpack-sheet-animation-debug.apk"
 adb -s "$device" install -r -t "$work/build/outputs/apk/androidTest/debug/jetpack-sheet-animation-debug-androidTest.apk"
 adb -s "$device" shell input keyevent KEYCODE_WAKEUP

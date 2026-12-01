@@ -31,25 +31,22 @@ case "$platform" in
     mkdir "$work/desktop-fonts"
     cp app/shared/src/commonMain/composeResources/font/geist_{regular,medium,semibold,bold}.ttf "$work/desktop-fonts/"
     cp shadcn/validation/desktop-fonts.conf "$work/fonts.conf"
-    desktop_tests=()
-    declare -A desktop_images
+    catalog_tests=()
+    popover_test=false
     for component in "${components[@]}"; do
       case "$component" in
-        button)
-          desktop_tests+=(--tests '*ButtonNovaParityTest.lightMatrix' --tests '*ButtonNovaParityTest.darkMatrix')
-          desktop_images[button]=button_nova_parity
-          ;;
-        tabs)
-          desktop_tests+=(--tests '*TabsNovaParityTest.nova_*')
-          desktop_images[tabs]=tabs_nova
-          ;;
-        popover)
-          desktop_tests+=(--tests '*PopoverNovaScreenshotTest')
-          desktop_images[popover]=popover_nova_basic
-          ;;
+        button|tabs) catalog_tests+=(--tests "*ComponentBaselineCaptureTest.$component*") ;;
+        popover) popover_test=true ;;
         *) echo "No CMP Desktop capture for $component" >&2; exit 2 ;;
       esac
     done
+    desktop_tasks=()
+    if (( "${#catalog_tests[@]}" )); then
+      desktop_tasks+=(:app:shared:jvmTest "${catalog_tests[@]}" --rerun)
+    fi
+    if [[ "$popover_test" == true ]]; then
+      desktop_tasks+=(:shadcn:core:jvmTest --tests '*PopoverNovaScreenshotTest' --rerun)
+    fi
     ;;
   cmp-ios)
     exec bash shadcn/validation/capture_component_ios.sh "$output" "$update" "${components[@]}"
@@ -125,8 +122,7 @@ for pass in "${passes[@]}"; do
         FONTCONFIG_FILE="$work/fonts.conf" \
         XDG_CACHE_HOME="$work/cache" \
         JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Droborazzi.test.record=true" \
-        xvfb-run -a -s '-screen 0 1024x768x24' ./gradlew :shadcn:core:jvmTest \
-          "${desktop_tests[@]}" --rerun --console=plain || capture_status=1
+        xvfb-run -a -s '-screen 0 1024x768x24' ./gradlew "${desktop_tasks[@]}" --console=plain || capture_status=1
       ;;
     swiftui-ios)
       mobile_output="$container/Documents/ParityAudit"
@@ -185,7 +181,13 @@ PYTHON
       case "$platform" in
         cmp-web) source="$output/browser/$pass/$component/desktop-$theme.png" ;;
         cmp-android) source="$output/device/$pass/$theme/$component.png" ;;
-        cmp-desktop) source="$work/$pass/${desktop_images[$component]}_$theme.png" ;;
+        cmp-desktop)
+          if [[ "$component" == popover ]]; then
+            source="$work/$pass/popover_nova_basic_$theme.png"
+          else
+            source="$work/$pass/${component}_$theme.png"
+          fi
+          ;;
         swiftui-ios) source="$work/$pass/$component-$theme.png" ;;
       esac
       if [[ "$platform" == cmp-android ]]; then

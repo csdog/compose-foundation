@@ -1,24 +1,30 @@
+@file:OptIn(androidx.compose.foundation.style.ExperimentalFoundationStyleApi::class)
+
 package com.toutiaoyan.compose.ui.catalog
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.ArrowUp
+import com.composables.icons.lucide.Lucide
 import com.toutiaoyan.compose.ui.components.button.Button
+import com.toutiaoyan.compose.ui.components.button.ButtonSize
 import com.toutiaoyan.compose.ui.components.button.ButtonVariant
+import com.toutiaoyan.compose.ui.components.icon.Icon
 import com.toutiaoyan.compose.ui.components.popover.Popover
 import com.toutiaoyan.compose.ui.components.popover.PopoverContent
 import com.toutiaoyan.compose.ui.components.popover.PopoverHeader
 import com.toutiaoyan.compose.ui.components.popover.PopoverTrigger
 import com.toutiaoyan.compose.ui.components.tabs.Tabs
-import com.toutiaoyan.compose.ui.components.tabs.TabsContent
 import com.toutiaoyan.compose.ui.components.tabs.TabsList
 import com.toutiaoyan.compose.ui.components.tabs.TabsTrigger
-import com.toutiaoyan.compose.ui.components.text.Text
 import com.toutiaoyan.compose.ui.theme.Theme
 import com.toutiaoyan.compose.ui.theme.currentTheme
 import com.toutiaoyan.compose.ui.tokens.StylePreset
@@ -32,23 +38,20 @@ internal fun ComponentScreenshotFixture(
         Box(Modifier.fillMaxSize().background(currentTheme.colors.background).padding(16.dp)) {
             when (component) {
                 "button" ->
-                    Column {
-                        Button("Default")
-                        Button("Outline", variant = ButtonVariant.Outline)
-                        Button("Secondary", variant = ButtonVariant.Secondary)
-                        Button("Ghost", variant = ButtonVariant.Ghost)
-                        Button("Destructive", variant = ButtonVariant.Destructive)
-                        Button("Link", variant = ButtonVariant.Link)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button("Button", variant = ButtonVariant.Outline)
+                        Button(variant = ButtonVariant.Outline, size = ButtonSize.Icon, label = "Submit") {
+                            Icon(Lucide.ArrowUp)
+                        }
                     }
                 "tabs" ->
-                    Tabs(value = "account") {
+                    Tabs(defaultValue = "home") {
                         TabsList {
-                            TabsTrigger("account", label = "Account")
-                            TabsTrigger("password", label = "Password", disabled = true)
-                            TabsTrigger("settings", label = "Settings")
-                        }
-                        TabsContent("account") {
-                            Text { "Manage your account settings." }
+                            TabsTrigger("home", label = "Home")
+                            TabsTrigger("settings", label = "Disabled", disabled = true)
                         }
                     }
                 "popover" ->
