@@ -150,6 +150,8 @@ def main():
     parser.add_argument("--require-isolated-input", action="store_true",
                         default=os.environ.get("POPOVER_REQUIRE_ISOLATED_INPUT") == "1",
                         help="require balanced input across closing and reopening the panel")
+    parser.add_argument("--require-shared-release-event", action="store_true",
+                        help="require UIKit to put both reversal releases in one native event")
     args = parser.parse_args()
     if not args.replay:
         if not args.device or not args.companion:
@@ -166,6 +168,8 @@ def main():
     print(json.dumps(results, indent=2))
     if errors:
         raise SystemExit("\n".join(errors))
+    if args.require_shared_release_event and results.get("releases_shared_native_event") is not True:
+        raise SystemExit("A shared UIKit release event was not observed")
     if args.require_isolated_input and any(phases for case, phases in results.items() if case.startswith("B_")):
         raise SystemExit("A key that started during dismissal reached the panel")
     if args.require_isolated_input and results["D_pressed_before_exit_and_released_after_reopen"] != ["down", "up"]:
