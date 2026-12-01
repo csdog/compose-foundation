@@ -65,7 +65,7 @@ enum MacToastQueueAudit {
             let replacement = queue.show("Replacement", durationMilliseconds: 0)
             try? await Task.sleep(for: .milliseconds(420))
             require(queue.messages.map(\.id) == [replacement], "A timer from a cleared queue must not affect later entries")
-            print("PASS: Toast Undo and close clicks, queue backfill, expiry, and timer cancellation")
+            print("PASS: Nova Toast text roles, Undo and close clicks, queue backfill, expiry, and timer cancellation")
             exit(0)
         }
         app.run()
@@ -114,7 +114,6 @@ enum MacToastQueueAudit {
         queue.show("", message: text, variant: .success, durationMilliseconds: 0)
         let description = textColors()
         require(description.muted > description.foreground, "A description-only toast must use muted text")
-        print("PASS: Nova toast title and description keep distinct rendered color roles")
     }
 
     private static func click(x: CGFloat, y: CGFloat, in window: NSWindow) async {
