@@ -1,8 +1,10 @@
 """Record or replay rendered selection colors in the iPhone Nova Tabs."""
 
 import argparse
+import asyncio
 from collections import Counter
 import json
+import logging
 from pathlib import Path
 import signal
 import subprocess
@@ -18,9 +20,26 @@ UPSTREAM = {"revision": "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4", "duration_ms
             "easing": [0.4, 0, 0.2, 1], "style": "Nova"}
 COLORS = {"red": (1, 0, 0), "green": (0, 1, 0), "blue": (0, 0, 1),
           "Overview": (0, 1, 1), "Analytics": (1, 1, 0)}
+CRITICAL_GAP_MS = 50
 
 
-def capture(output, device, companion, idb):
+def tap_center(frame):
+    return (round(frame["x"] + frame["width"] / 2), round(frame["y"] + frame["height"] / 2))
+
+
+async def tap_in_rapid_succession(companion, first, second):
+    from idb.common.hid import tap_to_events
+    from idb.common.types import HIDDelay, TCPAddress
+    from idb.grpc.client import Client
+
+    host, port = companion.rsplit(":", 1)
+    events = [*tap_to_events(*tap_center(first), duration=0.02),
+              HIDDelay(duration=0.055), *tap_to_events(*tap_center(second), duration=0.02)]
+    async with Client.build(TCPAddress(host, int(port)), logging.getLogger(__name__)) as client:
+        await client.send_events(events)
+
+
+def capture(output, device, companion, idb, scenario):
     simctl = ["xcrun", "simctl"]
     client = [idb, "--companion", companion, "ui"]
 
@@ -47,8 +66,7 @@ def capture(output, device, companion, idb):
         subprocess.run([*simctl, "io", device, "screenshot", output / f"{name}.png"], check=True)
 
     def tap(frame):
-        x = round(frame["x"] + frame["width"] / 2)
-        y = round(frame["y"] + frame["height"] / 2)
+        x, y = tap_center(frame)
         subprocess.run([*client, "tap", str(x), str(y)], check=True, timeout=10)
 
     docs = Path(subprocess.check_output([*simctl, "get_app_container", device, BUNDLE, "data"],
@@ -77,11 +95,15 @@ def capture(output, device, companion, idb):
             else:
                 raise RuntimeError("Simulator video did not start")
             time.sleep(0.6)
-            tap(rows["Analytics"])
-            rows = expect("Analytics")
-            time.sleep(0.5)
-            snap("selected")
-            tap(rows["Overview"])
+            if scenario == "reversal":
+                asyncio.run(asyncio.wait_for(
+                    tap_in_rapid_succession(companion, rows["Analytics"], rows["Overview"]), timeout=10))
+            else:
+                tap(rows["Analytics"])
+                rows = expect("Analytics")
+                time.sleep(0.5)
+                snap("selected")
+                tap(rows["Overview"])
             expect("Overview")
             time.sleep(0.6)
             snap("reselected")
@@ -91,6 +113,12 @@ def capture(output, device, companion, idb):
             recording.wait(timeout=15)
             if native.is_file():
                 (output / native.name).write_bytes(native.read_bytes())
+    if scenario == "reversal":
+        # Calibrate the other color endpoint after saving the two-tap native trace and video.
+        tap(rows["Analytics"])
+        expect("Analytics")
+        time.sleep(0.5)
+        snap("selected")
 
 
 def matches(pixel, color):
@@ -178,7 +206,7 @@ def project_color(value, start, end):
                  / energy, 4)
 
 
-def report(output):
+def video_evidence(output):
     video = output / "recording.mov"
     pts = timestamps(video)
     marker = video_crop(video, len(pts), (24, 216, 25, 217))
@@ -189,7 +217,6 @@ def report(output):
         if start is None:
             raise RuntimeError(f"No {color} selection marker in the recording")
         starts.append(start)
-    red, change, restore = starts
     images = {}
     for name in ("initial", "selected", "reselected"):
         with Image.open(output / f"{name}.png") as source:
@@ -210,6 +237,12 @@ def report(output):
     top = round(max(box["y"] + box["height"] for box in boxes.values()) * SCALE)
     wx, wy = panel_witness(images["initial"], images["selected"], top)
     panel_colors = video_crop(video, len(pts), (wx, wy, wx + 1, wy + 1))
+    return pts, starts, readings, endpoints, regions, panel_colors, (wx, wy), images["reselected"]
+
+
+def report(output):
+    pts, starts, readings, endpoints, regions, panel_colors, (wx, wy), reselected = video_evidence(output)
+    red, change, restore = starts
     native = json.loads((output / "tabs-trace.json").read_text())
     selection_events = [event for event in native["events"] if event["kind"] == "selection"]
     if [event["tab"] for event in selection_events] != ["Analytics", "Overview"]:
@@ -245,8 +278,136 @@ def report(output):
                        "frames": frames})
     result = {"upstream": UPSTREAM, "tab_regions_px": regions, "panel_witness_px": [wx, wy],
               "native_trace": native, "transitions": phases, "screenshot_endpoints_rgb": endpoints,
-              "reselected_panel_witness_rgb": images["reselected"].getpixel((wx, wy))}
+              "reselected_panel_witness_rgb": reselected.getpixel((wx, wy))}
     (output / "tabs-motion.json").write_text(json.dumps(result, indent=2) + "\n")
+
+
+def report_remaining_native(output, scenario):
+    native = json.loads((output / "tabs-trace.json").read_text())
+    touches, changes, panels = (
+        [event for event in native["events"] if event["kind"] == kind]
+        for kind in ("touchEnded", "selection", "panelAppeared")
+    )
+    reduced = scenario == "reduced"
+    if native.get("reduceMotion") is not reduced or native.get("swiftUIReduceMotion") is not reduced:
+        raise RuntimeError(f"Unexpected effective Reduce Motion, UIKit {native.get('reduceMotion')}, "
+                           f"SwiftUI {native.get('swiftUIReduceMotion')}")
+    if ([event["tab"] for event in touches] != list(TABS)
+            or [event["tab"] for event in changes] != list(reversed(TABS))
+            or [event["tab"] for event in panels] != [*TABS, TABS[0]]):
+        raise RuntimeError("Expected two real taps, two binding changes, and both new panels")
+    latency = [(change["seconds"] - touch["seconds"]) * 1000 for touch, change in zip(touches, changes)]
+    attachment = [(panel["seconds"] - change["seconds"]) * 1000 for panel, change in zip(panels[1:], changes)]
+    interval = (changes[1]["seconds"] - changes[0]["seconds"]) * 1000
+    if any(not 0 <= value <= 100 for value in (*latency, *attachment)) or attachment[0] >= interval:
+        raise RuntimeError("Selection or panel attachment did not respond before the next transition")
+    if scenario == "reversal" and not 20 <= interval < UPSTREAM["duration_ms"]:
+        raise RuntimeError(f"Native tab changes were {interval:.1f} ms apart, outside the reversal window")
+    return {"status": "verified", "UIKitReduceMotion": native["reduceMotion"],
+            "SwiftUIReduceMotion": native["swiftUIReduceMotion"],
+            "touchToSelectionMs": [round(value, 3) for value in latency],
+            "selectionToPanelAttachedMs": [round(value, 3) for value in attachment],
+            "betweenSelectionsMs": round(interval, 3)}
+
+
+def require_dense_frames(pts, first, last):
+    gaps = [pts[i] - pts[i - 1] for i in range(first + 1, last + 1)]
+    if not gaps or min(gaps) <= 0 or max(gaps) > CRITICAL_GAP_MS + 0.01:
+        raise RuntimeError(f"Unusable video cadence around the transition: {max(gaps, default=0):.1f} ms max")
+    return round(max(gaps), 3)
+
+
+def report_remaining_pixels(output, scenario):
+    pts, (_, first, second), readings, endpoints, regions, panel_colors, witness, reselected = video_evidence(output)
+    result = {"status": "inconclusive", "panels": list(TABS), "regionsPx": regions, "panelWitnessPx": witness,
+              "colorEvidence": "Both foreground glyph regions; background projections are diagnostic"}
+    limit = next((i for i in range(second, len(pts)) if pts[i] - pts[second] > 240), len(pts))
+    indices = (range(first - 1, limit) if scenario == "reversal" else
+               [i for start, stop in ((first, second), (second, limit)) for i in range(start - 1, stop)
+                if pts[i] - pts[start] <= 160])
+    frames = {}
+    for index in indices:
+        projected = {tab: {role: project_color(values[index], endpoints[tab]["initial"][role],
+                                               endpoints[tab]["selected"][role])
+                           for role, values in readings[tab].items()} for tab in TABS}
+        frames[index] = {"ptsMs": pts[index], "colors": projected,
+                         "panel": next((tab for tab in TABS if matches(panel_colors[index], tab)), None)}
+    result["frames"] = list(frames.values())
+    result["bindingMarkerPtsMs"] = [pts[first], pts[second]]
+
+    def color(index):
+        return tuple(frames[index]["colors"][tab]["foreground"] for tab in TABS)
+
+    def at_endpoint(index, endpoint):
+        return (frames[index]["panel"] == TABS[endpoint]
+                and all(value is not None and abs(value - endpoint) <= 0.12 for value in color(index)))
+
+    def intermediate(index):
+        return all(value is not None and 0.15 <= value <= 0.85 for value in color(index))
+
+    try:
+        if not matches(reselected.getpixel(witness), "Overview") or any(
+            rgb_distance(endpoint["initial"]["foreground"], endpoint["reselected"]["foreground"]) > 4
+            for endpoint in endpoints.values()
+        ):
+            raise RuntimeError("The final screenshot does not match the initial foreground and Overview panel")
+        if scenario == "reversal":
+            if not at_endpoint(first - 1, 0):
+                raise RuntimeError("No sampled Overview endpoint before the rapid taps")
+            settled = next((i for i in range(second, limit) if at_endpoint(i, 0)), None)
+            if settled is None:
+                raise RuntimeError("No sampled Overview endpoint after reversal")
+            result["maximumFrameGapMs"] = require_dense_frames(pts, first - 1, settled)
+            before = [i for i in range(first, second) if intermediate(i) and frames[i]["panel"] == "Analytics"]
+            after = [i for i in range(second, settled) if intermediate(i) and frames[i]["panel"] == "Overview"]
+            if not before or not after or any(at_endpoint(i, 1) for i in range(first, settled)):
+                raise RuntimeError("Video does not establish visible interruption and return from an intermediate color")
+            if any(abs(a - b) > 0.35 for a, b in zip(color(before[-1]), color(after[0]))):
+                raise RuntimeError("Color samples across the reversal are too far apart to establish continuity")
+            result["returnToOverviewBracketMs"] = round(pts[settled] - pts[second - 1], 3)
+        else:
+            brackets = []
+            for start, target in ((first, 1), (second, 0)):
+                if not at_endpoint(start - 1, 1 - target):
+                    raise RuntimeError("Missing the other settled endpoint before a reduced-motion selection")
+                settled = next((i for i in frames if start <= i and pts[i] - pts[start] <= 150
+                                and at_endpoint(i, target)), None)
+                if settled is None:
+                    raise RuntimeError("Missing the new settled endpoint under Reduce Motion")
+                require_dense_frames(pts, start - 1, settled)
+                if any(intermediate(i) for i in range(start, settled)):
+                    result["status"] = "mismatch"
+                    raise RuntimeError("An intermediate label color was visible with system Reduce Motion enabled")
+                bracket = pts[settled] - pts[start - 1]
+                if bracket > CRITICAL_GAP_MS + 0.01 or any(
+                    not at_endpoint(i, 1 - target) for i in range(start, settled)
+                ):
+                    raise RuntimeError("The frame bracket does not show a direct change between settled endpoints")
+                brackets.append(round(bracket, 3))
+            result["sampledEndpointChangeBracketsMs"] = brackets
+    except RuntimeError as error:
+        result["reason"] = str(error)
+    else:
+        result["status"] = "verified"
+    return result
+
+
+def report_remaining(output, scenario):
+    try:
+        native = report_remaining_native(output, scenario)
+    except (RuntimeError, OSError, ValueError, KeyError) as error:
+        (output / "tabs-native.json").write_text(json.dumps({"status": "failed", "reason": str(error)}, indent=2) + "\n")
+        raise
+    (output / "tabs-native.json").write_text(json.dumps(native, indent=2) + "\n")
+    print(f"PASS: native {scenario}, {native}", flush=True)
+    try:
+        pixel = report_remaining_pixels(output, scenario)
+    except (RuntimeError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        pixel = {"status": "inconclusive", "reason": str(error)}
+    (output / "tabs-pixel-evidence.json").write_text(json.dumps(pixel, indent=2) + "\n")
+    print(f"PIXELS: {scenario} {pixel['status']} {pixel.get('reason', '')}", flush=True)
+    if pixel["status"] == "mismatch":
+        raise RuntimeError(pixel["reason"])
 
 
 def main():
@@ -255,12 +416,21 @@ def main():
     parser.add_argument("--device")
     parser.add_argument("--companion")
     parser.add_argument("--idb", default="idb")
+    parser.add_argument("--case", choices=("settled", "reversal", "reduced"), default="settled")
     args = parser.parse_args()
     if args.device or args.companion:
         if not args.device or not args.companion:
             parser.error("--device and --companion must be supplied together")
-        capture(args.output, args.device, args.companion, args.idb)
-    report(args.output)
+        try:
+            capture(args.output, args.device, args.companion, args.idb, args.case)
+        except (RuntimeError, TimeoutError, OSError, subprocess.SubprocessError) as error:
+            if args.case == "settled" or not (args.output / "tabs-trace.json").is_file():
+                raise
+            (args.output / "capture-error.txt").write_text(str(error) + "\n")
+    if args.case == "settled":
+        report(args.output)
+    else:
+        report_remaining(args.output, args.case)
 
 
 if __name__ == "__main__":

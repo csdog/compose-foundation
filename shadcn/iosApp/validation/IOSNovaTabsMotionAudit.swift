@@ -69,6 +69,7 @@ private final class TabsMotionState: ObservableObject {
 
     private struct Trace: Encodable {
         let reduceMotion: Bool
+        let swiftUIReduceMotion: Bool?
         let events: [Event]
     }
 
@@ -81,6 +82,7 @@ private final class TabsMotionState: ObservableObject {
     }
     private let markSelection: (Bool) -> Void
     private var events: [Event] = []
+    var swiftUIReduceMotion: Bool?
 
     init(markSelection: @escaping (Bool) -> Void) {
         self.markSelection = markSelection
@@ -97,7 +99,8 @@ private final class TabsMotionState: ObservableObject {
             do {
                 let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                              appropriateFor: nil, create: true)
-                let trace = Trace(reduceMotion: UIAccessibility.isReduceMotionEnabled, events: events)
+                let trace = Trace(reduceMotion: UIAccessibility.isReduceMotionEnabled,
+                                  swiftUIReduceMotion: swiftUIReduceMotion, events: events)
                 try JSONEncoder().encode(trace).write(to: documents.appendingPathComponent("tabs-trace.json"),
                                                        options: .atomic)
             } catch {
@@ -113,6 +116,7 @@ private final class TabsMotionState: ObservableObject {
 
 private struct TabsMotionFixture: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var state: TabsMotionState
     private let theme = FoundationTheme(preset: .nova)
 
@@ -135,5 +139,7 @@ private struct TabsMotionFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: colorScheme).background)
         .foundationTheme(theme)
+        .onAppear { state.swiftUIReduceMotion = reduceMotion }
+        .onChange(of: reduceMotion) { state.swiftUIReduceMotion = $0 }
     }
 }
