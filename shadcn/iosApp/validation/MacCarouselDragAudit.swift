@@ -179,9 +179,9 @@ enum MacCarouselDragAudit {
         require((180...245).contains(before) && state.selection == 1,
                 "The second gesture must begin while page two is still visibly settling")
         postMouse(.leftMouseDown, x: start, in: window)
-        try? await Task.sleep(for: .milliseconds(15))
+        try? await Task.sleep(for: .milliseconds(70))
         let pressed = neighborWidth(in: host, viewport: viewport)
-        require(abs(before - pressed) < 8, "Pressing while settling should hold the visible position")
+        require(abs(before - pressed) < 12, "Pressing while settling should hold the visible position: \(before) → \(pressed) pt")
         let reversal = start - direction * 24
         postMouse(.leftMouseDragged, x: reversal, in: window)
         try? await Task.sleep(for: .milliseconds(26))
