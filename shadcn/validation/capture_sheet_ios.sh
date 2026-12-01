@@ -44,16 +44,11 @@ xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi \
   --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 \
   --batteryState discharging --batteryLevel 100
 xcrun simctl install "$device" "$app"
-documents=
-if [[ "$platform" == swiftui-ios ]]; then
-  documents="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
-  mkdir -p "$documents"
-fi
+documents="$(xcrun simctl get_app_container "$device" "$bundle" data)/Documents"
+mkdir -p "$documents"
 
 record_sheet() {
-  if [[ -n "$documents" ]]; then
-    rm -f "$documents"/{warm-sheet,sheet-warmed,open-sheet}
-  fi
+  rm -f "$documents"/{warm-sheet,sheet-warmed,open-sheet}
   xcrun simctl launch --terminate-running-process "$device" "$bundle" --sheet-animation
   ready=false
   for ((attempt = 0; attempt < 30; attempt++)); do
@@ -99,14 +94,9 @@ PY
     cat "$work/recording.log"
     exit 1
   fi
-  if [[ "$platform" == swiftui-ios ]]; then
-    sleep 0.75
-    touch "$documents/open-sheet"
-    sleep 2
-  else
-    # The Compose fixture schedules its trigger in-process after recording starts.
-    sleep 15
-  fi
+  sleep 0.75
+  touch "$documents/open-sheet"
+  sleep 2
   kill -INT "$recording"
   wait "$recording" || test "$?" -eq 130
   recording=

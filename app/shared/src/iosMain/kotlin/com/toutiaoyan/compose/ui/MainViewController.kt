@@ -21,12 +21,15 @@ import com.toutiaoyan.compose.ui.components.sheet.SheetTrigger
 import com.toutiaoyan.compose.ui.navigation.InboundDeepLinks
 import com.toutiaoyan.compose.ui.theme.Theme
 import com.toutiaoyan.compose.ui.tokens.StylePreset
+import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSHomeDirectory
 
 private val iosInboundDeepLinks = InboundDeepLinks()
 private const val SHEET_CAPTURE_SETTLE_MILLIS = 500L
-private const val SHEET_CAPTURE_RECORDER_WARMUP_MILLIS = 12_000L
+private const val SHEET_CAPTURE_POLL_MILLIS = 50L
 private val sheetCaptureTriggerInset = 104.dp
 
 /** Called from Swift `onOpenURL` to hand the URI to [App]. */
@@ -40,6 +43,7 @@ fun MainViewController() =
         App(inboundDeepLinks = iosInboundDeepLinks.events)
     }
 
+@OptIn(ExperimentalForeignApi::class)
 fun sheetAnimationViewController(
     markReady: () -> Unit,
     markTrigger: () -> Unit,
@@ -62,7 +66,10 @@ fun sheetAnimationViewController(
         opened = false
         delay(SHEET_CAPTURE_SETTLE_MILLIS)
         markReady()
-        delay(SHEET_CAPTURE_RECORDER_WARMUP_MILLIS)
+        val captureCommand = "${NSHomeDirectory()}/Documents/open-sheet"
+        while (!NSFileManager.defaultManager.fileExistsAtPath(captureCommand)) {
+            delay(SHEET_CAPTURE_POLL_MILLIS)
+        }
         changeOpen(true)
     }
     Theme(preset = StylePreset.Nova, isDark = false) {
