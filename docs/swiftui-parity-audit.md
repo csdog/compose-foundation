@@ -12,6 +12,12 @@ Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生�
 
 SwiftUI registry 当前有 69 个条目。基准仓库为其中 63 个条目提供 shadcn 截图。chip、emoji-text、icon、stepper、text、theme 缺少直接参考截图，现有原生样例继续用各自功能验收。各条目的视觉审核按变体、状态和主题记录。[shadcn 基准索引](https://github.com/csdog/compose-foundation-baselines/blob/b19fcbf62f182422a5f26d7b8ce3dd8006695858/shadcn/Index.md)
 
+日常 iOS 截图的采集范围由当前分支的 [Actions 采集配置](../shadcn/validation/plan.json) 决定。运行以下命令可同时核对 69 项审计记录及当前的自动采集范围。
+
+```sh
+python3 scripts/verify_swiftui_parity_audit.py --show-ios-ci-scope
+```
+
 ### Tabs 和 Button 初始态
 
 Button 的文字尺寸由 `Size` 设定基准字号，再随 Dynamic Type 缩放。省略尺寸时走主题字体，Sera 使用 caption / semibold。Nova Tabs 的组件字号也随 Dynamic Type 缩放。祖先的 `.font` 不会改变 Button 或 Tabs 的主题排版。截图使用默认 Nova 配色和组件实际的 SwiftUI 字体，Web 侧保留 Geist。

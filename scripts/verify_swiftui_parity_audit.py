@@ -2,9 +2,11 @@
 """Check that the SwiftUI audit has exactly one row for every registry item."""
 
 from collections import Counter
+import argparse
 import json
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -13,6 +15,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 AUDIT = ROOT / "docs/swiftui-parity-audit.md"
 REGISTRY_BUILDER = ROOT / "shadcn/registry/build.py"
+VALIDATION = ROOT / "shadcn/validation"
 AUDIT_ROW = re.compile(r"^\|\s*([a-z0-9]+(?:-[a-z0-9]+)*)\s*\|\s*(.*?)\s*\|$")
 
 
@@ -47,6 +50,10 @@ def check_rows(audited: list[str], registered: list[str]) -> list[str]:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--show-ios-ci-scope", action="store_true",
+                        help="also show which registry items the current plan captures in iOS CI")
+    args = parser.parse_args()
     audited = audit_slugs(AUDIT.read_text(encoding="utf-8"))
     with TemporaryDirectory(prefix="swiftui-parity-registry-") as directory:
         subprocess.run([sys.executable, str(REGISTRY_BUILDER), "--output", directory], check=True, cwd=ROOT)
@@ -57,6 +64,16 @@ def main() -> int:
         print("\n".join(problems), file=sys.stderr)
         return 1
     print(f"SwiftUI audit has one row for each of the {len(registered)} registry items.")
+    if args.show_ios_ci_scope:
+        capture_matrix = runpy.run_path(str(VALIDATION / "capture_scope.py"))["capture_matrix"]
+        plan = json.loads((VALIDATION / "plan.json").read_text(encoding="utf-8"))
+        matrix = capture_matrix(plan, platform="swiftui-ios")
+        selected = {slug for entry in matrix["include"] for slug in entry["components"]}
+        in_registry = sorted(selected.intersection(registered))
+        print(f"iOS CI selects {len(in_registry)}/{len(registered)} SwiftUI registry items: {', '.join(in_registry)}.")
+        extra_cases = sorted(selected.difference(registered))
+        if extra_cases:
+            print(f"Additional iOS CI capture cases: {', '.join(extra_cases)}.")
     return 0
 
 
