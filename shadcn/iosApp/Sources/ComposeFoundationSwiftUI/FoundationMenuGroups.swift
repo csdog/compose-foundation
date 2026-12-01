@@ -525,7 +525,7 @@ private final class FoundationMenuPopoverFocusRecovery: NSObject {
             return
         }
         guard let next else {
-            if sawAnchor || automaticFocusItem != nil { cancel() }
+            if knownAnchorItem == nil || sawAnchor || automaticFocusItem != nil { cancel() }
             return
         }
         let item = ObjectIdentifier(next)
