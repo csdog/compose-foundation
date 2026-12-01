@@ -6,8 +6,9 @@ case "${1:-}" in
     iphone) model=iPhone-17-Pro; size_class=compact ;;
     iphone-fka) model=iPhone-17-Pro; size_class=compact; mode=full-keyboard-access ;;
     iphone-controls-fka) model=iPhone-17-Pro; size_class=compact; mode=full-keyboard-access-controls ;;
+    iphone-focused-fka) model=iPhone-17-Pro; size_class=compact; mode=full-keyboard-access-menus ;;
     ipad) model=iPad-mini-A17-Pro; size_class=regular ;;
-    *) echo "Select iphone, iphone-fka, iphone-controls-fka, or ipad." >&2; exit 2 ;;
+    *) echo "Select iphone, iphone-fka, iphone-controls-fka, iphone-focused-fka, or ipad." >&2; exit 2 ;;
 esac
 output="${2:?Pass an artifact directory}"
 mkdir -p "$output"
@@ -48,6 +49,8 @@ if [[ "$mode" != ordinary ]]; then
 fi
 if [[ "$mode" == full-keyboard-access-controls ]]; then
     mode_args+=(--native-fka-controls)
+elif [[ "$mode" == full-keyboard-access-menus ]]; then
+    mode_args+=(--focused-fka-menus)
 fi
 
 swiftui=shadcn/iosApp

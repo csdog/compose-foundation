@@ -60,11 +60,14 @@ def main():
     parser.add_argument("--size-class", choices=("compact", "regular"))
     parser.add_argument("--full-keyboard-access", action="store_true")
     parser.add_argument("--native-fka-controls", action="store_true")
+    parser.add_argument("--focused-fka-menus", action="store_true")
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
         parser.error("--full-keyboard-access requires --size-class compact")
     if args.native_fka_controls and not args.full_keyboard_access:
         parser.error("--native-fka-controls requires --full-keyboard-access")
+    if args.focused_fka_menus and (not args.full_keyboard_access or args.native_fka_controls):
+        parser.error("--focused-fka-menus requires --full-keyboard-access and runs its own native control")
     client = [args.idb, "--companion", args.companion]
     trace_root = Path(os.environ.get("RUNNER_TEMP", "build/shadcn-audit")) / "menu-hid"
     trace_folder = trace_root
@@ -338,9 +341,15 @@ def main():
         press(30)  # USB HID Keyboard 1. A digit avoids platform capitalization rules.
         expect("HID input: 1")
 
-    def check_fka_entry(_layout, trigger, rows, activation):
+    def check_fka_entry(_layout, trigger, rows, activation, trigger_group=None):
         for _ in range(6):
-            if highlighted_labels(press(43), (trigger,)):
+            screenshot = press(43)
+            if trigger_group is None:
+                indicated = highlighted_labels(screenshot, (trigger,))
+            else:
+                fill = highlighted_labels(screenshot, trigger_group, has_row_fill)
+                indicated = fill if len(fill) == 1 else highlighted_labels(screenshot, trigger_group)
+            if indicated == [trigger]:
                 break
         else:
             raise AssertionError(f"Tab did not visibly focus {trigger}")
@@ -462,6 +471,17 @@ def main():
             print(f"PASS: {name} ({layout})", flush=True)
 
     for direction, forward, backward in (("LTR", 79, 80), ("RTL", 80, 79)):
+        if args.focused_fka_menus:
+            if direction == "LTR":
+                run_case(direction, "fka-native-hstack-space", "Target", check_native_control,
+                         (direction, 44), native_control="hstack")
+            for trigger, rows, trigger_group in (
+                ("File", ("New file", "Locked file", "Save file"), ("File", "Edit")),
+                ("Project", ("Overview", "Settings"), ("Project", "Docs", "Resources")),
+            ):
+                run_case(direction, f"fka-{trigger.lower()}-space", trigger, check_fka_entry,
+                         (trigger, rows, 44, trigger_group))
+            continue
         if args.native_fka_controls:
             for container in ("hstack", "scroll", "contained"):
                 for key_name, key in (("space", 44), ("return", 40)):
