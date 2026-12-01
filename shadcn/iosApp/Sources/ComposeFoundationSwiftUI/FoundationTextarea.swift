@@ -5,7 +5,6 @@ public struct FoundationTextarea: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var font
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.foundationSurface) private var surface
     @Environment(\.layoutDirection) private var layoutDirection
     @ScaledMetric(relativeTo: .body) private var novaFontSize: CGFloat = 16
     @State private var isFocused = false
@@ -66,7 +65,7 @@ public struct FoundationTextarea: View {
 
     private func novaFill(_ palette: FoundationPalette) -> Color {
         if !isEnabled { return colorScheme == .dark ? palette.secondary.opacity(0.5) : palette.input.opacity(0.27) }
-        return colorScheme == .dark ? palette.novaDarkOutlineFill(in: surface) : .clear
+        return colorScheme == .dark ? palette.novaDarkOutlineFill : .clear
     }
 
     private func novaBorder(_ palette: FoundationPalette) -> Color {
