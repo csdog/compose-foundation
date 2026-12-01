@@ -14,6 +14,7 @@ final class DrawerReleaseUITests: XCTestCase {
     @MainActor
     private func swipeThenDismiss(velocity: CGFloat) {
         let app = XCUIApplication()
+        app.launchArguments.append("--drawer-release-display-clock")
         app.launch()
         let trigger = app.buttons["Open audit drawer"]
         XCTAssertTrue(trigger.waitForExistence(timeout: 8))

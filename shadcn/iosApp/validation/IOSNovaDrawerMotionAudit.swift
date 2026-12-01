@@ -9,6 +9,7 @@ final class IOSNovaDrawerMotionAudit: NSObject, UIApplicationDelegate {}
 final class IOSNovaDrawerMotionScene: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
     private var markers: UIWindow?
+    private var displayClock: DrawerReleaseDisplayClock?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
@@ -38,13 +39,77 @@ final class IOSNovaDrawerMotionScene: NSObject, UIWindowSceneDelegate {
         for marker in [binding, touch, heartbeat] {
             markers.rootViewController?.view.addSubview(marker)
         }
+        if CommandLine.arguments.contains("--drawer-release-display-clock"),
+           let host = markers.rootViewController?.view {
+            displayClock = DrawerReleaseDisplayClock(host: host)
+        }
 
         let state = DrawerMotionState(bindingMarker: binding, touchMarker: touch,
+                                      displayClock: displayClock,
                                       reverseFirstClose: CommandLine.arguments.contains("--drawer-motion-reversal"))
         window.audit = state
         window.rootViewController = UIHostingController(rootView: DrawerMotionFixture(state: state))
         window.makeKeyAndVisible()
         markers.isHidden = false
+    }
+
+    func sceneDidDisconnect(_ scene: UIScene) {
+        displayClock?.stop()
+        displayClock = nil
+    }
+}
+
+@MainActor
+private final class DrawerReleaseDisplayClock: NSObject {
+    private var tiles: [CALayer] = []
+    private var link: CADisplayLink?
+    private var previousTick: UInt16?
+    private let black = UIColor.black.cgColor
+    private let white = UIColor.white.cgColor
+
+    init(host: UIView) {
+        super.init()
+        for index in 0..<18 {
+            let tile = CALayer()
+            tile.frame = CGRect(x: index * 8, y: 85, width: 8, height: 8)
+            tile.backgroundColor = index == 1 ? white : black
+            host.layer.addSublayer(tile)
+            tiles.append(tile)
+        }
+    }
+
+    func start() {
+        guard link == nil else { return }
+        let displayLink = CADisplayLink(target: self, selector: #selector(update(_:)))
+        if #available(iOS 15.0, *) {
+            displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
+        } else {
+            displayLink.preferredFramesPerSecond = 60
+        }
+        displayLink.add(to: .main, forMode: .common)
+        link = displayLink
+        updateTick()
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    @objc private func update(_: CADisplayLink) {
+        updateTick()
+    }
+
+    private func updateTick() {
+        let tick = UInt16(truncatingIfNeeded: UInt64(CACurrentMediaTime() * 1_000))
+        let changed = previousTick.map { $0 ^ tick } ?? UInt16.max
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for bit in 0..<16 where changed & (1 << bit) != 0 {
+            tiles[bit + 2].backgroundColor = tick & (1 << bit) != 0 ? white : black
+        }
+        CATransaction.commit()
+        previousTick = tick
     }
 }
 
@@ -88,6 +153,7 @@ private final class DrawerMotionState: ObservableObject {
             events.append(Event(seconds: CACurrentMediaTime(), kind: presented ? "openBinding" : "closeBinding",
                                 marker: marker))
             bindingMarker.backgroundColor = color
+            if presented { displayClock?.start() }
             if !presented && reverseFirstClose {
                 reverseFirstClose = false
                 didScheduleReopen = true
@@ -101,13 +167,15 @@ private final class DrawerMotionState: ObservableObject {
     }
     private let bindingMarker: UIView
     private let touchMarker: UIView
+    private weak var displayClock: DrawerReleaseDisplayClock?
     private var reverseFirstClose: Bool
     private var didScheduleReopen = false
     private var events: [Event] = []
 
-    init(bindingMarker: UIView, touchMarker: UIView, reverseFirstClose: Bool) {
+    init(bindingMarker: UIView, touchMarker: UIView, displayClock: DrawerReleaseDisplayClock?, reverseFirstClose: Bool) {
         self.bindingMarker = bindingMarker
         self.touchMarker = touchMarker
+        self.displayClock = displayClock
         self.reverseFirstClose = reverseFirstClose
     }
 

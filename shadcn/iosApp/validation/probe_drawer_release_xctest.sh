@@ -65,11 +65,11 @@ capture_case() (
     exit "$test_status"
   fi
   [[ -s "$case_output/drawer-touch-trace.json" && -s "$case_output/drawer-appearance.json" ]] || exit 1
-  python3 "$validation/probe_nova_drawer_motion.py" "$case_output" --case "$scenario"
+  python3 "$validation/probe_nova_drawer_motion.py" "$case_output" --case "$scenario" --display-release-evidence
 )
 
 failed=0
 capture_case release-slow testSlowRelease || failed=1
 capture_case release-fast testFastRelease || failed=1
 (( failed == 0 )) || exit "$failed"
-python3 "$validation/probe_nova_drawer_motion.py" "$output" --compare-releases
+python3 "$validation/probe_nova_drawer_motion.py" "$output" --compare-releases --display-release-evidence

@@ -17,6 +17,10 @@ SCALE = 3
 COLORS = {"red": (1, 0, 0), "green": (0, 1, 0), "blue": (0, 0, 1),
           "cyan": (0, 1, 1), "yellow": (1, 1, 0), "magenta": (1, 0, 1)}
 RELEASE_SWIPES = {"release-slow": 0.85, "release-fast": 0.20}
+RELEASE_LANE_Y = 1200
+RELEASE_LANE_HEIGHT = SCREEN[1] - RELEASE_LANE_Y
+RELEASE_MAX_SAMPLE_GAP_MS = 55
+RELEASE_CONFIRM_MS = 80
 
 
 def capture(output, device, companion, idb, scenario):
@@ -205,6 +209,120 @@ def panel_samples(video, count):
     positions = [swatch(row, y0) for row in panel]
     boundaries = [panel_edge(row, y0, value) for row, value in zip(edges, luma)]
     return positions, boundaries, luma
+
+
+def release_video_samples(video, count):
+    # Preserve one native-height lane through the bottom edge, and sample the clock and
+    # markers from the same independently recorded frame in a single decode.
+    height = RELEASE_LANE_HEIGHT
+    filters = (
+        "format=rgb24,split=4[sync][clock][lane][scrim];"
+        "[sync]crop=61:1:24:216,transpose=clock[markers];"
+        f"[clock]crop={18 * 8 * SCALE}:1:0:{89 * SCALE},scale=18:1:flags=area,transpose=clock[ticks];"
+        f"[lane]crop=24:{height}:84:{RELEASE_LANE_Y},scale=1:{height}:flags=area[bottom];"
+        "[scrim]crop=48:48:296:330,scale=1:1:flags=area[backdrop];"
+        "[markers][ticks][bottom][backdrop]vstack=inputs=4"
+    )
+    frames = samples(video, filters, count, (61 + 18 + height + 1) * 3)
+    return (
+        [frame[:61 * 3] for frame in frames],
+        [display_tick(frame[61 * 3:(61 + 18) * 3]) for frame in frames],
+        [tuple(sum(frame[pos:pos + 3]) / 3 for pos in range((61 + 18) * 3, len(frame), 3))
+         for frame in frames],
+    )
+
+
+def display_tick(row):
+    tiles = [row[i:i + 3] for i in range(0, len(row), 3)]
+    bits = [1 if min(rgb) >= 192 else 0 if max(rgb) <= 64 else None for rgb in tiles]
+    if len(bits) != 18 or bits[:2] != [0, 1] or None in bits:
+        return None
+    return sum(bit << index for index, bit in enumerate(bits[2:]))
+
+
+def release_samples_quality(pts, ticks, first, last):
+    if any(tick is None for tick in ticks[first:last + 1]):
+        raise RuntimeError("Missing the visible display clock during the release interval")
+    video_gaps = [(pts[i + 1] - pts[i]) * 1000 for i in range(first, last)]
+    clock_gaps = [(ticks[i + 1] - ticks[i]) % 65_536 for i in range(first, last)]
+    if any(not 0 < gap <= RELEASE_MAX_SAMPLE_GAP_MS for gap in (*video_gaps, *clock_gaps)):
+        raise RuntimeError(f"Sparse or repeated release samples: video {video_gaps}, optical clock {clock_gaps}")
+    if abs(sum(video_gaps) - sum(clock_gaps)) > 2 * (1000 / 60):
+        raise RuntimeError("The release video PTS and visible clock elapsed times disagree")
+    return {"max_video_gap_ms": round(max(video_gaps), 3), "max_display_clock_gap_ms": max(clock_gaps)}
+
+
+def report_display_release(output, video, pts, native, appearance, scenario):
+    sync, ticks, lanes = release_video_samples(video, len(pts))
+    initial, opened, closed = binding_frames(sync, ("red", "green", "blue"))
+    baseline = [lanes[i] for i in range(initial, opened) if matches(sync[i][:3], "red")][-3:]
+    if not baseline:
+        raise RuntimeError("Missing the fixture's closed pose before opening")
+    reference = [median(values) for values in zip(*baseline)]
+    dragging = next((i for i in range(opened + 1, closed) if matches(sync[i][180:183], "cyan")), None)
+    if dragging is None:
+        raise RuntimeError("Missing the visible beginning of the release swipe")
+
+    def distance(frame):
+        bottom = [abs(value - expected) for value, expected in zip(frame[:-1], reference[:-1])]
+        # Several adjacent rows must disagree, so isolated compression noise does not
+        # make an otherwise closed fixture appear to retain a panel.
+        deviation = max(sum(bottom[row:row + 6]) / 6 for row in range(0, len(bottom), 6))
+        return deviation, abs(frame[-1] - reference[-1])
+
+    distances = [distance(frame) for frame in lanes]
+    resting = [distances[i] for i in range(opened, dragging) if pts[dragging] - pts[i] <= 0.25]
+    if not resting or median(panel for panel, _ in resting) < 30 or median(scrim for _, scrim in resting) < 6:
+        raise RuntimeError("The open Drawer or scrim does not contrast with the closed display")
+
+    def is_clear(index):
+        panel, scrim = distances[index]
+        return panel <= 8 and scrim <= 5
+
+    if not matches(sync[closed - 1][:3], "green") or is_clear(closed - 1):
+        raise RuntimeError("Missing an open-binding frame with visible content immediately before the close")
+    first_clear = None
+    confirmed = None
+    for index in range(closed, len(pts)):
+        if not matches(sync[index][:3], "blue"):
+            break  # XCTest can leave the app after the delay in the closed pose.
+        if not is_clear(index):
+            first_clear = None
+            continue
+        if first_clear is None:
+            first_clear = index
+        if (pts[index] - pts[first_clear]) * 1000 >= RELEASE_CONFIRM_MS:
+            confirmed = index
+            break
+    if confirmed is None:
+        raise RuntimeError("No continuously clear panel and scrim before leaving the audit app")
+
+    bracket = [round(max(0, pts[first_clear - 1] - pts[closed]) * 1000, 3),
+               round((pts[first_clear] - pts[closed - 1]) * 1000, 3)]
+    frames = [{"ms_from_first_blue": round((pts[i] - pts[closed]) * 1000, 3),
+               "display_clock_tick": ticks[i], "bottom_lane_difference": round(distances[i][0], 3),
+               "scrim_difference": round(distances[i][1], 3), "clear": is_clear(i)}
+              for i in range(closed - 1, confirmed + 1)]
+    evidence_path = output / f"drawer-{scenario}.json"
+    result = {"appearance": appearance, **native, "exit_bracket_ms": bracket,
+              "closing": frames}
+    try:
+        quality = release_samples_quality(pts, ticks, closed - 1, confirmed)
+        # The overlays are committed independently. These writes must be near the native
+        # event to associate the trace with the video, but do not timestamp presentation.
+        native_close_ms = int(native["native_events"][1]["seconds"] * 1000)
+        marker_clock_offsets = [(tick - native_close_ms + 32_768) % 65_536 - 32_768
+                                for tick in ticks[closed - 1:closed + 1]]
+        if any(abs(offset) > 80 for offset in marker_clock_offsets):
+            raise RuntimeError(f"The binding marker is too far from the native close: {marker_clock_offsets} ms")
+        quality["adjacent_clock_writes_vs_native_close_ms"] = marker_clock_offsets
+    except RuntimeError as error:
+        result["display_evidence_error"] = str(error)
+        evidence_path.write_text(json.dumps(result, indent=2) + "\n")
+        raise
+    result["display_evidence"] = quality
+    evidence_path.write_text(json.dumps(result, indent=2) + "\n")
+    print(f"VIDEO: {scenario} visible exit bracket {bracket} ms; sampling {quality}", flush=True)
 
 
 def appearance_for(output, scenario):
@@ -439,12 +557,15 @@ def report_lifecycle(output, video, pts, sync, native, appearance, scenario):
         print("PASS: UIKit and SwiftUI observed Reduce Motion; no intermediate frame within either 100 ms bracket")
 
 
-def report(output, scenario):
+def report(output, scenario, display_release_evidence=False):
     appearance = appearance_for(output, scenario)
     trace = json.loads((output / "drawer-touch-trace.json").read_text())
     native = native_lifecycle(trace, scenario) if scenario in ("reversal", "reduced", *RELEASE_SWIPES) else None
     video = output / "recording.mov"
     pts = timestamps(video)
+    if display_release_evidence:
+        report_display_release(output, video, pts, native, appearance, scenario)
+        return
     sync = samples(video, "format=rgb24,crop=61:1:24:216", len(pts), 61 * 3)
     if native is not None:
         report_lifecycle(output, video, pts, sync, native, appearance, scenario)
@@ -452,9 +573,11 @@ def report(output, scenario):
         report_gestures(output, video, pts, sync, trace, appearance)
 
 
-def compare_releases(output):
+def compare_releases(output, display_release_evidence=False):
     slow, fast = [json.loads((output / case / f"drawer-{case}.json").read_text())
                   for case in RELEASE_SWIPES]
+    if display_release_evidence and not all("display_evidence" in case for case in (slow, fast)):
+        raise RuntimeError("Both swipes require validated display clock and video samples")
     assert abs(slow["gesture"]["travel_pt"] - fast["gesture"]["travel_pt"]) <= 4, "Swipe travel differs"
     assert fast["gesture"]["estimated_release_velocity_pt_s"] > slow["gesture"]["estimated_release_velocity_pt_s"], (
         "The fast swipe did not have a higher estimated release velocity"
@@ -472,17 +595,20 @@ def main():
     parser.add_argument("--companion")
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--compare-releases", action="store_true")
+    parser.add_argument("--display-release-evidence", action="store_true")
     parser.add_argument("--case", choices=("gesture", "dark-gesture", "reversal", "reduced", *RELEASE_SWIPES),
                         default="gesture")
     args = parser.parse_args()
     if args.compare_releases:
-        compare_releases(args.output)
+        compare_releases(args.output, args.display_release_evidence)
         return
+    if args.display_release_evidence and args.case not in RELEASE_SWIPES:
+        parser.error("--display-release-evidence requires a release case")
     if args.device or args.companion:
         if not args.device or not args.companion:
             parser.error("--device and --companion must be supplied together")
         capture(args.output, args.device, args.companion, args.idb, args.case)
-    report(args.output, args.case)
+    report(args.output, args.case, args.display_release_evidence)
 
 
 if __name__ == "__main__":
