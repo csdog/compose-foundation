@@ -159,7 +159,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let palette = FoundationTheme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
                 let useComparisonViewport = [
-                    "tabs", "button", "badge", "separator", "kbd", "skeleton", "spinner"
+                    "tabs", "button", "badge", "separator", "kbd", "skeleton", "spinner", "progress"
                 ].contains(name)
                 let content: AnyView
                 switch name {
@@ -170,6 +170,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 case "kbd": content = AnyView(StatusInitialScreenshotFixture(example: .kbd))
                 case "skeleton": content = AnyView(StatusInitialScreenshotFixture(example: .skeleton))
                 case "spinner": content = AnyView(StatusInitialScreenshotFixture(example: .spinner))
+                case "progress": content = AnyView(StatusInitialScreenshotFixture(example: .progress))
                 default:
                     content = AnyView(fixture().padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -739,7 +740,7 @@ private struct SeparatorInitialScreenshotFixture: View {
 }
 
 private struct StatusInitialScreenshotFixture: View {
-    enum Example { case kbd, skeleton, spinner }
+    enum Example { case kbd, skeleton, spinner, progress }
 
     let example: Example
     @Environment(\.colorScheme) private var scheme
@@ -769,6 +770,9 @@ private struct StatusInitialScreenshotFixture: View {
                         FoundationSkeleton().frame(width: 200, height: 16)
                     }
                 }
+            case .progress:
+                FoundationProgress(value: 0.66)
+                    .frame(width: 403.2)
             case .spinner:
                 HStack(spacing: 10) {
                     FoundationSpinner(accessibilityLabel: "Processing payment", animates: false)
@@ -785,7 +789,8 @@ private struct StatusInitialScreenshotFixture: View {
         }
         .foregroundColor(palette.foreground)
         .foundationTheme(theme)
-        .padding(24)
+        .padding([.leading, .top, .bottom], 24)
+        .padding(.trailing, example == .progress ? 0 : 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()

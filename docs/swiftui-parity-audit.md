@@ -37,6 +37,12 @@ Nova Kbd 按组件定义使用可缩放的 12 pt medium 字体，截图直接使
 
 当前修订的深浅色需重新 Review。Spinner 还需在模拟器和适用的 macOS 中确认重复切换页面后仍旋转，切换减少动态效果后静止，并通过实际 VoiceOver 核对不定进度角色和标签。iOS 14 和 macOS 11 使用同一外观的自定义进度样式，需单独记录兼容路径的结果。
 
+### Progress 默认示例
+
+官方示例在 500 ms 后从 13% 更新到 66%，归档参考图为更新后的状态。SwiftUI Nova 对照完整的 403.2 pt 宽进度条，在 iPhone 17 Pro Max（iOS 26.2）用 440 × 520 共用画布采集。上一轮深浅色各拍两遍，PNG 逐字节一致。原有 38 张 iPhone 17 Pro 截图与上一轮逐字节一致，macOS Swift Package 构建通过。 [上一轮 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46000170133/artifacts/15198731356)
+
+Nova 轨道使用 `muted`，填充使用 `primary`。iOS 截图直接使用默认 Nova 配色。现有调用方式、非 Nova 颜色和减少动态效果设置保留。当前修订的深浅色截图、自定义配色、进度变化过程及 RTL 待验收。 [上游 Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L946-L957)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
