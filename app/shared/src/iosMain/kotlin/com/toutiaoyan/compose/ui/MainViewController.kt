@@ -32,6 +32,7 @@ import com.toutiaoyan.compose.ui.navigation.InboundDeepLinks
 import com.toutiaoyan.compose.ui.theme.Theme
 import com.toutiaoyan.compose.ui.theme.currentTheme
 import com.toutiaoyan.compose.ui.tokens.StylePreset
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
@@ -40,14 +41,20 @@ import kotlinx.coroutines.flow.first
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.impl.use
-import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSHomeDirectory
-import platform.Foundation.create
+import platform.posix.fclose
+import platform.posix.fopen
+import platform.posix.fwrite
 
 private val iosInboundDeepLinks = InboundDeepLinks()
 private const val SHEET_CAPTURE_SETTLE_MILLIS = 500L
 private const val SHEET_CAPTURE_POLL_MILLIS = 50L
+private const val SHEET_CLOCK_START_MILLIS = 1_000L
+private const val SHEET_CAPTURE_WIDTH_PX = 1206
+private const val SHEET_CAPTURE_HEIGHT_PX = 2622
+private const val SHEET_CAPTURE_DENSITY = 3f
+private const val SHEET_FRAME_NAME_DIGITS = 3
 private val sheetCaptureTriggerInset = 104.dp
 
 /** Called from Swift `onOpenURL` to hand the URI to [App]. */
@@ -122,7 +129,12 @@ fun captureSheetAnimationFrames(
         require(stepMs > 0 && endMs > 0 && endMs % stepMs == 0)
         var triggerCenter = Offset.Unspecified
         var opened by mutableStateOf(false)
-        ImageComposeScene(width = 1206, height = 2622, density = Density(3f), layoutDirection = LayoutDirection.Ltr) {
+        ImageComposeScene(
+            width = SHEET_CAPTURE_WIDTH_PX,
+            height = SHEET_CAPTURE_HEIGHT_PX,
+            density = Density(SHEET_CAPTURE_DENSITY),
+            layoutDirection = LayoutDirection.Ltr,
+        ) {
             Theme(preset = StylePreset.Nova, isDark = false) {
                 Box(Modifier.fillMaxSize().background(currentTheme.colors.background)) {
                     Sheet(open = opened, onOpenChange = { opened = it }) {
@@ -142,8 +154,8 @@ fun captureSheetAnimationFrames(
                 }
             }
         }.use { scene ->
-            val startMs = 1_000L
-            scene.render((startMs - stepMs) * 1_000_000).use { image ->
+            val startMs = SHEET_CLOCK_START_MILLIS
+            scene.render((startMs - stepMs).milliseconds.inWholeNanoseconds).use { image ->
                 image.writeSheetFrame("$outputDirectory/before.png")
             }
             check(triggerCenter != Offset.Unspecified) { "The Sheet trigger did not lay out" }
@@ -160,8 +172,8 @@ fun captureSheetAnimationFrames(
                 type = PointerType.Touch,
             )
             for (elapsed in 0..endMs step stepMs) {
-                val name = elapsed.toString().padStart(3, '0')
-                scene.render((startMs + elapsed) * 1_000_000).use { image ->
+                val name = elapsed.toString().padStart(SHEET_FRAME_NAME_DIGITS, '0')
+                scene.render((startMs + elapsed).milliseconds.inWholeNanoseconds).use { image ->
                     image.writeSheetFrame("$outputDirectory/$name.png")
                 }
             }
@@ -173,9 +185,12 @@ fun captureSheetAnimationFrames(
 private fun Image.writeSheetFrame(path: String) {
     val encoded = checkNotNull(encodeToData(EncodedImageFormat.PNG)) { "Cannot encode $path" }
     val bytes = encoded.use { it.bytes }
-    val saved =
-        bytes.usePinned {
-            NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()).writeToFile(path, atomically = true)
-        }
-    check(saved) { "Cannot write $path" }
+    val file = checkNotNull(fopen(path, "wb")) { "Cannot open $path" }
+    val size = bytes.size.toULong()
+    try {
+        val written = bytes.usePinned { fwrite(it.addressOf(0), 1u, size, file) }
+        check(written == size) { "Cannot write $path" }
+    } finally {
+        check(fclose(file) == 0) { "Cannot close $path" }
+    }
 }
