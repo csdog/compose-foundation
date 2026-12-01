@@ -45,6 +45,7 @@ private struct ChoiceAuditFixture: View {
         .background(Color.white)
         .foundationTheme(FoundationTheme(preset: .nova, light: palette))
         .environment(\.colorScheme, .light)
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
 
@@ -110,12 +111,15 @@ enum MacGroupedComboboxAudit {
         var borderRows: [Int] = []
         let center = bitmap.pixelsWide / 2
         let radius = Int(76 * scale)
+        let textEnd = center + Int(36 * scale)
         for row in 0..<bitmap.pixelsHigh {
             var hasText = false
             var hasBorder = false
             for column in (center - radius)...(center + radius) {
                 guard let pixel = bitmap.colorAt(x: column, y: row)?.usingColorSpace(.sRGB) else { continue }
-                hasText = hasText || (pixel.redComponent > 0.6 && max(pixel.greenComponent, pixel.blueComponent) < 0.45)
+                if column < textEnd {
+                    hasText = hasText || (pixel.redComponent > 0.6 && max(pixel.greenComponent, pixel.blueComponent) < 0.45)
+                }
                 hasBorder = hasBorder || (pixel.blueComponent > 0.6 && max(pixel.redComponent, pixel.greenComponent) < 0.45)
             }
             if hasText { textRows.append(row) }
