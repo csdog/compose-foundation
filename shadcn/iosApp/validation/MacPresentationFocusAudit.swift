@@ -235,9 +235,13 @@ struct MacPresentationFocusAudit {
         try? await Task.sleep(for: .milliseconds(170))
         let elapsed = ProcessInfo.processInfo.systemUptime - closeStarted
         guard elapsed < 0.195 else { fail("The test missed the scrim/panel dismissal interval", state) }
+        print("Nova Sheet gap click at \(Int(elapsed * 1_000)) ms")
         click(background, app: app, synchronously: true)
-        guard await waitUntil({ state.dismissals == 3 }), state.backgroundActivations == 1 else {
-            fail("A dismissal tap activated the background or repeated the close", state)
+        guard state.backgroundActivations == 1 else {
+            fail("Nova Sheet background activated during panel dismissal", state)
+        }
+        guard await waitUntil({ state.dismissals == 3 }) else {
+            fail("The Nova Sheet did not call dismiss exactly once", state)
         }
         try? await Task.sleep(for: .milliseconds(230))
         guard state.backgroundActivations == 1 else { fail("A queued dismissal tap reached the background", state) }
