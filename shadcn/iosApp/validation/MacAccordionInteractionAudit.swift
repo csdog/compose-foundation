@@ -8,6 +8,7 @@ private final class AccordionResult: ObservableObject {
     @Published var isEnabled = true
     private(set) var writes = 0
     var panelActions: [Int] = []
+    var lowerEdges: [CGFloat] = []
 
     func update(_ values: Set<Int>) {
         writes += 1
@@ -38,6 +39,9 @@ private struct AccordionProbe: View {
         }
         .disabled(!result.isEnabled)
         .foundationTheme(FoundationTheme(preset: .nova))
+        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { edge in
+            result.lowerEdges.append(edge)
+        }
         .padding(20)
         .frame(width: 320, height: 280, alignment: .topLeading)
     }
@@ -94,6 +98,27 @@ enum MacAccordionInteractionAudit {
             await expect([2], writes: 6, after: 124)
             require(result.panelActions == [2], "Disabling the whole Accordion should disable its panel controls")
             print("PASS: Nova Accordion opens and closes independently, respects disabled states, and writes once per action")
+
+            result.isEnabled = true
+            result.expanded = []
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let closed = result.lowerEdges.last else { require(false, "Missing closed layout"); return }
+            let sampleStart = result.lowerEdges.count
+            result.expanded = [1]
+            try? await Task.sleep(for: .milliseconds(300))
+            let opened = result.lowerEdges.last ?? closed
+            require(abs(opened - closed - 40) < 1, "Expected the intrinsic 40 pt panel height")
+            require(result.lowerEdges.dropFirst(sampleStart).contains { $0 > closed + 1 && $0 < opened - 1 },
+                    "Expected an intermediate layout height during the open")
+
+            let closeStart = result.lowerEdges.count
+            result.expanded = []
+            try? await Task.sleep(for: .milliseconds(300))
+            require(result.lowerEdges.dropFirst(closeStart).contains { $0 > closed + 1 && $0 < opened - 1 },
+                    "Expected an intermediate layout height during the close")
+            require(abs((result.lowerEdges.last ?? opened) - closed) < 1 && result.writes == 6,
+                    "The final close should restore layout with no control writes")
+            print("PASS: Nova Accordion animates intrinsic height and restores its initial layout")
             exit(0)
         }
         app.run()
