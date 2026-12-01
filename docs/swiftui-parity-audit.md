@@ -262,6 +262,8 @@ done
 
 启动 iOS 审计应用时传入 `--popover-focus`，再运行 `validation/verify_popover_focus.py`。在开启完全键盘控制的 iPhone 17 Pro 模拟器上，面板内的 `FocusState` 获取初始焦点，Return、Escape、点外侧和点关闭按钮均各触发一次 `onDismiss`。测试页用仅由已聚焦触发器处理的 P 键复验重新打开。macOS 15.6.1 修复了子面板显示后仍未取得键盘焦点的问题。独立 AppKit 测试通过实际窗口派发按键事件，验证了面板和内容取得初始焦点、Escape 和 Return 各触发一次关闭回调、父窗口及原触发器恢复焦点，以及按 P 重新打开。macOS VoiceOver 播报待验。
 
+Nova 动效候选的同一原生源码在 iPhone 17 Pro（iOS 26.2）完成了正常开合与退出中反向重开。浅色录屏开场可读的中间帧显示面板向触发器偏移 3.3 pt、宽度约为稳定态的 97.7%、估计不透明度为 0.57，随后达到稳定位置。关闭时连续三帧上边缘保持在同一位置，宽度和不透明度同时下降。录像标记到首次可读画面的区间包含窗口挂载及采样延时，无法据此校准 100 ms 动画曲线。反向在关闭请求约 54 ms 后发生，复用了原来的托管窗口。正常及反向用例最后都只执行一次 `onDismiss`，原窗口恢复为 key window。仍需在该候选上验收硬件键盘、系统减少动态效果、VoiceOver 和翻转放置。 [原生日志](https://github.com/csdog/compose-foundation/actions/runs/46607922352/job/142505360133) · [录屏和时间轴](https://github.com/csdog/compose-foundation/actions/runs/46607922352/artifacts/15467739253)
+
 上面构建的 macOS 审计程序也接受 `--drawer-focus` 和 `--popover-focus`，可打开同一套焦点测试页。两种模式均已通过 macOS 11 部署目标构建，实际按键和焦点行为可在 macOS 14 及以上验证。
 
 在活动的 macOS 图形会话中运行 Popover 焦点回归。两次运行都在日志中输出 `PASS`。
