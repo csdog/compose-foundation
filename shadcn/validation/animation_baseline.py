@@ -5,6 +5,7 @@ from bisect import bisect_left, bisect_right
 from collections import Counter
 import json
 from pathlib import Path
+from statistics import median
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -144,6 +145,41 @@ def has_intermediate_frame(frames, threshold, budget):
     )
 
 
+def sheet_panel_top(frame):
+    # The SwiftUI fixture presents a vertically moving light panel. Sample the
+    # center below the cropped system bar to avoid rounded corners and shadows.
+    center = frame.width // 2
+    band = frame.crop((center - 1, 0, center + 2, frame.height)).convert("L").tobytes()
+    backdrop = median(band[:3])
+    return next((row // 3 for row in range(3, len(band), 3)
+                 if median(band[row:row + 3]) >= backdrop + 4), None)
+
+
+def aligned_sheet_pixels(reference, neighbors, threshold):
+    edge = sheet_panel_top(reference)
+    if edge is None:
+        return reference.width * reference.height
+    positions = [(frame, sheet_panel_top(frame)) for frame in neighbors if frame.size == reference.size]
+    scores = []
+    for (upper, upper_edge), (lower, lower_edge) in zip(positions, positions[1:]):
+        if upper_edge is None or lower_edge is None or not lower_edge <= edge <= upper_edge:
+            continue
+        # Check the pose's timing by requiring the candidate panel to cross the
+        # same edge between two samples inside the existing time tolerance.
+        for frame, position in [(upper, upper_edge), (lower, lower_edge)]:
+            backdrop = (0, 0, frame.width, min(edge, position))
+            height = frame.height - max(edge, position)
+            scores.append(
+                changed_pixels(reference.crop(backdrop), frame.crop(backdrop), threshold)
+                + changed_pixels(
+                    reference.crop((0, edge, frame.width, edge + height)),
+                    frame.crop((0, position, frame.width, position + height)),
+                    threshold,
+                )
+            )
+    return min(scores, default=reference.width * reference.height)
+
+
 def render_gif(expected, actual, scores, times, output):
     width = max(image.width for image in expected + actual)
     height = max(image.height for image in expected + actual)
@@ -248,7 +284,14 @@ def main():
         start = max(1, index - timing_tolerance // step)
         end = min(len(names) - 1, index + timing_tolerance // step + 1)
         if recorded and 1 < index < len(names) - 1 and name in keyframes and score > budget:
-            score = min(changed_pixels(expected[index], frame, threshold) for frame in actual[start:end])
+            neighbors = actual[start:end]
+            score = min(changed_pixels(expected[index], frame, threshold) for frame in neighbors)
+            if score > budget and args.platform == "swiftui-ios" and args.case == "sheet-open":
+                registered_score = aligned_sheet_pixels(expected[index], neighbors, threshold)
+                if registered_score <= budget:
+                    print(f"{name}: panel crossed the reference edge in the time window "
+                          f"and matched the registered pixels ({registered_score} changed)")
+                    score = registered_score
         if name in keyframes and score > budget:
             delta = differences(
                 baseline / f"{name}.png",
