@@ -7,6 +7,10 @@ work="$(mktemp -d)"
 device=
 recording=
 diagnostics="$output/$platform/sheet-open/recording.mov"
+device_type=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
+marker_x=24
+marker_y=216
+crop_top=246
 cleanup() {
   if [[ -n "$recording" ]]; then kill -INT "$recording" 2>/dev/null || true; fi
   if [[ -n "$device" ]]; then xcrun simctl delete "$device" || true; fi
@@ -28,6 +32,10 @@ case "$platform" in
       "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
     ;;
   cmp-ios)
+    device_type=com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation
+    marker_x=16
+    marker_y=144
+    crop_top=164
     xcodebuild -project app/iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug \
       -destination 'generic/platform=iOS Simulator' -derivedDataPath "$work/derived" CODE_SIGNING_ALLOWED=NO build
     app="$work/derived/Build/Products/Debug-iphonesimulator/ShadcnComposeCatalog.app"
@@ -35,7 +43,7 @@ case "$platform" in
     ;;
   *) echo "Unsupported iOS platform $platform" >&2; exit 2 ;;
 esac
-device="$(xcrun simctl create 'Sheet animation' com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro \
+device="$(xcrun simctl create 'Sheet animation' "$device_type" \
   com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
@@ -53,12 +61,12 @@ record_sheet() {
   ready=false
   for ((attempt = 0; attempt < 30; attempt++)); do
     xcrun simctl io "$device" screenshot "$work/ready.png" >/dev/null 2>&1
-    if python3 - "$work/ready.png" <<'PY'
+    if python3 - "$work/ready.png" "$marker_x" "$marker_y" <<'PY'
 from PIL import Image
 import sys
 
 with Image.open(sys.argv[1]) as screenshot:
-    red, green, blue = screenshot.convert("RGB").getpixel((24, 216))
+    red, green, blue = screenshot.convert("RGB").getpixel(tuple(map(int, sys.argv[2:])))
 sys.exit(0 if red > 180 and max(green, blue) < 80 else 1)
 PY
     then
@@ -110,7 +118,8 @@ for ((capture = 1; capture <= 3; capture++)); do
   record_sheet
   status=0
   python3 shadcn/validation/animation_baseline.py "$platform" sheet-open --capture-only \
-    --video "$diagnostics" --trigger-marker 24 216 --crop-top 246 --output "$output" || status=$?
+    --video "$diagnostics" --trigger-marker "$marker_x" "$marker_y" --crop-top "$crop_top" \
+    --output "$output" || status=$?
   if [[ "$status" != 75 || "$capture" == 3 ]]; then exit "$status"; fi
   printf 'Retrying incomplete simulator recording (%s/3)\n' "$capture"
   mv "$diagnostics" "${diagnostics%.mov}-retry-$capture.mov"
