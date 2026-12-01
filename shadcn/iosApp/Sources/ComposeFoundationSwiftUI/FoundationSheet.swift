@@ -156,6 +156,11 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         // Keep the parent present so SwiftUI can run each child's transition.
         GeometryReader { geometry in
             ZStack {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                    .allowsHitTesting(novaHostShield && !isPresented)
+                    .accessibilityHidden(true)
                 if isPresented {
                     backdrop
                         .transition(reduceMotion ? .identity : .opacity.animation(.easeInOut(duration: 0.15)))
