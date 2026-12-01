@@ -237,7 +237,10 @@ jobs:
             timeout 15 adb logcat -d -b system -t 120 || true
             exit 1
           fi
-          adb shell input keyevent 82
+          adb shell settings put system screen_off_timeout 2147483647
+          adb shell svc power stayon true
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
@@ -277,6 +280,11 @@ jobs:
       - name: Print capture diagnostics on failure
         if: failure()
         run: |
+          if [[ "$PLATFORM" == cmp-android && -n "${ANDROID_SERIAL:-}" ]]; then
+            timeout 15 adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp|mKeyguardShowing' || true
+            timeout 15 adb shell dumpsys power | grep -E 'mWakefulness|Display Power' || true
+            timeout 15 adb logcat -d -b crash -t 60 || true
+          fi
           for log in capture.log emulator.log; do
             path="build/component-parity/$PLATFORM/$log"
             if [[ -f "$path" ]]; then

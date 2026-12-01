@@ -17,6 +17,10 @@ from report import differences
 PLAN = json.loads(Path(__file__).with_name("animation-plan.json").read_text())
 
 
+def baseline_case_path(platform, case_id):
+    return Path(platform) / PLAN["cases"][case_id]["component"] / case_id
+
+
 def sampling_timeline(platform, case_id, *, from_video=False):
     case = PLAN["cases"][case_id]
     if from_video or PLAN["platforms"][platform] == "recording":
@@ -273,7 +277,10 @@ def main():
         print(f"Imported {len(names)} frames into {actual_dir}")
         return 0
 
-    baseline = args.baselines / lane
+    baseline = args.baselines / baseline_case_path(args.platform, args.case)
+    legacy_baseline = args.baselines / lane
+    if not baseline.exists() and legacy_baseline.is_dir():
+        baseline = legacy_baseline
     crop_top = case.get("cropTopByPlatform", {}).get(args.platform, 0)
     expected = load_frames(baseline, names, crop_top)
     actual = load_frames(actual_dir, names, crop_top)
