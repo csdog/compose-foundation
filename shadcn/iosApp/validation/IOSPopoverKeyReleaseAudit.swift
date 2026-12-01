@@ -73,6 +73,8 @@ private final class KeyReleaseState: ObservableObject {
     private var isReady = false
     private var panelFocused = false
     private var started = false
+    private var didReopen = false
+    private var receivedReopenControl = false
 
     init(window: UIWindow, reversesClose: Bool) {
         self.window = window
@@ -85,6 +87,9 @@ private final class KeyReleaseState: ObservableObject {
         events.append(Event(source: source, phase: phase, code: code, time: CACurrentMediaTime(),
                             presented: presented, keyWindow: keyWindow.map { String(describing: ObjectIdentifier($0)) },
                             panelFocused: panelFocused))
+        if didReopen, presented, source == "panel", phase == "up", code == 4 {
+            receivedReopenControl = true
+        }
     }
 
     func panelFocusChanged(_ focused: Bool) {
@@ -109,9 +114,13 @@ private final class KeyReleaseState: ObservableObject {
         Task { @MainActor in
             if reversesClose {
                 try? await Task.sleep(nanoseconds: 60_000_000)
+                didReopen = true
                 presented = true
                 record("fixture", "reopen")
-                try? await Task.sleep(nanoseconds: 350_000_000)
+                let deadline = CACurrentMediaTime() + 2
+                while !receivedReopenControl, CACurrentMediaTime() < deadline {
+                    try? await Task.sleep(nanoseconds: 25_000_000)
+                }
                 presented = false
                 record("fixture", "final-close")
             }

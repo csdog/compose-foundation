@@ -10,6 +10,7 @@ import argparse
 import asyncio
 import json
 import logging
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -115,7 +116,9 @@ def main():
     parser.add_argument("--companion", required=True, help="host:port or absolute Unix socket path")
     parser.add_argument("--bundle", default="com.toutiaoyan.compose.foundation.audit")
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--require-isolated-input", action="store_true", help="fail if an exit-only key reached the panel")
+    parser.add_argument("--require-isolated-input", action="store_true",
+                        default=os.environ.get("POPOVER_REQUIRE_ISOLATED_INPUT") == "1",
+                        help="require balanced input across closing and reopening the panel")
     args = parser.parse_args()
 
     simctl = ["xcrun", "simctl"]
@@ -139,6 +142,8 @@ def main():
     print(json.dumps(results, indent=2))
     if args.require_isolated_input and any(phases for case, phases in results.items() if case.startswith("B_")):
         raise SystemExit("A key that started during dismissal reached the panel")
+    if args.require_isolated_input and results["D_pressed_before_exit_and_released_after_reopen"] != ["down", "up"]:
+        raise SystemExit("A key pressed before dismissal did not receive its matching release")
 
 
 if __name__ == "__main__":
