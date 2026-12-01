@@ -250,7 +250,7 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
         var configuration: FoundationPopoverAnchor?
         private var host: PopoverHost?
         private var sizingHost: UIHostingController<MeasuredPanel>?
-        private var overlayWindow: UIWindow?
+        private var overlayWindow: PopoverWindow?
         private weak var returnWindow: UIWindow?
         private let motion = PanelMotion()
         private var generation: UInt64 = 0
@@ -323,7 +323,7 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                 host.view.backgroundColor = .clear
                 host.view.isOpaque = false
                 host.view.accessibilityViewIsModal = true
-                let overlay = UIWindow(windowScene: scene)
+                let overlay = PopoverWindow(windowScene: scene)
                 overlay.backgroundColor = .clear
                 overlay.isOpaque = false
                 overlay.windowLevel = UIWindow.Level(rawValue: window.windowLevel.rawValue + 1)
@@ -352,6 +352,7 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
         private func show(animates: Bool) {
             generation &+= 1
             let presentation = generation
+            overlayWindow?.blocksKeyPresses = false
             if #available(iOS 17, *), animates {
                 withAnimation(animation, completionCriteria: .removed) {
                     motion.pose = .shown
@@ -368,27 +369,32 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
 
         private func close(from anchor: Anchor, animates: Bool) {
             if motion.pose == .closing {
-                if !animates { finishClose(generation: generation, from: anchor) }
+                if !animates { finishClose(generation: generation, from: anchor, animated: true) }
                 return
             }
             generation &+= 1
             let dismissal = generation
             if #available(iOS 17, *), animates, motion.pose != .entering {
+                overlayWindow?.blocksKeyPresses = true
                 withAnimation(animation, completionCriteria: .removed) {
                     motion.pose = .closing
                 } completion: { [weak self, weak anchor] in
                     guard let anchor else { return }
-                    self?.finishClose(generation: dismissal, from: anchor)
+                    self?.finishClose(generation: dismissal, from: anchor, animated: true)
                 }
             } else {
-                finishClose(generation: dismissal, from: anchor)
+                finishClose(generation: dismissal, from: anchor, animated: false)
             }
         }
 
-        private func finishClose(generation dismissal: UInt64, from anchor: Anchor) {
-            guard generation == dismissal, configuration?.isPresented == false,
+        private func finishClose(generation dismissal: UInt64, from anchor: Anchor, animated: Bool) {
+            guard generation == dismissal, let closing = configuration, !closing.isPresented,
                   let window = anchor.window, window === returnWindow else { return }
             remove()
+            if !animated {
+                DispatchQueue.main.async { closing.onDismiss() }
+                return
+            }
             let removed = generation
             // UIKit updates the presenting window's focus after making it key.
             DispatchQueue.main.async { [weak self, weak anchor] in
@@ -411,16 +417,35 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
 
         func remove(restoreKey: Bool = true) {
             generation &+= 1
-            let returnsKey = restoreKey && overlayWindow?.isKeyWindow == true
-                && returnWindow?.windowScene === overlayWindow?.windowScene
-            overlayWindow?.isHidden = true
-            overlayWindow?.rootViewController = nil
-            if returnsKey { returnWindow?.makeKey() }
+            let overlay = overlayWindow
+            let owner = returnWindow
+            let scene = overlay?.windowScene
+            let returnsKey = restoreKey && overlay?.isKeyWindow == true
+            overlay?.isHidden = true
+            overlay?.rootViewController = nil
             host = nil
             sizingHost = nil
             overlayWindow = nil
             returnWindow = nil
             motion.pose = .shown
+            if returnsKey, let owner, let scene, owner.windowScene === scene, !owner.isHidden,
+               scene.activationState == .foregroundActive {
+                let currentKey = scene.windows.first(where: \.isKeyWindow)
+                if currentKey == nil || currentKey === overlay { owner.makeKey() }
+            }
+        }
+    }
+
+    @MainActor
+    private final class PopoverWindow: UIWindow {
+        var blocksKeyPresses = false
+
+        override func sendEvent(_ event: UIEvent) {
+            if blocksKeyPresses, let presses = event as? UIPressesEvent,
+               presses.allPresses.contains(where: { $0.key != nil && ($0.phase == .began || $0.phase == .changed) }) {
+                return
+            }
+            super.sendEvent(event)
         }
     }
 
