@@ -92,7 +92,6 @@ enum MacCommandAudit {
             await press(126, "\u{F700}", in: window)
             await press(36, "\r", in: window)
             require(state.actions == ["profile", "billing", "billing"], "Up did not wrap to the last enabled result")
-            print("PASS: Command filters live, skips disabled rows, wraps, and activates one eligible result")
 
             state.query = "Calendar"
             try? await Task.sleep(for: .milliseconds(180))
@@ -122,7 +121,7 @@ enum MacCommandAudit {
             try? await Task.sleep(for: .milliseconds(180))
             await press(35, "p", flags: .command, in: window)
             require(state.actions.last == "help", "A shortcut executed while the command palette was disabled")
-            print("PASS: Command shortcuts respect filtering and disabled states; loading preserves results and its fixed footer")
+            print("PASS: Command navigation, selection, shortcuts, loading and fixed footer")
             exit(0)
         }
         app.run()

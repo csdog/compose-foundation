@@ -65,7 +65,7 @@ enum MacItemInteractionAudit {
             await click(x: 45, in: window)
             await click(x: 117, in: window)
             require(result.actions == ["Open", "Approve", "Open"], "RTL mirrors the controls and preserves disabled behavior")
-            print("PASS: Item actions remain independent, honor disabling, and mirror in RTL")
+            print("PASS: Item slot layout, action independence, disabled state and RTL")
             exit(0)
         }
         application.run()
@@ -114,7 +114,6 @@ enum MacItemInteractionAudit {
             require(withSlots != nil && withSlots != reference && withSlots == rendered(visible, width: width),
                     "Visible conditional Item slots must match direct slots at \(width) pt")
         }
-        print("PASS: hidden Item media and actions leave no space")
     }
 
     private static func require(_ condition: Bool, _ message: String) {

@@ -839,7 +839,8 @@ jobs:
           log="$RUNNER_TEMP/item.log"
           open -n -W --stdout "$log" --stderr "$log" "$app"
           cat "$log"
-          grep -q '^PASS:' "$log"
+          grep -Fxq 'PASS: Item slot layout, action independence, disabled state and RTL' "$log"
+          if grep -q '^FAIL:' "$log"; then exit 1; fi
 
       - name: Verify Aspect Ratio sizing and clipped actions on macOS
         if: contains(needs.baseline.outputs.matrix, '"aspect-ratio"')
@@ -1110,7 +1111,8 @@ jobs:
           log="$RUNNER_TEMP/command.log"
           open -n -W --stdout "$log" --stderr "$log" "$app" || true
           cat "$log"
-          grep -q '^PASS:' "$log"
+          grep -Fxq 'PASS: Command navigation, selection, shortcuts, loading and fixed footer' "$log"
+          if grep -q '^FAIL:' "$log"; then exit 1; fi
 
       - name: Verify Command Dialog focus on macOS
         if: contains(needs.baseline.outputs.matrix, '"command"')
