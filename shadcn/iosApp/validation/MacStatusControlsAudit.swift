@@ -24,7 +24,7 @@ struct MacStatusControlsAudit {
         palette.muted = .green
         let alternateNova = FoundationTheme(preset: .nova, light: palette)
         let alternateLegacy = FoundationTheme(light: palette)
-        let skeleton = FoundationSkeleton().frame(width: 112, height: 24)
+        let skeleton = FoundationSkeleton(animates: false).frame(width: 112, height: 24)
 
         precondition(render(kbd, theme: customNova) != render(kbd, theme: alternateNova),
                      "Nova Kbd does not use the muted surface token")
@@ -53,8 +53,8 @@ struct MacStatusControlsAudit {
         precondition(render(FoundationKbd(""), theme: theme) == render(kbdShape, theme: theme),
                      "Nova Kbd does not use rounded-sm for a custom radius")
 
-        let skeleton = FoundationSkeleton().frame(width: 112, height: 40)
-        let skeletonShape = FoundationSkeleton(cornerRadius: 12).frame(width: 112, height: 40)
+        let skeleton = FoundationSkeleton(animates: false).frame(width: 112, height: 40)
+        let skeletonShape = FoundationSkeleton(cornerRadius: 12, animates: false).frame(width: 112, height: 40)
         precondition(render(skeleton, theme: theme) == render(skeletonShape, theme: theme),
                      "Nova Skeleton does not use rounded-md for a custom radius")
     }
