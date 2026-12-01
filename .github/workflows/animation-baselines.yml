@@ -74,11 +74,12 @@ jobs:
   capture:
     needs: reference
     if: ${{ !cancelled() && (inputs.review == true || needs.reference.result == 'success') }}
-    name: Capture / ${{ matrix.platform }}
+    name: Capture / ${{ matrix.platform }}${{ matrix.pass == 'repeat' && ' (repeat)' || '' }}
     strategy:
       fail-fast: false
       matrix:
         platform: ${{ contains(fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]'), inputs.platform) && fromJSON(format('["{0}"]', inputs.platform)) || fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]') }}
+        pass: ${{ inputs.review == true && fromJSON('["first","repeat"]') || fromJSON('["first"]') }}
     runs-on: ${{ endsWith(matrix.platform, '-ios') && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 50
     env:
@@ -142,14 +143,14 @@ jobs:
           bash shadcn/validation/capture_sheet_ios.sh "$PLATFORM" "$OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: animation-candidate-${{ matrix.platform }}-sheet-open
-          path: build/animation-candidates/${{ matrix.platform }}/sheet-open/actual/
+          name: ${{ inputs.review == true && format('animation-review-{0}-sheet-open-{1}', matrix.platform, matrix.pass) || format('animation-candidate-{0}-sheet-open', matrix.platform) }}
+          path: build/animation-candidates/${{ matrix.platform }}/sheet-open/actual/*.png
           if-no-files-found: error
           overwrite: true
       - uses: actions/upload-artifact@v4
         if: ${{ inputs.review == true && matrix.platform == 'swiftui-ios' }}
         with:
-          name: animation-recording-${{ matrix.platform }}-sheet-open
+          name: animation-recording-${{ matrix.platform }}-sheet-open-${{ matrix.pass }}
           path: build/animation-candidates/${{ matrix.platform }}/sheet-open/recording.mov
           if-no-files-found: error
           retention-days: 7
@@ -170,11 +171,58 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: animation-diffs-${{ matrix.platform }}-sheet-open-attempt-${{ github.run_attempt }}
+          name: animation-diffs-${{ matrix.platform }}-sheet-open-${{ matrix.pass }}-attempt-${{ github.run_attempt }}
           path: |
             build/animation-candidates/*/sheet-open/comparison.gif
             build/animation-candidates/*/sheet-open/*-diff.png
             build/animation-candidates/*/sheet-open/recording*.mov
+          if-no-files-found: ignore
+
+  review:
+    name: Verify reproducibility / ${{ matrix.platform }}
+    needs: capture
+    if: inputs.review == true && needs.capture.result == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ contains(fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]'), inputs.platform) && fromJSON(format('["{0}"]', inputs.platform)) || fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]') }}
+    runs-on: ubuntu-24.04
+    env:
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_revision || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: animation-review-${{ matrix.platform }}-sheet-open-first
+          path: build/animation-first/${{ matrix.platform }}/sheet-open
+      - uses: actions/download-artifact@v4
+        with:
+          name: animation-review-${{ matrix.platform }}-sheet-open-repeat
+          path: build/animation-repeat/${{ matrix.platform }}/sheet-open/actual
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install Pillow==11.3.0
+      - name: Compare both captures
+        run: |
+          python3 shadcn/validation/animation_baseline.py "$PLATFORM" sheet-open --strict \
+            --baselines build/animation-first --output build/animation-repeat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: animation-candidate-${{ matrix.platform }}-sheet-open
+          path: build/animation-first/${{ matrix.platform }}/sheet-open/*.png
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: animation-review-diffs-${{ matrix.platform }}-sheet-open-attempt-${{ github.run_attempt }}
+          path: |
+            build/animation-repeat/${{ matrix.platform }}/sheet-open/comparison.gif
+            build/animation-repeat/${{ matrix.platform }}/sheet-open/*-diff.png
           if-no-files-found: ignore
 
   gate:

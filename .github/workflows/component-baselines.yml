@@ -368,10 +368,15 @@ jobs:
           pattern: component-parity-candidates-*
           path: ${{ runner.temp }}/candidates
       - uses: actions/download-artifact@v7
-        if: needs.capture-animation.result == 'success'
+        if: needs.capture-animation.result == 'success' && needs.baseline.outputs.animation == 'all'
         with:
           pattern: animation-candidate-*-sheet-open
           path: ${{ runner.temp }}/animation-candidates
+      - uses: actions/download-artifact@v7
+        if: needs.capture-animation.result == 'success' && needs.baseline.outputs.animation != 'all'
+        with:
+          name: animation-candidate-${{ needs.baseline.outputs.animation }}-sheet-open
+          path: ${{ runner.temp }}/animation-candidates/animation-candidate-${{ needs.baseline.outputs.animation }}-sheet-open
       - uses: actions/checkout@v5
         with:
           repository: ${{ needs.baseline.outputs.repository }}
