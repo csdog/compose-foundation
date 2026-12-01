@@ -18,11 +18,12 @@ public struct FoundationToast: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
+        let nova = theme.preset == .nova
         content.overlay(Group {
             if isPresented {
                 FoundationToastCard(title: title, message: message) { isPresented = false }
-                    .padding(16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .padding(nova ? 0 : 16)
+                    .transition(nova ? NovaToastMotion.transition() : .move(edge: .bottom).combined(with: .opacity))
                     .onAppear {
                         dismissal?.cancel()
                         if autoDismiss {
@@ -35,8 +36,11 @@ public struct FoundationToast: ViewModifier {
                     }
                     .onDisappear { dismissal?.cancel() }
             }
-        }, alignment: .bottom)
-        .animation(reduceMotion ? nil : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15), value: isPresented)
+        }.padding(nova ? 16 : 0), alignment: .bottom)
+        .animation(
+            reduceMotion ? nil : nova ? NovaToastMotion.animation : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
+            value: isPresented
+        )
     }
 }
 
@@ -148,6 +152,8 @@ public struct FoundationToaster: ViewModifier {
 
     public func body(content: Content) -> some View {
         let messages = state.visibleMessages(limit: visibleToasts)
+        let nova = theme.preset == .nova
+        let transition = nova ? NovaToastMotion.transition(towardTop: alignment.vertical == .top) : .opacity
         content.overlay(
             VStack(spacing: 8) {
                 ForEach(messages) { toast in
@@ -160,16 +166,40 @@ public struct FoundationToaster: ViewModifier {
                     ) {
                         state.dismiss(toast.id)
                     }
-                    .transition(.opacity)
+                    .transition(transition)
                 }
             }
             .frame(maxWidth: 384)
             .padding(16)
             .animation(
-                reduceMotion ? nil : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
+                reduceMotion ? nil : nova ? NovaToastMotion.animation : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
                 value: messages.map(\.id)
             ),
             alignment: alignment
+        )
+    }
+}
+
+private struct NovaToastMotion: GeometryEffect {
+    static var animation: Animation { .timingCurve(0.22, 1, 0.36, 1, duration: 0.5) }
+
+    var progress: CGFloat
+    let direction: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 0, y: size.height * 1.5 * direction * progress))
+    }
+
+    static func transition(towardTop: Bool = false) -> AnyTransition {
+        let direction: CGFloat = towardTop ? -1 : 1
+        return .modifier(
+            active: Self(progress: 1, direction: direction),
+            identity: Self(progress: 0, direction: direction)
         )
     }
 }
