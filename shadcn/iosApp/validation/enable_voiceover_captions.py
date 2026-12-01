@@ -29,6 +29,7 @@ def main():
             except (subprocess.SubprocessError, ValueError):
                 time.sleep(0.4)
                 continue
+            (args.output / "settings-last-ax.json").write_text(json.dumps(entries, indent=2) + "\n")
             screen = next((item.get("frame") for item in entries if item.get("type") == "Application"), None)
             if not screen:
                 time.sleep(0.4)
@@ -62,7 +63,7 @@ def main():
         subprocess.run([*sim, "launch", args.device, "com.apple.Preferences", "-AppleLanguages", "(en)",
                         "-AppleLocale", "en_US"], check=True, timeout=60)
         tap(row(("Accessibility",))["frame"])
-        tap(row(("VoiceOver", "VoiceOver, Off"))["frame"])
+        tap(row(("VoiceOver", "VoiceOver, Off", "VoiceOver, On"), direction="up")["frame"])
         caption_names = ("Caption Panel", "Caption Panel, Off", "Caption Panel, On")
         caption = row(caption_names, toggle=True)
         if not on(caption):
