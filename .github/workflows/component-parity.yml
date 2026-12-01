@@ -66,8 +66,10 @@ jobs:
           persist-credentials: false
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Find the video tools
-        run: command -v ffmpeg && command -v ffprobe
+      - name: Install the video tools when needed
+        run: |
+          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
+          command -v ffmpeg && command -v ffprobe
       - name: Record and measure the Toast
         run: bash shadcn/iosApp/validation/probe_toast_motion.sh "$RUNNER_TEMP/toast-motion"
       - name: Save recordings and measurements
