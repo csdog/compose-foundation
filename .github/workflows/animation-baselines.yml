@@ -161,7 +161,9 @@ jobs:
           repository: ${{ needs.reference.outputs.repository }}
           ref: ${{ needs.reference.outputs.revision }}
           path: build/animation-references
-          sparse-checkout: animations/${{ matrix.platform }}/sheet-open
+          sparse-checkout: |
+            animations/${{ matrix.platform }}/sheet/sheet-open
+            animations/${{ matrix.platform }}/sheet-open
           persist-credentials: false
       - name: Compare Sheet animation
         if: inputs.review != true
@@ -197,7 +199,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: animation-review-${{ matrix.platform }}-sheet-open-first
-          path: build/animation-first/${{ matrix.platform }}/sheet-open
+          path: build/animation-first/${{ matrix.platform }}/sheet/sheet-open
       - uses: actions/download-artifact@v4
         with:
           name: animation-review-${{ matrix.platform }}-sheet-open-repeat
@@ -213,7 +215,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: animation-candidate-${{ matrix.platform }}-sheet-open
-          path: build/animation-first/${{ matrix.platform }}/sheet-open/*.png
+          path: build/animation-first/${{ matrix.platform }}/sheet/sheet-open/*.png
           if-no-files-found: error
           overwrite: true
       - uses: actions/upload-artifact@v4

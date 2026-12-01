@@ -136,12 +136,14 @@ PY
   ffprobe -v error -select_streams v:0 -show_entries stream=width,height,avg_frame_rate,duration "$diagnostics"
 }
 
-for ((capture = 1; capture <= 3; capture++)); do
+capture_attempts=3
+if [[ "$platform" == swiftui-ios ]]; then capture_attempts=5; fi
+for ((capture = 1; capture <= capture_attempts; capture++)); do
   record_sheet
   status=0
   python3 shadcn/validation/animation_baseline.py "$platform" sheet-open --capture-only \
     --video "$diagnostics" --trigger-marker 24 216 --crop-top 246 --output "$output" || status=$?
-  if [[ "$status" != 75 || "$capture" == 3 ]]; then exit "$status"; fi
-  printf 'Retrying incomplete simulator recording (%s/3)\n' "$capture"
+  if [[ "$status" != 75 || "$capture" == "$capture_attempts" ]]; then exit "$status"; fi
+  printf 'Retrying incomplete simulator recording (%s/%s)\n' "$capture" "$capture_attempts"
   mv "$diagnostics" "${diagnostics%.mov}-retry-$capture.mov"
 done
