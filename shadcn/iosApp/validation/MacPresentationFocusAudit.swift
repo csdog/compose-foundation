@@ -250,7 +250,16 @@ struct MacPresentationFocusAudit {
         let background = NSPoint(x: 72, y: 34)
         let underlying = NSPoint(x: 72, y: 88)
         print("macOS Reduce Motion system=\(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion), SwiftUI=\(state.reduceMotion)")
-        guard !state.reduceMotion else { fail("The animation gap requires Reduce Motion to be off", state) }
+        if state.reduceMotion {
+            click(background, app: app)
+            click(underlying, app: app)
+            guard await waitUntil({ state.backgroundActivations == 1 && state.underlyingActivations == 1 }),
+                  state.dismissals == 2 else {
+                fail("Reduce Motion dismissal must restore background hit testing", state)
+            }
+            print("PASS: sheet-trailing-nova restores background hit testing after Reduce Motion dismissal")
+            return
+        }
         try? await Task.sleep(for: .milliseconds(230))
         click(background, app: app)
         click(underlying, app: app)

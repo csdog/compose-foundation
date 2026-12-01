@@ -65,7 +65,9 @@ jobs:
           fetch-depth: 8
           persist-credentials: false
       - name: Run the same probe before and after the Sheet fix
-        run: bash shadcn/iosApp/validation/compare_nova_sheet_hit_testing.sh 43a44a08c5ef99381fff177fbcc46a5edc4dc4a8 "$RUNNER_TEMP/swiftui-sheet-hit-test"
+        run: >-
+          bash shadcn/iosApp/validation/compare_nova_sheet_hit_testing.sh
+          43a44a08c5ef99381fff177fbcc46a5edc4dc4a8 "$RUNNER_TEMP/swiftui-sheet-hit-test" --check-hosted-modes
       - uses: actions/upload-artifact@v7
         if: always()
         with:
