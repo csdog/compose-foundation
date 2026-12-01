@@ -74,6 +74,7 @@ jobs:
       - name: Build once and trace both press sequences
         env:
           POPOVER_REQUIRE_ISOLATED_INPUT: '1'
+          POPOVER_ADJACENT_RELEASES: '1'
         run: |
           validation=shadcn/iosApp/validation
           bash "$validation/probe_simulator_hid.sh" "$RUNNER_TEMP/popover-key-release" \

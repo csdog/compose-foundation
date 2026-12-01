@@ -33,7 +33,7 @@ def wait_for_file(path):
     raise RuntimeError(f"No audit trace at {path}. Verify app focus and native input delivery.")
 
 
-async def send_hardware_keys(companion, reverses):
+async def send_hardware_keys(companion, reverses, adjacent_releases):
     from idb.common.types import DomainSocketAddress, HIDDelay, HIDDirection, HIDKey, HIDPress, TCPAddress
     from idb.grpc.client import Client
 
@@ -49,7 +49,10 @@ async def send_hardware_keys(companion, reverses):
     sequence += [down(C), HIDDelay(0.008), up(C), HIDDelay(0.025), down(B)]
     if reverses:
         # The fixture reopens 60 ms after C. B started while the overlay was closing.
-        sequence += [HIDDelay(0.08), up(D), HIDDelay(0.005), up(B), HIDDelay(0.07), down(A), HIDDelay(0.02), up(A)]
+        sequence += [HIDDelay(0.08), up(D)]
+        if not adjacent_releases:
+            sequence.append(HIDDelay(0.005))
+        sequence += [up(B), HIDDelay(0.07), down(A), HIDDelay(0.02), up(A)]
     else:
         sequence += [HIDDelay(0.018), up(B)]
 
@@ -129,7 +132,7 @@ def capture(args):
         subprocess.run([*simctl, "launch", "--terminate-running-process", args.device, args.bundle, *modes,
                         "-AppleLanguages", "(en)", "-AppleLocale", "en_US"], check=True, timeout=15)
         wait_for_file(documents / READY)
-        asyncio.run(asyncio.wait_for(send_hardware_keys(args.companion, reverses), timeout=15))
+        asyncio.run(asyncio.wait_for(send_hardware_keys(args.companion, reverses, args.adjacent_releases), timeout=15))
         events = wait_for_file(documents / TRACE)
         (args.output / f"{name}.json").write_text(json.dumps(events, indent=2) + "\n")
 
@@ -141,6 +144,9 @@ def main():
     parser.add_argument("--bundle", default="com.toutiaoyan.compose.foundation.audit")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--replay", action="store_true", help="read exit.json and reversal.json without Xcode")
+    parser.add_argument("--adjacent-releases", action="store_true",
+                        default=os.environ.get("POPOVER_ADJACENT_RELEASES") == "1",
+                        help="send the two reversal releases consecutively and record UIKit's grouping")
     parser.add_argument("--require-isolated-input", action="store_true",
                         default=os.environ.get("POPOVER_REQUIRE_ISOLATED_INPUT") == "1",
                         help="require balanced input across closing and reopening the panel")
