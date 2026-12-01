@@ -43,8 +43,9 @@ public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
         let nova = theme.preset == .nova
         let inset: CGFloat = nova && axis == .horizontal ? 6 : 0
+        let invalidRingOpacity = nova && colorScheme == .dark ? 0.4 : 0.2
         let border = isInvalid ? palette.destructive : isFocused ? palette.ring : palette.input
-        let ring = isInvalid ? palette.destructive.opacity(0.2) : isFocused ? palette.ring.opacity(0.5) : .clear
+        let ring = isInvalid ? palette.destructive.opacity(invalidRingOpacity) : isFocused ? palette.ring.opacity(0.5) : .clear
         let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill : .clear) : palette.card
 
         Group {
