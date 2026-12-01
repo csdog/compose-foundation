@@ -244,10 +244,21 @@ struct MacPresentationFocusAudit {
         let closeStarted = ProcessInfo.processInfo.systemUptime
         state.presented = false
         try? await Task.sleep(for: .milliseconds(170))
-        let elapsed = ProcessInfo.processInfo.systemUptime - closeStarted
-        guard elapsed < 0.195 else { fail("The test missed the scrim/panel dismissal interval", state) }
-        click(background, app: app, synchronously: true)
-        click(underlying, app: app, synchronously: true)
+        var deliveryTimes: [TimeInterval] = []
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            if event.locationInWindow == background || event.locationInWindow == underlying {
+                deliveryTimes.append(ProcessInfo.processInfo.systemUptime - closeStarted)
+            }
+            return event
+        }
+        defer { if let monitor { NSEvent.removeMonitor(monitor) } }
+        // AppKit may wait for mouse-up while handling mouse-down. Queue the complete clicks first.
+        click(background, app: app)
+        click(underlying, app: app)
+        guard await waitUntil({ deliveryTimes.count == 2 }),
+              deliveryTimes.allSatisfy({ (0.15..<0.195).contains($0) }) else {
+            fail("AppKit did not deliver both taps in the scrim/panel interval: \(deliveryTimes)", state)
+        }
         guard state.backgroundActivations == 1 && state.underlyingActivations == 1 else {
             fail("Nova Sheet taps reached the background or an underlying view during dismissal", state)
         }
@@ -291,7 +302,7 @@ struct MacPresentationFocusAudit {
     }
 
     @MainActor
-    private static func click(_ point: NSPoint, app: NSApplication, synchronously: Bool = false) {
+    private static func click(_ point: NSPoint, app: NSApplication) {
         guard let window = app.keyWindow else { return }
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             if let event = NSEvent.mouseEvent(
@@ -299,11 +310,7 @@ struct MacPresentationFocusAudit {
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
             ) {
-                if synchronously {
-                    app.sendEvent(event)
-                } else {
-                    app.postEvent(event, atStart: false)
-                }
+                app.postEvent(event, atStart: false)
             }
         }
     }
