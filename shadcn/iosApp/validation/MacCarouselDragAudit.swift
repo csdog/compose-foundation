@@ -150,6 +150,11 @@ enum MacCarouselDragAudit {
             } else {
                 let range = min(heldWidth, finalWidth) + 2 ... max(heldWidth, finalWidth) - 2
                 require(samples.contains { range.contains($0.width) }, "Normal release must show a moving intermediate frame")
+                let measured = samples[stable].elapsed
+                let reference: Duration = .milliseconds(expectedSelection == 0 ? 583 : 700)
+                let tolerance: Duration = .milliseconds(120)
+                require((reference - tolerance ... reference + tolerance).contains(measured),
+                        "The Nova settling time should follow the measured release model")
             }
         }
         print("PASS: \(direction > 0 ? "RTL" : "LTR") Carousel release trace with system Reduce Motion \(reduced)")

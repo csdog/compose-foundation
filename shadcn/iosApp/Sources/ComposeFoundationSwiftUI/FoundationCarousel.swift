@@ -1,7 +1,23 @@
+import Foundation
 import SwiftUI
 #if os(iOS)
 import UIKit
 #endif
+
+private let novaCarouselSettleAnimation: Animation = {
+    // Embla's default snap integrates attraction and friction in 60 Hz steps.
+    // Match the two decay rates with a continuous native spring.
+    let updatesPerSecond = 60.0
+    let attraction = 25.0
+    let friction = 0.68
+    let sum = 1 + friction - friction / attraction
+    let separation = (sum * sum - 4 * friction).squareRoot()
+    let slowDecay = -updatesPerSecond * log((sum + separation) / 2)
+    let fastDecay = -updatesPerSecond * log((sum - separation) / 2)
+    return .interpolatingSpring(
+        mass: 1, stiffness: slowDecay * fastDecay, damping: slowDecay + fastDecay, initialVelocity: 0
+    )
+}()
 
 public enum FoundationCarouselNavigationPlacement: Sendable {
     case below, sides
@@ -75,7 +91,9 @@ public struct FoundationCarousel<Page: View>: View {
     private var currentPage: Int { min(max(0, selection), pageCount - 1) }
     private var direction: CGFloat { layoutDirection == .leftToRight ? 1 : -1 }
     private var settleAnimation: Animation? {
-        reduceMotion ? nil : .easeOut(duration: theme.preset?.metrics.transition ?? 0.24)
+        guard !reduceMotion else { return nil }
+        if theme.preset == .nova { return novaCarouselSettleAnimation }
+        return .easeOut(duration: theme.preset?.metrics.transition ?? 0.24)
     }
 
     private func viewport(at index: Int) -> some View {
