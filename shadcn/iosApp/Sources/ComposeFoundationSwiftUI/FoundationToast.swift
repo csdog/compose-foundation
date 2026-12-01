@@ -218,7 +218,6 @@ private struct FoundationToastCard: View {
             if let actionTitle {
                 Button(actionTitle, action: performAction)
                     .buttonStyle(nova ? FoundationButtonStyle(.outline, size: .small) : FoundationButtonStyle(.outline))
-                    .environment(\.foundationSurface, .card)
             }
             Button(action: dismiss) {
                 if nova {
