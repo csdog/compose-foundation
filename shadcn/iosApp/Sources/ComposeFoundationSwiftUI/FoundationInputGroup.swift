@@ -3,6 +3,7 @@ import SwiftUI
 public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
 
     private let axis: Axis
     private let isFocused: Bool
@@ -42,11 +43,19 @@ public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
         let nova = theme.preset == .nova
+        let novaDisabled = nova && !isEnabled
+        let showsFocus = isFocused && !novaDisabled
         let inset: CGFloat = nova && axis == .horizontal ? 6 : 0
         let invalidRingOpacity = nova && colorScheme == .dark ? 0.4 : 0.2
-        let border = isInvalid ? palette.destructive : isFocused ? palette.ring : palette.input
-        let ring = isInvalid ? palette.destructive.opacity(invalidRingOpacity) : isFocused ? palette.ring.opacity(0.5) : .clear
-        let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill : .clear) : palette.card
+        let border = isInvalid ? palette.destructive : showsFocus ? palette.ring : palette.input
+        let ring = isInvalid ? palette.destructive.opacity(invalidRingOpacity) : showsFocus ? palette.ring.opacity(0.5) : .clear
+        let fill: Color = if !nova {
+            palette.card
+        } else if novaDisabled {
+            palette.input.opacity(colorScheme == .dark ? 0.8 : 0.5)
+        } else {
+            colorScheme == .dark ? palette.novaDarkOutlineFill : .clear
+        }
 
         Group {
             if axis == .vertical {
@@ -76,5 +85,6 @@ public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         )
+        .opacity(novaDisabled ? 0.5 : 1)
     }
 }
