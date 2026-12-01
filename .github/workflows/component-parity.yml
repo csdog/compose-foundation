@@ -54,8 +54,40 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  swiftui-nova-accordion-motion:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'accordion-nova-motion-diagnostic' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify Nova Accordion height and interaction on macOS
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify Nova Accordion on macOS
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/AccordionAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string AccordionAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.accordion-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAccordion.swift" \
+            "$swiftui/validation/MacAccordionInteractionAudit.swift" \
+            -o "$app/Contents/MacOS/AccordionAudit"
+          log="$RUNNER_TEMP/accordion.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          test "$(grep -c '^PASS:' "$log")" -eq 2
+
   baseline:
-    if: github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:'))
+    if: >-
+      (github.event_name != 'workflow_dispatch' || inputs.component != 'accordion-nova-motion-diagnostic') &&
+      (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
