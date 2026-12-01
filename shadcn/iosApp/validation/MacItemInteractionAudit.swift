@@ -53,6 +53,7 @@ enum MacItemInteractionAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(400))
             require(window.isKeyWindow, "The audit window needs focus")
+            verifyOptionalSlots()
 
             await click(x: 203, in: window)
             await click(x: 275, in: window)
@@ -68,6 +69,51 @@ enum MacItemInteractionAudit {
             exit(0)
         }
         application.run()
+    }
+
+    private static func verifyOptionalSlots() {
+        let title = "Export monthly report"
+        let description = "The archived report is available for review."
+        func media() -> some View { Color.purple.frame(width: 20, height: 20) }
+        func action() -> some View { Color.teal.frame(width: 40, height: 24) }
+
+        func rendered(_ item: some View, width: CGFloat) -> Data? {
+            let renderer = ImageRenderer(content: item
+                .frame(width: width)
+                .foundationTheme(FoundationTheme(preset: .nova))
+                .environment(\.colorScheme, .light))
+            renderer.scale = 1
+            return renderer.cgImage.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+        }
+
+        let empty = FoundationItem(title, description: description, variant: .outline) {
+            EmptyView()
+        } actions: {
+            EmptyView()
+        }
+        let populated = FoundationItem(title, description: description, variant: .outline) {
+            media()
+        } actions: {
+            action()
+        }
+        func conditional(visible: Bool) -> some View {
+            FoundationItem(title, description: description, variant: .outline) {
+                if visible { media() }
+            } actions: {
+                if visible { action() }
+            }
+        }
+        let hidden = conditional(visible: false)
+        let visible = conditional(visible: true)
+        for width: CGFloat in [128, 145, 164, 185] {
+            let reference = rendered(empty, width: width)
+            require(reference != nil && reference == rendered(hidden, width: width),
+                    "Hidden Item slots must match empty slots at \(width) pt")
+            let withSlots = rendered(populated, width: width)
+            require(withSlots != nil && withSlots != reference && withSlots == rendered(visible, width: width),
+                    "Visible conditional Item slots must match direct slots at \(width) pt")
+        }
+        print("PASS: hidden Item media and actions leave no space")
     }
 
     private static func require(_ condition: Bool, _ message: String) {
