@@ -101,7 +101,7 @@ public struct FoundationTable<Row: Identifiable>: View {
                         if isNova || sortedRows.isEmpty { divider(palette) }
                         cells(for: footer, weight: .medium)
                     }
-                    .background(palette.secondary.opacity(0.5))
+                    .background((isNova ? palette.muted : palette.secondary).opacity(0.5))
                 }
 
                 if let caption {

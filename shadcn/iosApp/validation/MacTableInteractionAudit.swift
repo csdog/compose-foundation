@@ -8,7 +8,10 @@ private struct TableProbe: View {
     }
 
     var body: some View {
-        FoundationTable(
+        var palette = FoundationPalette.neutralLight
+        palette.muted = .blue
+        palette.secondary = .red
+        return FoundationTable(
             columns: [
                 .init(id: "name", title: "Name", width: 100, order: { $0.id < $1.id }, value: { $0.id }),
                 .init(id: "detail", title: "Detail", width: 200, value: { $0.detail }),
@@ -17,7 +20,7 @@ private struct TableProbe: View {
             caption: "Two rows",
             footer: Entry(id: "Total", detail: "2")
         )
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .foundationTheme(FoundationTheme(preset: .nova, light: palette))
         .environment(\.colorScheme, .light)
         .frame(width: 160, height: 200)
         .background(Color.white)
@@ -46,6 +49,8 @@ enum MacTableInteractionAudit {
             let footer = pixels(in: host, rows: 119..<151)
             require(Set(initial).count > 3, "The body has rendered text")
             require(Set(footer).count > 3, "The footer has rendered text")
+            require(colors(in: host, rows: 119..<151).contains { $0.blueComponent - $0.redComponent > 0.25 },
+                    "The Nova footer uses the muted role when the secondary color differs")
 
             await clickHeader(in: window)
             require(pixels(in: host, rows: 46..<114) != initial, "First click sorts the body in ascending order")
@@ -73,14 +78,17 @@ enum MacTableInteractionAudit {
     }
 
     private static func pixels(in view: NSView, rows: Range<Int>) -> [Int] {
+        colors(in: view, rows: rows).map { Int($0.redComponent * 255) }
+    }
+
+    private static func colors(in view: NSView, rows: Range<Int>) -> [NSColor] {
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return [] }
         view.cacheDisplay(in: view.bounds, to: bitmap)
         let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
         return rows.flatMap { y in
             (8..<72).map { x in
                 let pixel = bitmap.colorAt(x: Int(CGFloat(x) * scale), y: Int(CGFloat(y) * scale))
-                let color = pixel?.usingColorSpace(.sRGB)
-                return Int((color?.redComponent ?? 1) * 255)
+                return pixel?.usingColorSpace(.sRGB) ?? .white
             }
         }
     }
