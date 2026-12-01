@@ -59,8 +59,10 @@ enum MacTableInteractionAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(450))
             require(window.isKeyWindow, "The audit window needs focus")
+            guard let viewport = scrollView(in: host) else { fail("Expected a native scroll viewport") }
             let actionX = isRTL ? host.bounds.width - 144 : 144
             let sortX = isRTL ? host.bounds.width - 39 : 39
+            print("Table initial viewport \(viewport.documentVisibleRect), action x=\(actionX), sort x=\(sortX)")
             await click(x: actionX, y: 137, in: window)
             require(result.choices == ["Zulu"], "The first row's native action receives the click")
             let initial = pixels(in: host, rows: 46..<114, isRTL: isRTL)
@@ -81,16 +83,16 @@ enum MacTableInteractionAudit {
             await click(x: actionX, y: 137, in: window)
             require(result.choices == ["Zulu", "Alpha"], "After sorting, the same action position targets the new row")
 
-            guard let viewport = scrollView(in: host),
-                  let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+            guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
                                       wheel1: 0, wheel2: isRTL ? 90 : -90, wheel3: 0),
                   let event = NSEvent(cgEvent: wheel) else {
-                fail("Expected a native scroll viewport and wheel event")
+                fail("Expected a native wheel event")
             }
             let before = viewport.contentView.bounds.origin
             viewport.scrollWheel(with: event)
             try? await Task.sleep(for: .milliseconds(300))
             let after = viewport.contentView.bounds.origin
+            print("Table wheel moved viewport from \(before) to \(after)")
             require(abs(after.x - before.x) > 20 && abs(after.y - before.y) < 1,
                     "The wide table scrolls horizontally in a narrow viewport")
             print("PASS: \(isRTL ? "rtl" : "ltr") Table sorts rows, preserves its footer and row actions, and scrolls horizontally")
