@@ -79,7 +79,7 @@ private struct PresentationProbe: View {
                         .frame(height: 44)
                 }
             }.maximumPanelHeight(kind == .sheetTop || kind == .sheetBottom ? 220 : 330))
-            .foundationTheme(FoundationTheme(preset: kind == .sheetTrailingNova ? .nova : nil))
+            .foundationTheme(kind == .sheetTrailingNova ? FoundationTheme(preset: .nova) : FoundationTheme())
             .environment(\.layoutDirection, kind == .sheetRTL ? .rightToLeft : .leftToRight)
         case .sheet:
             trigger.modifier(FoundationSheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
