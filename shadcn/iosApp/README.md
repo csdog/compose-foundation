@@ -84,6 +84,21 @@ navigation between triggers and vertical navigation within their panels
 on iOS 17+ and macOS 14+. The view-builder initializers continue to accept
 custom content.
 
+Use `FoundationNavigationMenu(items:)` when the same row includes groups and
+standalone links. Give each entry a unique, stable ID. On iOS 17+ and macOS 14+,
+horizontal arrows follow the layout direction and skip disabled entries.
+Moving from an open panel to a link closes the panel and moves focus to the
+link. Return opens the focused link.
+
+```swift
+FoundationNavigationMenu(items: [
+    .group(FoundationMenuGroup(id: "project", title: "Project", actions: [
+        FoundationMenuAction(id: "overview", title: "Overview") { showOverview() },
+    ])),
+    .link(id: "docs", title: "Docs", destination: docsURL),
+])
+```
+
 Use `FoundationToaster` with a `@StateObject` to show multiple notifications.
 Apply the modifier at the root of your content. It shows the three newest
 notifications by default. Set `durationMilliseconds: 0` to keep a toast visible

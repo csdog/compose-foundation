@@ -7,6 +7,8 @@ private final class AccordionResult: ObservableObject {
     @Published var allowsMultiple = false
     @Published var isEnabled = true
     private(set) var writes = 0
+    var panelActions: [Int] = []
+    var panelFont: Font?
 
     func update(_ values: Set<Int>) {
         writes += 1
@@ -14,8 +16,23 @@ private final class AccordionResult: ObservableObject {
     }
 }
 
+private struct AccordionPanelLabel: View {
+    @Environment(\.font) private var font
+    let value: Int
+    let result: AccordionResult
+
+    var body: some View {
+        Text("Panel \(value)")
+            .frame(maxWidth: .infinity)
+            .frame(height: 30)
+            .contentShape(Rectangle())
+            .onAppear { result.panelFont = font }
+    }
+}
+
 private struct AccordionProbe: View {
     @ObservedObject var result: AccordionResult
+    static let ancestorFont = Font.system(size: 22, weight: .semibold, design: .monospaced)
 
     var body: some View {
         FoundationAccordion(
@@ -27,8 +44,12 @@ private struct AccordionProbe: View {
             expanded: Binding(get: { result.expanded }, set: { result.update($0) }),
             allowsMultiple: result.allowsMultiple
         ) { value in
-            Text("Panel \(value)").frame(height: 30)
+            Button { result.panelActions.append(value) } label: {
+                AccordionPanelLabel(value: value, result: result)
+            }
+            .buttonStyle(PlainButtonStyle())
         }
+        .font(Self.ancestorFont)
         .disabled(!result.isEnabled)
         .foundationTheme(FoundationTheme(preset: .nova))
         .padding(20)
@@ -65,6 +86,8 @@ enum MacAccordionInteractionAudit {
             }
 
             await expect([1], writes: 1, after: 42)
+            require(result.panelFont == AccordionProbe.ancestorFont,
+                    "A nested panel control should receive the caller's font environment")
             await expect([1], writes: 1, after: 127)
             await expect([3], writes: 2, after: 172)
             await expect([], writes: 3, after: 132)
@@ -75,10 +98,17 @@ enum MacAccordionInteractionAudit {
             await expect([1, 3], writes: 5, after: 172)
             await expect([3], writes: 6, after: 42)
 
+            result.expanded = [2]
+            try? await Task.sleep(for: .milliseconds(150))
+            await expect([2], writes: 6, after: 87)
+            await expect([2], writes: 6, after: 124)
+            require(result.panelActions == [2], "An externally expanded disabled item's panel should remain interactive")
+
             result.isEnabled = false
             try? await Task.sleep(for: .milliseconds(150))
-            await expect([3], writes: 6, after: 42)
-            await expect([3], writes: 6, after: 132)
+            await expect([2], writes: 6, after: 42)
+            await expect([2], writes: 6, after: 124)
+            require(result.panelActions == [2], "Disabling the whole Accordion should disable its panel controls")
             print("PASS: Nova Accordion opens and closes independently, respects disabled states, and writes once per action")
             exit(0)
         }

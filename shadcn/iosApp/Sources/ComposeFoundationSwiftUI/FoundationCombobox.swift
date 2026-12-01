@@ -7,7 +7,6 @@ public struct FoundationCombobox<Value: Hashable>: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var inheritedFont
-    @Environment(\.foundationSurface) private var surface
     @Environment(\.isEnabled) private var isEnabled
     @ScaledMetric(relativeTo: .subheadline) private var novaFieldHeight: CGFloat = 32
     @ScaledMetric(relativeTo: .body) private var novaFontSize: CGFloat = 16
@@ -114,7 +113,7 @@ public struct FoundationCombobox<Value: Hashable>: View {
         if !isEnabled {
             return colorScheme == .dark ? palette.secondary : palette.input.opacity(0.55)
         }
-        if colorScheme == .dark { return palette.novaDarkOutlineFill(in: surface) }
+        if colorScheme == .dark { return palette.novaDarkOutlineFill }
         return .clear
     }
 

@@ -59,7 +59,7 @@ public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
                     expansion.wrappedValue.toggle()
                 }
             } label: {
-                HStack(spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
                     Text(choice.title)
                         .font(.system(size: fontSize, weight: .medium))
                         .multilineTextAlignment(.leading)
@@ -76,19 +76,18 @@ public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PlainButtonStyle())
+            .disabled(!choice.isEnabled)
             .accessibilityAddTraits(.isHeader)
             .accessibilityValue(isOpen ? Text("Expanded") : Text("Collapsed"))
 
             if isOpen {
                 panel(choice.value)
-                    .font(.system(size: fontSize))
                     .padding(.horizontal, 1)
                     .padding(.bottom, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity)
             }
         }
-        .disabled(!choice.isEnabled)
     }
 
     private func expansion(for value: Value) -> Binding<Bool> {

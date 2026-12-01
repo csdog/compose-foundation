@@ -134,8 +134,7 @@ public struct FoundationCommand<Value: Hashable>: View {
                     Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
                     footerContent.frame(maxWidth: .infinity, alignment: .leading).padding(8)
                 }
-                .background(nova ? palette.novaCardFooterFill(for: colorScheme) : palette.secondary)
-                .environment(\.foundationSurface, .cardFooter)
+                .background(nova ? palette.secondary.opacity(0.5) : palette.secondary)
             }
         }
         .padding(nova ? 5 : 10)
@@ -181,7 +180,7 @@ public struct FoundationCommand<Value: Hashable>: View {
             onAction(target.value)
         }
         let shape = RoundedRectangle(cornerRadius: nova ? theme.popoverCornerRadius : theme.cornerRadius)
-        let fill = colorScheme == .dark ? palette.novaDarkOutlineFill(in: .card) : palette.secondary.opacity(0.8)
+        let fill = colorScheme == .dark ? palette.novaDarkOutlineFill : palette.secondary.opacity(0.8)
         return HStack(spacing: nova ? 7 : 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundColor(nova ? palette.mutedForeground.opacity(0.65) : palette.foreground)

@@ -3,7 +3,6 @@ import SwiftUI
 public struct FoundationSelect<Value: Hashable>: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.foundationSurface) private var surface
     #if os(iOS)
     @Environment(\.isEnabled) private var isEnabled
     #endif
@@ -30,7 +29,7 @@ public struct FoundationSelect<Value: Hashable>: View {
         let chosen = groups.lazy.flatMap(\.choices).first { $0.value == selection }
         let nova = theme.preset == .nova
         let fieldHeight = max(32, novaFieldHeight)
-        let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill(in: surface) : .clear) : palette.card
+        let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill : .clear) : palette.card
 
         Menu {
             ForEach(groups.indices, id: \.self) { index in
@@ -45,8 +44,13 @@ public struct FoundationSelect<Value: Hashable>: View {
             }
         } label: {
             HStack(spacing: nova ? 6 : 8) {
-                Text(chosen?.title ?? title)
+                let label = Text(chosen?.title ?? title)
                     .foregroundColor(chosen == nil ? palette.mutedForeground : palette.foreground)
+                if nova {
+                    label.lineLimit(1)
+                } else {
+                    label
+                }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.down")
                     .font(nova ? .system(size: 10, weight: .medium) : .caption)

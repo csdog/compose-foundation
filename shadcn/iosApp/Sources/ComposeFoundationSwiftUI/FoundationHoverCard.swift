@@ -44,8 +44,9 @@ public struct FoundationHoverCard<Card: View>: ViewModifier {
         } else {
             trigger.popover(isPresented: presented) {
                 let palette = theme.palette(for: colorScheme)
-                card().padding(12).foregroundColor(palette.foreground).background(palette.card)
+                card().padding(12).foregroundColor(palette.foreground)
                     .frame(width: width)
+                    .background(palette.card)
                     .onHover { interaction.pointerChanged($0, isTrigger: false, presented: presented, closeDelay: delay) }
             }
         }
