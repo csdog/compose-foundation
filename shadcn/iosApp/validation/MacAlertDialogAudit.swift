@@ -13,7 +13,10 @@ private struct AlertDialogAuditFixture: View {
     @ObservedObject var state: AlertDialogAuditState
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        var palette = FoundationPalette.neutralLight
+        palette.muted = .blue
+        palette.secondary = .red
+        return ZStack(alignment: .topLeading) {
             Button("Open") {
                 state.backgroundClicks += 1
                 state.visible = true
@@ -28,7 +31,7 @@ private struct AlertDialogAuditFixture: View {
             message: "This action cannot be undone. This will permanently delete your account from our servers.",
             size: .regular, onCancel: { state.cancelled += 1 }, onConfirm: { state.confirmed += 1 }
         ))
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .foundationTheme(FoundationTheme(preset: .nova, light: palette))
         .environment(\.colorScheme, .light)
     }
 }
@@ -41,7 +44,8 @@ enum MacAlertDialogAudit {
         let state = AlertDialogAuditState()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 400),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.contentView = NSHostingView(rootView: AlertDialogAuditFixture(state: state))
+        let host = NSHostingView(rootView: AlertDialogAuditFixture(state: state))
+        window.contentView = host
         window.center()
         window.makeKeyAndOrderFront(nil)
 
@@ -54,6 +58,7 @@ enum MacAlertDialogAudit {
 
             await click(x: 70, y: 358, in: window)
             require(state.visible && state.backgroundClicks == 1, "The trigger opens the modal")
+            require(footerUsesMutedRole(in: host), "The Nova footer uses muted when secondary is a different color")
             await click(x: 70, y: 358, in: window)
             require(state.visible && state.backgroundClicks == 1, "Outside clicks leave the modal open and block its trigger")
 
@@ -73,6 +78,17 @@ enum MacAlertDialogAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func footerUsesMutedRole(in host: NSView) -> Bool {
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return false }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+        let column = Int(190 * scale)
+        return (0..<bitmap.pixelsHigh).contains { y in
+            guard let color = bitmap.colorAt(x: column, y: y)?.usingColorSpace(.sRGB) else { return false }
+            return color.blueComponent - color.redComponent > 0.25
+        }
     }
 
     private static func click(x: CGFloat, y: CGFloat, in window: NSWindow) async {
