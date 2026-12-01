@@ -157,7 +157,43 @@ enum MacCarouselDragAudit {
                         "The Nova settling time should follow the measured release model")
             }
         }
+        if !reduced {
+            await verifyInterruptedRelease(in: host, window: window, state: state, direction: direction, viewport: viewport)
+        }
         print("PASS: \(direction > 0 ? "RTL" : "LTR") Carousel release trace with system Reduce Motion \(reduced)")
+    }
+
+    private static func verifyInterruptedRelease(
+        in host: NSView, window: NSWindow, state: CarouselAuditState, direction: CGFloat, viewport: Range<CGFloat>
+    ) async {
+        state.selection = 0
+        try? await Task.sleep(for: .milliseconds(1000))
+        let start = 250 - direction * 80
+        await mouse(.leftMouseDown, x: start, in: window)
+        for step in 1...5 {
+            await mouse(.leftMouseDragged, x: start + direction * 169 * CGFloat(step) / 5, in: window)
+        }
+        postMouse(.leftMouseUp, x: start + direction * 169, in: window)
+        try? await Task.sleep(for: .milliseconds(90))
+        let before = neighborWidth(in: host, viewport: viewport)
+        require((180...245).contains(before) && state.selection == 1,
+                "The second gesture must begin while page two is still visibly settling")
+        postMouse(.leftMouseDown, x: start, in: window)
+        try? await Task.sleep(for: .milliseconds(15))
+        let pressed = neighborWidth(in: host, viewport: viewport)
+        require(abs(before - pressed) < 8, "Pressing while settling should hold the visible position")
+        let reversal = start - direction * 24
+        postMouse(.leftMouseDragged, x: reversal, in: window)
+        try? await Task.sleep(for: .milliseconds(26))
+        let after = neighborWidth(in: host, viewport: viewport)
+        require((5...42).contains(pressed - after) && state.selection == 1,
+                "Reversing the drag should move from the visible position: \(pressed) → \(after) pt")
+        await mouse(.leftMouseUp, x: reversal, in: window)
+        try? await Task.sleep(for: .milliseconds(900))
+        let settled = neighborWidth(in: host, viewport: viewport)
+        require(state.selection == 1 && settled > viewport.upperBound - viewport.lowerBound - 2,
+                "The short reverse drag should settle back on page two")
+        print("Carousel interruption starts at \(before) pt, holds at \(pressed) pt, and moves to \(after) pt")
     }
 
     private static func renderedBitmap(of view: NSView) -> NSBitmapImageRep? {
