@@ -73,8 +73,21 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
         self.panel = panel
     }
 
-    @ViewBuilder
     public func body(content: Content) -> some View {
+        drawer(content)
+            .onChange(of: theme.preset) { preset in
+                // Replacing the visible Nova branch leaves the presentation open in the new style.
+                guard styled != nil, preset != .nova, isPresented else { return }
+                novaPresentation = UUID()
+                novaPanelMounted = false
+                novaDrag = 0
+                novaPanelHeight = 0
+                novaExitDuration = novaDrawerDefaultExitDuration
+            }
+    }
+
+    @ViewBuilder
+    private func drawer(_ content: Content) -> some View {
         let blocksBackground = isPresented || (styled != nil && theme.preset == .nova && novaPanelMounted)
         let background = content
             .disabled(blocksBackground)
@@ -200,7 +213,7 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     }
 
     private var novaExitShield: some View {
-        // Keep an independent hit target while the visible backdrop fades to zero.
+        // Keep an independent hit target until the departing panel is removed.
         Color.clear
             .contentShape(Rectangle())
             .onTapGesture {}

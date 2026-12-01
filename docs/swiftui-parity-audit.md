@@ -248,7 +248,7 @@ iPad mini（A17 Pro，iOS 26.2）以 720 × 520 画布拍摄开合的四张深�
 
 macOS 实际窗口复跑原版 Drawer、Nova Drawer、Rhea Drawer、Dialog 和 Sheet。五种面板均通过初始 Return、Escape、单次回调和触发器焦点归还。Drawer 回调在关闭及背景更新后执行，触发器可再次从键盘打开面板。新版布局的触控拖动和 VoiceOver 待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46073531801/job/140755923260)
 
-Nova 拖动关闭按面板剩余距离与原生手势的释放速度计算时长，沿用 Base UI 的限幅与 Nova 的 400 ms 基准时长。面板和遮罩共用时长，各用自己的缓动曲线。低速、无有效速度与普通按钮关闭沿用 400 ms。Swift 计算检查覆盖 11 组距离和速度。受控绑定拒绝一次快速拖动关闭时，下一次普通关闭仍使用 400 ms。iPhone 原生 XCTest 对同一构建各拖动 191 pt。SwiftUI 记录的快慢释放速度为 695.0 和 132.5 pt/s，配置的退出时长分别为 87.605 和 400 ms。两次均只关闭一次。暂未测得对应屏幕帧的实际完整退场时长；中途取消与快速反向的画面也仍待验证。 [原生 XCTest 采样](https://github.com/csdog/compose-foundation/actions/runs/46620617573/artifacts/15480915739) · [Base UI 1.6.0 释放逻辑](https://unpkg.com/@base-ui/react@1.6.0/drawer/viewport/DrawerViewport.mjs)
+Nova 拖动关闭按面板剩余距离与原生手势的释放速度计算时长，沿用 Base UI 的限幅与 Nova 的 400 ms 基准时长。面板按释放速度和剩余距离缩短退场，遮罩保持 400 ms。两者使用各自的缓动曲线。面板在低速、无有效速度与普通按钮关闭时使用默认的 400 ms。Swift 计算检查覆盖 11 组距离和速度。受控绑定拒绝一次快速拖动关闭时，下一次普通关闭仍使用 400 ms。iPhone 原生 XCTest 对同一构建各拖动 191 pt。SwiftUI 记录的快慢释放速度为 695.0 和 132.5 pt/s，配置的退出时长分别为 87.605 和 400 ms。两次均只关闭一次。暂未测得对应屏幕帧的实际完整退场时长；中途取消与快速反向的画面也仍待验证。 [原生 XCTest 采样](https://github.com/csdog/compose-foundation/actions/runs/46620617573/artifacts/15480915739) · [Base UI 1.6.0 释放逻辑](https://unpkg.com/@base-ui/react@1.6.0/drawer/viewport/DrawerViewport.mjs)
 
 ## 各条目
 

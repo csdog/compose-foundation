@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 private final class PresentationResult: ObservableObject {
     @Published var presented = false
+    @Published var drawerPresetOverride: FoundationStylePreset?
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
@@ -37,7 +38,7 @@ private struct PresentationProbe: View {
             ) {
                 content
             })
-            .foundationTheme(FoundationTheme(preset: kind == .drawerNova ? .nova : .rhea))
+            .foundationTheme(FoundationTheme(preset: state.drawerPresetOverride ?? (kind == .drawerNova ? .nova : .rhea)))
         case .dialog:
             trigger.modifier(FoundationDialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
                 content
@@ -203,7 +204,28 @@ struct MacPresentationFocusAudit {
                 fail("The final Drawer closing must restore focus and report one dismissal", state)
             }
             print("Nova Drawer reverses before removal and reports only its final dismissal")
+            expectedDismissals += 1
         }
+        state.presented = true
+        try? await Task.sleep(for: .milliseconds(500))
+        state.drawerPresetOverride = .rhea
+        try? await Task.sleep(for: .milliseconds(250))
+        guard state.presented, state.dismissals == expectedDismissals else {
+            fail("Changing the open Drawer preset must keep one presentation", state)
+        }
+        state.presented = false
+        expectedDismissals += 1
+        guard await waitUntil({ state.dismissals == expectedDismissals }) else {
+            fail("The Drawer must dismiss once after changing presets", state)
+        }
+        state.drawerPresetOverride = .nova
+        try? await Task.sleep(for: .milliseconds(150))
+        click(points, window: window, app: app)
+        guard await waitUntil({ state.backgroundActivations == 2 && state.siblingActivations == 2 }),
+              state.dismissals == expectedDismissals else {
+            fail("Returning to the closed Nova preset must leave background hit testing enabled", state)
+        }
+        print("Nova Drawer restores background input after changing its open preset and closing")
         print("PASS: drawer-nova restores background hit testing \(state.reduceMotion ? "with Reduce Motion" : "after blocking both exit clicks")")
     }
 
