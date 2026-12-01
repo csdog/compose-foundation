@@ -9,6 +9,14 @@ private final class PresentationResult: ObservableObject {
     var dismissals = 0
     var backgroundActivations = 0
     var underlyingActivations = 0
+    var gapStarted: TimeInterval?
+    var reduceMotion = false
+
+    func recordTap(_ control: String) {
+        guard let gapStarted else { return }
+        let elapsed = (ProcessInfo.processInfo.systemUptime - gapStarted) * 1_000
+        print("Nova Sheet tap on \(control) at \(elapsed) ms, event \(String(describing: NSApp.currentEvent?.type))")
+    }
 }
 
 private enum PresentationKind: String {
@@ -37,6 +45,7 @@ private enum PresentationKind: String {
 private struct PresentationProbe: View {
     @ObservedObject var state: PresentationResult
     let kind: PresentationKind
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
 
     @ViewBuilder var body: some View {
@@ -105,9 +114,13 @@ private struct PresentationProbe: View {
             Spacer()
         }
         .frame(width: 420, height: 330)
+        .onAppear { state.reduceMotion = reduceMotion }
         .overlay(alignment: .bottomLeading) {
             if kind == .sheetTrailingNova {
-                Button("Background action") { state.backgroundActivations += 1 }
+                Button("Background action") {
+                    state.backgroundActivations += 1
+                    state.recordTap("host")
+                }
                     .frame(width: 120, height: 44)
                     .padding(12)
             }
@@ -140,10 +153,13 @@ struct MacPresentationFocusAudit {
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
         window.contentView = NSHostingView(rootView: ZStack(alignment: .bottomLeading) {
             if kind == .sheetTrailingNova {
-                Button("Underlying action") { state.underlyingActivations += 1 }
-                    .frame(width: 100, height: 44)
-                    .padding(.leading, 135)
-                    .padding(.bottom, 12)
+                Button("Underlying action") {
+                    state.underlyingActivations += 1
+                    state.recordTap("underlying")
+                }
+                .frame(width: 100, height: 44)
+                .padding(.leading, 22)
+                .padding(.bottom, 66)
             }
             PresentationProbe(state: state, kind: kind)
         })
@@ -232,50 +248,62 @@ struct MacPresentationFocusAudit {
     @MainActor
     private static func verifyNovaDismissalHitTesting(_ state: PresentationResult, app: NSApplication) async {
         let background = NSPoint(x: 72, y: 34)
-        let underlying = NSPoint(x: 185, y: 34)
+        let underlying = NSPoint(x: 72, y: 88)
+        print("macOS Reduce Motion system=\(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion), SwiftUI=\(state.reduceMotion)")
+        guard !state.reduceMotion else { fail("The animation gap requires Reduce Motion to be off", state) }
         try? await Task.sleep(for: .milliseconds(230))
         click(background, app: app)
         click(underlying, app: app)
         guard await waitUntil({ state.backgroundActivations == 1 && state.underlyingActivations == 1 }) else {
             fail("The background and underlying controls were not both hittable before the next open", state)
         }
+        await verifyNovaDismissalTap(at: background, state: state, app: app, expectedDismissals: 3)
+        await verifyNovaDismissalTap(at: underlying, state: state, app: app, expectedDismissals: 4)
+        click(background, app: app)
+        click(underlying, app: app)
+        guard await waitUntil({ state.backgroundActivations == 2 && state.underlyingActivations == 2 }),
+              state.dismissals == 4 else {
+            fail("The background stayed blocked or a second dismiss callback fired after the exit", state)
+        }
+        print("PASS: sheet-trailing-nova blocks the background during panel exit and restores hit testing afterward")
+    }
+
+    @MainActor
+    private static func verifyNovaDismissalTap(
+        at point: NSPoint, state: PresentationResult, app: NSApplication, expectedDismissals: Int
+    ) async {
         state.presented = true
         try? await Task.sleep(for: .milliseconds(300))
         let closeStarted = ProcessInfo.processInfo.systemUptime
+        state.gapStarted = closeStarted
         state.presented = false
         try? await Task.sleep(for: .milliseconds(170))
         var deliveryTimes: [TimeInterval] = []
         let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
-            if event.locationInWindow == background || event.locationInWindow == underlying {
+            if event.locationInWindow == point {
                 deliveryTimes.append(ProcessInfo.processInfo.systemUptime - closeStarted)
             }
             return event
         }
         defer { if let monitor { NSEvent.removeMonitor(monitor) } }
         // AppKit may wait for mouse-up while handling mouse-down. Queue the complete clicks first.
-        click(background, app: app)
-        click(underlying, app: app)
-        guard await waitUntil({ deliveryTimes.count == 2 }),
+        click(point, app: app)
+        guard await waitUntil({ deliveryTimes.count == 1 }),
               deliveryTimes.allSatisfy({ (0.15..<0.195).contains($0) }) else {
-            fail("AppKit did not deliver both taps in the scrim/panel interval: \(deliveryTimes)", state)
+            fail("AppKit did not deliver the tap in the scrim/panel interval: \(deliveryTimes)", state)
         }
+        print("Nova Sheet click delivery in ms: \(deliveryTimes.map { $0 * 1_000 })")
         guard state.backgroundActivations == 1 && state.underlyingActivations == 1 else {
             fail("Nova Sheet taps reached the background or an underlying view during dismissal", state)
         }
-        guard await waitUntil({ state.dismissals == 3 }) else {
+        guard await waitUntil({ state.dismissals == expectedDismissals }) else {
             fail("The Nova Sheet did not call dismiss exactly once", state)
         }
         try? await Task.sleep(for: .milliseconds(230))
+        state.gapStarted = nil
         guard state.backgroundActivations == 1 && state.underlyingActivations == 1 else {
             fail("A queued dismissal tap reached a background control", state)
         }
-        click(background, app: app)
-        click(underlying, app: app)
-        guard await waitUntil({ state.backgroundActivations == 2 && state.underlyingActivations == 2 }),
-              state.dismissals == 3 else {
-            fail("The background stayed blocked or a second dismiss callback fired after the exit", state)
-        }
-        print("PASS: sheet-trailing-nova blocks the background during panel exit and restores hit testing afterward")
     }
 
     @MainActor

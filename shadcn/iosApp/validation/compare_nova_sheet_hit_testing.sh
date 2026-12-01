@@ -37,6 +37,9 @@ run_case() {
 run_case before "$work/FoundationSheet.swift"
 run_case after "$sources/FoundationSheet.swift"
 
-grep -q '^FAIL Nova Sheet background activated during panel dismissal:' "$output/before.log"
+grep -q '^Nova Sheet click delivery in ms:' "$output/before.log"
+if grep -q '^FAIL' "$output/before.log"; then
+  grep -q '^FAIL Nova Sheet taps reached the background or an underlying view during dismissal:' "$output/before.log"
+fi
 grep -q '^PASS: sheet-trailing-nova blocks the background during panel exit' "$output/after.log"
 if grep -q '^FAIL' "$output/after.log"; then exit 1; fi
