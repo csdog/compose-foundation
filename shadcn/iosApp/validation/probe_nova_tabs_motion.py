@@ -173,6 +173,7 @@ def verify_line_endpoints(output):
         with Image.open(output / f"{name}.png") as source:
             images[name] = source.convert("RGB")
     boxes = json.loads((output / "tab-frames.json").read_text())
+    witnesses = {}
     for tab in TABS:
         frame = boxes[tab]
         x = round((frame["x"] + frame["width"] / 2) * SCALE)
@@ -193,7 +194,9 @@ def verify_line_endpoints(output):
         if (not 2 * SCALE - 1 <= len(rows) <= 2 * SCALE + 1
                 or rows[-1] - rows[0] + 1 != len(rows)):
             raise RuntimeError(f"Expected a 2 pt {tab} underline, measured {len(rows) / SCALE:.2f} pt")
+        witnesses[tab] = (x, rows[len(rows) // 2])
     print("PASS: Each line tab shows a 2 pt underline only in its selected state", flush=True)
+    return witnesses
 
 
 def masks(initial, selected, box):
@@ -238,7 +241,7 @@ def project_color(value, start, end):
                  / energy, 4)
 
 
-def video_evidence(output):
+def video_evidence(output, underline_witnesses=None):
     video = output / "recording.mov"
     pts = timestamps(video)
     marker = video_crop(video, len(pts), (24, 216, 25, 217))
@@ -266,14 +269,23 @@ def video_evidence(output):
             pixels = image.crop(box).tobytes()
             endpoints[tab][name] = {role: [round(channel, 3) for channel in mean_colors([pixels], mask)[0]]
                                     for role, mask in masks_by_role.items()}
+        if underline_witnesses:
+            x, y = underline_witnesses[tab]
+            underline = (x - 3, y, x + 3, y + 1)
+            readings[tab]["underline"] = mean_colors(video_crop(video, len(pts), underline), range(6))
+            endpoints[tab]["sample_count"]["underline"] = 6
+            for name, image in images.items():
+                endpoints[tab][name]["underline"] = list(mean_colors([image.crop(underline).tobytes()], range(6))[0])
     top = round(max(box["y"] + box["height"] for box in boxes.values()) * SCALE)
     wx, wy = panel_witness(images["initial"], images["selected"], top)
     panel_colors = video_crop(video, len(pts), (wx, wy, wx + 1, wy + 1))
     return pts, starts, readings, endpoints, regions, panel_colors, (wx, wy), images["reselected"]
 
 
-def report(output):
-    pts, starts, readings, endpoints, regions, panel_colors, (wx, wy), reselected = video_evidence(output)
+def report(output, underline_witnesses=None):
+    pts, starts, readings, endpoints, regions, panel_colors, (wx, wy), reselected = video_evidence(
+        output, underline_witnesses
+    )
     red, change, restore = starts
     native = json.loads((output / "tabs-trace.json").read_text())
     selection_events = [event for event in native["events"] if event["kind"] == "selection"]
@@ -463,10 +475,9 @@ def main():
             if args.case == "settled" or not (args.output / "tabs-trace.json").is_file():
                 raise
             (args.output / "capture-error.txt").write_text(str(error) + "\n")
-    if args.variant == "line":
-        verify_line_endpoints(args.output)
+    underline_witnesses = verify_line_endpoints(args.output) if args.variant == "line" else None
     if args.case == "settled":
-        report(args.output)
+        report(args.output, underline_witnesses)
     else:
         report_remaining(args.output, args.case)
 

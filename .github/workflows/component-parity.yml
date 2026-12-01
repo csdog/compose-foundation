@@ -55,8 +55,10 @@ concurrency:
 
 jobs:
   nova-tabs-motion:
-    if: github.event_name == 'workflow_dispatch' && inputs.component == 'tabs-nova-motion-diagnostic' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
-    name: Verify rapid Nova Tabs selection and Reduce Motion on iPhone
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.platform == 'swiftui-ios' && inputs.update == 'no' &&
+      (inputs.component == 'tabs-nova-motion-diagnostic' || inputs.component == 'tabs-nova-line-diagnostic')
+    name: Verify Nova Tabs on iPhone
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -77,7 +79,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/idb-companion"
           tar -xzf "$archive" -C "$RUNNER_TEMP/idb-companion"
           python -m pip install Pillow==11.3.0 "$release/fb_idb-1.7.8-py3-none-any.whl"
-      - name: Run both motion cases from one Simulator install
+      - name: Run the selected audit from one Simulator install
+        env:
+          AUDIT_COMPONENT: ${{ inputs.component }}
         run: |
           output="$RUNNER_TEMP/swiftui-nova-tabs-motion"
           mkdir -p "$output"
@@ -99,8 +103,13 @@ jobs:
             sleep 1
           done
           nc -z 127.0.0.1 "$port"
-          bash shadcn/iosApp/validation/probe_nova_tabs_motion.sh \
-            "$output" "$device" "127.0.0.1:$port" dark remaining
+          if [[ "$AUDIT_COMPONENT" == tabs-nova-line-diagnostic ]]; then
+            bash shadcn/iosApp/validation/probe_nova_tabs_motion.sh \
+              "$output" "$device" "127.0.0.1:$port" both settled line
+          else
+            bash shadcn/iosApp/validation/probe_nova_tabs_motion.sh \
+              "$output" "$device" "127.0.0.1:$port" dark remaining
+          fi
       - name: Upload Nova Tabs motion evidence
         if: always()
         uses: actions/upload-artifact@v7
@@ -112,7 +121,7 @@ jobs:
 
   baseline:
     if: >-
-      inputs.component != 'tabs-nova-motion-diagnostic' &&
+      inputs.component != 'tabs-nova-motion-diagnostic' && inputs.component != 'tabs-nova-line-diagnostic' &&
       (github.event_name != 'pull_request_target' ||
        (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
         github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
