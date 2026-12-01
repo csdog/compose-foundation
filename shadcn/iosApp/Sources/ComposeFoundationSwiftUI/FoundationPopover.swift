@@ -331,7 +331,12 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                 host.view.isOpaque = false
                 host.view.accessibilityViewIsModal = true
                 let overlay = PopoverWindow(windowScene: scene)
-                overlay.isPresentationOpen = { [weak self] in self?.configuration?.isPresented == true }
+                if #available(iOS 17, *) {
+                    overlay.isPresentationOpen = { [weak self] in
+                        guard let current = self?.configuration, current.animatesNova else { return true }
+                        return current.isPresented
+                    }
+                }
                 overlay.backgroundColor = .clear
                 overlay.isOpaque = false
                 overlay.windowLevel = UIWindow.Level(rawValue: window.windowLevel.rawValue + 1)

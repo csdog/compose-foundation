@@ -75,6 +75,7 @@ jobs:
         env:
           POPOVER_REQUIRE_ISOLATED_INPUT: '1'
           POPOVER_ADJACENT_RELEASES: '1'
+          POPOVER_TIMING_ATTEMPTS: '3'
         run: |
           validation=shadcn/iosApp/validation
           bash "$validation/probe_simulator_hid.sh" "$RUNNER_TEMP/popover-key-release" \

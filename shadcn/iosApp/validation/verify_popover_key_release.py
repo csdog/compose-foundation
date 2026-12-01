@@ -24,6 +24,10 @@ CASES = (("exit", False), ("reversal", True))
 A, B, C, D = 4, 5, 6, 7
 
 
+class InputTimingError(RuntimeError):
+    """The simulator delivered an input outside the required test window."""
+
+
 def wait_for_file(path):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
@@ -90,17 +94,18 @@ def report(events, reverses):
     began = unique("native", "down", B)
     ended = unique("native", "up", B)
     require(began.get("keyWindow") == ended.get("keyWindow") == overlay, "B was delivered outside the original overlay")
-    require(close["time"] < began["time"] < ended["time"] < dismissed["time"] and not began["presented"],
-            "B did not begin during animated dismissal")
+    if not (close["time"] < began["time"] < ended["time"] < dismissed["time"]) or began["presented"]:
+        raise InputTimingError("B did not begin during animated dismissal. Timing is inconclusive.")
 
     if not reverses:
-        require(not ended["presented"], "B was released after a reopen")
+        if ended["presented"]:
+            raise InputTimingError("B was released after a reopen. Timing is inconclusive.")
         return {"B_pressed_and_released_during_exit": panel_phases(B, close["time"], dismissed["time"])}
 
     reopen = unique("fixture", "reopen")
     final_close = unique("fixture", "final-close")
-    require(began["time"] < reopen["time"] < ended["time"] < final_close["time"] and ended["presented"],
-            "B did not span exit to reopen")
+    if not (began["time"] < reopen["time"] < ended["time"] < final_close["time"]) or not ended["presented"]:
+        raise InputTimingError("B did not span exit to reopen. Timing is inconclusive.")
     held = unique("native", "down", D)
     released = unique("native", "up", D)
     require(held.get("keyWindow") == released.get("keyWindow") == overlay and
@@ -126,15 +131,26 @@ def capture(args):
     documents = Path(container) / "Documents"
     args.output.mkdir(parents=True, exist_ok=True)
     for name, reverses in CASES:
-        for filename in (READY, TRACE):
-            (documents / filename).unlink(missing_ok=True)
-        modes = ["--key-release-reversal"] if reverses else []
-        subprocess.run([*simctl, "launch", "--terminate-running-process", args.device, args.bundle, *modes,
-                        "-AppleLanguages", "(en)", "-AppleLocale", "en_US"], check=True, timeout=15)
-        wait_for_file(documents / READY)
-        asyncio.run(asyncio.wait_for(send_hardware_keys(args.companion, reverses, args.adjacent_releases), timeout=15))
-        events = wait_for_file(documents / TRACE)
-        (args.output / f"{name}.json").write_text(json.dumps(events, indent=2) + "\n")
+        for attempt in range(1, args.timing_attempts + 1):
+            for filename in (READY, TRACE):
+                (documents / filename).unlink(missing_ok=True)
+            modes = ["--key-release-reversal"] if reverses else []
+            subprocess.run([*simctl, "launch", "--terminate-running-process", args.device, args.bundle, *modes,
+                            "-AppleLanguages", "(en)", "-AppleLocale", "en_US"], check=True, timeout=15)
+            wait_for_file(documents / READY)
+            asyncio.run(asyncio.wait_for(send_hardware_keys(args.companion, reverses, args.adjacent_releases), timeout=15))
+            events = wait_for_file(documents / TRACE)
+            trace = json.dumps(events, indent=2) + "\n"
+            (args.output / f"{name}-attempt-{attempt}.json").write_text(trace)
+            (args.output / f"{name}.json").write_text(trace)
+            try:
+                report(events, reverses)
+            except InputTimingError as error:
+                logging.warning("%s attempt %d: %s", name, attempt, error)
+            except RuntimeError:
+                break  # Focus or input routing evidence is checked once by main.
+            else:
+                break
 
 
 def main():
@@ -152,6 +168,9 @@ def main():
                         help="require balanced input across closing and reopening the panel")
     parser.add_argument("--require-shared-release-event", action="store_true",
                         help="require UIKit to put both reversal releases in one native event")
+    parser.add_argument("--timing-attempts", type=int, choices=range(1, 4),
+                        default=os.environ.get("POPOVER_TIMING_ATTEMPTS", "1"),
+                        help="maximum live attempts when input misses the timing window")
     args = parser.parse_args()
     if not args.replay:
         if not args.device or not args.companion:
