@@ -125,6 +125,31 @@ enum SwiftUIAuditFixtures {
         ),
     ]
 
+    private struct RheaMarkerSeparatorFixture: View {
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            let theme = Theme(preset: .rhea)
+            VStack(spacing: 32) {
+                Shadcn.Marker("Today", variant: .separator)
+                Shadcn.Marker.content(variant: .separator) {
+                    MarkerContent("Worked for 42s")
+                }
+                Shadcn.Marker.content(variant: .separator) {
+                    MarkerLabel { Text("Conversation compacted") }
+                }
+            }
+            .frame(maxWidth: 384)
+            // The 402-point iPhone viewport corresponds to the reference cropped at x=6.
+            .padding(.leading, 18)
+            .padding(.top, 72)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .shadcnTheme(theme)
+            .ignoresSafeArea()
+        }
+    }
+
     static var cases: [String: () -> AnyView] {
         [
             "accordion": { AnyView(Accordion(options, expanded: .constant(["general"])) { Text($0) }) },
@@ -225,7 +250,7 @@ enum SwiftUIAuditFixtures {
                 actions: { Button("Open") {} }) },
             "kbd": { AnyView(Kbd("⌘K")) },
             "label": { AnyView(Shadcn.Label("Name")) },
-            "marker": { AnyView(Shadcn.Marker("Today", variant: .separator)) },
+            "marker": { AnyView(RheaMarkerSeparatorFixture()) },
             "menubar": { AnyView(Menubar { Menu("File") { Button("New") {} } }) },
             "message": { AnyView(Message(alignment: .outgoing, author: "Ada", timestamp: date) { Text("Sent") }) },
             "message-scroller": { AnyView(MessageScroller(revision: 1, followsLatest: .constant(false)) {

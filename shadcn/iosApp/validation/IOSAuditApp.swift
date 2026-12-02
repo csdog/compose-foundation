@@ -206,11 +206,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let palette = Theme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
-                let useComparisonViewport = name == "tabs" || name == "button"
+                let useComparisonViewport = ["tabs", "button", "marker"].contains(name)
                 let content: AnyView
                 switch name {
                 case "tabs": content = AnyView(TabsInitialScreenshotFixture())
                 case "button": content = AnyView(ButtonInitialScreenshotFixture())
+                case "marker": content = fixture()
                 default:
                     content = AnyView(fixture().padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
