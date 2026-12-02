@@ -156,7 +156,7 @@ public struct FoundationCarousel<Page: View>: View {
     }
 
     @ViewBuilder private var novaPointerObserver: some View {
-        #if os(macOS)
+        #if os(macOS) || os(iOS)
         if usesNovaMotion {
             NovaCarouselPointerObserver(pressed: holdNovaPosition, released: releaseNovaPosition)
         }
@@ -362,6 +362,89 @@ private struct NovaCarouselPointerObserver: NSViewRepresentable {
 #endif
 
 #if os(iOS)
+private struct NovaCarouselPointerObserver: UIViewRepresentable {
+    let pressed: () -> Void
+    let released: () -> Void
+
+    func makeUIView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: ObserverView, context: Context) {
+        view.observer.pressed = pressed
+        view.observer.released = released
+    }
+
+    final class ObserverView: UIView {
+        fileprivate lazy var observer: TouchObserver = {
+            let observer = TouchObserver(target: nil, action: nil)
+            observer.viewport = self
+            observer.cancelsTouchesInView = false
+            observer.delaysTouchesBegan = false
+            observer.delaysTouchesEnded = false
+            return observer
+        }()
+
+        override func willMove(toWindow newWindow: UIWindow?) {
+            window?.removeGestureRecognizer(observer)
+            super.willMove(toWindow: newWindow)
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            window?.addGestureRecognizer(observer)
+        }
+    }
+
+    fileprivate final class TouchObserver: UIGestureRecognizer {
+        weak var viewport: UIView?
+        var pressed: (() -> Void)?
+        var released: (() -> Void)?
+        private var activeTouch: UITouch?
+
+        override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+        override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard activeTouch == nil, touches.count == 1,
+                  let touch = touches.first, let viewport,
+                  viewport.bounds.contains(touch.location(in: viewport)) else {
+                finish()
+                return
+            }
+            activeTouch = touch
+            pressed?()
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            if let activeTouch, touches.contains(activeTouch) { finish() }
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+            if let activeTouch, touches.contains(activeTouch) { finish() }
+        }
+
+        override func reset() {
+            releaseIfNeeded()
+            super.reset()
+        }
+
+        private func finish() {
+            releaseIfNeeded()
+            // This observer never recognizes, so taps and both scroll axes remain with their owners.
+            state = .failed
+        }
+
+        private func releaseIfNeeded() {
+            guard activeTouch != nil else { return }
+            activeTouch = nil
+            DispatchQueue.main.async { [weak self] in self?.released?() }
+        }
+    }
+}
+
 @available(iOS 18, *)
 private struct FoundationCarouselPan: UIGestureRecognizerRepresentable {
     let changed: (CGSize) -> Void

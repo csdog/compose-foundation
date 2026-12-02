@@ -166,15 +166,7 @@ enum MacCarouselDragAudit {
     private static func verifyInterruptedRelease(
         in host: NSView, window: NSWindow, state: CarouselAuditState, direction: CGFloat, viewport: Range<CGFloat>
     ) async {
-        state.selection = 0
-        try? await Task.sleep(for: .milliseconds(1000))
-        let start = 250 - direction * 80
-        await mouse(.leftMouseDown, x: start, in: window)
-        for step in 1...5 {
-            await mouse(.leftMouseDragged, x: start + direction * 169 * CGFloat(step) / 5, in: window)
-        }
-        postMouse(.leftMouseUp, x: start + direction * 169, in: window)
-        try? await Task.sleep(for: .milliseconds(90))
+        let start = await beginSettlingOnPageTwo(in: window, state: state, direction: direction)
         let before = neighborWidth(in: host, viewport: viewport)
         require((180...245).contains(before) && state.selection == 1,
                 "The second gesture must begin while page two is still visibly settling")
@@ -194,6 +186,35 @@ enum MacCarouselDragAudit {
         require(state.selection == 1 && settled > viewport.upperBound - viewport.lowerBound - 2,
                 "The short reverse drag should settle back on page two")
         print("Carousel interruption starts at \(before) pt, holds at \(pressed) pt, and moves to \(after) pt")
+
+        let tap = await beginSettlingOnPageTwo(in: window, state: state, direction: direction)
+        let beforeTap = neighborWidth(in: host, viewport: viewport)
+        require((180...245).contains(beforeTap) && state.selection == 1,
+                "The stationary press must begin while page two is still visibly settling")
+        postMouse(.leftMouseDown, x: tap, in: window)
+        try? await Task.sleep(for: .milliseconds(70))
+        let held = neighborWidth(in: host, viewport: viewport)
+        require(abs(beforeTap - held) < 12, "A stationary press must hold the visible position: \(beforeTap) → \(held) pt")
+        await mouse(.leftMouseUp, x: tap, in: window)
+        try? await Task.sleep(for: .milliseconds(900))
+        let released = neighborWidth(in: host, viewport: viewport)
+        require(state.selection == 1 && released > viewport.upperBound - viewport.lowerBound - 2,
+                "Releasing a stationary press must resume settling on page two: \(held) → \(released) pt")
+    }
+
+    private static func beginSettlingOnPageTwo(
+        in window: NSWindow, state: CarouselAuditState, direction: CGFloat
+    ) async -> CGFloat {
+        state.selection = 0
+        try? await Task.sleep(for: .milliseconds(1000))
+        let start = 250 - direction * 80
+        await mouse(.leftMouseDown, x: start, in: window)
+        for step in 1...5 {
+            await mouse(.leftMouseDragged, x: start + direction * 169 * CGFloat(step) / 5, in: window)
+        }
+        postMouse(.leftMouseUp, x: start + direction * 169, in: window)
+        try? await Task.sleep(for: .milliseconds(90))
+        return start
     }
 
     private static func renderedBitmap(of view: NSView) -> NSBitmapImageRep? {
