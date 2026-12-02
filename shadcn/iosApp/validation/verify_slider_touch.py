@@ -56,6 +56,9 @@ def main():
             time.sleep(0.4)
             rows, value, writes = expect(lambda rows, *_: "Scroll witness" in rows)
             assert (value, writes) == (20, 0), (value, writes)
+            subprocess.run(swipe(position(rows, 0.1), position(rows, 0.9), 0.55), check=True, timeout=10)
+            rows, value, writes = expect(lambda rows, *_: "Scroll witness" in rows)
+            assert (value, writes) == (20, 0), ("disabled horizontal pan", value, writes)
         else:
             tap_values = range(70, 83) if mode == "ltr" else range(18, 31)
             rows, value, writes = expect(lambda rows, value, writes: value in tap_values and writes == 1)
