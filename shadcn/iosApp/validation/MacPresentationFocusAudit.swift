@@ -35,8 +35,10 @@ private enum PresentationKind: String {
 
 @available(macOS 14, *)
 private struct PresentationProbe: View {
+    @Environment(\.shadcnTheme) private var theme
     @ObservedObject var state: PresentationResult
     let kind: PresentationKind
+    let useNova: Bool
     @FocusState private var focused: Bool
 
     @ViewBuilder var body: some View {
@@ -66,6 +68,7 @@ private struct PresentationProbe: View {
                     .textFieldStyle(.plain)
                     .frame(height: 44)
             })
+            .shadcnTheme(useNova ? Theme(preset: .nova) : theme)
         case .sheetTrailing, .sheetTrailingNova, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
             trigger.modifier(Sheet(
                 isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
@@ -139,6 +142,7 @@ struct MacPresentationFocusAudit {
         )
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
         let disablesAnimations = CommandLine.arguments.contains("--no-animation")
+        let useNova = CommandLine.arguments.contains("--nova")
         window.contentView = NSHostingView(rootView: ZStack(alignment: .bottomLeading) {
             if kind == .sheetTrailingNova {
                 Button("Underlying action") { state.underlyingActivations += 1 }
@@ -146,7 +150,7 @@ struct MacPresentationFocusAudit {
                     .padding(.leading, 135)
                     .padding(.bottom, 12)
             }
-            PresentationProbe(state: state, kind: kind)
+            PresentationProbe(state: state, kind: kind, useNova: useNova)
         }.transaction { transaction in
             if disablesAnimations { transaction.disablesAnimations = true }
         })
