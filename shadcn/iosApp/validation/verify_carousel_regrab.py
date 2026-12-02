@@ -1,0 +1,221 @@
+"""Measure a Nova Carousel re-grab on a booted iOS simulator with idb and video."""
+
+import argparse
+import asyncio
+import json
+import logging
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+
+
+def hid_plan(types, coordinates, mode):
+    x, y, width, direction = coordinates
+    start = types.Point(x - direction * width * 0.31, y)
+    end = types.Point(x + direction * width * 0.31, y)
+    regrab = types.Point(x, y)
+    events = [types.HIDSwipe(start, end, delta=5, duration=0.34), types.HIDDelay(0.065)]
+    if mode == "hold":
+        touch = types.HIDTouch(regrab)
+        events.extend([
+            types.HIDPress(touch, types.HIDDirection.DOWN),
+            types.HIDDelay(0.090),
+            types.HIDPress(touch, types.HIDDirection.UP),
+        ])
+    else:
+        # Swipe owns the second contact from DOWN through UP. idb has no separate move RPC.
+        reverse = types.Point(x - direction * 28, y)
+        events.append(types.HIDSwipe(regrab, reverse, delta=3, duration=0.22))
+    return events
+
+
+async def inject(companion, coordinates, mode):
+    from idb.common import types
+    from idb.grpc.client import Client
+
+    host, port = companion.rsplit(":", 1)
+    async with Client.build(types.TCPAddress(host, int(port)), logging.getLogger("carousel-hid")) as client:
+        await asyncio.wait_for(client.send_events(hid_plan(types, coordinates, mode)), timeout=8)
+
+
+def marker_stage(rgb):
+    red, green, blue = rgb
+    if red > 155 and green < 100 and blue > 155:
+        return 1
+    if red < 100 and green > 155 and blue > 155:
+        return 2
+    if red > 155 and green > 155 and blue < 100:
+        return 3
+    if red < 100 and green > 155 and blue < 100:
+        return 4
+    return 0
+
+
+def blue_width(row):
+    return sum(
+        blue > 145 and red < 115 and green < 145 and blue - max(red, green) > 55
+        for red, green, blue in zip(row[::3], row[1::3], row[2::3])
+    )
+
+
+def measure_video(video, trace, sample_y):
+    probe = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams",
+        "-show_entries", "stream=width,height:frame=best_effort_timestamp_time", "-of", "json", str(video),
+    ], timeout=30)
+    metadata = json.loads(probe)
+    width, height = round(trace["width"]), round(trace["height"])
+    stream = metadata["streams"][0]
+    assert abs(stream["width"] / stream["height"] - width / height) < 0.02, "Recording orientation changed"
+    marker = 3 * (round(trace["markerY"]) * width + round(trace["markerX"]))
+    scanline = 3 * (round(sample_y) * width)
+    samples = []
+    command = [
+        "ffmpeg", "-nostdin", "-v", "error", "-i", str(video), "-an", "-sn",
+        "-vf", f"scale={width}:{height}:flags=area", "-fps_mode", "passthrough",
+        "-pix_fmt", "rgb24", "-f", "rawvideo", "pipe:1",
+    ]
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as reader:
+        frame_size = 3 * width * height
+        for frame in metadata["frames"]:
+            pixels = reader.stdout.read(frame_size)
+            assert len(pixels) == frame_size, "Decoded video has fewer frames than its timestamps"
+            samples.append({
+                "pts_ms": 1000 * float(frame["best_effort_timestamp_time"]),
+                "stage": marker_stage(pixels[marker:marker + 3]),
+                "blue_pt": blue_width(pixels[scanline:scanline + 3 * width]),
+            })
+        assert not reader.stdout.read(1), "Decoded video has more frames than its timestamps"
+        assert reader.wait(timeout=10) == 0, "ffmpeg failed"
+    return samples
+
+
+def verify_trace(trace, samples, direction, mode):
+    down, up, regrab, lifted = trace["milestones"]
+    handoff_ms = (regrab["uptime"] - up["uptime"]) * 1000
+    duration_ms = (lifted["uptime"] - regrab["uptime"]) * 1000
+    reverse_pt = (regrab["x"] - lifted["x"]) * direction
+    viewport = trace["width"] - 48  # Existing fixture's 24 pt inset on each side.
+    assert 0 < handoff_ms < 100, f"Inconclusive UIKit handoff: {handoff_ms:.1f} ms"
+    assert (up["x"] - down["x"]) * direction > viewport * 0.54, "UIKit did not receive the first full swipe"
+    shortest, longest = (55, 160) if mode == "hold" else (135, 340)
+    assert shortest < duration_ms < longest, f"Inconclusive second contact: {duration_ms:.1f} ms"
+    released = [row for row in samples if row["stage"] == 2]
+    contact = [row for row in samples if row["stage"] == 3]
+    settled = [row for row in samples if row["stage"] == 4]
+    assert released and len(contact) >= 3 and settled, "Video did not sample all UIKit contact stages"
+    before, first, last, final = released[-1], contact[0], contact[-1], settled[-1]
+    assert before["pts_ms"] < first["pts_ms"] < last["pts_ms"] < final["pts_ms"], "Video timestamps are out of order"
+    assert 0.52 * viewport <= before["blue_pt"] <= 0.96 * viewport, "Page two was not visibly settling at re-grab"
+    assert first["pts_ms"] - before["pts_ms"] <= 60, "No video frame close enough to the second DOWN"
+    assert abs(first["blue_pt"] - before["blue_pt"]) <= 16, "The track jumped when receiving the second DOWN"
+    assert final["blue_pt"] >= viewport - 5, "The track did not settle onto page two"
+    if mode == "hold":
+        assert abs(reverse_pt) <= 2, "UIKit reported motion for a stationary second contact"
+        assert last["pts_ms"] - first["pts_ms"] >= 38, "Video did not cover enough of the stationary hold"
+        assert max(row["blue_pt"] for row in contact) - min(row["blue_pt"] for row in contact) <= 5, (
+            "The track continued moving while the finger held it"
+        )
+    else:
+        assert 20 <= reverse_pt <= 35, "UIKit did not receive the intended short reverse"
+        assert last["pts_ms"] - first["pts_ms"] >= 100, "Video did not cover enough of the reverse drag"
+        assert 7 <= first["blue_pt"] - last["blue_pt"] <= 45, "The short reverse did not move from the held position"
+    print(f"PASS: {mode}; UIKit handoff {handoff_ms:.1f} ms, contact {duration_ms:.1f} ms; "
+          f"page two exposure {before['blue_pt']} → {first['blue_pt']} → {last['blue_pt']} → {final['blue_pt']} pt")
+
+
+def run_case(args, mode, motion_file):
+    simctl = ["xcrun", "simctl"]
+    client = [args.idb, "--companion", args.companion]
+    launch = [*simctl, "launch", "--terminate-running-process", args.device, args.bundle, "--carousel-interaction"]
+    rtl = ["--carousel-rtl"] if args.rtl else []
+    prefix = args.output / f"{'rtl' if args.rtl else 'ltr'}-{mode}"
+
+    def expect(*labels, absent=()):
+        deadline = time.monotonic() + 5
+        rows = {}
+        while time.monotonic() < deadline:
+            data = subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=6)
+            rows = {row["AXLabel"]: row["frame"] for row in json.loads(data) if row.get("AXLabel")}
+            if set(labels) <= rows.keys() and not rows.keys() & set(absent):
+                return rows
+            time.sleep(0.12)
+        raise AssertionError(f"Expected AX {labels}; saw {list(rows)}")
+
+    motion_file.unlink(missing_ok=True)
+    subprocess.run([*launch, *rtl, "--carousel-regrab"], check=True, timeout=15)
+    rows = expect("Slide 1", "Bound selection: 1")
+    frame = rows["Slide 1"]
+    initial_x = frame["x"] + frame["width"] / 2
+    center_y = frame["y"] + frame["height"] / 2
+    screen_width = args.screen_width
+    coordinates = (initial_x, center_y - 24, screen_width - 48, 1 if args.rtl else -1)
+    video = prefix.with_suffix(".mov")
+    with prefix.with_suffix(".record.log").open("w") as recording_log:
+        recording = subprocess.Popen([
+            *simctl, "io", args.device, "recordVideo", "--codec=h264", "--force", str(video),
+        ], stdout=recording_log, stderr=subprocess.STDOUT)
+        try:
+            time.sleep(0.75)
+            assert recording.poll() is None, "simctl recordVideo exited before the test"
+            asyncio.run(inject(args.companion, coordinates, mode))
+            time.sleep(1.3)
+        finally:
+            if recording.poll() is None:
+                recording.send_signal(signal.SIGINT)
+                try:
+                    recording.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    recording.kill()
+                    recording.wait(timeout=5)
+
+    assert motion_file.is_file(), "UIKit did not report two complete contacts"
+    raw_trace = motion_file.read_text()
+    prefix.with_suffix(".touch.json").write_text(raw_trace)
+    trace = json.loads(raw_trace)
+    assert abs(trace["width"] - screen_width) < 1, "--screen-width must match the logical width of the simulator"
+    samples = measure_video(video, trace, coordinates[1])
+    prefix.with_suffix(".frames.json").write_text(json.dumps(samples, indent=2))
+    expect("Slide 2", "Bound selection: 2", "Activated slide: 0", absent=("Slide 1", "Slide 3"))
+    verify_trace(trace, samples, direction=coordinates[3], mode=mode)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--device", required=True, help="Booted portrait simulator with the audit app installed")
+    parser.add_argument("--companion", required=True, help="Running idb-companion address host:port")
+    parser.add_argument("--idb", default=str(Path(sys.executable).with_name("idb")))
+    parser.add_argument("--bundle", default="com.toutiaoyan.compose.foundation.audit")
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--rtl", action="store_true")
+    parser.add_argument("--screen-width", default=402, type=int, help="Logical simulator width in points")
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=True)
+    simctl = ["xcrun", "simctl"]
+    container = subprocess.check_output([
+        *simctl, "get_app_container", args.device, args.bundle, "data",
+    ], text=True, timeout=10).strip()
+    motion_file = Path(container) / "Documents" / "carousel-touch.json"
+    rtl = ["--carousel-rtl"] if args.rtl else []
+    subprocess.run([
+        *simctl, "launch", "--terminate-running-process", args.device, args.bundle,
+        "--carousel-interaction", "--carousel-nova", *rtl,
+    ], check=True, timeout=15)
+    existing = subprocess.run([
+        sys.executable, str(Path(__file__).with_name("verify_carousel.py")),
+        "--idb", args.idb, "--companion", args.companion, "--settle-seconds", "1.0",
+        *(["--rtl"] if args.rtl else []),
+    ], timeout=100)
+    failures = ["existing tap/scroll/ordinary drag checks"] if existing.returncode else []
+    for mode in ("hold", "reverse"):
+        try:
+            run_case(args, mode, motion_file)
+        except (AssertionError, subprocess.SubprocessError) as error:
+            failures.append(f"{mode}: {error}")
+    assert not failures, "; ".join(failures)
+
+
+if __name__ == "__main__":
+    main()

@@ -5,13 +5,82 @@ import UIKit
 @main
 final class IOSAuditApp: NSObject, UIApplicationDelegate {}
 
+private final class CarouselTouchAuditWindow: UIWindow {
+    private struct Milestone: Encodable {
+        let uptime: TimeInterval
+        let x: CGFloat
+        let y: CGFloat
+    }
+
+    private struct Trace: Encodable {
+        let width: CGFloat
+        let height: CGFloat
+        let markerX: CGFloat
+        let markerY: CGFloat
+        let milestones: [Milestone]
+    }
+
+    private let marker = UIView()
+    private let pulse = UIView()
+    private let stages: [UIColor] = [.magenta, .cyan, .yellow, .green]
+    private var milestones: [Milestone] = []
+    private var displayLink: CADisplayLink?
+
+    func showMarker() {
+        marker.frame = CGRect(x: 4, y: bounds.midY, width: 16, height: 16)
+        marker.backgroundColor = .darkGray
+        marker.isUserInteractionEnabled = false
+        marker.isAccessibilityElement = false
+        addSubview(marker)
+        // Keep the video sampling during a visually still hold.
+        pulse.frame = marker.frame.offsetBy(dx: 0, dy: 20)
+        pulse.backgroundColor = .white
+        pulse.isUserInteractionEnabled = false
+        pulse.isAccessibilityElement = false
+        addSubview(pulse)
+        let link = CADisplayLink(target: self, selector: #selector(pulseMarker))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    @objc private func pulseMarker() { pulse.backgroundColor = pulse.backgroundColor == .white ? .black : .white }
+
+    override func sendEvent(_ event: UIEvent) {
+        super.sendEvent(event)
+        guard event.type == .touches, milestones.count < stages.count else { return }
+        let expected: UITouch.Phase = milestones.count.isMultiple(of: 2) ? .began : .ended
+        guard let touch = event.touches(for: self)?.first(where: { $0.phase == expected }) else { return }
+        let point = touch.location(in: self)
+        marker.backgroundColor = stages[milestones.count]
+        milestones.append(Milestone(uptime: touch.timestamp, x: point.x, y: point.y))
+        guard milestones.count == stages.count else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.displayLink?.invalidate()
+            self?.displayLink = nil
+        }
+
+        let trace = Trace(width: bounds.width, height: bounds.height, markerX: marker.frame.midX,
+                          markerY: marker.frame.midY, milestones: milestones)
+        guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(trace).write(to: directory.appendingPathComponent("carousel-touch.json"), options: .atomic)
+        } catch {
+            print("Carousel touch audit: unable to write trace: \(error)")
+        }
+    }
+}
+
 @objc(IOSAuditSceneDelegate)
 final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
-        let window = UIWindow(windowScene: windowScene)
+        let arguments = ProcessInfo.processInfo.arguments
+        let regrab = arguments.contains("--carousel-interaction") && arguments.contains("--carousel-regrab")
+        let window: UIWindow = regrab ? CarouselTouchAuditWindow(windowScene: windowScene) : UIWindow(windowScene: windowScene)
         self.window = window
 
         if ProcessInfo.processInfo.arguments.contains("--combobox-interaction") {
@@ -32,10 +101,15 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
-        if ProcessInfo.processInfo.arguments.contains("--carousel-interaction") {
-            let rightToLeft = ProcessInfo.processInfo.arguments.contains("--carousel-rtl")
-            window.rootViewController = UIHostingController(rootView: CarouselInteractionFixture(rightToLeft: rightToLeft))
+        if arguments.contains("--carousel-interaction") {
+            let fixture = CarouselInteractionFixture(rightToLeft: arguments.contains("--carousel-rtl"))
+            if regrab || arguments.contains("--carousel-nova") {
+                window.rootViewController = UIHostingController(rootView: fixture.foundationTheme(FoundationTheme(preset: .nova)))
+            } else {
+                window.rootViewController = UIHostingController(rootView: fixture)
+            }
             window.makeKeyAndVisible()
+            (window as? CarouselTouchAuditWindow)?.showMarker()
             return
         }
 

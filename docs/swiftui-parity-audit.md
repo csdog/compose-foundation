@@ -638,6 +638,19 @@ Calendar 和 Checkbox 的状态回归可单独运行。测试覆盖禁止选择�
 
 启动 iOS 审计应用时传入 `--carousel-interaction`，再运行 `validation/verify_carousel.py`。加入 `--carousel-rtl` 启动参数并给脚本传入 `--rtl` 可验收 RTL。iPhone 17 Pro 模拟器上，两种方向均确认页面在绑定改变前就随手势移动，短拖和到达边界时不翻页，按钮和外部绑定可翻页，未选中的页面不进入无障碍树，纵向滑动仍可滚动父视图。
 
+Nova 快速接手的 iOS 验证在同一诊断构建上先运行原有点按、横拖和嵌套纵向滚动，再采集静止再按和短距离反向两次独立录屏。把现有 iOS 审计应用安装到竖屏 iPhone 17 Pro 模拟器，并按 `probe_menu_hid.sh` 启动 idb 1.7.8 companion。关闭系统 Reduce Motion，使用安装了 `fb-idb` 的 Python 环境运行，系统需提供 `ffmpeg` 和 `ffprobe`。
+
+```sh
+python shadcn/iosApp/validation/verify_carousel_regrab.py \
+  --device "$ios_device" --companion "127.0.0.1:$port" \
+  --output build/shadcn-audit/carousel-ios/ltr
+python shadcn/iosApp/validation/verify_carousel_regrab.py \
+  --device "$ios_device" --companion "127.0.0.1:$port" --rtl \
+  --output build/shadcn-audit/carousel-ios/rtl
+```
+
+脚本在一个 HID 流中排定每组手势，以 UIKit 实际收到首个抬手与第二次按下的时间核查交接小于 100 ms。输出保留触摸时序、原始视频、逐帧露出的第二页宽度和采集日志。两个用例均检查按下瞬间的画面连续性、最终的第二页可见性、绑定和未误触按钮。idb 的独立触摸事件只有按下和抬起，滑动由 companion 完整执行，所以静止按住和反向移动在独立的第二次触摸中验证。此快速接手探针待 Apple 模拟器实测。[idb HID 协议](https://github.com/facebook/idb/blob/c793afad2a31092628f7013cf1aa96f266c85024/proto/idb.proto)
+
 macOS 审计应用也接受 `--carousel-interaction`，可附加 `--carousel-rtl` 打开相同的 RTL 样例。macOS 15.6.1 的 LTR 窗口实测确认鼠标左拖从第 1 页到第 2 页，右拖返回第 1 页。首尾越界拖动保持原页，外部绑定可以跳至第 3 页。滚轮能滚动父视图，同时保持页码。拖动中页面按钮未误触，稳定后无障碍树只提供当前页的操作。macOS 也运行了页高与越界绑定回归。鼠标按住期间的逐帧位移及 macOS RTL 鼠标路径仍待采样。
 
 启动 iOS 审计应用时传入 `--theme-presets`，再运行 `validation/verify_theme_presets.py` 验证深浅色下切换八套预设、按钮尺寸和触控、切换前后保存状态。macOS 渲染了 16 组预设与深浅色的组合，并检查了自定义配色、圆角覆盖和旧初始化器的默认值。打包检查确认全部 69 项 SwiftUI registry 都包含同一份主题源码。

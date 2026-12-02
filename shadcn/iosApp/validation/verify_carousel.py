@@ -12,6 +12,7 @@ def main():
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--rtl", action="store_true")
     parser.add_argument("--capture-drag")
+    parser.add_argument("--settle-seconds", type=float, default=0.35)
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
 
@@ -44,7 +45,7 @@ def main():
 
     def finish(process):
         assert process.wait(timeout=10) == 0
-        time.sleep(0.35)
+        time.sleep(args.settle_seconds)
 
     rows = expect("Slide 1", "Bound selection: 1", "Previous", "Next", "Page 1 of 3", absent=("Slide 2", "Slide 3"))
     assert not rows["Previous"]["enabled"]
