@@ -81,6 +81,7 @@ public struct Avatar: View {
                 AsyncImage(url: imageURL) { phase in
                     avatar(image: phase.image, palette: palette)
                 }
+                .id(imageURL)
             } else {
                 avatar(image: image, palette: palette)
             }
