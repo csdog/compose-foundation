@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 /// A calendar range. A nil end means the user has started choosing a range.
-public struct FoundationCalendarRange: Equatable, Sendable {
+public struct CalendarRange: Equatable, Sendable {
     public let start: Date
     public let end: Date?
 
@@ -19,7 +19,7 @@ public struct FoundationCalendarRange: Equatable, Sendable {
 
 enum FoundationCalendarSelection: Equatable {
     case single(Date?)
-    case range(FoundationCalendarRange?)
+    case range(CalendarRange?)
     case multiple(Set<Date>)
 
     enum DayPresentation: Equatable {
@@ -49,9 +49,9 @@ enum FoundationCalendarSelection: Equatable {
             return .single(day)
         case let .range(range):
             guard let range, range.end == nil else {
-                return .range(FoundationCalendarRange(start: day))
+                return .range(CalendarRange(start: day))
             }
-            return .range(FoundationCalendarRange(start: calendar.startOfDay(for: range.start), end: day))
+            return .range(CalendarRange(start: calendar.startOfDay(for: range.start), end: day))
         case let .multiple(dates):
             let matches = dates.filter { calendar.isDate($0, inSameDayAs: day) }
             return .multiple(matches.isEmpty ? dates.union([day]) : dates.subtracting(matches))
@@ -87,7 +87,7 @@ enum FoundationCalendarSelection: Equatable {
 @MainActor
 enum FoundationCalendarBinding {
     case single(Binding<Date?>)
-    case range(Binding<FoundationCalendarRange?>)
+    case range(Binding<CalendarRange?>)
     case multiple(Binding<Set<Date>>)
 
     var value: FoundationCalendarSelection {

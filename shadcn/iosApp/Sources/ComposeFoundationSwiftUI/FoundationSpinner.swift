@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationSpinner: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Spinner: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let label: String

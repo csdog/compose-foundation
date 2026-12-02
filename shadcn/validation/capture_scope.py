@@ -27,11 +27,12 @@ def capture_matrix(plan, component="", labels=None, platform=""):
     }
     selected = {name: set() for name in platforms}
     if labels is None:
-        if component and component not in components:
-            raise ValueError(f"Unknown component {component!r}. Enter the slug, for example popover.")
+        slugs = [slug.strip() for slug in component.split(",")] if component else components
         if platform not in ("", "all") and platform not in platforms:
             raise ValueError(f"No automated capture for platform {platform!r}")
-        for slug in [component] if component else components:
+        for slug in slugs:
+            if slug not in components:
+                raise ValueError(f"Unknown component {slug!r}. Enter slugs such as popover or button,tabs.")
             for name in supported[slug]:
                 if platform in ("", "all", name):
                     selected[name].add(slug)

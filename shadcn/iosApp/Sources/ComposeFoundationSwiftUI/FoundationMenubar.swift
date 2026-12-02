@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationMenubar<Menus: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Menubar<Menus: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let menus: Menus
@@ -23,8 +23,8 @@ public struct FoundationMenubar<Menus: View>: View {
     }
 }
 
-public extension FoundationMenubar where Menus == AnyView {
-    init(groups: [FoundationMenuGroup]) {
+public extension Menubar where Menus == AnyView {
+    init(groups: [MenuGroup]) {
         self.init { AnyView(FoundationMenuGroups(groups: groups, spacing: 6)) }
     }
 }
