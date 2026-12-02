@@ -19,6 +19,8 @@ PLATFORM_TITLES = {
     "cmp-android": "Compose Multiplatform Android",
     "swiftui-ios": "SwiftUI iOS",
     "cmp-desktop": "Compose Desktop",
+    "cmp-ios": "Compose Multiplatform iOS",
+    "jetpack-compose": "Jetpack Compose Android",
 }
 TABLE = "| 组件 | 本端截图 | shadcn 视觉基准 |\n| --- | --- | --- |"
 NUMBERED_TABLE = "| 序号 | 组件 | 本端截图 | shadcn 视觉基准 |\n| ---: | --- | --- | --- |"

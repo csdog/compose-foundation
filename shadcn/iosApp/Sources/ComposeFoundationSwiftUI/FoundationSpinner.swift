@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationSpinner: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Spinner: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -19,7 +19,7 @@ public struct FoundationSpinner: View {
 
     public var body: some View {
         let palette = theme.palette(for: colorScheme)
-        if theme.preset == .nova || !animates {
+        if theme.preset == .nova {
             let rotates = animates && !reduceMotion
             if #available(iOS 15, macOS 12, *) {
                 Group {
@@ -41,10 +41,33 @@ public struct FoundationSpinner: View {
                     .progressViewStyle(LegacyRingStyle(color: palette.foreground, rotates: rotates))
                     .accessibilityLabel(Text(label))
             }
-        } else {
+        } else if animates {
             ProgressView()
                 .progressViewStyle(CircularProgressViewStyle(tint: palette.primary))
                 .accessibilityLabel(Text(label))
+        } else {
+            ProgressView()
+                .progressViewStyle(StaticActivityStyle(color: palette.primary))
+                .accessibilityLabel(Text(label))
+        }
+    }
+
+    private struct StaticActivityStyle: ProgressViewStyle {
+        let color: Color
+
+        func makeBody(configuration: Configuration) -> some View {
+            // The system SwiftUI style has no pause control. Keep a stationary circular activity glyph.
+            let spokes = 8
+            return ZStack {
+                ForEach(0..<spokes, id: \.self) { index in
+                    Capsule()
+                        .fill(color.opacity(Double(index + 1) / Double(spokes)))
+                        .frame(width: 2, height: 4)
+                        .offset(y: -5.5)
+                        .rotationEffect(.degrees(Double(index) * 360 / Double(spokes)))
+                }
+            }
+            .frame(width: 16, height: 16)
         }
     }
 

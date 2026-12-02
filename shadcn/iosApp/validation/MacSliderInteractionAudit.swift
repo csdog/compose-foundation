@@ -15,9 +15,9 @@ private struct SliderProbe: View {
     let rtl: Bool
 
     var body: some View {
-        FoundationSlider("Value", value: $result.value, in: result.bounds, step: result.step)
+        Shadcn.Slider("Value", value: $result.value, in: result.bounds, step: result.step)
             .disabled(!result.isEnabled)
-            .foundationTheme(FoundationTheme(preset: .nova))
+            .shadcnTheme(Theme(preset: .nova))
             .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
             .frame(width: 320)
             .frame(width: 360, height: 120)
