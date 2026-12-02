@@ -2,6 +2,51 @@ import SwiftUI
 
 @MainActor
 enum SwiftUIAuditFixtures {
+    private struct ShimmerTextFixture: View {
+        @Environment(\.shadcnTheme) private var theme
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            Text("Generating response…")
+                .font(theme.font(.subheadline))
+                .foregroundColor(theme.palette(for: scheme).mutedForeground)
+                .modifier(Shimmer(active: false))
+        }
+    }
+
+    private struct ScrollFadeInitialFixture: View {
+        @Environment(\.shadcnTheme) private var theme
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            let palette = theme.palette(for: scheme)
+            let rows = 12
+            let rowHeight: CGFloat = 40
+            let gap: CGFloat = 6
+            let viewportHeight: CGFloat = 288
+            let contentHeight = CGFloat(rows) * rowHeight + CGFloat(rows + 1) * gap
+            let outline = RoundedRectangle(cornerRadius: theme.cardCornerRadius)
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: gap) {
+                    ForEach(1...rows, id: \.self) { row in
+                        Text("Item \(row)")
+                            .font(theme.font(.subheadline))
+                            .frame(maxWidth: .infinity, minHeight: rowHeight, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.secondary))
+                    }
+                }
+                .padding(gap)
+            }
+            .frame(maxWidth: 320)
+            .frame(height: viewportHeight)
+            .modifier(ScrollFade(axis: .vertical, offset: 0, maximumOffset: contentHeight - viewportHeight))
+            .overlay(outline.strokeBorder(palette.border).allowsHitTesting(false))
+            .clipShape(outline)
+        }
+    }
+
     private struct Row: Identifiable {
         let id: Int
         let name: String
@@ -48,9 +93,7 @@ enum SwiftUIAuditFixtures {
                 isPresented: .constant(false), title: "Delete", message: "Confirm deletion", destructive: true
             ) {})) },
             "aspect-ratio": { AnyView(AspectRatio(16 / 9) { Text("16:9").padding() }.border(.gray)) },
-            "attachment": { AnyView(Attachment("Report", detail: "12 KB", state: .uploading(0.5)) {
-                Image(systemName: "doc")
-            }) },
+            "attachment": { AnyView(RheaAttachmentStatesFixture()) },
             "avatar": { AnyView(Avatar("Ada Lovelace")) },
             "badge": { AnyView(HStack {
                 Badge { Text("Default") }
@@ -61,7 +104,7 @@ enum SwiftUIAuditFixtures {
             "breadcrumb": { AnyView(Breadcrumb([
                 .init(id: "home", title: "Home") {}, .init(id: "docs", title: "Docs")
             ])) },
-            "bubble": { AnyView(Bubble(.outgoing) { Text("Sent") }) },
+            "bubble": { AnyView(RheaConversationFixture(.bubbles)) },
             "button": { AnyView(VStack {
                 Button("Primary") {}.buttonStyle(Shadcn.ButtonStyle())
                 Button("Secondary") {}.buttonStyle(Shadcn.ButtonStyle(.secondary))
@@ -118,7 +161,7 @@ enum SwiftUIAuditFixtures {
             "label": { AnyView(Shadcn.Label("Name")) },
             "marker": { AnyView(Shadcn.Marker("Today", variant: .separator)) },
             "menubar": { AnyView(Menubar { Menu("File") { Button("New") {} } }) },
-            "message": { AnyView(Message(alignment: .outgoing, author: "Ada", timestamp: date) { Text("Sent") }) },
+            "message": { AnyView(RheaConversationFixture(.messages)) },
             "message-scroller": { AnyView(MessageScrollerInitialFixture()) },
             "navigation-menu": { AnyView(NavigationMenu {
                 Button("Home") {}
@@ -136,13 +179,13 @@ enum SwiftUIAuditFixtures {
             "resizable": { AnyView(ResizablePanelGroup(fraction: .constant(0.4)) { Text("First") }
                 second: { Text("Second") }.frame(height: 150)) },
             "scroll-area": { AnyView(ScrollArea { ForEach(0..<20) { Text("Item \($0 + 1)") } }.frame(height: 130)) },
-            "scroll-fade": { AnyView(Rectangle().fill(.gray).frame(height: 120).modifier(ScrollFade())) },
+            "scroll-fade": { AnyView(ScrollFadeInitialFixture()) },
             "select": { AnyView(Select("Choose a section", choices: options, selection: .constant("advanced"))) },
             "separator": { AnyView(Separator()) },
             "sheet": { AnyView(Button("Show sheet") {}.modifier(Sheet(isPresented: .constant(false), title: "Edit") {
                 Text("Sheet content")
             })) },
-            "shimmer": { AnyView(Rectangle().fill(.gray).frame(height: 50).modifier(Shimmer())) },
+            "shimmer": { AnyView(ShimmerTextFixture()) },
             "sidebar": { AnyView(Sidebar(isOpen: .constant(true)) { Text("Navigation") }
                 content: { Text("Main") }.frame(height: 200)) },
             "skeleton": { AnyView(Skeleton().frame(height: 28)) },
@@ -163,9 +206,26 @@ enum SwiftUIAuditFixtures {
             "toggle": { AnyView(Shadcn.Toggle(isOn: .constant(true)) { Text("Bold") }) },
             "toggle-group": { AnyView(ToggleGroup(options, selection: .constant(["advanced"]))) },
             "tooltip": { AnyView(Text("Tooltip target").modifier(Tooltip("A hint"))) },
-            "trace": { AnyView(Trace("Index documents", status: .succeeded, isExpanded: .constant(true)) {
-                Text("12 indexed")
-            }) }
+            "trace": {
+                AnyView(Trace {
+                    TraceLine {
+                        TraceIcon { Image(systemName: "checkmark.circle") }
+                        TraceTitle("Ran pnpm install")
+                    }
+                    TraceLine(status: .error) {
+                        TraceIcon { Image(systemName: "exclamationmark.circle") }
+                        TraceTitle("Failed to run pnpm lint")
+                    }
+                    TraceLine(status: .running) {
+                        TraceIcon { Image(systemName: "arrow.clockwise") }
+                        TraceTitle("Running pnpm build")
+                    }
+                    TraceLine(status: .pending) {
+                        TraceIcon { Image(systemName: "circle") }
+                        TraceTitle("Run pnpm test")
+                    }
+                }.shadcnTheme(Theme(preset: .rhea)))
+            }
         ]
     }
 
@@ -174,6 +234,133 @@ enum SwiftUIAuditFixtures {
         let items: [Item]
     }
 
+}
+
+struct RheaAttachmentStatesFixture: View {
+    private struct Sample: Identifiable {
+        var id: String { title }
+        let title: String
+        let detail: String?
+        let state: Attachment<Image>.State
+        let symbol: String
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var samples = [
+        Sample(title: "selected-file.pdf", detail: "Ready to upload", state: .ready, symbol: "clock"),
+        Sample(title: "design-system.zip", detail: nil, state: .uploading(0.64), symbol: "doc.zipper"),
+        Sample(title: "market-research.pdf", detail: "Processing document", state: .processing, symbol: "doc.text"),
+        Sample(title: "financial-model.xlsx", detail: nil, state: .failed("Upload failed. Try again."),
+               symbol: "exclamationmark.triangle"),
+        Sample(title: "uploaded-report.pdf", detail: "Uploaded · 1.8 MB", state: .complete, symbol: "checkmark"),
+    ]
+    @State private var removed: String?
+    private let grouped: Bool
+
+    init(grouped: Bool = false) {
+        self.grouped = grouped
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .rhea)
+        Group {
+            if grouped {
+                VStack(alignment: .leading, spacing: 8) {
+                    AttachmentGroup {
+                        ForEach(samples) { sample in
+                            card(sample).frame(width: 256)
+                        }
+                    }
+                    if let removed { Text("Removed: \(removed)") }
+                }
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(samples) { sample in card(sample) }
+                }
+            }
+        }
+        .frame(maxWidth: 384)
+        // The hosted Rhea states sample places its card list 72 points from the top.
+        .padding(.top, 72)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(theme.palette(for: scheme).background)
+        .shadcnTheme(theme)
+        .ignoresSafeArea()
+    }
+
+    private func card(_ sample: Sample) -> some View {
+        Attachment(sample.title, detail: sample.detail, state: sample.state, onRemove: {
+            samples.removeAll { $0.id == sample.id }
+            removed = sample.title
+        }) { Image(systemName: sample.symbol) }
+    }
+}
+
+struct RheaConversationFixture: View {
+    enum Sample { case bubbles, messages }
+
+    @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .caption) private var avatarWidth: CGFloat = 32
+    private let sample: Sample
+
+    init(_ sample: Sample) {
+        self.sample = sample
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .rhea)
+        Group {
+            switch sample {
+            case .bubbles: bubbles
+            case .messages: messages
+            }
+        }
+        .frame(maxWidth: 384, alignment: .leading)
+        // The reference is left-aligned; its 24 pt inset becomes 12 pt after a 12 pt crop.
+        .padding(.leading, 12)
+        .padding(.top, 72)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .shadcnTheme(theme)
+        .ignoresSafeArea()
+    }
+
+    private var bubbles: some View {
+        VStack(alignment: .leading, spacing: 32) {
+            Bubble(.muted) { Text("Can you tell me what's the issue?") }
+            BubbleGroup(alignment: .trailing) {
+                Bubble(.outgoing) { Text("You tell me!") }
+                Bubble(.outgoing) { Text("It worked yesterday. You broke it!") }
+                Bubble(.outgoing) { Text("Find the bug and fix it.") }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            Bubble(.muted) {
+                Text("Want me to diff yesterday's you against today's you? It's a bit embarrassing.")
+            }
+            .frame(maxWidth: 307, alignment: .leading)
+        }
+    }
+
+    private var messages: some View {
+        MessageGroup {
+            message("I checked the registry addresses.", showsAvatar: false)
+            message("The component and example JSON now live under the UI registry.", showsAvatar: true)
+        }
+    }
+
+    private func message(_ text: String, showsAvatar: Bool) -> some View {
+        Message {
+            HStack(alignment: .bottom, spacing: 8) {
+                Group {
+                    if showsAvatar { Avatar("C N") }
+                    else { Color.clear.frame(width: avatarWidth, height: 0) }
+                }
+                .accessibilityHidden(true)
+                Bubble(.muted) { Text(text) }
+                    .frame(maxWidth: 275, alignment: .leading)
+            }
+        }
+    }
 }
 
 struct MenuGroupsInteractionFixture: View {
