@@ -104,6 +104,17 @@ capture_ios_group() {
   xcrun simctl install "$device" "$app"
   container="$(xcrun simctl get_app_container "$device" "$bundle" data)"
   mobile_output="$container/Documents/ParityAudit"
+  xcrun simctl launch --terminate-running-process "$device" "$bundle" --disabled-indicator-compositing
+  for ((attempt = 0; attempt < 40; attempt++)); do
+    [[ ! -s "$mobile_output/result.txt" ]] || break
+    sleep 1
+  done
+  if [[ -s "$mobile_output/result.txt" ]]; then
+    cp -R "$mobile_output" "$output/indicator-probe"
+    cat "$output/indicator-probe/result.txt"
+  else
+    printf 'FAIL iOS compositing diagnostic did not complete\n' | tee "$output/indicator-timeout.txt"
+  fi
   for pass in "${passes[@]}"; do
     mkdir -p "$work/$pass"
     rm -rf "$mobile_output"
