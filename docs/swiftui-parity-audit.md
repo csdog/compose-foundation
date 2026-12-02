@@ -99,6 +99,8 @@ macOS 窗口通过 AppKit 事件验证两种方向的点击、按住拖动、四
 
 Nova 键盘移动先将当前值对齐到从最小值开始的步进格，再应用方向和范围夹取。范围 0–10、步长 3 时，调用方将绑定设为 7 后按上箭头得到 9。End 仍到 10，下一次按下箭头得到 6，与使用同一范围的 Base UI 一致。AppKit 回归新增这两条路径，当前提交的原生复跑待验。 [Base UI 键盘逻辑](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/thumb/SliderThumb.tsx#L377-L425) · [审查意见](https://github.com/csdog/compose-foundation/pull/16#discussion_r4721397203)
 
+iOS Nova 分开处理点击和拖动。iOS 18 起，原生手势只在横向为主时开始；iOS 17 在越过移动阈值后按起始方向处理拖动，纵向手势交给外层滚动容器。安装当前提交的审计应用并连接模拟器的 idb companion 后，运行 `python3 shadcn/iosApp/validation/verify_slider_touch.py --device "$ios_device" --companion "$idb_companion"`。脚本覆盖 LTR 和 RTL 的点击与横拖、禁用态，以及从轨道开始纵向滑动时滚动容器移动且绑定无写入。原生复跑待验。 [滚动审查意见](https://github.com/csdog/compose-foundation/pull/16#discussion_r4738039424)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
