@@ -53,8 +53,28 @@ plutil -create xml1 "$plist"
 plutil -insert CFBundleExecutable -string PresentationFocusAudit "$plist"
 plutil -insert CFBundleIdentifier -string com.composefoundation.nova-dialog-dismiss-order "$plist"
 plutil -insert CFBundlePackageType -string APPL "$plist"
+python3 - "$sources/FoundationDialog.swift" "$build/FoundationDialog.swift" <<'PY'
+from pathlib import Path
+import sys
+
+source, output = (Path(path) for path in sys.argv[1:])
+text = source.read_text()
+label = '''            Image(systemName: "xmark")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())'''
+if text.count(label) != 1:
+    raise SystemExit("Expected one unmodified Close label in the pinned Dialog source")
+probe = '''
+                .background {
+                    DismissOrderCloseFrameProbe()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }'''
+output.write_text(text.replace(label, label + probe))
+PY
 xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-    "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Drawer,Dialog,Sheet}.swift \
+    "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Drawer,Sheet}.swift \
+    "$build/FoundationDialog.swift" \
     "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/PresentationFocusAudit"
 
 result=0

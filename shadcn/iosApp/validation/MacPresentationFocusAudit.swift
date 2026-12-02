@@ -158,6 +158,17 @@ private final class DismissOrderNativeView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+// Attached to the existing button label by the standalone audit build.
+struct DismissOrderCloseFrameProbe: NSViewRepresentable {
+    final class Marker: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Marker { Marker() }
+
+    func updateNSView(_ view: Marker, context: Context) {}
+}
+
 @available(macOS 14, *)
 @main
 struct MacPresentationFocusAudit {
@@ -260,6 +271,7 @@ struct MacPresentationFocusAudit {
         let systemReduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         print("Nova dismiss native mode: systemReduceMotion=\(systemReduced), SwiftUI=\(String(describing: state.reduceMotion)), callerDisablesAnimations=\(disablesAnimations)")
         print("UNOBSERVED: compositor pixels are not measured. SwiftUI form disappearance and the independent AppKit attachment are lifecycle witnesses.")
+        print("The audit build attaches a non-interactive frame probe to the existing Close label.")
         guard !systemReduced, state.reduceMotion == false else {
             fail("The order audit requires system Reduce Motion off", state)
         }
@@ -273,7 +285,7 @@ struct MacPresentationFocusAudit {
             let code: UInt16 = action == "Return" ? 36 : 53
             let close = action == "Close" ? closeButtonPoint(in: window) : nil
             if action == "Close", close == nil {
-                fail("The window's in-process accessibility tree did not locate the panel Close button", state)
+                fail("The Close label did not expose a unique frame inside the panel's upper trailing quadrant", state)
             }
             let terminalInput = action == "Close" ? "Close mouse-up" : "\(action) key-down"
             let expectedDelivery = action == "Close" ? ["Close mouse-down", terminalInput] : [terminalInput]
@@ -297,7 +309,7 @@ struct MacPresentationFocusAudit {
                 return event
             }
             if let close {
-                print("Close identified by the panel accessibility button frame, window point \(close)")
+                print("Close label measured in the live window, mouse point \(close)")
                 click(close, app: app)
             } else {
                 press(code, action == "Return" ? "\r" : "\u{1b}", app: app, queued: true)
@@ -339,20 +351,14 @@ struct MacPresentationFocusAudit {
 
     @MainActor
     private static func closeButtonPoint(in window: NSWindow) -> NSPoint? {
-        func findClose(in node: Any, depth: Int) -> NSRect? {
-            guard depth < 20, let item = node as? NSAccessibilityProtocol else { return nil }
-            if item.accessibilityLabel() == "Close", item.accessibilityRole() == .button {
-                return item.accessibilityFrame()
-            }
-            for child in item.accessibilityChildren() ?? [] {
-                if let frame = findClose(in: child, depth: depth + 1) { return frame }
-            }
-            return nil
+        func markers(in view: NSView) -> [DismissOrderCloseFrameProbe.Marker] {
+            if let marker = view as? DismissOrderCloseFrameProbe.Marker { return [marker] }
+            return view.subviews.flatMap { markers(in: $0) }
         }
-        guard let content = window.contentView, let frame = findClose(in: content, depth: 0), !frame.isEmpty else {
-            return nil
-        }
-        let button = window.convertFromScreen(frame)
+        guard let content = window.contentView else { return nil }
+        let frames = markers(in: content).filter { $0.window === window && !$0.bounds.isEmpty }
+        guard frames.count == 1, let marker = frames.first else { return nil }
+        let button = marker.convert(marker.bounds, to: nil)
         let viewport = content.convert(content.bounds, to: nil)
         let point = NSPoint(x: button.midX, y: button.midY)
         guard viewport.contains(point), point.x > viewport.midX, point.y > viewport.midY else { return nil }
