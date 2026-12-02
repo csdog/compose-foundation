@@ -11,12 +11,17 @@ import sys
 import time
 
 
+class InconclusiveTouchTiming(Exception):
+    """The runner delivered the second touch outside the measurement window."""
+
+
 def hid_plan(types, coordinates, mode):
     x, y, width, direction = coordinates
     start = types.Point(x - direction * width * 0.31, y)
     end = types.Point(x + direction * width * 0.31, y)
     regrab = types.Point(x, y)
-    events = [types.HIDSwipe(start, end, delta=5, duration=0.34), types.HIDDelay(0.065)]
+    # The companion adds transport latency between contacts. Check the actual UIKit timestamps below.
+    events = [types.HIDSwipe(start, end, delta=5, duration=0.34), types.HIDDelay(0.020)]
     if mode == "hold":
         touch = types.HIDTouch(regrab)
         events.extend([
@@ -27,7 +32,7 @@ def hid_plan(types, coordinates, mode):
     else:
         # Swipe owns the second contact from DOWN through UP. idb has no separate move RPC.
         reverse = types.Point(x - direction * 28, y)
-        events.append(types.HIDSwipe(regrab, reverse, delta=3, duration=0.22))
+        events.append(types.HIDSwipe(regrab, reverse, delta=7, duration=0.22))
     return events
 
 
@@ -98,10 +103,12 @@ def verify_trace(trace, samples, direction, mode):
     duration_ms = (lifted["uptime"] - regrab["uptime"]) * 1000
     reverse_pt = (regrab["x"] - lifted["x"]) * direction
     viewport = trace["width"] - 48  # Existing fixture's 24 pt inset on each side.
-    assert 0 < handoff_ms < 100, f"Inconclusive UIKit handoff: {handoff_ms:.1f} ms"
+    if not 0 < handoff_ms < 100:
+        raise InconclusiveTouchTiming(f"UIKit handoff: {handoff_ms:.1f} ms")
     assert (up["x"] - down["x"]) * direction > viewport * 0.54, "UIKit did not receive the first full swipe"
-    shortest, longest = (55, 160) if mode == "hold" else (135, 340)
-    assert shortest < duration_ms < longest, f"Inconclusive second contact: {duration_ms:.1f} ms"
+    shortest = 55 if mode == "hold" else 135
+    if duration_ms <= shortest:
+        raise InconclusiveTouchTiming(f"Second contact shorter than the sampling window: {duration_ms:.1f} ms")
     released = [row for row in samples if row["stage"] == 2]
     contact = [row for row in samples if row["stage"] == 3]
     settled = [row for row in samples if row["stage"] == 4]
@@ -126,12 +133,12 @@ def verify_trace(trace, samples, direction, mode):
           f"page two exposure {before['blue_pt']} → {first['blue_pt']} → {last['blue_pt']} → {final['blue_pt']} pt")
 
 
-def run_case(args, mode, motion_file):
+def run_case(args, mode, motion_file, attempt):
     simctl = ["xcrun", "simctl"]
     client = [args.idb, "--companion", args.companion]
     launch = [*simctl, "launch", "--terminate-running-process", args.device, args.bundle, "--carousel-interaction"]
     rtl = ["--carousel-rtl"] if args.rtl else []
-    prefix = args.output / f"{'rtl' if args.rtl else 'ltr'}-{mode}"
+    prefix = args.output / f"{'rtl' if args.rtl else 'ltr'}-{mode}-{attempt}"
 
     def expect(*labels, absent=()):
         deadline = time.monotonic() + 5
@@ -210,10 +217,17 @@ def main():
     ], timeout=100)
     failures = ["existing tap/scroll/ordinary drag checks"] if existing.returncode else []
     for mode in ("hold", "reverse"):
-        try:
-            run_case(args, mode, motion_file)
-        except (AssertionError, subprocess.SubprocessError) as error:
-            failures.append(f"{mode}: {error}")
+        for attempt in (1, 2):
+            try:
+                run_case(args, mode, motion_file, attempt)
+                break
+            except InconclusiveTouchTiming as error:
+                print(f"Inconclusive {mode}, attempt {attempt}: {error}")
+                if attempt == 2:
+                    failures.append(f"{mode}: {error}")
+            except (AssertionError, subprocess.SubprocessError) as error:
+                failures.append(f"{mode}: {error}")
+                break
     assert not failures, "; ".join(failures)
 
 

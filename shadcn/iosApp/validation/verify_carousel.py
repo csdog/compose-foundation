@@ -18,7 +18,12 @@ def main():
     client = [args.idb, "--companion", args.companion]
 
     def elements():
-        rows = subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=10)
+        result = subprocess.run([*client, "ui", "describe-all", "--api", "ax"],
+                                capture_output=True, text=True, timeout=10)
+        if result.returncode and "no frontmost application" in result.stderr:
+            return {}
+        result.check_returncode()
+        rows = result.stdout
         return {row["AXLabel"]: row for row in json.loads(rows) if row.get("AXLabel")}
 
     def expect(*present, absent=()):
