@@ -95,6 +95,10 @@ private struct InputGroupDisabledAppearanceProbe: View {
 enum MacInputGroupFocusAudit {
     static func main() {
         let app = NSApplication.shared
+        if CommandLine.arguments.contains("--vertical-addon-spacing") {
+            verifyVerticalAddonSpacing()
+            return
+        }
         app.setActivationPolicy(.regular)
         let result = InputGroupResult()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
@@ -136,6 +140,61 @@ enum MacInputGroupFocusAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyVerticalAddonSpacing() {
+        let contentHeight: CGFloat = 44
+        let verticalInset: CGFloat = 8
+        let addonHeight: CGFloat = 20
+        let spacing: CGFloat = 6
+        let withoutAddons = contentHeight + 2 * verticalInset
+        let addonExtent = addonHeight + spacing
+        let addon = Rectangle().frame(width: 48, height: addonHeight)
+        var failures = 0
+
+        func measure<Leading: View, Trailing: View>(
+            _ name: String,
+            expected: CGFloat,
+            @ViewBuilder leading: () -> Leading,
+            @ViewBuilder trailing: () -> Trailing
+        ) {
+            let group = InputGroup(axis: .vertical) {
+                Rectangle().frame(width: 120, height: contentHeight)
+            } leading: {
+                leading()
+            } trailing: {
+                trailing()
+            }
+            .frame(width: 160)
+            .fixedSize(horizontal: false, vertical: true)
+            .shadcnTheme(Theme(preset: .nova))
+            let actual = NSHostingView(rootView: group).fittingSize.height
+            print("Input Group \(name): expected \(expected) pt, got \(actual) pt")
+            if !actual.isFinite || abs(expected - actual) >= 0.5 { failures += 1 }
+        }
+
+        measure("both EmptyView", expected: withoutAddons, leading: { EmptyView() }, trailing: { EmptyView() })
+        measure("empty builder blocks", expected: withoutAddons, leading: {}, trailing: {})
+        measure("leading only", expected: withoutAddons + addonExtent, leading: { addon }, trailing: { EmptyView() })
+        measure("trailing only", expected: withoutAddons + addonExtent, leading: { EmptyView() }, trailing: { addon })
+        measure("both present", expected: withoutAddons + 2 * addonExtent, leading: { addon }, trailing: { addon })
+        for showLeading in [false, true] {
+            for showTrailing in [false, true] {
+                let expected = withoutAddons + (showLeading ? addonExtent : 0) + (showTrailing ? addonExtent : 0)
+                measure("conditional leading=\(showLeading), trailing=\(showTrailing)", expected: expected) {
+                    if showLeading { addon }
+                } trailing: {
+                    if showTrailing { addon }
+                }
+            }
+        }
+        measure("real zero-height view", expected: withoutAddons + spacing) {
+            Rectangle().frame(width: 48, height: 0)
+        } trailing: {
+            EmptyView()
+        }
+        require(failures == 0, "\(failures) vertical Input Group spacing cases differ")
+        print("PASS: Input Group applies vertical spacing only between resolved views")
     }
 
     private static func verifyDisabledAppearance(in window: NSWindow, result: InputGroupResult) async {
