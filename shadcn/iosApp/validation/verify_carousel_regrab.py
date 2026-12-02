@@ -10,6 +10,8 @@ import subprocess
 import sys
 import time
 
+from verify_carousel import query_simulator
+
 
 class InconclusiveTouchTiming(Exception):
     """The runner delivered the second touch outside the measurement window."""
@@ -144,8 +146,9 @@ def run_case(args, mode, motion_file, attempt):
         deadline = time.monotonic() + 5
         rows = {}
         while time.monotonic() < deadline:
-            data = subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=6)
-            rows = {row["AXLabel"]: row["frame"] for row in json.loads(data) if row.get("AXLabel")}
+            result = query_simulator([*client, "ui", "describe-all", "--api", "ax"])
+            result.check_returncode()
+            rows = {row["AXLabel"]: row["frame"] for row in json.loads(result.stdout) if row.get("AXLabel")}
             if set(labels) <= rows.keys() and not rows.keys() & set(absent):
                 return rows
             time.sleep(0.12)
@@ -201,9 +204,11 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     simctl = ["xcrun", "simctl"]
-    container = subprocess.check_output([
+    result = query_simulator([
         *simctl, "get_app_container", args.device, args.bundle, "data",
-    ], text=True, timeout=10).strip()
+    ])
+    result.check_returncode()
+    container = result.stdout.decode().strip()
     motion_file = Path(container) / "Documents" / "carousel-touch.json"
     rtl = ["--carousel-rtl"] if args.rtl else []
     subprocess.run([

@@ -7,6 +7,14 @@ import subprocess
 import time
 
 
+def query_simulator(command, *, timeout=10):
+    try:
+        return subprocess.run(command, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f"Retrying timed-out simulator query: {' '.join(command)}", flush=True)
+        return subprocess.run(command, capture_output=True, timeout=timeout)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--companion", required=True)
@@ -37,7 +45,7 @@ def main():
                 prefix.with_suffix(f".{client_type}.json").write_bytes(snapshot)
 
     def snapshot():
-        result = subprocess.run(describe, capture_output=True, timeout=10)
+        result = query_simulator(describe)
         if result.returncode and b"no frontmost application" in result.stderr:
             return b"[]", [], {}
         result.check_returncode()
