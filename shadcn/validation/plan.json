@@ -77,6 +77,16 @@
       "behavior": "static native text",
       "accessibility": "inspect the complete native text for each sample",
       "motion": "static"
+    "code-block": {
+      "title": "Code Block",
+      "variant": "line-numbers",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/code-block-line-numbers.tsx",
+      "visual": "compare initial line numbers and JSON text with the Base Rhea example",
+      "behavior": "verify horizontal scrolling and separately exercise the native copy button and disabled state",
+      "accessibility": "verify the numbers are decorative and separately exercise copy confirmation",
+      "motion": "static initial screenshot"
     },
     "button": {
       "title": "Button",

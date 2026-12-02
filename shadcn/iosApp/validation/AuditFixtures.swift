@@ -1,4 +1,61 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
+
+struct CodeBlockCopyInteractionFixture: View {
+    @State private var disabled = false
+    @State private var clipboardStatus = ""
+    private let code = "  let hello = \"你好\"\n\n\tprint(hello)  \n"
+    private let sentinel = "Code Block audit clipboard seed"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Copy example")
+                Spacer()
+                CodeBlockCopyButton(value: code, copyLabel: "Copy code", copiedLabel: "Code copied")
+                    .disabled(disabled)
+                    .accessibilityIdentifier("code-block-copy")
+            }
+            CodeBlock(code, language: "Swift", showLineNumbers: true)
+            Toggle("Disable copying", isOn: $disabled)
+            Button("Seed clipboard", action: seedClipboard)
+            Button("Inspect clipboard", action: inspectClipboard)
+            Text(clipboardStatus)
+        }
+        .frame(maxWidth: 360)
+        .padding()
+        .shadcnTheme(Theme(preset: .rhea))
+    }
+
+    private func seedClipboard() {
+        #if os(iOS)
+        UIPasteboard.general.string = sentinel
+        #elseif os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(sentinel, forType: .string)
+        #endif
+        clipboardStatus = "Clipboard seeded"
+    }
+
+    private func inspectClipboard() {
+        #if os(iOS)
+        let value = UIPasteboard.general.string
+        #elseif os(macOS)
+        let value = NSPasteboard.general.string(forType: .string)
+        #endif
+        if value?.utf8.elementsEqual(code.utf8) == true {
+            clipboardStatus = "Exact code on clipboard"
+        } else if value == sentinel {
+            clipboardStatus = "Clipboard unchanged"
+        } else {
+            clipboardStatus = "Unexpected clipboard content"
+        }
+    }
+}
 
 @MainActor
 enum SwiftUIAuditFixtures {
@@ -92,7 +149,19 @@ enum SwiftUIAuditFixtures {
                 Chip("Outline", isSelected: .constant(true), variant: .outline)
                 Chip("Disabled", isSelected: .constant(false), variant: .outline).disabled(true)
             }) },
-            "code-block": { AnyView(CodeBlock("let value = 1\nprint(value)", language: "swift", showLineNumbers: true)) },
+            "code-block": {
+                AnyView(CodeBlock("""
+                    {
+                      "name": "chat",
+                      "private": true,
+                      "scripts": {
+                        "dev": "next dev",
+                        "build": "next build"
+                      }
+                    }
+                    """, showLineNumbers: true)
+                    .shadcnTheme(Theme(preset: .rhea)))
+            },
             "collapsible": { AnyView(Collapsible("Details", isExpanded: .constant(true)) { Text("Expanded") }) },
             "combobox": { AnyView(Combobox("Choose a section", choices: options, selection: .constant("advanced"))) },
             "command": { AnyView(Command(sections: [.init(id: "settings", title: "Settings", actions: options)]) { _ in }) },
