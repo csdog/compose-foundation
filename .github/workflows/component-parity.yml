@@ -75,9 +75,9 @@ jobs:
 
   swiftui-carousel-simulator:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'carousel-simulator-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
-    name: Verify native Carousel touch and rapid re-grab on iOS
+    name: Verify Carousel release, touch, and accessibility on Apple platforms
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v5
         with:
@@ -93,13 +93,20 @@ jobs:
           if ! command -v ffmpeg || ! command -v ffprobe; then
             brew install ffmpeg
           fi
+      - name: Check macOS release motion and Reduce Motion
+        timeout-minutes: 6
+        run: bash shadcn/iosApp/validation/verify_carousel_motion_macos.sh "$RUNNER_TEMP/carousel-motion" hosted-modes
       - name: Audit touches and capture both layout directions
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
         run: bash shadcn/iosApp/validation/probe_simulator_hid.sh carousel-iphone "$RUNNER_TEMP/carousel-ios"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: swiftui-carousel-touch
-          path: ${{ runner.temp }}/carousel-ios
+          name: swiftui-carousel-native
+          path: |
+            ${{ runner.temp }}/carousel-motion
+            ${{ runner.temp }}/carousel-ios
           retention-days: 7
 
   ios-menu-keyboard:
