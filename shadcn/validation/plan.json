@@ -23,6 +23,57 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "code-block": {
+      "title": "Code Block",
+      "variant": "line-numbers",
+      "status": "initial",
+      "platforms": [
+        "swiftui-ios"
+      ],
+      "reference": "apps/v4/examples/base/code-block-line-numbers.tsx",
+      "visual": "compare initial line numbers and JSON text with the Base Rhea example",
+      "behavior": "verify horizontal scrolling and separately exercise the native copy button and disabled state",
+      "accessibility": "verify the numbers are decorative and separately exercise copy confirmation",
+      "motion": "static initial screenshot"
+    },
+    "questionnaire": {
+      "title": "Questionnaire",
+      "variant": "default",
+      "status": "initial",
+      "platforms": [
+        "swiftui-ios"
+      ],
+      "reference": "apps/v4/examples/base/questionnaire-demo.tsx",
+      "visual": "compare the initial named choices and freeform input; SwiftUI omits per-choice descriptions and shortcuts",
+      "behavior": "replace a choice with freeform text or vice versa, retain draft on Back, validate spaces, and submit",
+      "accessibility": "verify input name, selected option, required error, and question order",
+      "motion": "static initial screenshot"
+    },
+    "marker": {
+      "title": "Marker",
+      "variant": "separator",
+      "status": "initial",
+      "platforms": [
+        "swiftui-ios"
+      ],
+      "reference": "apps/v4/examples/base/marker-separator.tsx",
+      "shadcnComparisonViewport": {
+        "swiftui-ios": [
+          402,
+          520
+        ]
+      },
+      "shadcnComparisonOrigin": {
+        "swiftui-ios": [
+          6,
+          0
+        ]
+      },
+      "visual": "compare the three Base Rhea separator labels and border-token lines in the shared viewport",
+      "behavior": "static separators; separately verify interactive custom content remains usable",
+      "accessibility": "verify labels are exposed and decorative icons and rules are hidden",
+      "motion": "static"
+    },
     "stepper": {
       "title": "Stepper",
       "variant": "orientations",
@@ -76,38 +127,6 @@
       "visual": "review mixed text with native color emoji, including joined and skin-tone sequences",
       "behavior": "static native text",
       "accessibility": "inspect the complete native text for each sample",
-      "motion": "static"
-    "code-block": {
-      "title": "Code Block",
-      "variant": "line-numbers",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "reference": "apps/v4/examples/base/code-block-line-numbers.tsx",
-      "visual": "compare initial line numbers and JSON text with the Base Rhea example",
-      "behavior": "verify horizontal scrolling and separately exercise the native copy button and disabled state",
-      "accessibility": "verify the numbers are decorative and separately exercise copy confirmation",
-    "questionnaire": {
-      "title": "Questionnaire",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "reference": "apps/v4/examples/base/questionnaire-demo.tsx",
-      "visual": "compare the initial named choices and freeform input; SwiftUI omits per-choice descriptions and shortcuts",
-      "behavior": "replace a choice with freeform text or vice versa, retain draft on Back, validate spaces, and submit",
-      "accessibility": "verify input name, selected option, required error, and question order",
-      "motion": "static initial screenshot"
-    },
-    "marker": {
-      "title": "Marker",
-      "variant": "separator",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "reference": "apps/v4/examples/base/marker-separator.tsx",
-      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
-      "shadcnComparisonOrigin": {"swiftui-ios": [6, 0]},
-      "visual": "compare the three Base Rhea separator labels and border-token lines in the shared viewport",
-      "behavior": "static separators; separately verify interactive custom content remains usable",
-      "accessibility": "verify labels are exposed and decorative icons and rules are hidden",
       "motion": "static"
     },
     "button": {
