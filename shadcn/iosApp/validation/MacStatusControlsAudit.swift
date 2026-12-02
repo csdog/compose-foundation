@@ -41,7 +41,26 @@ struct MacStatusControlsAudit {
         let staticReference = render(spinner, theme: nova)
         precondition(staticReference != render(EmptyView(), theme: nova), "The static Spinner ring is missing")
         precondition(staticReference == render(spinner, theme: nova), "The static Spinner ring changed")
-        print("PASS: Nova Kbd typography, muted surfaces, radii, and static Spinner")
+        verifyStaticSpinnerTint(spinner)
+        print("PASS: Nova Kbd typography, muted surfaces and radii, and both static Spinner styles")
+    }
+
+    @MainActor
+    private static func verifyStaticSpinnerTint(_ spinner: FoundationSpinner) {
+        var palette = FoundationTheme().light
+        palette.primary = .red
+        palette.foreground = .blue
+        let legacy = render(spinner, theme: FoundationTheme(light: palette))
+        palette.foreground = .red
+        precondition(legacy == render(spinner, theme: FoundationTheme(light: palette)),
+                     "The static legacy Spinner picked up a change to foreground")
+        let nova = render(spinner, theme: FoundationTheme(preset: .nova, light: palette))
+        precondition(legacy != nova, "The static legacy Spinner drew the Nova ring")
+        palette.primary = .green
+        precondition(legacy != render(spinner, theme: FoundationTheme(light: palette)),
+                     "The static legacy Spinner did not update its primary tint")
+        precondition(nova == render(spinner, theme: FoundationTheme(preset: .nova, light: palette)),
+                     "The static Nova Spinner picked up a change to primary")
     }
 
     @MainActor
