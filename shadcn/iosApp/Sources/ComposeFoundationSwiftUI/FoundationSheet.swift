@@ -9,6 +9,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
     @State private var edgePresentation: UUID?
+    #if os(macOS)
+    @State private var backdropDismissal: UUID?
+    #endif
 
     private let edgeTransitionDuration: TimeInterval = 0.20
     private let title: String
@@ -95,6 +98,8 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                                     .accessibilityHidden(true)
                                     .transition(.opacity)
                                     .zIndex(1)
+                            }
+                            if isPresented {
                                 positionedPanel(edge: edge, size: geometry.size, palette: palette)
                                     .transition(.move(edge: edge))
                                     .zIndex(2)
@@ -105,10 +110,10 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     }
                 ))
                 .onAppear {
-                    if isPresented { edgePresentation = UUID() }
+                    if isPresented { beginEdgePresentation() }
                 }
                 .onChange(of: isPresented) { presented in
-                    if presented { edgePresentation = UUID() }
+                    if presented { beginEdgePresentation() }
                 }
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
@@ -128,13 +133,26 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
     }
 
+    private var edgeAnimation: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: edgeTransitionDuration)
+    }
+
+    private func beginEdgePresentation() {
+        edgePresentation = UUID()
+        #if os(macOS)
+        backdropDismissal = nil
+        #endif
+    }
+
     @ViewBuilder
     private func animateEdge<Panel: View>(_ content: Panel) -> some View {
-        let animated = content.animation(reduceMotion ? nil : .easeInOut(duration: edgeTransitionDuration),
-                                         value: isPresented)
+        let animated = content.animation(edgeAnimation, value: isPresented)
         if #available(iOS 17, macOS 14, *) {
             animated.transaction(value: isPresented) { transaction in
                 guard !isPresented, let presentation = edgePresentation else { return }
+                #if os(macOS)
+                guard backdropDismissal != presentation else { return }
+                #endif
                 transaction.addAnimationCompletion(criteria: .removed) {
                     notifyEdgeDismissal(of: presentation)
                 }
@@ -157,6 +175,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         DispatchQueue.main.async {
             guard !isPresented, edgePresentation == presentation else { return }
             edgePresentation = nil
+            #if os(macOS)
+            if backdropDismissal == presentation { backdropDismissal = nil }
+            #endif
             onDismiss()
         }
     }
@@ -270,6 +291,17 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     private func closeFromBackdrop() {
+        #if os(macOS)
+        if #available(macOS 14, *), let presentation = edgePresentation {
+            guard isPresented, backdropDismissal != presentation else { return }
+            backdropDismissal = presentation
+            foundationEndEditingBeforeBackdropDismissal()
+            withAnimation(edgeAnimation, completionCriteria: .removed, { close() }, completion: {
+                notifyEdgeDismissal(of: presentation)
+            })
+            return
+        }
+        #endif
         foundationEndEditingBeforeBackdropDismissal()
         close()
     }
