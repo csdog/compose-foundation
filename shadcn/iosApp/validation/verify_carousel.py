@@ -11,6 +11,7 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--rtl", action="store_true")
+    parser.add_argument("--side-status", action="store_true", help="Check the side layout's AX status and slide actions")
     parser.add_argument("--capture-drag")
     parser.add_argument("--settle-seconds", type=float, default=0.35)
     args = parser.parse_args()
@@ -52,6 +53,17 @@ def main():
     assert "Adjustable" in rows["Page 1 of 3"]["traits"]
     arrows = center(rows["Next"], "x") - center(rows["Previous"], "x")
     assert (arrows < 0) == args.rtl
+    if args.side_status:
+        assert abs(center(rows["Next"], "y") - center(rows["Slide 1"], "y")) < 40, "Arrows must be beside the slide"
+        tap("Activate slide 1")
+        expect("Activated slide: 1")
+        tap("Next")
+        rows = expect("Slide 2", "Bound selection: 2", "Page 2 of 3", absent=("Slide 1", "Slide 3"))
+        assert "Adjustable" in rows["Page 2 of 3"]["traits"]
+        tap("Activate slide 2")
+        expect("Activated slide: 2")
+        print(f"PASS: side layout exposes adjustable page status and accessible slide content ({'RTL' if args.rtl else 'LTR'})")
+        return
     original_x = center(rows["Slide 1"], "x")
     y = center(rows["Slide 1"], "y")
     original_next_y = center(rows["Next"], "y")

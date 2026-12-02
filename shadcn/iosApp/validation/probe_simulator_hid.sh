@@ -76,6 +76,18 @@ nc -z 127.0.0.1 "$port"
             status=0
             "${client[@]}" "$swiftui/validation/verify_carousel_regrab.py" "${args[@]}" --output "$output" || status=1
             "${client[@]}" "$swiftui/validation/verify_carousel_regrab.py" "${args[@]}" --output "$output" --rtl || status=1
+            for direction in ltr rtl; do
+                launch=()
+                verify=()
+                if [[ "$direction" == rtl ]]; then
+                    launch+=(--carousel-rtl)
+                    verify+=(--rtl)
+                fi
+                xcrun simctl launch --terminate-running-process "$device" "$bundle" \
+                    --carousel-interaction --carousel-nova --carousel-sides ${launch[@]+"${launch[@]}"}
+                "${client[@]}" "$swiftui/validation/verify_carousel.py" \
+                    --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --side-status ${verify[@]+"${verify[@]}"} || status=1
+            done
             exit "$status"
             ;;
     esac

@@ -102,7 +102,10 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if arguments.contains("--carousel-interaction") {
-            let fixture = CarouselInteractionFixture(rightToLeft: arguments.contains("--carousel-rtl"))
+            let fixture = CarouselInteractionFixture(
+                rightToLeft: arguments.contains("--carousel-rtl"),
+                navigation: arguments.contains("--carousel-sides") ? .sides : .below
+            )
             if regrab || arguments.contains("--carousel-nova") {
                 window.rootViewController = UIHostingController(rootView: fixture.foundationTheme(FoundationTheme(preset: .nova)))
             } else {
