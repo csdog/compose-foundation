@@ -281,9 +281,10 @@ struct MacPresentationFocusAudit {
             guard state.backgroundActivations == 0 else { fail("Keyboard activated background content", state) }
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
             if kind == .sheetTrailingNova {
-                await verifyNovaDismissalHitTesting(state, in: window, app: app)
                 if CommandLine.arguments.contains("--check-horizontal-motion") {
                     await verifyNovaHorizontalMotion(state, in: window, disablesAnimations: disablesAnimations)
+                } else {
+                    await verifyNovaDismissalHitTesting(state, in: window, app: app)
                 }
             }
             if kind == .dialogCentered || kind == .sheetTrailing || kind == .sheetRTL {

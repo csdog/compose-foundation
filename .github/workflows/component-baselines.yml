@@ -57,11 +57,31 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  mac-nova-sheet-horizontal-motion:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'nova-sheet-horizontal-motion' && inputs.update == 'no'
+    name: Verify Nova Sheet horizontal motion on macOS Intel
+    runs-on: macos-15-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - name: Measure opening and closing on both physical sides
+        run: bash shadcn/iosApp/validation/verify_nova_sheet_horizontal_motion_macos.sh "$RUNNER_TEMP/nova-sheet-horizontal-motion"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: swiftui-nova-sheet-horizontal-motion
+          path: ${{ runner.temp }}/nova-sheet-horizontal-motion
+          retention-days: 7
+
   baseline:
     if: >-
-      github.event_name != 'pull_request_target' ||
+      (github.event_name != 'workflow_dispatch' || !(inputs.component == 'nova-sheet-horizontal-motion' && inputs.update == 'no')) &&
+      (github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
-       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
+       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
