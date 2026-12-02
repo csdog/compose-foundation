@@ -90,6 +90,11 @@ enum MacMessageScrollerAudit {
                 state.followsLatest && atEnd(of: scroll)
             }
 
+            if CommandLine.arguments.contains("--streaming-append") {
+                await verifyStreaming(state, in: scroll)
+                exit(0)
+            }
+
             let initial = position(of: scroll)
             scrollWheel(in: scroll, dy: 320)
             await wait("The AppKit wheel event did not move the native viewport") {
@@ -138,6 +143,48 @@ enum MacMessageScrollerAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyStreaming(_ state: MessageScrollerAuditState, in scroll: NSScrollView) async {
+        for _ in 0..<4 {
+            state.count += 1
+            await wait("An append without input did not follow the latest message") {
+                state.followsLatest && state.visibleTail
+            }
+        }
+        let initial = position(of: scroll)
+        let initialCount = state.count
+        // Run wheel delivery in the same MainActor turn as the revision mutation.
+        for _ in 0..<8 {
+            state.count += 1
+            scrollWheel(in: scroll, dy: 24)
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        await wait("Incoming revisions prevented the native wheel from pausing follow", onTimeout: {
+            print("TRACE streaming count=\(state.count), viewport=\(position(of: scroll)), followsLatest=\(state.followsLatest)")
+        }) {
+            !state.followsLatest && position(of: scroll).offset < initial.offset - 40
+        }
+        let reading = position(of: scroll)
+        print("TRACE streaming count \(initialCount) → \(state.count), viewport \(initial) → \(reading)")
+        state.count += 4
+        await wait("Appended rows did not update the document after the streaming wheel") {
+            position(of: scroll).end > reading.end
+        }
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        let afterAppend = position(of: scroll)
+        guard !state.followsLatest, abs(afterAppend.offset - reading.offset) < 2 else {
+            fail("Appending after the streaming wheel moved the reading position: \(reading) → \(afterAppend)")
+        }
+
+        for _ in 0..<5 where !atEnd(of: scroll) {
+            scrollWheel(in: scroll, dy: -320)
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        await wait("Returning to the end after the stream did not resume following") {
+            state.followsLatest && state.visibleTail
+        }
+        print("PASS: The native wheel paused follow during incoming revisions and later resumed")
     }
 
     private static func scrollView(in view: NSView) -> NSScrollView? {
