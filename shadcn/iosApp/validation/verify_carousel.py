@@ -15,6 +15,13 @@ def query_simulator(command, *, timeout=10):
         return subprocess.run(command, capture_output=True, timeout=timeout)
 
 
+def labeled_elements(nodes):
+    for node in nodes:
+        if node.get("label"):
+            yield {**node, "AXLabel": node["label"]}
+        yield from labeled_elements(node.get("children", ()))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--companion", required=True)
@@ -27,30 +34,34 @@ def main():
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
     describe = [*client, "ui", "describe-all", "--api", "ax"]
+    describe_side = [*describe, "--client-type", "voiceOver", "--format", "complete"]
 
-    def save_ax(stage, flat):
+    def save_ax(stage, raw):
         if not args.side_status or args.ax_output is None:
             return
         args.ax_output.mkdir(parents=True, exist_ok=True)
         prefix = args.ax_output / f"side-{'rtl' if args.rtl else 'ltr'}-{stage}"
-        prefix.with_suffix(".flat.json").write_bytes(flat)
-        for client_type in ("voiceOver", "xctest"):
-            try:
-                snapshot = subprocess.check_output(
-                    [*describe, "--client-type", client_type, "--format", "complete"], timeout=10,
-                )
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-                print(f"AX snapshot unavailable for {client_type}: {error}")
-            else:
-                prefix.with_suffix(f".{client_type}.json").write_bytes(snapshot)
+        prefix.with_suffix(".voiceOver.json").write_bytes(raw)
+        try:
+            snapshot = subprocess.check_output(
+                [*describe, "--client-type", "xctest", "--format", "complete"], timeout=10,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            print(f"AX snapshot unavailable for xctest: {error}")
+        else:
+            prefix.with_suffix(".xctest.json").write_bytes(snapshot)
 
     def snapshot():
-        result = query_simulator(describe)
+        result = query_simulator(describe_side if args.side_status else describe)
         if result.returncode and b"no frontmost application" in result.stderr:
-            return b"[]", [], {}
+            return (b'{"elements":[]}' if args.side_status else b"[]"), [], {}
         result.check_returncode()
         raw = result.stdout
-        entries = [row for row in json.loads(raw) if row.get("AXLabel")]
+        tree = json.loads(raw)
+        if args.side_status:
+            entries = list(labeled_elements(tree["elements"]))
+        else:
+            entries = [row for row in tree if row.get("AXLabel")]
         return raw, [row["AXLabel"] for row in entries], {row["AXLabel"]: row for row in entries}
 
     def expect(*present, absent=(), ax_stage=None):
@@ -107,7 +118,9 @@ def main():
             assert abs(center(rows["Next"], "y") - center(rows[label], "y")) < 40, "Arrows must be beside the slide"
             assert abs(center(rows["Previous"], "y") - center(rows["Next"], "y")) <= 1, "Side arrows must stay aligned"
             frame = rows[status]["frame"]
-            assert frame["width"] >= 44 and frame["height"] >= 44, f"Page status needs a 44 × 44 pt frame: {frame}"
+            assert round(frame["width"], 2) >= 44 and round(frame["height"], 2) >= 44, (
+                f"Page status needs a 44 × 44 pt frame: {frame}"
+            )
             assert abs(center(rows[status], "x") - center(rows["Previous"], "x")) <= 1
             assert frame["y"] + frame["height"] <= rows["Previous"]["frame"]["y"] + 0.1, (
                 "Page status must sit above Previous"

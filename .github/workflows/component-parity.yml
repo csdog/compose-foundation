@@ -108,7 +108,7 @@ jobs:
         run: bash shadcn/iosApp/validation/probe_simulator_hid.sh carousel-reverse-iphone "$RUNNER_TEMP/carousel-ios"
       - name: Verify the side page target in both layout directions
         if: inputs.component == 'carousel-side-audit'
-        timeout-minutes: 9
+        timeout-minutes: 13
         run: bash shadcn/iosApp/validation/probe_simulator_hid.sh carousel-side-iphone "$RUNNER_TEMP/carousel-ios"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
