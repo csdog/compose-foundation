@@ -8,6 +8,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
+    @State private var edgePresentation: UUID?
     @State private var novaHostShield = false
     @State private var novaShieldRelease: Task<Void, Never>?
     #if os(macOS)
@@ -93,7 +94,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     public func body(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
         if let edge {
-            content
+            animateEdge(content
                 .disabled(isPresented)
                 .allowsHitTesting(!isPresented && (theme.preset != .nova || !novaHostShield))
                 .accessibilityHidden(isPresented)
@@ -102,23 +103,10 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 .overlay(Group {
                     if theme.preset == .nova {
                         novaEdgeOverlay(edge: edge, palette: palette)
-                    } else if isPresented {
-                        GeometryReader { geometry in
-                            ZStack {
-                                backdrop
-                                positionedPanel(
-                                    panelSurface(edge: edge, size: geometry.size, palette: palette)
-                                        .transition(.move(edge: edge)),
-                                    edge: edge
-                                )
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        .transition(.opacity)
-                        .onDisappear(perform: notifyAfterDismissal)
+                    } else {
+                        standardEdgeOverlay(edge: edge, palette: palette)
                     }
-                })
-                .animation(reduceMotion ? nil : .easeInOut(duration: transitionDuration), value: isPresented)
+                }))
                 #if os(macOS)
                 .onChange(of: isPresented) { presented in
                     if presented {
@@ -143,6 +131,71 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 .accentColor(palette.primary)
                 .accessibilityAction(.escape) { close() }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func animateEdge<Panel: View>(_ content: Panel) -> some View {
+        let animated = content.animation(reduceMotion ? nil : .easeInOut(duration: transitionDuration),
+                                         value: isPresented)
+        if theme.preset == .nova {
+            animated
+        } else {
+            completeStandardEdgeAnimation(animated)
+                .onAppear {
+                    if isPresented { edgePresentation = UUID() }
+                }
+                .onChange(of: isPresented) { presented in
+                    if presented { edgePresentation = UUID() }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private func completeStandardEdgeAnimation<Panel: View>(_ panel: Panel) -> some View {
+        if #available(iOS 17, macOS 14, *) {
+            panel.transaction(value: isPresented) { transaction in
+                guard !isPresented, let presentation = edgePresentation else { return }
+                transaction.addAnimationCompletion(criteria: .removed) {
+                    notifyEdgeDismissal(of: presentation)
+                }
+            }
+        } else {
+            panel
+        }
+    }
+
+    private func standardEdgeOverlay(edge: Edge, palette: Palette) -> some View {
+        GeometryReader { geometry in
+            ZStack {
+                if isPresented {
+                    backdrop
+                        .transition(.opacity)
+                        .zIndex(1)
+                    positionedPanel(panelSurface(edge: edge, size: geometry.size, palette: palette), edge: edge)
+                        .transition(.move(edge: edge))
+                        .zIndex(2)
+                        .onDisappear(perform: finishLegacyEdgePresentation)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func finishLegacyEdgePresentation() {
+        if #available(iOS 17, macOS 14, *) { return }
+        guard !isPresented, let presentation = edgePresentation else { return }
+        let delay = reduceMotion ? 0 : transitionDuration
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            notifyEdgeDismissal(of: presentation)
+        }
+    }
+
+    private func notifyEdgeDismissal(of presentation: UUID) {
+        DispatchQueue.main.async {
+            guard !isPresented, edgePresentation == presentation else { return }
+            edgePresentation = nil
+            onDismiss()
         }
     }
 
@@ -327,7 +380,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         guard isPresented else { return }
         foundationEndEditingBeforeBackdropDismissal()
         #if os(macOS)
-        if #available(macOS 14, *) {
+        if theme.preset == .nova, #available(macOS 14, *) {
             // Wait for the panel and its native field to leave the hierarchy before the caller sets focus.
             let id = UUID()
             backdropDismissalID = id
