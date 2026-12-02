@@ -1,5 +1,22 @@
 import SwiftUI
 
+struct FoundationButtonGroupPosition: Sendable {
+    let axis: Axis
+    let first: Bool
+    let last: Bool
+}
+
+private struct FoundationButtonGroupPositionKey: EnvironmentKey {
+    static let defaultValue: FoundationButtonGroupPosition? = nil
+}
+
+extension EnvironmentValues {
+    var foundationButtonGroupPosition: FoundationButtonGroupPosition? {
+        get { self[FoundationButtonGroupPositionKey.self] }
+        set { self[FoundationButtonGroupPositionKey.self] = newValue }
+    }
+}
+
 public extension Shadcn {
     struct Button<Label: View>: View {
         private let action: () -> Void
@@ -73,6 +90,7 @@ public extension Shadcn {
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.textCase) private var textCase
+        @Environment(\.foundationButtonGroupPosition) private var groupPosition
         @ScaledMetric(relativeTo: .subheadline) private var horizontalPadding: CGFloat = 12
 
         private let variant: Variant
@@ -88,6 +106,7 @@ public extension Shadcn {
             self.size = size
         }
 
+        @ViewBuilder
         public func makeBody(configuration: Configuration) -> some View {
             let palette = theme.palette(for: colorScheme)
             let colors = colors(for: palette)
@@ -108,27 +127,67 @@ public extension Shadcn {
             let padding = size?.horizontalPadding ?? metrics?.buttonPadding ?? 12
             let iconOnly = size?.iconOnly == true
 
-            return configuration.label
+            let label = configuration.label
                 .font(font)
                 .textCase(editorial ? .uppercase : textCase)
                 .foregroundColor(colors.foreground)
                 .padding(.horizontal, padding * subheadlineScale + (novaOutline && !iconOnly ? 1 : 0))
                 .padding(.vertical, size == nil ? 6 : 2)
-                .frame(minHeight: height)
-                .frame(width: iconOnly ? height : nil)
-                .background(Group {
-                    if darkNovaOutline {
-                        shape.inset(by: 1).fill(palette.novaDarkOutlineFill)
-                    } else {
-                        shape.fill(colors.background)
-                    }
-                })
-                .overlay(shape.strokeBorder(darkNovaOutline ? palette.input : colors.border))
-                .opacity(isEnabled ? 1 : 0.5)
-                .offset(y: pressed ? 1 : 0)
-                .animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.15), value: pressed)
-                .frame(minWidth: iconOnly ? 44 : nil, minHeight: 44)
-                .contentShape(Rectangle())
+
+            if #available(iOS 18, macOS 15, *), let position = groupPosition, theme.preset == .nova {
+                let leading = position.axis == .horizontal ? position.first : true
+                let trailing = position.axis == .horizontal ? position.last : true
+                let top = position.axis == .vertical ? position.first : true
+                let bottom = position.axis == .vertical ? position.last : true
+                let groupShape = UnevenRoundedRectangle(
+                    topLeadingRadius: leading && top ? radius : 0,
+                    bottomLeadingRadius: leading && bottom ? radius : 0,
+                    bottomTrailingRadius: trailing && bottom ? radius : 0,
+                    topTrailingRadius: trailing && top ? radius : 0
+                )
+                let stroke = groupShape.strokeBorder(darkNovaOutline ? palette.input : colors.border)
+
+                label
+                    .frame(minHeight: position.axis == .vertical ? max(44, height) : height)
+                    .frame(width: iconOnly ? max(44, height) : nil)
+                    .frame(minWidth: 44)
+                    .background(Group {
+                        if darkNovaOutline {
+                            groupShape.inset(by: 0).fill(palette.novaDarkOutlineFill)
+                        } else {
+                            groupShape.fill(colors.background)
+                        }
+                    })
+                    .overlay(Group {
+                        if !position.first {
+                            stroke.padding(position.axis == .horizontal ? .leading : .top, -1).clipped()
+                        } else {
+                            stroke
+                        }
+                    })
+                    .opacity(isEnabled ? 1 : 0.5)
+                    .offset(y: 0)
+                    .animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.15), value: pressed)
+                    .frame(minWidth: iconOnly ? 44 : nil, minHeight: 44)
+                    .contentShape(Rectangle())
+            } else {
+                label
+                    .frame(minHeight: height)
+                    .frame(width: iconOnly ? height : nil)
+                    .background(Group {
+                        if darkNovaOutline {
+                            shape.inset(by: 1).fill(palette.novaDarkOutlineFill)
+                        } else {
+                            shape.fill(colors.background)
+                        }
+                    })
+                    .overlay(shape.strokeBorder(darkNovaOutline ? palette.input : colors.border))
+                    .opacity(isEnabled ? 1 : 0.5)
+                    .offset(y: pressed ? 1 : 0)
+                    .animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.15), value: pressed)
+                    .frame(minWidth: iconOnly ? 44 : nil, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
         }
 
         private func colors(for palette: Palette) -> (foreground: Color, background: Color, border: Color) {
