@@ -2,8 +2,24 @@
 
 import argparse
 import json
+from pathlib import Path
 import subprocess
 import time
+
+
+def query_simulator(command, *, timeout=10):
+    try:
+        return subprocess.run(command, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f"Retrying timed-out simulator query: {' '.join(command)}", flush=True)
+        return subprocess.run(command, capture_output=True, timeout=timeout)
+
+
+def labeled_elements(nodes):
+    for node in nodes:
+        if node.get("label"):
+            yield {**node, "AXLabel": node["label"]}
+        yield from labeled_elements(node.get("children", ()))
 
 
 def main():
@@ -11,21 +27,55 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--rtl", action="store_true")
+    parser.add_argument("--side-status", action="store_true", help="Check the side layout's AX status and slide actions")
+    parser.add_argument("--ax-output", type=Path, help="Save side-layout AX snapshots")
     parser.add_argument("--capture-drag")
+    parser.add_argument("--settle-seconds", type=float, default=0.35)
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
+    describe = [*client, "ui", "describe-all", "--api", "ax"]
+    describe_side = [*describe, "--client-type", "voiceOver", "--format", "complete"]
 
-    def elements():
-        rows = subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=10)
-        return {row["AXLabel"]: row for row in json.loads(rows) if row.get("AXLabel")}
+    def save_ax(stage, raw):
+        if not args.side_status or args.ax_output is None:
+            return
+        args.ax_output.mkdir(parents=True, exist_ok=True)
+        prefix = args.ax_output / f"side-{'rtl' if args.rtl else 'ltr'}-{stage}"
+        prefix.with_suffix(".voiceOver.json").write_bytes(raw)
+        try:
+            snapshot = subprocess.check_output(
+                [*describe, "--client-type", "xctest", "--format", "complete"], timeout=10,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            print(f"AX snapshot unavailable for xctest: {error}")
+        else:
+            prefix.with_suffix(".xctest.json").write_bytes(snapshot)
 
-    def expect(*present, absent=()):
+    def snapshot():
+        result = query_simulator(describe_side if args.side_status else describe)
+        if result.returncode and b"no frontmost application" in result.stderr:
+            return (b'{"elements":[]}' if args.side_status else b"[]"), [], {}
+        result.check_returncode()
+        raw = result.stdout
+        tree = json.loads(raw)
+        if args.side_status:
+            entries = list(labeled_elements(tree["elements"]))
+        else:
+            entries = [row for row in tree if row.get("AXLabel")]
+        return raw, [row["AXLabel"] for row in entries], {row["AXLabel"]: row for row in entries}
+
+    def expect(*present, absent=(), ax_stage=None):
         deadline = time.monotonic() + 4
         while True:
-            rows = elements()
+            raw, labels, rows = snapshot()
             if set(present) <= rows.keys() and not rows.keys() & absent:
+                if ax_stage:
+                    save_ax(ax_stage, raw)
+                    assert all(labels.count(label) == 1 for label in present), "Expected distinct AX elements"
                 return rows
             if time.monotonic() >= deadline:
+                if ax_stage:
+                    save_ax(ax_stage, raw)
                 raise AssertionError(f"Expected {present} and absent {absent}, got {tuple(rows)}")
             time.sleep(0.12)
 
@@ -44,7 +94,55 @@ def main():
 
     def finish(process):
         assert process.wait(timeout=10) == 0
-        time.sleep(0.35)
+        time.sleep(args.settle_seconds)
+
+    if args.side_status:
+        def side_page(page, stage=None):
+            status = f"Page {page} of 3"
+            label = f"Slide {page}"
+            action = f"Activate slide {page}"
+            rows = expect(
+                status, label, action, f"Bound selection: {page}", "Previous", "Next",
+                absent=tuple(
+                    name for other in (1, 2, 3) if other != page
+                    for name in (f"Slide {other}", f"Activate slide {other}", f"Page {other} of 3")
+                ),
+                ax_stage=stage or f"page-{page}",
+            )
+            assert "Adjustable" in rows[status]["traits"]
+            assert rows[action]["enabled"]
+            assert rows["Previous"]["enabled"] == (page > 1)
+            assert rows["Next"]["enabled"] == (page < 3)
+            arrows = center(rows["Next"], "x") - center(rows["Previous"], "x")
+            assert (arrows < 0) == args.rtl
+            assert abs(center(rows["Next"], "y") - center(rows[label], "y")) < 40, "Arrows must be beside the slide"
+            assert abs(center(rows["Previous"], "y") - center(rows["Next"], "y")) <= 1, "Side arrows must stay aligned"
+            frame = rows[status]["frame"]
+            assert round(frame["width"], 2) >= 44 and round(frame["height"], 2) >= 44, (
+                f"Page status needs a 44 × 44 pt frame: {frame}"
+            )
+            assert abs(center(rows[status], "x") - center(rows["Previous"], "x")) <= 1
+            assert frame["y"] + frame["height"] <= rows["Previous"]["frame"]["y"] + 0.1, (
+                "Page status must sit above Previous"
+            )
+            for name in ("Previous", "Next", label, action):
+                other = rows[name]["frame"]
+                horizontal = min(frame["x"] + frame["width"], other["x"] + other["width"]) - max(frame["x"], other["x"])
+                vertical = min(frame["y"] + frame["height"], other["y"] + other["height"]) - max(frame["y"], other["y"])
+                assert horizontal <= 0.1 or vertical <= 0.1, f"Page status overlaps {name}"
+
+        for page in (1, 2, 3):
+            side_page(page)
+            tap(f"Activate slide {page}")
+            expect(f"Activated slide: {page}")
+            if page < 3:
+                tap("Next")
+                time.sleep(args.settle_seconds)
+        tap("Previous")
+        time.sleep(args.settle_seconds)
+        side_page(2, "page-2-return")
+        print(f"PASS: side layout exposes a 44 pt adjustable page status and independent slide controls ({'RTL' if args.rtl else 'LTR'})")
+        return
 
     rows = expect("Slide 1", "Bound selection: 1", "Previous", "Next", "Page 1 of 3", absent=("Slide 2", "Slide 3"))
     assert not rows["Previous"]["enabled"]
@@ -65,7 +163,7 @@ def main():
     moved_during_drag = False
     deadline = time.monotonic() + 5
     while process.poll() is None and time.monotonic() < deadline:
-        rows = elements()
+        _, _, rows = snapshot()
         if "Bound selection: 1" in rows and "Slide 1" in rows:
             displacement = (center(rows["Slide 1"], "x") - original_x) * direction
             if 42 < displacement < 130 and process.poll() is None:

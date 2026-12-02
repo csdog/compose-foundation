@@ -379,11 +379,12 @@ struct ThemePresetsInteractionFixture: View {
 
 struct CarouselInteractionFixture: View {
     let rightToLeft: Bool
+    var navigation: CarouselNavigationPlacement = .below
 
     @State private var selection = 0
     @State private var activated = 0
 
-    private let heights: [CGFloat] = [132, 184, 154]
+    private var heights: [CGFloat] { [132, 184, navigation == .sides ? 84 : 154] }
     private let colors: [Color] = [
         Color(red: 0.66, green: 0.12, blue: 0.24),
         Color(red: 0.14, green: 0.30, blue: 0.82),
@@ -394,7 +395,7 @@ struct CarouselInteractionFixture: View {
         ScrollView {
             VStack(spacing: 12) {
                 Text("Bound selection: \(selection + 1)")
-                Carousel(pageCount: heights.count, selection: $selection) { index in
+                Carousel(pageCount: heights.count, selection: $selection, navigation: navigation) { index in
                     ZStack {
                         colors[index].accessibilityHidden(true)
                         VStack(spacing: 8) {

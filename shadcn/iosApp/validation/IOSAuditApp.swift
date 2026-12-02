@@ -69,8 +69,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--carousel-interaction") {
-            let rightToLeft = ProcessInfo.processInfo.arguments.contains("--carousel-rtl")
-            window.rootViewController = UIHostingController(rootView: CarouselInteractionFixture(rightToLeft: rightToLeft))
+            let arguments = ProcessInfo.processInfo.arguments
+            let sides = arguments.contains("--carousel-sides")
+            let fixture = CarouselInteractionFixture(
+                rightToLeft: arguments.contains("--carousel-rtl"), navigation: sides ? .sides : .below
+            )
+            if sides {
+                window.rootViewController = UIHostingController(rootView: fixture.shadcnTheme(Theme(preset: .nova)))
+            } else {
+                window.rootViewController = UIHostingController(rootView: fixture)
+            }
             window.makeKeyAndVisible()
             return
         }
