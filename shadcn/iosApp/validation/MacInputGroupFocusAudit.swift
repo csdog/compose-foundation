@@ -6,6 +6,7 @@ private final class InputGroupResult: ObservableObject {
     @Published var query = ""
     @Published var outside = ""
     @Published var groupDisabled = false
+    @Published var childrenDisabled = false
     var focused = false
     var actions = 0
 }
@@ -41,6 +42,37 @@ private struct InputGroupProbe: View {
         .environment(\.colorScheme, .light)
         .foundationTheme(FoundationTheme(preset: .nova))
         .frame(width: 360, height: 200)
+    }
+}
+
+private struct InputGroupDisabledAppearanceProbe: View {
+    @ObservedObject var result: InputGroupResult
+
+    var body: some View {
+        // Distinct colors let the audit measure each control independently.
+        var groupPalette = FoundationPalette.neutralLight
+        groupPalette.input = .clear
+        groupPalette.primary = Color(red: 0, green: 0, blue: 1)
+        var inputPalette = groupPalette
+        inputPalette.input = Color(red: 1, green: 0, blue: 1)
+
+        return FoundationInputGroup {
+            FoundationInput("Editor", text: .constant(""), placeholder: "")
+                .foundationTheme(FoundationTheme(preset: .nova, light: inputPalette))
+                .disabled(result.childrenDisabled)
+                .frame(width: 116)
+        } leading: {
+            EmptyView()
+        } trailing: {
+            Button {} label: { Color.clear.frame(width: 44, height: 12) }
+                .buttonStyle(FoundationButtonStyle(.primary, size: .regular))
+                .disabled(result.childrenDisabled)
+        }
+        .disabled(result.groupDisabled)
+        .foundationTheme(FoundationTheme(preset: .nova, light: groupPalette))
+        .environment(\.colorScheme, .light)
+        .frame(width: 360, height: 200)
+        .background(Color.white)
     }
 }
 
@@ -83,11 +115,57 @@ enum MacInputGroupFocusAudit {
             await click(x: 305, y: 128, in: window)
             require(!result.focused && result.query == "h" && result.actions == 1,
                     "A disabled group blocks editing and addon activation")
+            await verifyDisabledAppearance(in: window, result: result)
             print("PASS: Input Group shows the editor focus ring and preserves text entry and independent addon actions")
-            print("PASS: Disabling the group clears focus styling and blocks editing and addon activation")
+            print("PASS: Disabling the group clears focus styling, blocks child actions, and dims the input and button once")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyDisabledAppearance(in window: NSWindow, result: InputGroupResult) async {
+        result.groupDisabled = false
+        let host = NSHostingView(rootView: InputGroupDisabledAppearanceProbe(result: result))
+        window.contentView = host
+        try? await Task.sleep(for: .milliseconds(150))
+        let active = controlColorStrength(in: host)
+        require(active.input > 0.85 && active.button > 0.85, "Both enabled controls must be visible")
+
+        result.childrenDisabled = true
+        try? await Task.sleep(for: .milliseconds(150))
+        let independent = controlColorStrength(in: host)
+        require(independent.input < active.input - 0.15 && independent.button < active.button - 0.15,
+                "Disabling the children independently must still dim each control")
+
+        result.childrenDisabled = false
+        result.groupDisabled = true
+        try? await Task.sleep(for: .milliseconds(150))
+        let grouped = controlColorStrength(in: host)
+        require(abs(grouped.input - independent.input) < 0.06 && abs(grouped.button - independent.button) < 0.06,
+                "Group dimming must match one independent dimming pass (independent: \(independent), group: \(grouped))")
+
+        result.groupDisabled = false
+        try? await Task.sleep(for: .milliseconds(150))
+        let restored = controlColorStrength(in: host)
+        require(abs(restored.input - active.input) < 0.06 && abs(restored.button - active.button) < 0.06,
+                "Re-enabling the group restores both control colors")
+    }
+
+    private static func controlColorStrength(in view: NSView) -> (input: CGFloat, button: CGFloat) {
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return (0, 0) }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        var strength: (input: CGFloat, button: CGFloat) = (0, 0)
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                let red = pixel.redComponent
+                let green = pixel.greenComponent
+                let blue = pixel.blueComponent
+                strength.input = max(strength.input, min(red, blue) - green)
+                strength.button = max(strength.button, blue - max(red, green))
+            }
+        }
+        return strength
     }
 
     private static func ringPixels(in view: NSView) -> Int {

@@ -4,6 +4,7 @@ public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.foundationInputGroupDimsDisabledControls) private var ancestorDimsDisabledControls
 
     private let axis: Axis
     private let isFocused: Bool
@@ -44,6 +45,7 @@ public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
         let nova = theme.preset == .nova
         let novaDisabled = nova && !isEnabled
+        let dimsDisabledControls = novaDisabled && !ancestorDimsDisabledControls
         let showsFocus = isFocused && !novaDisabled
         let inset: CGFloat = nova && axis == .horizontal ? 6 : 0
         let invalidRingOpacity = nova && colorScheme == .dark ? 0.4 : 0.2
@@ -85,6 +87,7 @@ public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         )
-        .opacity(novaDisabled ? 0.5 : 1)
+        .environment(\.foundationInputGroupDimsDisabledControls, ancestorDimsDisabledControls || novaDisabled)
+        .opacity(dimsDisabledControls ? 0.5 : 1)
     }
 }

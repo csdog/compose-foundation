@@ -229,6 +229,8 @@ iPhone 17 Pro Max（iOS 26.2）以 440 × 520 画布复拍六张深浅色图，�
 
 macOS 实际窗口回归以 AppKit 点击和按键验证编辑器获得焦点、组边框外出现焦点环、按键更新原生输入绑定、附加按钮独立运行以及移出焦点后焦点环消失。iOS 实际输入、键盘、VoiceOver、RTL 和错误样式仍待进一步验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46062487554/job/140719888964)
 
+Nova 整组禁用时，现有 SwiftUI `.disabled` 继续阻止编辑和按钮激活。组统一降低不透明度，嵌套的 `FoundationInput` 和 `FoundationButtonStyle` 不再重复降低。组启用时，控件单独禁用仍保留原样式。现有 macOS 检查新增了对两种禁用方式和恢复后颜色的比对，待当前提交运行。 [PR #31](https://github.com/csdog/compose-foundation/pull/31)
+
 ### Table 发票、页脚和窄窗口
 
 对照 shadcn Base UI / Nova 的 `table-demo.tsx` 和 `table-footer.tsx`。完整示例包含七行发票，紧凑示例展示前三行，两张表都带合计和说明文字。Nova 使用无外框表头、行分隔线、浅色填充页脚和底部居中说明。原初始化器与列定义仍可用。新增的可选页脚复用列的值提取逻辑，始终位于排序后的数据行下方。
