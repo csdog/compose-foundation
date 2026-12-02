@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationAvatar: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Avatar: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .caption) private var size: CGFloat = 32
 

@@ -1,16 +1,16 @@
 import SwiftUI
 
-public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Accordion<Value: Hashable, Panel: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var expanded: Set<Value>
 
-    private let choices: [FoundationChoice<Value>]
+    private let choices: [Choice<Value>]
     private let allowsMultiple: Bool
     private let panel: (Value) -> Panel
 
     public init(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         expanded: Binding<Set<Value>>,
         allowsMultiple: Bool = false,
         @ViewBuilder panel: @escaping (Value) -> Panel

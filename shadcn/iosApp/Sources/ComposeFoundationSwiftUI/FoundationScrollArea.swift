@@ -1,6 +1,6 @@
 import SwiftUI
 
-public struct FoundationScrollArea<Content: View>: View {
+public struct ScrollArea<Content: View>: View {
     private let axes: Axis.Set
     private let showsIndicators: Bool
     private let content: Content
