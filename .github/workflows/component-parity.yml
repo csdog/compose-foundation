@@ -64,10 +64,10 @@ jobs:
         with:
           ref: ${{ env.SOURCE_REVISION }}
           persist-credentials: false
-      - name: Verify trailing and RTL Sheet with both Reduce Motion settings
+      - name: Verify trailing and RTL Sheet focus across animation settings
         env:
           DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
-        run: bash shadcn/iosApp/validation/verify_sheet_backdrop_macos.sh "$RUNNER_TEMP/sheet-backdrop-focus" hosted-modes
+        run: bash shadcn/iosApp/validation/verify_sheet_backdrop_macos.sh "$RUNNER_TEMP/sheet-backdrop-focus" hosted-modes --include-caller-disabled
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
