@@ -83,11 +83,11 @@ Nova 示例覆盖六位填满、四位空白及三加三禁用。每张图保留
 
 iPhone 17 Pro（iOS 26.2）使用 402 × 520 画布采集深浅色六张新图，复拍逐字节一致，原有 68 张图与上一轮逐字节一致。整体可见边界与参考最多相差 2 px。macOS Swift Package 构建和 Tabs 导航回归通过。实际输入、粘贴、系统自动填充、焦点态和 VoiceOver 待单独验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46019689625/artifacts/15209185259)
 
-后续字母数字模式的 iOS 26.2 XCTest 沿用相同的 Nova 格组、原生字段和命中区域结构，实际在无障碍树中找到 `Verification code` 输入框，点击后键入 `Ab-3 Z9x0`，并确认绑定收到 `Ab3Z9x`。渲染格组自身禁用命中及无障碍曝光，原生输入框在格组之后作为背景附加。该结果覆盖三加三分组的字母数字模式。当前提交的数字模式、旧系统和实际 VoiceOver 仍待专项运行。 [审查意见](https://github.com/csdog/compose-foundation/pull/15#discussion_r4721051124) · [iPhone XCTest 日志](https://github.com/csdog/compose-foundation/actions/runs/46130067740/job/140933103602)
+后续字母数字模式的 iOS 26.2 XCTest 沿用相同的 Nova 格组、原生字段和命中区域结构，实际在无障碍树中找到 `Verification code` 输入框，点击后键入 `Ab-3 Z9x0`，并确认绑定收到 `Ab3Z9x`。渲染格组自身禁用命中及无障碍曝光，原生输入框在格组之后作为背景附加。该结果覆盖三加三分组的字母数字模式。旧系统和实际 VoiceOver 仍待专项运行。 [审查意见](https://github.com/csdog/compose-foundation/pull/15#discussion_r4721051124) · [iPhone XCTest 日志](https://github.com/csdog/compose-foundation/actions/runs/46130067740/job/140933103602)
 
 复验数字模式时，按[静态截图构建步骤](shadcn-component-sop.md#swiftui-静态截图)从当前提交安装原生审计应用，再连接该模拟器的 idb companion。脚本分别启动空白三加三示例，检查只有一个具名输入框，点击控件左右两端后键入 `12-34567`，并确认绑定值为 `123456`。无障碍证据覆盖具名字段的可见性和可操作性，VoiceOver 朗读、粘贴和系统自动填充另行验收。
 
-组边框在格内焦点环下方绘制。数字模式脚本用 Pillow 检查真实触控前后的截图，验证失焦时没有焦点环、激活首格及末格时上下边线均可见。此检查待当前提交的 iOS 模拟器验证。 [审查意见](https://github.com/csdog/compose-foundation/pull/15#discussion_r4738264132)
+组边框在格内焦点环下方绘制。数字模式脚本用 Pillow 检查真实触控前后的截图，验证失焦时没有焦点环、激活首格及末格时上下边线均可见。原生 iPhone 专项提交 `d20726f6` 使用相同的 Input OTP 源码与审计应用，通过了两组触摸输入、失焦及首尾焦点环检查。 [审查意见](https://github.com/csdog/compose-foundation/pull/15#discussion_r4738264132) · [专项日志](https://github.com/csdog/compose-foundation/actions/runs/46806480941/job/143205692220)
 
 ```sh
 python3 shadcn/iosApp/validation/verify_input_otp.py --device "$ios_device" --companion "$idb_companion"
