@@ -15,7 +15,6 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     @State private var novaExitDuration = novaDrawerDefaultExitDuration
     @State private var novaPanelMounted = false
     @State private var novaPresentation = UUID()
-    @State private var pendingNovaDismissal: UUID?
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
 
@@ -85,17 +84,11 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
                 novaPanelHeight = 0
                 novaExitDuration = novaDrawerDefaultExitDuration
             }
-            .onChange(of: pendingNovaDismissal) { dismissal in
-                guard let dismissal else { return }
-                pendingNovaDismissal = nil
-                guard !isPresented, novaPresentation == dismissal else { return }
-                onDismiss()
-            }
     }
 
     @ViewBuilder
     private func drawer(_ content: Content) -> some View {
-        let blocksBackground = isPresented || (styled != nil && theme.preset == .nova && novaPanelMounted)
+        let blocksBackground = isPresented || (styled != nil && theme.preset == .nova && novaExitRetainsInput)
         let background = content
             .disabled(blocksBackground)
             .allowsHitTesting(!blocksBackground)
@@ -185,8 +178,15 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
                                     // Keep the released drag until the departing panel is gone.
                                     novaDrag = 0
                                     novaPanelMounted = false
-                                    // Deliver dismissal from the update that re-enables the background.
-                                    pendingNovaDismissal = presentation
+                                    if reduceMotion {
+                                        onDismiss()
+                                        return
+                                    }
+                                    // Re-enable the trigger before the caller restores focus.
+                                    DispatchQueue.main.async {
+                                        guard !isPresented, novaPresentation == presentation else { return }
+                                        onDismiss()
+                                    }
                                 }
                             }
                     }
@@ -216,12 +216,16 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
         }
     }
 
+    private var novaExitRetainsInput: Bool {
+        !isPresented && !reduceMotion && novaPanelMounted
+    }
+
     private var novaExitShield: some View {
         // Keep an independent hit target until the departing panel is removed.
         Color.clear
             .contentShape(Rectangle())
             .onTapGesture {}
-            .allowsHitTesting(!isPresented && novaPanelMounted)
+            .allowsHitTesting(novaExitRetainsInput)
             .accessibilityHidden(true)
             .transaction { transaction in
                 transaction.animation = nil

@@ -56,7 +56,7 @@ concurrency:
 jobs:
   drawer-focus-update:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'swiftui-drawer-focus-update' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
-    name: Compare native Nova Drawer trigger focus on macOS 15
+    name: Verify native Nova Drawer focus and exit input on macOS 15
     runs-on: macos-15
     timeout-minutes: 10
     steps:
@@ -64,7 +64,7 @@ jobs:
         with:
           fetch-depth: 12
           persist-credentials: false
-      - name: Compare Drawer focus with and without the retained input gate
+      - name: Verify both system motion settings and native background input
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           swiftui=shadcn/iosApp
@@ -81,26 +81,28 @@ jobs:
             esac
           }
           trap restore_motion EXIT
-          defaults write "$preference" reduceMotion -bool true
-          for revision in 4800c86f be9fdbc5; do
-            app="$RUNNER_TEMP/DrawerFocus-$revision.app"
-            mkdir -p "$app/Contents/MacOS"
-            plist="$app/Contents/Info.plist"
-            plutil -create xml1 "$plist"
-            plutil -insert CFBundleExecutable -string DrawerFocus "$plist"
-            plutil -insert CFBundleIdentifier -string "com.composefoundation.drawer-focus-$revision" "$plist"
-            plutil -insert CFBundlePackageType -string APPL "$plist"
-            drawer="$result/FoundationDrawer.swift"
-            git show "$revision:$sources/FoundationDrawer.swift" > "$drawer"
-            xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-              "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Dialog,Sheet}.swift "$drawer" \
-              "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/DrawerFocus"
-            log="$result/$revision-nova.log"
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args drawer-nova --focus-only || true
+          app="$RUNNER_TEMP/DrawerFocus.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string DrawerFocus "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.drawer-focus "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Dialog,Sheet,Drawer}.swift \
+            "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/DrawerFocus"
+          result_status=0
+          for reduced in false true; do
+            defaults write "$preference" reduceMotion -bool "$reduced"
+            log="$result/reduce-motion-$reduced.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args drawer-nova || result_status=1
             cat "$log"
-            grep -Fq 'Reduce Motion=true' "$log"
-            grep -Eq '^(PASS: drawer-nova Return|Focus probe:)' "$log"
+            grep -Fxq "macOS Reduce Motion system=$reduced, SwiftUI=$reduced" "$log" || result_status=1
+            grep -Fxq 'PASS: drawer-nova Return dismisses from initial focus and restores the trigger' "$log" || result_status=1
+            grep -Fxq 'PASS: drawer-nova Escape dismisses the reopened presentation and restores the trigger' "$log" || result_status=1
+            grep -Fxq 'Nova Drawer restores background input after changing its open preset and closing' "$log" || result_status=1
           done
+          exit "$result_status"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
