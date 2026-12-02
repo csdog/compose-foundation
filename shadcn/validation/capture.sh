@@ -95,14 +95,19 @@ if [[ "$platform" == swiftui-ios ]]; then
     "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
 fi
 
+capture_status=0
 capture_ios_group() {
   local type="com.apple.CoreSimulator.SimDeviceType.$1"
   shift
   local runtime='com.apple.CoreSimulator.SimRuntime.iOS-26-2'
   local -a audit_components=()
   local component pass container mobile_output attempt
+  local verify_progress=false
   for component in "$@"; do
     audit_components+=("--audit-component=$component")
+    if [[ "$component" == progress && "${VERIFY_PROGRESS_ACCESSIBILITY:-}" == true ]]; then
+      verify_progress=true
+    fi
   done
   device="$(xcrun simctl create 'Compose Foundation screenshots' "$type" "$runtime")"
   printf '%s %s\n' "$runtime" "$type"
@@ -135,6 +140,13 @@ capture_ios_group() {
     printf '%s\n' "$(cat "$mobile_output/result.txt")" >> "$output/$pass-render.txt"
     cp "$mobile_output"/*.png "$work/$pass/"
   done
+  if [[ "$verify_progress" == true ]]; then
+    local evidence="$output/progress-accessibility"
+    mkdir -p "$evidence"
+    bash "$swiftui/validation/probe_progress_accessibility.sh" "$device" "$bundle" "$evidence" \
+      > "$evidence/verification.log" 2>&1 || capture_status=1
+    cat "$evidence/verification.log"
+  fi
   xcrun simctl shutdown "$device"
   xcrun simctl delete "$device"
   device=''
@@ -165,7 +177,6 @@ PYTHON
   done <<< "$groups"
 fi
 
-capture_status=0
 for pass in "${passes[@]}"; do
   mkdir -p "$work/$pass"
   case "$platform" in

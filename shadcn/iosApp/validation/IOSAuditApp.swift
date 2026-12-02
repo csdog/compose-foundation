@@ -419,6 +419,7 @@ private struct PopoverAuditCase: Decodable {
 private struct ProgressAccessibilityFixture: View {
     var body: some View {
         VStack(spacing: 24) {
+            Text("Progress accessibility audit")
             Shadcn.Progress(value: 0.66, accessibilityLabel: "Download progress")
             Shadcn.Progress("Upload progress", value: 56, total: 100)
             Shadcn.Progress("تقدم الرفع", value: 56, total: 100, valueLabel: "٥٦%")

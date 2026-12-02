@@ -44,6 +44,10 @@ on:
         description: Fail if an automated capture does not have an approved baseline
         type: boolean
         default: false
+      progress_accessibility:
+        description: Also verify Progress accessibility in a Progress-only SwiftUI iOS Review
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -81,9 +85,16 @@ jobs:
         env:
           COMPONENT: ${{ inputs.component }}
           CAPTURE_PLATFORM: ${{ inputs.platform }}
+          PROGRESS_ACCESSIBILITY: ${{ inputs.progress_accessibility }}
+          MANUAL_UPDATE: ${{ inputs.update }}
           ANIMATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.update == 'publish' && inputs.component == 'sheet' }}
           INCLUDE_ALL_ANIMATION: ${{ github.event_name == 'workflow_dispatch' && inputs.update == 'publish' && inputs.platform == 'all' && (inputs.component == '' || inputs.component == 'sheet') }}
         run: |
+          if [[ "$PROGRESS_ACCESSIBILITY" == true ]] &&
+             [[ "$COMPONENT" != progress || "$CAPTURE_PLATFORM" != swiftui-ios || "$MANUAL_UPDATE" != review ]]; then
+            echo '::error::Progress accessibility requires component=progress, platform=swiftui-ios, and update=review.'
+            exit 1
+          fi
           if [[ "$ANIMATION_ONLY" == true ]]; then
             if [[ "$CAPTURE_PLATFORM" != all ]]; then
               echo '::error::Select platform=all to publish the Sheet animation across all six platforms.'
@@ -262,6 +273,7 @@ jobs:
           REQUIRE_BASELINES: ${{ inputs.require_baselines }}
           BASELINE_REVISION: ${{ needs.baseline.outputs.revision }}
           COMPONENTS: ${{ toJSON(matrix.components) }}
+          VERIFY_PROGRESS_ACCESSIBILITY: ${{ inputs.progress_accessibility }}
         run: |
           flags=()
           while IFS= read -r component; do
@@ -277,6 +289,14 @@ jobs:
           fi
           python shadcn/validation/report.py build/component-parity --run --platform "$PLATFORM" \
             --baselines build/component-baselines --baseline-revision "$BASELINE_REVISION" "${flags[@]}"
+      - name: Upload Progress accessibility evidence
+        if: ${{ !cancelled() && inputs.progress_accessibility && matrix.platform == 'swiftui-ios' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-progress-accessibility
+          retention-days: 7
+          path: build/component-parity/swiftui-ios/progress-accessibility/
+          if-no-files-found: ignore
       - name: Print the platform result
         if: always()
         run: |
@@ -491,7 +511,9 @@ jobs:
 
   swift-logic:
     needs: baseline
-    if: github.event_name != 'pull_request_target' && contains(needs.baseline.outputs.matrix, '"platform":"swiftui-ios"')
+    if: >-
+      github.event_name != 'pull_request_target' && !inputs.progress_accessibility &&
+      contains(needs.baseline.outputs.matrix, '"platform":"swiftui-ios"')
     name: SwiftUI Tabs navigation logic
     runs-on: macos-15
     timeout-minutes: 10
@@ -537,6 +559,7 @@ jobs:
           SWIFT_RESULT: ${{ needs.swift-logic.result }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
           BASELINE_RESULT: ${{ needs.baseline.result }}
+          PROGRESS_ACCESSIBILITY: ${{ inputs.progress_accessibility }}
         run: |
           {
             echo '## 跨平台组件验收'
@@ -560,7 +583,8 @@ jobs:
             if jq -e 'any(.include[].platform; startswith("cmp-"))' <<< "$CAPTURE_MATRIX" >/dev/null; then
               [[ "$CMP_RESULT" == success ]]
             fi
-            if jq -e 'any(.include[].platform; . == "swiftui-ios")' <<< "$CAPTURE_MATRIX" >/dev/null; then
+            if [[ "$PROGRESS_ACCESSIBILITY" != true ]] &&
+               jq -e 'any(.include[].platform; . == "swiftui-ios")' <<< "$CAPTURE_MATRIX" >/dev/null; then
               [[ "$SWIFT_RESULT" == success ]]
             fi
           fi
