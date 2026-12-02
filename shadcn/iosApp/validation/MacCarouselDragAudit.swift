@@ -180,11 +180,16 @@ enum MacCarouselDragAudit {
         let after = neighborWidth(in: host, viewport: viewport)
         require((5...42).contains(pressed - after) && state.selection == 1,
                 "Reversing the drag should move from the visible position: \(pressed) → \(after) pt")
+        // Let the reverse movement come to rest so release tests distance, rather than a flick.
+        try? await Task.sleep(for: .milliseconds(220))
+        let beforeRelease = neighborWidth(in: host, viewport: viewport)
+        require(abs(beforeRelease - after) < 2,
+                "The reverse drag must keep its displayed position under a stationary pointer: \(after) → \(beforeRelease) pt")
         await mouse(.leftMouseUp, x: reversal, in: window)
         try? await Task.sleep(for: .milliseconds(900))
         let settled = neighborWidth(in: host, viewport: viewport)
         require(state.selection == 1 && settled > viewport.upperBound - viewport.lowerBound - 2,
-                "The short reverse drag should settle back on page two")
+                "The short reverse drag should settle back on page two: selection=\(state.selection + 1), width=\(settled) pt")
         print("Carousel interruption starts at \(before) pt, holds at \(pressed) pt, and moves to \(after) pt")
 
         let tap = await beginSettlingOnPageTwo(in: window, state: state, direction: direction)
