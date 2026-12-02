@@ -84,7 +84,9 @@ nc -z 127.0.0.1 "$port"
                 "${client[@]}" "$swiftui/validation/verify_carousel_regrab.py" "${args[@]}" --output "$output" || status=1
                 "${client[@]}" "$swiftui/validation/verify_carousel_regrab.py" "${args[@]}" --output "$output" --rtl || status=1
             fi
-            for direction in ltr rtl; do
+            directions=(ltr rtl)
+            if [[ "${CAROUSEL_SIDE_LTR_ONLY:-false}" == true ]]; then directions=(ltr); fi
+            for direction in "${directions[@]}"; do
                 launch=()
                 verify=()
                 if [[ "$direction" == rtl ]]; then

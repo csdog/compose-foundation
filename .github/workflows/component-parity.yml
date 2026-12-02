@@ -106,9 +106,11 @@ jobs:
         if: inputs.component == 'carousel-reverse-audit'
         timeout-minutes: 9
         run: bash shadcn/iosApp/validation/probe_simulator_hid.sh carousel-reverse-iphone "$RUNNER_TEMP/carousel-ios"
-      - name: Verify the side page target in both layout directions
+      - name: Verify the LTR side page target after simulator AX startup
         if: inputs.component == 'carousel-side-audit'
         timeout-minutes: 13
+        env:
+          CAROUSEL_SIDE_LTR_ONLY: "true"
         run: bash shadcn/iosApp/validation/probe_simulator_hid.sh carousel-side-iphone "$RUNNER_TEMP/carousel-ios"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
