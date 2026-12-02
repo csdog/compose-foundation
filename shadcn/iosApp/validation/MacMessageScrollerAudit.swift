@@ -51,6 +51,7 @@ enum MacMessageScrollerAudit {
             let paused = position(of: scroll)
             state.count += 4
             await wait("Appended rows did not update the document") { position(of: scroll).end > paused.end }
+            try? await Task.sleep(nanoseconds: 150_000_000)
             let afterAppend = position(of: scroll)
             guard !state.followsLatest, abs(afterAppend.offset - paused.offset) < 2 else {
                 fail("Appending while reading history moved the viewport: \(paused) → \(afterAppend)")
