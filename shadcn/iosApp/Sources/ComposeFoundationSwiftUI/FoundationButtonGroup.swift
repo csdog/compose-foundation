@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationButtonGroup<Content: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct ButtonGroup<Content: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let axis: Axis

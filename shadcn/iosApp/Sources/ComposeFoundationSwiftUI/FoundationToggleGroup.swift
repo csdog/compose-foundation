@@ -1,17 +1,17 @@
 import SwiftUI
 
-public struct FoundationToggleGroup<Value: Hashable>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct ToggleGroup<Value: Hashable>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Binding private var selection: Set<Value>
 
-    private let choices: [FoundationChoice<Value>]
+    private let choices: [Choice<Value>]
     private let allowsMultiple: Bool
     private let allowsEmpty: Bool
 
     public init(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         selection: Binding<Set<Value>>,
         allowsMultiple: Bool = false,
         allowsEmpty: Bool = true

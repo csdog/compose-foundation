@@ -14,12 +14,12 @@ private struct SkeletonMotionFixture: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        var palette = FoundationTheme(preset: .nova).light
+        var palette = Theme(preset: .nova).light
         palette.muted = .black
         return ZStack {
             Color.white
             if state.shown {
-                FoundationSkeleton()
+                Skeleton()
                     .frame(width: 80, height: 32)
                     .onAppear {
                         state.reduceMotion = reduceMotion
@@ -28,7 +28,7 @@ private struct SkeletonMotionFixture: View {
                     .onDisappear { state.appearedAt = nil }
             }
         }
-        .foundationTheme(FoundationTheme(preset: .nova, light: palette))
+        .shadcnTheme(Theme(preset: .nova, light: palette))
         .environment(\.colorScheme, .light)
         .frame(width: 160, height: 88)
     }

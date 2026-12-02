@@ -16,7 +16,7 @@ private struct SpinnerAuditTab: View {
     @State private var identity = UUID()
 
     var body: some View {
-        FoundationSpinner()
+        Spinner()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.white)
             .onAppear {
@@ -31,7 +31,7 @@ private struct SpinnerAuditView: View {
     @ObservedObject var state: SpinnerAuditState
 
     var body: some View {
-        var palette = FoundationTheme(preset: .nova).light
+        var palette = Theme(preset: .nova).light
         // Isolate the ring from the native tab controls in the bitmap.
         palette.foreground = Color(red: 0.8, green: 0, blue: 0.8)
         return TabView(selection: $state.showsSpinner) {
@@ -42,7 +42,7 @@ private struct SpinnerAuditView: View {
                 .tabItem { Text("Blank") }
                 .tag(false)
         }
-        .foundationTheme(FoundationTheme(preset: .nova, light: palette))
+        .shadcnTheme(Theme(preset: .nova, light: palette))
         .environment(\.colorScheme, .light)
         .frame(width: 240, height: 160)
     }

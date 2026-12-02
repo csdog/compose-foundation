@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationItem<Media: View, Actions: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Item<Media: View, Actions: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let title: String

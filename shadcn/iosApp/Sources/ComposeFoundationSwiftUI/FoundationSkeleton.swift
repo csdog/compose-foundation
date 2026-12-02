@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationSkeleton: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Skeleton: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

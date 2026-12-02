@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationHoverCard<Card: View>: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct HoverCard<Card: View>: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @State private var isPresented = false
     @State private var openedByHover = false
