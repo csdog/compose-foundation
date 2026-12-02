@@ -45,6 +45,7 @@ public struct FoundationCarousel<Page: View>: View {
         let horizontal: Bool
         let displayedOrigin: CGFloat
         var translation: CGFloat = 0
+        var lastMovement = ProcessInfo.processInfo.systemUptime
     }
 
     public init(pageCount: Int, selection: Binding<Int>, @ViewBuilder page: @escaping (Int) -> Page) {
@@ -211,7 +212,10 @@ public struct FoundationCarousel<Page: View>: View {
         let limit = width * (hasNeighbor ? 1 : 0.18)
         let offset = hasNeighbor ? displacement : displacement * 0.26
         let bounded = min(max(-limit, offset), limit)
-        drag?.translation = bounded
+        if drag?.translation != bounded {
+            drag?.translation = bounded
+            drag?.lastMovement = ProcessInfo.processInfo.systemUptime
+        }
         if usesNovaMotion, let drag {
             novaDisplayedPage = drag.displayedOrigin - bounded * direction / width
         }
@@ -219,7 +223,14 @@ public struct FoundationCarousel<Page: View>: View {
 
     private func finishDrag(at index: Int, projected: CGFloat) {
         let horizontal = drag?.horizontal == true && drag?.index == index
-        let logical = projected * direction
+        let release: CGFloat
+        if usesNovaMotion, let drag, ProcessInfo.processInfo.systemUptime - drag.lastMovement > 0.17 {
+            // Embla drops release velocity once the pointer has been at rest for 170 ms.
+            release = drag.translation
+        } else {
+            release = projected
+        }
+        let logical = release * direction
         let threshold = max(30, width * 0.25)
         let delta = horizontal && abs(logical) > threshold ? (logical < 0 ? 1 : -1) : 0
         move(by: delta)
