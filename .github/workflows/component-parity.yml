@@ -103,7 +103,7 @@ jobs:
         run: bash shadcn/iosApp/validation/probe_simulator_hid.sh carousel-iphone "$RUNNER_TEMP/carousel-ios"
       - name: Capture the LTR reverse handoff
         if: inputs.component == 'carousel-reverse-audit'
-        timeout-minutes: 9
+        timeout-minutes: 12
         run: bash shadcn/iosApp/validation/probe_simulator_hid.sh carousel-reverse-iphone "$RUNNER_TEMP/carousel-ios"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

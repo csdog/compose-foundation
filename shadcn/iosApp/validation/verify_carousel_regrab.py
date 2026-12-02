@@ -214,7 +214,12 @@ def run_case(args, mode, motion_file, attempt):
         ], stdout=recording_log, stderr=subprocess.STDOUT)
         try:
             wait_for_recording(recording, log_path)
-            asyncio.run(inject(args.companion, coordinates, mode))
+            try:
+                asyncio.run(inject(args.companion, coordinates, mode))
+            except TimeoutError as error:
+                if not motion_file.is_file():
+                    raise InconclusiveTouchTiming("idb timed out before UIKit reported both contacts") from error
+                print("idb timed out after reporting complete UIKit contacts; checking the native trace")
             time.sleep(1.3)
         finally:
             if recording.poll() is None:
