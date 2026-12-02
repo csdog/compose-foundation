@@ -376,11 +376,43 @@ struct MacPresentationFocusAudit {
         guard hostResult != .activated && underlyingResult != .activated else {
             fail("Nova Sheet taps reached the background or an underlying view during dismissal", state)
         }
+        await verifyNovaBackdropReversal(at: background, state: state, app: app)
         guard hostResult == .blocked && underlyingResult == .blocked else {
             print("UNOBSERVED: sheet-trailing-nova window for both exit taps was not established")
             return
         }
         print("PASS: sheet-trailing-nova blocks the background during panel exit and restores hit testing afterward")
+    }
+
+    @MainActor
+    private static func verifyNovaBackdropReversal(
+        at point: NSPoint, state: PresentationResult, app: NSApplication
+    ) async {
+        let previousDismissals = state.dismissals
+        let previousBackground = state.backgroundActivations
+        state.presented = true
+        try? await Task.sleep(for: .milliseconds(300))
+        let closeStarted = ProcessInfo.processInfo.systemUptime
+        click(point, app: app)
+        guard await waitUntil({ !state.presented }),
+              ProcessInfo.processInfo.systemUptime - closeStarted < 0.15,
+              state.dismissals == previousDismissals else {
+            fail("The Nova Sheet backdrop exit could not be observed before completion", state)
+        }
+        state.presented = true
+        try? await Task.sleep(for: .milliseconds(300))
+        guard state.presented, state.dismissals == previousDismissals else {
+            fail("Reopening the Nova Sheet did not cancel the old backdrop completion", state)
+        }
+        click(point, app: app)
+        guard await waitUntil({ !state.presented && state.dismissals == previousDismissals + 1 && state.triggerFocused }) else {
+            fail("The final Nova Sheet backdrop close did not restore the trigger", state)
+        }
+        try? await Task.sleep(for: .milliseconds(250))
+        guard state.dismissals == previousDismissals + 1, state.backgroundActivations == previousBackground else {
+            fail("The Nova Sheet backdrop close repeated its callback or activated the background", state)
+        }
+        print("Nova Sheet backdrop reopen cancels the old callback and restores focus after the final close")
     }
 
     @MainActor
@@ -426,6 +458,10 @@ struct MacPresentationFocusAudit {
             try? await Task.sleep(for: .milliseconds(100))
             guard state.dismissals == expectedDismissals else {
                 fail("The Nova Sheet repeated its dismissal callback", state)
+            }
+            if let openPanel, openPanel.opacity > 0.5,
+               let callbackPanel = state.gapPanelAtDismissal, callbackPanel.opacity > 0.01 {
+                fail("The Nova Sheet callback ran while its presentation layer was still visible", state)
             }
             let activated = state.backgroundActivations != backgroundBefore ||
                 state.underlyingActivations != underlyingBefore
