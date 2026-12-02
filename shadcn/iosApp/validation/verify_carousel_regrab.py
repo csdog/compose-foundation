@@ -27,21 +27,24 @@ def hid_plan(types, coordinates, mode):
     def press(position, phase):
         return types.HIDPress(types.HIDTouch(types.Point(position, y)), phase)
 
-    def contact(start, end, moves, interval, before_up):
+    def contact(start, end, positions, interval, before_up):
         down = types.HIDDirection.DOWN
         events = [press(start, down)]
         # idb 1.7.8 moves an active touch using another DOWN coordinate.
         # Keep both contacts in one stream without its swipe's duplicate endpoint.
-        for index in range(1, moves + 1):
+        for position in positions:
             events.append(types.HIDDelay(interval))
-            events.append(press(start + (end - start) * index / moves, down))
+            events.append(press(start + (end - start) * position, down))
         events.append(types.HIDDelay(before_up))
         events.append(press(end, types.HIDDirection.UP))
         return events
 
     start = x - direction * width * 0.31
     end = x + direction * width * 0.31
-    events = contact(start, end, moves=3, interval=0.045, before_up=0.025)
+    # In LTR a large first move can be spent crossing UIPan's recognition threshold.
+    # Preserve the same move count, distance and timing while starting with a shorter movement.
+    seed_positions = (0.08, 0.54, 1) if direction < 0 else (1 / 3, 2 / 3, 1)
+    events = contact(start, end, seed_positions, interval=0.045, before_up=0.025)
     events.append(types.HIDDelay(0.020))
     if mode == "hold":
         events.extend([
@@ -50,7 +53,7 @@ def hid_plan(types, coordinates, mode):
             press(x, types.HIDDirection.UP),
         ])
     else:
-        events.extend(contact(x, x - direction * 28, moves=2, interval=0.070, before_up=0.040))
+        events.extend(contact(x, x - direction * 28, (0.5, 1), interval=0.070, before_up=0.040))
     return events
 
 async def inject(companion, coordinates, mode):
