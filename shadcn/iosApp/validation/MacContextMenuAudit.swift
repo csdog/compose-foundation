@@ -38,13 +38,13 @@ enum MacContextMenuAudit {
         let app = NSApplication.shared
         let probe = ContextMenuProbe()
         let host = NSHostingView(rootView: Text("Right click here")
-            .modifier(FoundationContextMenu(triggerStyle: .outline) {
+            .modifier(Shadcn.ContextMenu(triggerStyle: .outline) {
                 Button("Back") {}
                 Button("Forward") {}.disabled(true)
                 Button("Reload") { probe.reloaded += 1 }
             })
             .frame(width: 440, height: 300)
-            .foundationTheme(FoundationTheme(preset: .nova)))
+            .shadcnTheme(Theme(preset: .nova)))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 300),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.contentView = host
