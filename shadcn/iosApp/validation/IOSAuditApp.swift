@@ -1109,9 +1109,7 @@ private struct ItemScreenshotFixture: View {
     let example: Example
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = FoundationTheme(preset: .nova)
 
         return VStack(spacing: 24) {
             switch example {
