@@ -10,6 +10,20 @@ private final class PresentationResult: ObservableObject {
     var backgroundActivations = 0
     var siblingActivations = 0
     var reduceMotion = false
+    var triggerEnabled = false
+}
+
+@available(macOS 14, *)
+private struct TriggerAvailability: ViewModifier {
+    @Environment(\.isEnabled) private var enabled
+    let state: PresentationResult
+
+    func body(content: Content) -> some View {
+        content.onChange(of: enabled, initial: true) { _, value in
+            state.triggerEnabled = value
+            print("Trigger enabled=\(value), keyWindow=\(NSApplication.shared.keyWindow != nil), dismissals=\(state.dismissals)")
+        }
+    }
 }
 
 private enum PresentationKind: String {
@@ -60,6 +74,7 @@ private struct PresentationProbe: View {
                     state.presented = true
                     return .handled
                 }
+                .modifier(TriggerAvailability(state: state))
             if kind != .drawerNova {
                 Button("Background action") { state.backgroundActivations += 1 }
             }
@@ -83,6 +98,7 @@ private struct PresentationProbe: View {
 
     private func dismissed() {
         state.dismissals += 1
+        print("Dismissal \(state.dismissals), trigger enabled=\(state.triggerEnabled), keyWindow=\(NSApplication.shared.keyWindow != nil), Reduce Motion=\(reduceMotion)")
         focused = true
     }
 }
