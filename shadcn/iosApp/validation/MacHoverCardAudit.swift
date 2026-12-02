@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import SwiftUI
 
 @MainActor
@@ -114,10 +115,57 @@ enum MacHoverCardAudit {
             pressEscape(in: window)
             require(await waitUntil({ !state.presented && window.childWindows?.isEmpty != false }),
                     "Unmodified Escape in the parent window dismisses the passive card")
+            await verifyNativePointerTransfer(in: window, state: state)
             print("PASS: Hover Card preserves trigger clicks and re-entry, closes on exit, and scopes Escape")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyNativePointerTransfer(in window: NSWindow, state: HoverCardResult) async {
+        let outside = NSPoint(x: 20, y: 20)
+        let trigger = NSRect(x: 160, y: 143, width: 100, height: 44)
+        movePointer(to: outside, in: window)
+        try? await Task.sleep(for: .milliseconds(100))
+        movePointer(to: NSPoint(x: trigger.midX, y: trigger.midY), in: window)
+        guard await waitUntil({ state.presented && window.childWindows?.first != nil }),
+              let card = window.childWindows?.first else {
+            fail("Native AppKit pointer entry did not open the Hover Card")
+        }
+        require(trigger.contains(window.mouseLocationOutsideOfEventStream), "The system pointer must be inside the trigger")
+        guard let content = card.contentView else { fail("The passive card has no content view") }
+        let point = content.convert(NSPoint(x: content.bounds.midX, y: content.bounds.midY), to: nil)
+        movePointer(to: point, in: card)
+        try? await Task.sleep(for: .milliseconds(240))
+        require(content.bounds.contains(content.convert(card.mouseLocationOutsideOfEventStream, from: nil)),
+                "The system pointer must be inside the passive card")
+        require(state.presented && card.isVisible && !card.isKeyWindow && window.isKeyWindow,
+                "Entering the passive window must keep the card open after the close delay")
+        movePointer(to: outside, in: window)
+        require(await waitUntil({ !state.presented && window.childWindows?.isEmpty != false }),
+                "Moving the native pointer out of the passive card must dismiss it")
+        print("PASS: Native pointer transfers into the passive Hover Card and dismisses on exit")
+    }
+
+    private static func movePointer(to location: NSPoint, in window: NSWindow) {
+        let screen = window.convertPoint(toScreen: location)
+        let primaryTop = NSScreen.screens.first?.frame.maxY ?? CGDisplayBounds(CGMainDisplayID()).height
+        let position = CGPoint(x: screen.x, y: primaryTop - screen.y)
+        if CGPreflightPostEventAccess() {
+            guard let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                                      mouseCursorPosition: position, mouseButton: .left) else {
+                fail("Could not create a global mouse move")
+            }
+            event.post(tap: .cghidEventTap)
+        } else {
+            require(CGWarpMouseCursorPosition(position) == .success, "Could not position the system pointer")
+            guard let event = NSEvent.mouseEvent(
+                with: .mouseMoved, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+            ) else { fail("Could not create an AppKit mouse move") }
+            NSApp.postEvent(event, atStart: false)
+        }
     }
 
     private static func click(_ point: NSPoint, in window: NSWindow) {
