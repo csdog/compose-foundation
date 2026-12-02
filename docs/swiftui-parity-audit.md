@@ -72,7 +72,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | marker | plain、separator、border 三种文本标记。缺少 Compose 的独立图标和内容 slots。 |
 | menubar | 分组入口支持共享打开状态、键盘移动、跳过禁用项、Return 执行和 Escape 关闭。iOS 26.2 模拟器已验证打开后的项目导航及跨菜单切换。Compose 另有子菜单和独立 radio/checkbox 条目。 |
 | message | 收发对齐、作者、时间和内容。没有 Compose 的头像、消息组、独立 header/footer slots。 |
-| message-scroller | 内容更新时跟随末尾、触摸拖动暂停、恢复跟随和到达顶部回调。缺少 Compose 的任意锚点寻址、可见 ID，以及对桌面滚轮的完整跟随判定。 |
+| message-scroller | 保留末尾跳转、顶部回调和绑定接口。候选以实际视口边界判断暂停及恢复，追加时的阅读位置待原生滚轮复验。iOS 静态计划使用 Base Rhea 状态示例的会话内容，覆盖首屏与跳到末尾控件。上游状态覆盖层、任意锚点及可见 ID 尚未对齐。 |
 | navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。iOS 26.2 模拟器已验证打开后通过方向键切换导航组和以 Return 执行操作。Compose 另有独立 viewport 和 indicator API。 |
 | pagination | 前后按钮、页码窗口、省略和当前页绑定。Compose 另有专门的首末按钮和内容 slots。 |
 | popover | iOS 和 macOS 使用锚定的无箭头圆角面板，默认居中显示在触发器下方，间距 4 pt，并根据可用空间翻转或调整位置。`arrowEdge` 指定首选方向，`onDismiss` 在窗口关闭后调用。iOS 模拟器已验证面板内键盘焦点、Return、Escape、触控关闭和跨窗口还原触发器焦点。 |
