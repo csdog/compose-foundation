@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationKbd: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Kbd: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .caption) private var novaLabelSize: CGFloat = 12
 

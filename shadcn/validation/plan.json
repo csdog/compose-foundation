@@ -8,15 +8,18 @@
     "paths": {
       "cmp-web": "web",
       "cmp-android": "mobile/cmp-android",
+      "cmp-ios": "mobile/cmp-ios",
+      "cmp-desktop": "cmp-desktop",
+      "jetpack-compose": "mobile/jetpack-compose",
       "swiftui-ios": "mobile/swiftui"
     }
   },
   "platforms": {
     "cmp-web": "automated",
     "cmp-android": "automated",
-    "cmp-ios": "pending",
-    "cmp-desktop": "pending",
-    "jetpack-compose": "pending",
+    "cmp-ios": "automated",
+    "cmp-desktop": "automated",
+    "jetpack-compose": "automated",
     "swiftui-ios": "automated"
   },
   "components": {
