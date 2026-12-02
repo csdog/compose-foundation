@@ -49,6 +49,8 @@ Nova 轨道使用 `muted`，填充使用 `primary`。iOS 截图直接使用默�
 
 上游 Switch 在禁用时使用 `data-disabled:opacity-50`。iOS 26.2 复拍中，禁用按钮依赖原生 SwiftUI 降低不透明度，深色滑块中心与上游同为 `#828282`。此前叠加显式 `.opacity(0.5)` 的实拍取样为 `#4b4b4b`。iOS 14 和 macOS 11 的禁用外观仍待实机复验。 [上游 Switch](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/switch.tsx) · [早期 Review](https://github.com/csdog/compose-foundation/actions/runs/46005110796) · [取消显式透明度后的 Review](https://github.com/csdog/compose-foundation/actions/runs/46006892307)
 
+iOS 验收应用新增同一 Switch 的启用、禁用、再启用检查，与原生 Plain Button 比较轨道颜色。新增检查待当前提交的模拟器运行确认。 [禁用透明度审查](https://github.com/csdog/compose-foundation/pull/11#discussion_r4752907090)
+
 整批 Review 中，原有的 40 张实拍与上一轮逐字节一致。修订禁用态后的四张开启和关闭截图也与整批 Review 一致。最终 macOS Swift Package 构建和 Tabs 导航回归通过。实际触控、硬件键盘、VoiceOver、RTL 和动效仍待单独验收。[整批 Review](https://github.com/csdog/compose-foundation/actions/runs/46005110796) · [最终验证](https://github.com/csdog/compose-foundation/actions/runs/46006892307)
 
 ### Checkbox 默认、勾选、基础和禁用态
