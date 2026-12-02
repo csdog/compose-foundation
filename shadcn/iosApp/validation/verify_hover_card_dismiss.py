@@ -17,9 +17,13 @@ def main():
     args = parser.parse_args()
 
     client = [args.idb, "--companion", args.companion, "ui"]
-    container = subprocess.check_output(
-        ["xcrun", "simctl", "get_app_container", args.device, args.bundle, "data"], text=True, timeout=20
-    ).strip()
+    query = ["xcrun", "simctl", "get_app_container", args.device, args.bundle, "data"]
+    try:
+        container = subprocess.check_output(query, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        print("simctl get_app_container timed out; retrying the read once", flush=True)
+        container = subprocess.check_output(query, text=True, timeout=30)
+    container = container.strip()
     snapshot = Path(container) / "Documents" / "hover-dismiss.json"
 
     def expect(step, **expected):
