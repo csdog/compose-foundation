@@ -56,6 +56,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--attachment-group-interaction") {
+            window.rootViewController = UIHostingController(rootView: RheaAttachmentStatesFixture(grouped: true))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--combobox-interaction") {
             window.rootViewController = UIHostingController(rootView: ComboboxInteractionFixture())
             window.makeKeyAndVisible()
@@ -206,12 +212,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let palette = Theme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
-                let useComparisonViewport = ["tabs", "button", "marker"].contains(name)
+                let useComparisonViewport = ["tabs", "button", "marker", "attachment", "bubble", "message"].contains(name)
                 let content: AnyView
                 switch name {
                 case "tabs": content = AnyView(TabsInitialScreenshotFixture())
                 case "button": content = AnyView(ButtonInitialScreenshotFixture())
-                case "marker": content = fixture()
+                case "marker", "attachment", "bubble", "message": content = fixture()
                 default:
                     content = AnyView(fixture().padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

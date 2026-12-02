@@ -1,6 +1,7 @@
 import SwiftUI
 
 public struct Shimmer: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let active: Bool
 
     public init(active: Bool = true) {
@@ -8,17 +9,21 @@ public struct Shimmer: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
+        // Limit the band to this view's drawn pixels, including when the content is text.
         content.overlay(Group {
-            if active {
-                ShimmerBand().clipped()
+            if active && !reduceMotion {
+                ShimmerBand()
+                    .clipped()
+                    .blendMode(.sourceAtop)
             }
         })
+        .compositingGroup()
     }
 }
 
 private struct ShimmerBand: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var traversing = false
 
     var body: some View {
@@ -35,23 +40,17 @@ private struct ShimmerBand: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onAppear { start() }
-        .foundationOnChange(of: reduceMotion) { _ in start() }
-    }
-
-    private func start() {
-        // Recreate the moving band when the modifier is disabled or leaves the hierarchy.
-        if !reduceMotion && !traversing {
-            withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) {
+        .onAppear {
+            withAnimation(.linear(duration: 2).repeatForever(autoreverses: false)) {
                 traversing = true
             }
-        } else if reduceMotion {
-            traversing = false
         }
     }
 
     private func offset(for width: CGFloat) -> CGFloat {
-        if reduceMotion { return width * 0.175 }
+        if layoutDirection == .rightToLeft {
+            return traversing ? -width * 0.65 : width
+        }
         return traversing ? width : -width * 0.65
     }
 }
