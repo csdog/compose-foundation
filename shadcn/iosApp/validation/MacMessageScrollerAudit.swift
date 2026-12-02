@@ -3,11 +3,36 @@ import SwiftUI
 
 @MainActor
 private final class MessageScrollerAuditState: ObservableObject {
+    var viewport: CGRect?
+    var latestRow: [Int: CGRect] = [:]
+
+    var visibleTail: Bool {
+        guard let viewport, let row = latestRow[count], !row.isEmpty else { return false }
+        let bottomGap = viewport.maxY - row.maxY
+        return viewport.intersection(row).height >= row.height - 1 && (-1...12).contains(bottomGap)
+    }
+
     @Published var count = 50 {
         didSet { print("TRACE count: \(oldValue) -> \(count)") }
     }
     @Published var followsLatest = true {
         didSet { print("TRACE follow binding: \(oldValue) -> \(followsLatest)") }
+    }
+}
+
+private struct AuditViewportKey: PreferenceKey {
+    static var defaultValue: CGRect? { nil }
+
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        value = nextValue() ?? value
+    }
+}
+
+private struct AuditLatestRowKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] { [:] }
+
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue()) { _, newer in newer }
     }
 }
 
@@ -20,10 +45,23 @@ private struct MessageScrollerAuditFixture: View {
                 Text("Message \(row + 1)")
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 32)
+                    .background(Group {
+                        if row + 1 == state.count {
+                            GeometryReader { geometry in
+                                Color.clear.preference(key: AuditLatestRowKey.self,
+                                                       value: [row + 1: geometry.frame(in: .global)])
+                            }
+                        }
+                    })
             }
         }
         .shadcnTheme(Theme(preset: .nova))
         .frame(width: 300, height: 220)
+        .background(GeometryReader { geometry in
+            Color.clear.preference(key: AuditViewportKey.self, value: geometry.frame(in: .global))
+        })
+        .onPreferenceChange(AuditLatestRowKey.self) { state.latestRow = $0 }
+        .onPreferenceChange(AuditViewportKey.self) { state.viewport = $0 }
     }
 }
 
@@ -80,15 +118,22 @@ enum MacMessageScrollerAudit {
             await wait("Returning the native viewport to the end did not resume following") {
                 atEnd(of: scroll) && state.followsLatest
             }
-            let resumed = position(of: scroll)
-            print("TRACE resumed at \(resumed), followsLatest=\(state.followsLatest)")
+            let settled = CommandLine.arguments.contains("--settled-append")
+            if settled {
+                try? await Task.sleep(nanoseconds: 750_000_000)
+                guard state.followsLatest, state.visibleTail else {
+                    fail("Following did not hold the current last row while the layout settled")
+                }
+            }
+            print("TRACE resumed at \(position(of: scroll)), followsLatest=\(state.followsLatest), visibleTail=\(state.visibleTail)")
             state.count += 4
             await wait("Following did not keep the viewport at the new end", onTimeout: {
-                let final = position(of: scroll)
-                print("TRACE follow append expected end greater than \(resumed.end), final=\(final), followsLatest=\(state.followsLatest)")
+                print("TRACE follow append final=\(position(of: scroll)), followsLatest=\(state.followsLatest)")
+                print("TRACE latest row=\(String(describing: state.latestRow[state.count])), viewport=\(String(describing: state.viewport))")
             }) {
-                atEnd(of: scroll) && position(of: scroll).end > resumed.end && state.followsLatest
+                state.visibleTail && state.followsLatest
             }
+            print("TRACE visible new tail at \(position(of: scroll)), followsLatest=\(state.followsLatest)")
             print("PASS: The native viewport holds the reading position while history is open and follows again at the end")
             exit(0)
         }

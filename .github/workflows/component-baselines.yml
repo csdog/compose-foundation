@@ -36,11 +36,16 @@ jobs:
           before_status=0
           "$audit/before" > "$audit/before.log" 2>&1 || before_status=$?
           cat "$audit/before.log"
-          after_status=0
-          "$audit/after" > "$audit/after.log" 2>&1 || after_status=$?
-          cat "$audit/after.log"
+          immediate_status=0
+          "$audit/after" > "$audit/after-immediate.log" 2>&1 || immediate_status=$?
+          cat "$audit/after-immediate.log"
+          settled_status=0
+          "$audit/after" --settled-append > "$audit/after-settled.log" 2>&1 || settled_status=$?
+          cat "$audit/after-settled.log"
 
           [[ "$before_status" == 1 ]]
           grep -Fx 'FAIL: Moving the native viewport away from the end did not pause following' "$audit/before.log"
-          [[ "$after_status" == 0 ]]
-          grep -F 'PASS: The native viewport holds the reading position while history is open and follows again at the end' "$audit/after.log"
+          [[ "$immediate_status" == 0 && "$settled_status" == 0 ]]
+          for log in "$audit"/after-*.log; do
+            grep -Fx 'PASS: The native viewport holds the reading position while history is open and follows again at the end' "$log"
+          done
