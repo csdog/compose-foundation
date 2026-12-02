@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 private final class StyleAuditState: ObservableObject {
-    @Published var preset: FoundationStylePreset = .nova
+    @Published var preset: StylePreset = .nova
     @Published var scheme: ColorScheme = .light
     @Published var name = ""
     @Published var saves = 0
@@ -13,19 +13,19 @@ private struct StyleAuditFixture: View {
     @ObservedObject var state: StyleAuditState
 
     var body: some View {
-        let theme = FoundationTheme(preset: state.preset)
+        let theme = Theme(preset: state.preset)
         FoundationCard {
             VStack(spacing: 12) {
-                FoundationInput("Display name", text: $state.name)
+                Input("Display name", text: $state.name)
                     .frame(width: 240)
                 Button("Save") { state.saves += 1 }
-                    .buttonStyle(FoundationButtonStyle())
+                    .buttonStyle(Shadcn.ButtonStyle())
             }
         }
         .frame(width: 480, height: 260)
         .background(theme.palette(for: state.scheme).background)
         .environment(\.colorScheme, state.scheme)
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
     }
 }
 
@@ -41,7 +41,7 @@ enum MacStylePresetAudit {
         app.setActivationPolicy(.regular)
         window.center()
         window.makeKeyAndOrderFront(nil)
-        let heights: [FoundationStylePreset: CGFloat] = [
+        let heights: [StylePreset: CGFloat] = [
             .vega: 36, .nova: 32, .maia: 36, .lyra: 32,
             .mira: 28, .luma: 36, .sera: 40, .rhea: 32,
         ]
@@ -63,7 +63,7 @@ enum MacStylePresetAudit {
             var allRenders: Set<Data> = []
             for scheme in [ColorScheme.light, ColorScheme.dark] {
                 state.scheme = scheme
-                for preset in FoundationStylePreset.allCases {
+                for preset in StylePreset.allCases {
                     state.preset = preset
                     try? await Task.sleep(for: .milliseconds(140))
                     let expected = heights[preset]!

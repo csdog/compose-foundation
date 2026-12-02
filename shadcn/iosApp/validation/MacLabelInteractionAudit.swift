@@ -12,11 +12,11 @@ private struct LabelProbe: View {
 
     var body: some View {
         Toggle(isOn: $result.accepted) {
-            FoundationLabel("Accept terms and conditions")
+            Shadcn.Label("Accept terms and conditions")
         }
-        .toggleStyle(FoundationCheckbox())
+        .toggleStyle(CheckboxStyle())
         .disabled(!result.isEnabled)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .padding(.leading, 24)
         .frame(width: 320, height: 100, alignment: .leading)
     }
@@ -27,6 +27,10 @@ enum MacLabelInteractionAudit {
     static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
+        let title = renderFieldTitle("Username")
+        require(title != renderFieldTitle("Different title"), "The Field title should appear in the rendered image")
+        require(title == renderFieldTitle("Username", ancestor: .system(size: 36, weight: .heavy)),
+                "An inherited font should not change the Nova Field title")
         let result = LabelResult()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 100),
@@ -50,10 +54,25 @@ enum MacLabelInteractionAudit {
             try? await Task.sleep(nanoseconds: 150_000_000)
             await click(x: 100, window: window)
             require(!result.accepted, "A disabled checkbox should ignore the label click")
-            print("PASS: Nova Label and Checkbox share one mouse target")
+            print("PASS: Nova Field title owns its typography and Label and Checkbox share one mouse target")
             exit(0)
         }
         app.run()
+    }
+
+    private static func renderFieldTitle(_ title: String, ancestor: Font? = nil) -> Data {
+        let field = Field(title) { EmptyView() }
+            .font(ancestor)
+            .shadcnTheme(Theme(preset: .nova))
+            .environment(\.colorScheme, .light)
+            .frame(width: 220, height: 60, alignment: .topLeading)
+        let renderer = ImageRenderer(content: field)
+        renderer.scale = 1
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            preconditionFailure("Could not render the Nova Field title")
+        }
+        return png
     }
 
     private static func require(_ condition: Bool, _ message: String) {

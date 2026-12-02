@@ -12,7 +12,7 @@ private struct CommandAuditFixture: View {
 
     var body: some View {
         VStack {
-            FoundationCommand(sections: [
+            Command(sections: [
                 .init(id: "suggestions", title: "Suggestions", actions: [
                     .init("Calendar", value: "calendar"),
                     .init("Calculator", value: "calculator", isEnabled: false),
@@ -26,7 +26,7 @@ private struct CommandAuditFixture: View {
         }
         .padding(.top, 24)
         .frame(width: 480, height: 400)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
     }
 }
 
@@ -78,10 +78,44 @@ enum MacCommandAudit {
             await press(126, "\u{F700}", in: window)
             await press(36, "\r", in: window)
             require(state.actions == ["profile", "billing", "billing"], "Up did not wrap to the last enabled result")
+            verifyEmptyStateColors()
             print("PASS: Command filters live, skips disabled rows, wraps, and activates one eligible result")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyEmptyStateColors() {
+        var palette = Palette.neutralLight
+        palette.foreground = Color(red: 1, green: 0, blue: 0)
+        palette.mutedForeground = Color(red: 0, green: 1, blue: 0)
+        let nova = Theme(preset: .nova, light: palette)
+        let legacy = Theme(light: palette)
+
+        for (theme, expectsForeground) in [(nova, true), (legacy, false)] {
+            let renderer = ImageRenderer(content: Command<String>(
+                sections: [], query: .constant(""), searchPrompt: "", emptyMessage: "No results found."
+            ) { _ in }
+                .frame(width: 260)
+                .shadcnTheme(theme)
+                .environment(\.colorScheme, .light))
+            renderer.scale = 2
+            guard let image = renderer.cgImage else {
+                require(false, "Could not render Command's empty state")
+                return
+            }
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            let usesExpectedToken = (0..<bitmap.pixelsHigh).contains { y in
+                (0..<bitmap.pixelsWide).contains { x in
+                    guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                    let strength = expectsForeground ? pixel.redComponent - pixel.greenComponent
+                                                     : pixel.greenComponent - pixel.redComponent
+                    return pixel.alphaComponent > 0.9 && strength > 0.85
+                }
+            }
+            require(usesExpectedToken, "Empty Command text must use the \(expectsForeground ? "foreground" : "muted foreground") token")
+        }
+        print("PASS: Nova Command empty text uses the theme foreground and legacy retains the muted foreground")
     }
 
     private static func press(_ code: UInt16, _ characters: String, in window: NSWindow) async {
