@@ -180,7 +180,14 @@ public struct FoundationCarousel<Page: View>: View {
             slides.gesture(FoundationCarouselPan(
                 changed: { updateDrag(at: index, translation: $0) },
                 ended: { finishDrag(at: index, projected: $0) },
-                cancelled: { move(by: 0) }
+                cancelled: {
+                    if novaHolding {
+                        // The pointer observer releases the hold when its own touch ends.
+                        drag = nil
+                    } else {
+                        move(by: 0)
+                    }
+                }
             ))
         } else {
             slides.simultaneousGesture(pageDrag(at: index))
@@ -424,8 +431,9 @@ private struct NovaCarouselPointerObserver: UIViewRepresentable {
         override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            guard activeTouch == nil, touches.count == 1,
-                  let touch = touches.first, let viewport,
+            // Other fingers in this window do not own the current hold.
+            guard activeTouch == nil else { return }
+            guard touches.count == 1, let touch = touches.first, let viewport,
                   viewport.bounds.contains(touch.location(in: viewport)) else {
                 finish()
                 return
