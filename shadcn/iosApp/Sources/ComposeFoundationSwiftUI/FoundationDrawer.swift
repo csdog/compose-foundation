@@ -88,39 +88,46 @@ public struct Drawer<Panel: View>: ViewModifier {
 
     @ViewBuilder
     private func drawer(_ content: Content) -> some View {
-        let blocksPointer = isPresented || (styled != nil && theme.preset == .nova && novaExitRetainsInput)
+        let isNova = theme.preset == .nova
+        let blocksPointer = isPresented || (styled != nil && isNova && novaExitRetainsInput)
         let background = content
             .disabled(isPresented)
             .allowsHitTesting(!blocksPointer)
             .accessibilityHidden(isPresented)
         let palette = theme.palette(for: colorScheme)
 
-        if let styled, theme.preset == .nova {
-            background
-                .compositingGroup()
-                .blur(radius: isPresented && !reduceTransparency ? 4 * novaVisibleFraction : 0)
-                .overlay(novaOverlay(styled, palette: palette))
-                .animation(novaAnimation(opening: isPresented), value: isPresented)
-                .overlay(novaExitShield)
-        } else if let styled {
+        if let styled {
             let rhea = theme.preset == .rhea
             let inset: CGFloat = rhea ? 8 : 0
+            let blur: CGFloat = isNova ? 4 * novaVisibleFraction : (rhea ? 8 : 4)
+            let animation: Animation? = isNova ? novaAnimation(opening: isPresented)
+                : (reduceMotion ? nil : .easeInOut(duration: 0.2))
+            // Keep caller content in the same view tree when the themed panel changes.
             background
                 .compositingGroup()
-                .blur(radius: isPresented && !reduceTransparency ? (rhea ? 8 : 4) : 0)
+                .blur(radius: isPresented && !reduceTransparency ? blur : 0)
                 .overlay(Group {
-                    if isPresented {
+                    if isNova {
+                        novaOverlay(styled, palette: palette)
+                    } else {
                         GeometryReader { geometry in
                             ZStack(alignment: .bottom) {
-                                backdrop(opacity: rhea ? 0.30 : 0.10)
-                                presented(styledPanel(styled, palette: palette, rhea: rhea), palette: palette)
-                                    .frame(maxHeight: max(1, geometry.size.height - 96), alignment: .bottom)
-                                    .padding(inset)
+                                if isPresented {
+                                    backdrop(opacity: rhea ? 0.30 : 0.10)
+                                        .transition(.opacity)
+                                    presented(styledPanel(styled, palette: palette, rhea: rhea), palette: palette)
+                                        .frame(maxHeight: max(1, geometry.size.height - 96), alignment: .bottom)
+                                        .padding(inset)
+                                        .zIndex(1)
+                                }
                             }
                         }
                     }
                 })
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isPresented)
+                .animation(animation, value: isPresented)
+                .overlay(Group {
+                    if isNova { novaExitShield }
+                })
         } else {
             ZStack(alignment: .bottom) {
                 background
@@ -398,7 +405,9 @@ public struct Drawer<Panel: View>: ViewModifier {
             }
 
             VStack(spacing: 8) {
-                config.actions
+                if let actions = config.actions {
+                    actions
+                }
                 close
             }
             .padding(.horizontal, 16)

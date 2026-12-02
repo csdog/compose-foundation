@@ -10,12 +10,29 @@ private final class PresentationResult: ObservableObject {
     var backgroundActivations = 0
     var siblingActivations = 0
     var reduceMotion = false
+    var backgroundIdentity: UUID?
+    var backgroundPreset: StylePreset?
 }
 
 private enum PresentationKind: String {
     case drawer, dialog, sheet
     case drawerNova = "drawer-nova"
     case drawerRhea = "drawer-rhea"
+}
+
+@available(macOS 14, *)
+@MainActor
+private struct BackgroundIdentityProbe: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
+    @State private var identity = UUID()
+    let state: PresentationResult
+
+    func body(content: Content) -> some View {
+        content.onChange(of: theme.preset, initial: true) { _, preset in
+            state.backgroundIdentity = identity
+            state.backgroundPreset = preset
+        }
+    }
 }
 
 @available(macOS 14, *)
@@ -32,7 +49,7 @@ private struct PresentationProbe: View {
                 content
             })
         case .drawerNova, .drawerRhea:
-            trigger.modifier(Drawer(
+            trigger.modifier(BackgroundIdentityProbe(state: state)).modifier(Drawer(
                 isPresented: $state.presented, title: "Audit drawer", description: "A footer-close layout",
                 closeTitle: "Cancel", onDismiss: dismissed
             ) {
@@ -213,12 +230,26 @@ struct MacPresentationFocusAudit {
             print("Nova Drawer reverses before removal and reports only its final dismissal")
             expectedDismissals += 1
         }
+        guard let backgroundIdentity = state.backgroundIdentity, state.backgroundPreset == .nova else {
+            fail("Could not observe the Nova background's local state", state)
+        }
+        for preset in [StylePreset.rhea, .nova] {
+            state.drawerPresetOverride = preset
+            guard await waitUntil({ state.backgroundPreset == preset }),
+                  !state.presented, state.backgroundIdentity == backgroundIdentity else {
+                fail("Changing the closed Drawer preset replaced caller-owned background state", state)
+            }
+        }
         state.presented = true
         try? await Task.sleep(for: .milliseconds(500))
-        state.drawerPresetOverride = .rhea
-        try? await Task.sleep(for: .milliseconds(250))
-        guard state.presented, state.dismissals == expectedDismissals else {
-            fail("Changing the open Drawer preset must keep one presentation", state)
+        for preset in [StylePreset.rhea, .nova, .rhea] {
+            state.drawerPresetOverride = preset
+            try? await Task.sleep(for: .milliseconds(250))
+            guard await waitUntil({ state.backgroundPreset == preset }),
+                  state.presented, state.backgroundIdentity == backgroundIdentity,
+                  state.dismissals == expectedDismissals else {
+                fail("Changing the open Drawer preset must keep the caller state and one presentation", state)
+            }
         }
         state.presented = false
         expectedDismissals += 1
@@ -227,12 +258,16 @@ struct MacPresentationFocusAudit {
         }
         state.drawerPresetOverride = .nova
         try? await Task.sleep(for: .milliseconds(150))
+        guard await waitUntil({ state.backgroundPreset == .nova }),
+              state.backgroundIdentity == backgroundIdentity else {
+            fail("Returning to the Nova preset replaced caller-owned background state", state)
+        }
         click(points, window: window, app: app)
         guard await waitUntil({ state.backgroundActivations == 2 && state.siblingActivations == 2 }),
               state.dismissals == expectedDismissals else {
             fail("Returning to the closed Nova preset must leave background hit testing enabled", state)
         }
-        print("Nova Drawer restores background input after changing its open preset and closing")
+        print("Nova Drawer preserves background state across closed and open preset changes and restores input")
         print("PASS: drawer-nova restores background hit testing \(state.reduceMotion ? "with Reduce Motion" : "after blocking both exit clicks")")
     }
 
