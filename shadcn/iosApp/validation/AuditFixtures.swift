@@ -63,7 +63,12 @@ enum SwiftUIAuditFixtures {
                 TriStateCheckbox(state: .constant(.unchecked)) { Text("Verification pending") }
                     .disabled(true)
             }) },
-            "chip": { AnyView(Chip("Selected", isSelected: .constant(true))) },
+            "chip": { AnyView(VStack(alignment: .leading) {
+                Chip("Default", isSelected: .constant(false))
+                Chip("Selected", isSelected: .constant(true))
+                Chip("Outline", isSelected: .constant(true), variant: .outline)
+                Chip("Disabled", isSelected: .constant(false), variant: .outline).disabled(true)
+            }) },
             "code-block": { AnyView(CodeBlock("let value = 1\nprint(value)", language: "swift", showLineNumbers: true)) },
             "collapsible": { AnyView(Collapsible("Details", isExpanded: .constant(true)) { Text("Expanded") }) },
             "combobox": { AnyView(Combobox("Choose a section", choices: options, selection: .constant("advanced"))) },
