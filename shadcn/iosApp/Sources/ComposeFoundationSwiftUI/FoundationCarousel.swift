@@ -246,11 +246,9 @@ public struct FoundationCarousel<Page: View>: View {
             let destination = min(max(0, currentPage + delta), pageCount - 1)
             drag = nil
             novaHolding = false
-            if destination == currentPage {
-                settleNova(to: destination)
-            } else {
-                selection = destination
-            }
+            if destination != currentPage { selection = destination }
+            // A controlled binding can reject or normalize the proposed page.
+            settleNova(to: currentPage)
             return
         }
         withAnimation(settleAnimation) {
