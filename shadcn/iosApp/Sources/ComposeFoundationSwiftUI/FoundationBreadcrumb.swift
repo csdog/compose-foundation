@@ -1,6 +1,6 @@
 import SwiftUI
 
-public struct FoundationBreadcrumb: View {
+public struct Breadcrumb: View {
     public struct Entry: Identifiable {
         public let id: String
         public let title: String
@@ -13,7 +13,7 @@ public struct FoundationBreadcrumb: View {
         }
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     private let entries: [Entry]
 

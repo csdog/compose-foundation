@@ -8,11 +8,47 @@ final class IOSAuditApp: NSObject, UIApplicationDelegate {}
 @objc(IOSAuditSceneDelegate)
 final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var animationMarker: UIWindow?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
         self.window = window
+
+        if ProcessInfo.processInfo.arguments.contains("--sheet-animation") {
+            window.overrideUserInterfaceStyle = .light
+            let marker = UIWindow(windowScene: windowScene)
+            marker.rootViewController = UIViewController()
+            marker.windowLevel = .alert
+            marker.isUserInteractionEnabled = false
+            marker.backgroundColor = .clear
+            let signal = UIView(frame: CGRect(x: 0, y: 64, width: 16, height: 16))
+            signal.backgroundColor = .red
+            let heartbeat = UIView(frame: CGRect(x: 20, y: 64, width: 16, height: 16))
+            heartbeat.backgroundColor = .blue
+            // Keep simulator video emitting frames without changing the cropped comparison region.
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 0.2
+            pulse.toValue = 1
+            pulse.duration = 0.5
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            heartbeat.layer.add(pulse, forKey: "recordingHeartbeat")
+            marker.rootViewController?.view.backgroundColor = .clear
+            marker.rootViewController?.view.addSubview(signal)
+            marker.rootViewController?.view.addSubview(heartbeat)
+            animationMarker = marker
+            let state = SheetAnimationState {
+                signal.backgroundColor = .green
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) {
+                    signal.backgroundColor = .blue
+                }
+            }
+            window.rootViewController = UIHostingController(rootView: SheetAnimationFixture(state: state))
+            window.makeKeyAndVisible()
+            marker.isHidden = false
+            return
+        }
 
         if ProcessInfo.processInfo.arguments.contains("--combobox-interaction") {
             window.rootViewController = UIHostingController(rootView: ComboboxInteractionFixture())
@@ -202,7 +238,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             for (filename, comparisonFixture) in captures {
                 for dark in [false, true] {
                     let scheme: ColorScheme = dark ? .dark : .light
-                    let palette = FoundationTheme().palette(for: scheme)
+                    let palette = Theme().palette(for: scheme)
                     window.overrideUserInterfaceStyle = dark ? .dark : .light
                     let comparison = comparisonFixture?()
                     let content = comparison ?? AnyView(fixture().padding(16)
@@ -369,6 +405,68 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     }
 }
 
+@MainActor
+private final class SheetAnimationState: ObservableObject {
+    @Published var presented = false
+    private let markTrigger: () -> Void
+    private var waiting = false
+    private var measuring = false
+    private var marked = false
+
+    init(markTrigger: @escaping () -> Void) {
+        self.markTrigger = markTrigger
+    }
+
+    func appeared() {
+        guard measuring, !marked else { return }
+        marked = true
+        markTrigger()
+    }
+
+    func waitForCapture() async {
+        guard !waiting else { return }
+        waiting = true
+        do {
+            let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+            let warm = documents.appendingPathComponent("warm-sheet")
+            let ready = documents.appendingPathComponent("sheet-warmed")
+            let capture = documents.appendingPathComponent("open-sheet")
+            while !Task.isCancelled {
+                if FileManager.default.fileExists(atPath: warm.path) {
+                    try FileManager.default.removeItem(at: warm)
+                    presented = true
+                    try await Task.sleep(nanoseconds: 800_000_000)
+                    presented = false
+                    try await Task.sleep(nanoseconds: 800_000_000)
+                    try Data().write(to: ready, options: .atomic)
+                }
+                if FileManager.default.fileExists(atPath: capture.path) {
+                    measuring = true
+                    presented = true
+                    return
+                }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+        } catch {
+            print("Sheet animation command failed: \(error)")
+        }
+    }
+}
+
+private struct SheetAnimationFixture: View {
+    @ObservedObject var state: SheetAnimationState
+
+    var body: some View {
+        Button("Edit profile") { state.presented = true }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(Sheet(isPresented: $state.presented, title: "Profile") {
+                Text("Update your profile details.").onAppear(perform: state.appeared)
+            })
+            .onAppear { Task { await state.waitForCapture() } }
+    }
+}
+
 private struct PopoverAuditCase: Decodable {
     enum Variant: String, Decodable { case `default`, basic, alignments, form, rtl }
     enum Status: String, Decodable {
@@ -400,7 +498,7 @@ private struct PopoverScreenshotFixture: View {
         _active = State(initialValue: item.status.isOpen ? first : nil)
     }
 
-    private var palette: FoundationPalette { FoundationTheme().palette(for: scheme) }
+    private var palette: Palette { Theme().palette(for: scheme) }
     private var dark: Bool { scheme == .dark }
 
     var body: some View {
@@ -440,10 +538,10 @@ private struct PopoverScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
     }
 
-    private func aligned(_ title: String, alignment: FoundationPopoverAlignment) -> some View {
+    private func aligned(_ title: String, alignment: PopoverAlignment) -> some View {
         trigger(title, width: 160, alignment: alignment, compact: true) {
             Text("Aligned to \(title.lowercased())")
                 .font(.custom("Geist-Regular", size: 14))
@@ -460,7 +558,7 @@ private struct PopoverScreenshotFixture: View {
     private func trigger<Panel: View>(
         _ title: String,
         width: CGFloat,
-        alignment: FoundationPopoverAlignment,
+        alignment: PopoverAlignment,
         compact: Bool = false,
         edge: Edge = .top,
         rightToLeft: Bool = false,
@@ -485,7 +583,7 @@ private struct PopoverScreenshotFixture: View {
                         .font(.custom("Geist-Medium", size: 14, relativeTo: .subheadline))
                         .foregroundColor(dark ? palette.foreground : .black)
                 }
-                .buttonStyle(FoundationButtonStyle(.outline))
+                .buttonStyle(Shadcn.ButtonStyle(.outline))
                 // Position the visual border, centered within the 44-point hit target, at the canvas inset.
                 .padding(.top, -(44 - 32) / 2)
             } else {
@@ -510,7 +608,7 @@ private struct PopoverScreenshotFixture: View {
             }
         }
         .modifier(PopoverAuditTriggerFocus(requestFocus: focus))
-        .modifier(FoundationPopover(isPresented: open, arrowEdge: edge, alignment: alignment, width: width) {
+        .modifier(Popover(isPresented: open, arrowEdge: edge, alignment: alignment, width: width) {
             panel()
         })
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
@@ -641,14 +739,14 @@ private struct TabsInitialScreenshotFixture: View {
     @State private var selection = "home"
 
     var body: some View {
-        let theme = FoundationTheme(preset: .nova)
-        FoundationTabs([
-            FoundationChoice("Home", value: "home"),
-            FoundationChoice("Disabled", value: "settings", isEnabled: false),
+        let theme = Theme(preset: .nova)
+        Tabs([
+            Choice("Home", value: "home"),
+            Choice("Disabled", value: "settings", isEnabled: false),
         ], selection: $selection) { _ in
             EmptyView()
         }
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .padding(.horizontal, 24)
         // The 32-point rail is centered inside its 44-point touch targets.
         .padding(.top, 18)
@@ -669,7 +767,7 @@ private struct ButtonTypographyProbe: View {
     }
 
     static func verifyDynamicType() throws {
-        let sizes: [(FoundationButtonStyle.Size, CGFloat)] = [
+        let sizes: [(Shadcn.ButtonStyle.Size, CGFloat)] = [
             (.extraSmall, 12), (.small, 12.8), (.regular, 14), (.large, 14),
         ]
         for (size, points) in sizes {
@@ -702,10 +800,10 @@ private struct ButtonTypographyProbe: View {
         }
     }
 
-    private static func font(for size: FoundationButtonStyle.Size, category: DynamicTypeSize) throws -> Font {
+    private static func font(for size: Shadcn.ButtonStyle.Size, category: DynamicTypeSize) throws -> Font {
         var measured: Font?
         let button = Button {} label: { ButtonTypographyProbe { measured = $0 } }
-            .buttonStyle(FoundationButtonStyle(size: size))
+            .buttonStyle(Shadcn.ButtonStyle(size: size))
             .dynamicTypeSize(category)
             .fixedSize()
         guard ImageRenderer(content: button).cgImage != nil, let measured else {
@@ -722,7 +820,7 @@ private struct ButtonTypographyProbe: View {
 
     private static func paddedWidth(category: DynamicTypeSize) -> Int? {
         let button = Button {} label: { Color.clear.frame(width: 80, height: 16) }
-            .buttonStyle(FoundationButtonStyle(size: .regular))
+            .buttonStyle(Shadcn.ButtonStyle(size: .regular))
             .dynamicTypeSize(category)
             .fixedSize()
         return renderedWidth(of: button)
@@ -739,10 +837,10 @@ private struct ButtonInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let theme = FoundationTheme(preset: .nova)
+        let theme = Theme(preset: .nova)
         HStack(spacing: 2) {
             Button("Button") {}
-                .buttonStyle(FoundationButtonStyle(.outline))
+                .buttonStyle(Shadcn.ButtonStyle(.outline))
             Button {} label: {
                 Path { path in
                     path.move(to: CGPoint(x: 8, y: 12.67))
@@ -754,10 +852,10 @@ private struct ButtonInitialScreenshotFixture: View {
                 .stroke(style: StrokeStyle(lineWidth: 1.33, lineCap: .round, lineJoin: .round))
                 .frame(width: 16, height: 16)
             }
-            .buttonStyle(FoundationButtonStyle(.outline, size: .icon))
+            .buttonStyle(Shadcn.ButtonStyle(.outline, size: .icon))
             .accessibilityLabel("Arrow up")
         }
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .padding(.horizontal, 24)
         .padding(.top, 18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -770,14 +868,14 @@ private struct BadgeInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let theme = FoundationTheme(preset: .nova)
+        let theme = Theme(preset: .nova)
         return HStack(spacing: 8) {
-            FoundationBadge { Text("Badge") }
-            FoundationBadge(.secondary) { Text("Secondary") }
-            FoundationBadge(.destructive) { Text("Destructive") }
-            FoundationBadge(.outline) { Text("Outline") }
+            Badge { Text("Badge") }
+            Badge(.secondary) { Text("Secondary") }
+            Badge(.destructive) { Text("Destructive") }
+            Badge(.outline) { Text("Outline") }
         }
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .padding(.top, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(theme.palette(for: scheme).background)
@@ -789,7 +887,7 @@ private struct SeparatorInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let theme = FoundationTheme(preset: .nova)
+        let theme = Theme(preset: .nova)
         let palette = theme.palette(for: scheme)
         return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
@@ -800,7 +898,7 @@ private struct SeparatorInitialScreenshotFixture: View {
                     .foregroundColor(palette.mutedForeground)
                     .frame(minHeight: 20)
             }
-            FoundationSeparator()
+            Separator()
             Text("A set of beautifully designed components that you can customize, extend, and build on.")
                 .foregroundColor(palette.foreground)
                 .lineSpacing(3)
@@ -808,7 +906,7 @@ private struct SeparatorInitialScreenshotFixture: View {
         }
         .font(.system(size: 14))
         .frame(width: 384, alignment: .leading)
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .padding(.leading, 18)
         .padding(.top, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -839,11 +937,11 @@ private enum TextareaPlaceholderProbe {
     private static func renderInk(
         in root: UIViewController, value: String, category: DynamicTypeSize, font: Font?
     ) async throws -> CGRect {
-        var palette = FoundationPalette.neutralLight
+        var palette = Palette.neutralLight
         palette.foreground = .red
         palette.mutedForeground = .red
-        let content = FoundationTextarea("Message", text: .constant(value), placeholder: "Hg")
-            .foundationTheme(FoundationTheme(preset: .nova, light: palette))
+        let content = Textarea("Message", text: .constant(value), placeholder: "Hg")
+            .shadcnTheme(Theme(preset: .nova, light: palette))
             .font(font)
             .dynamicTypeSize(category)
             .environment(\.colorScheme, .light)
@@ -916,29 +1014,29 @@ private struct TextFieldScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let theme = FoundationTheme(preset: .nova)
+        let theme = Theme(preset: .nova)
         let palette = theme.palette(for: scheme)
         return VStack(alignment: .leading, spacing: 0) {
             switch example {
             case .input:
                 fieldLabel("API Key")
-                FoundationInput("API Key", text: $value, placeholder: "sk-...", secure: true)
+                Input("API Key", text: $value, placeholder: "sk-...", secure: true)
                     .font(fieldFont)
                     .padding(.top, 2)
                 description("Your API key is encrypted and stored securely.", palette: palette)
                     .padding(.top, 3)
             case .basicInput:
-                FoundationInput("Text", text: $value, placeholder: "Enter text")
+                Input("Text", text: $value, placeholder: "Enter text")
                     .font(fieldFont)
             case .textarea:
-                FoundationTextarea("Message", text: $value, placeholder: "Type your message here.")
+                Textarea("Message", text: $value, placeholder: "Type your message here.")
                     .font(fieldFont)
                     .frame(height: 64)
             case .textareaField:
                 fieldLabel("Message")
                 description("Enter your message below.", palette: palette)
                     .padding(.top, 5)
-                FoundationTextarea("Message", text: $value, placeholder: "Type your message here.")
+                Textarea("Message", text: $value, placeholder: "Type your message here.")
                     .font(fieldFont)
                     .frame(height: 64)
                     .padding(.top, 8)
@@ -946,7 +1044,7 @@ private struct TextFieldScreenshotFixture: View {
         }
         .font(.custom("Geist-Regular", size: 14))
         .foregroundColor(palette.foreground)
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .frame(width: 672, alignment: .leading)
         .padding(.leading, 24)
         .padding(.top, example == .basicInput ? 18 : 24)
@@ -961,7 +1059,7 @@ private struct TextFieldScreenshotFixture: View {
 
     private var fieldFont: Font { .custom("Geist-Regular", size: 16) }
 
-    private func description(_ text: String, palette: FoundationPalette) -> some View {
+    private func description(_ text: String, palette: Palette) -> some View {
         Text(text).foregroundColor(palette.mutedForeground).frame(height: 20)
     }
 }
@@ -987,20 +1085,20 @@ private struct RadioGroupScreenshotFixture: View {
     }
 
     var body: some View {
-        let theme = FoundationTheme(preset: .nova)
+        let theme = Theme(preset: .nova)
         let disabled = example == .disabled
         let choices = disabled ? [
-            FoundationChoice("Disabled", value: "option1", isEnabled: false),
-            FoundationChoice("Option 2", value: "option2"),
-            FoundationChoice("Option 3", value: "option3"),
+            Choice("Disabled", value: "option1", isEnabled: false),
+            Choice("Option 2", value: "option2"),
+            Choice("Option 3", value: "option3"),
         ] : [
-            FoundationChoice("Default", value: "default"),
-            FoundationChoice("Comfortable", value: "comfortable"),
-            FoundationChoice("Compact", value: "compact"),
+            Choice("Default", value: "default"),
+            Choice("Comfortable", value: "comfortable"),
+            Choice("Compact", value: "compact"),
         ]
-        return FoundationRadioGroup(choices, selection: $selection)
+        return RadioGroup(choices, selection: $selection)
             .font(.custom(disabled ? "Geist-Regular" : "Geist-Medium", size: 14))
-            .foundationTheme(theme)
+            .shadcnTheme(theme)
             .padding(.horizontal, 24)
             .padding(.top, disabled ? 12 : 10)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1030,7 +1128,7 @@ private struct CheckboxScreenshotFixture: View {
     }
 
     var body: some View {
-        let theme = FoundationTheme(preset: .nova)
+        let theme = Theme(preset: .nova)
         let palette = theme.palette(for: scheme)
         let simple = example == .basic || example == .disabled
         return Group {
@@ -1068,9 +1166,9 @@ private struct CheckboxScreenshotFixture: View {
                 }
             }
         }
-        .toggleStyle(FoundationCheckbox())
+        .toggleStyle(CheckboxStyle())
         .font(.custom("Geist-Medium", size: 14))
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .padding(.leading, simple ? 89 : 12)
         .padding(.top, simple ? 12 : 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1078,7 +1176,7 @@ private struct CheckboxScreenshotFixture: View {
         .ignoresSafeArea()
     }
 
-    private func fieldLabel(_ title: String, description: String, palette: FoundationPalette) -> some View {
+    private func fieldLabel(_ title: String, description: String, palette: Palette) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).frame(height: 18)
             Text(description)
@@ -1106,16 +1204,16 @@ private struct SwitchScreenshotFixture: View {
     }
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
+        var light = Palette.neutralLight
         light.foreground = .black
         light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = Theme(preset: .nova, light: light)
         let disabled = example == .disabled
         return Toggle(disabled ? "Disabled" : "Airplane Mode", isOn: $isOn)
-            .toggleStyle(FoundationSwitchStyle())
+            .toggleStyle(SwitchStyle())
             .disabled(disabled)
             .font(.custom("Geist-Medium", size: 14))
-            .foundationTheme(theme)
+            .shadcnTheme(theme)
             .padding(.horizontal, 24)
             .padding(.top, 11)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1131,36 +1229,36 @@ private struct StatusInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let theme = FoundationTheme(preset: .nova)
+        let theme = Theme(preset: .nova)
         let palette = theme.palette(for: scheme)
         return Group {
             switch example {
             case .kbd:
                 VStack(spacing: 16) {
                     HStack(spacing: 4) {
-                        ForEach(["⌘", "⇧", "⌥", "⌃"], id: \.self) { FoundationKbd($0) }
+                        ForEach(["⌘", "⇧", "⌥", "⌃"], id: \.self) { Kbd($0) }
                     }
                     HStack(spacing: 4) {
-                        FoundationKbd("Ctrl")
+                        Kbd("Ctrl")
                         Text("+").font(.system(size: 14))
-                        FoundationKbd("B")
+                        Kbd("B")
                     }
                 }
                 .frame(maxWidth: .infinity)
             case .skeleton:
                 HStack(spacing: 16) {
-                    FoundationSkeleton(cornerRadius: 24).frame(width: 48, height: 48)
+                    Skeleton(cornerRadius: 24, animates: false).frame(width: 48, height: 48)
                     VStack(alignment: .leading, spacing: 8) {
-                        FoundationSkeleton().frame(width: 250, height: 16)
-                        FoundationSkeleton().frame(width: 200, height: 16)
+                        Skeleton(animates: false).frame(width: 250, height: 16)
+                        Skeleton(animates: false).frame(width: 200, height: 16)
                     }
                 }
             case .progress:
-                FoundationProgress(value: 0.66)
+                Shadcn.Progress(value: 0.66)
                     .frame(width: 403.2)
             case .spinner:
                 HStack(spacing: 10) {
-                    FoundationSpinner(accessibilityLabel: "Processing payment", animates: false)
+                    Spinner(accessibilityLabel: "Processing payment", animates: false)
                     Text("Processing payment...")
                         .font(.system(size: 14, weight: .medium))
                     Spacer(minLength: 0)
@@ -1173,7 +1271,7 @@ private struct StatusInitialScreenshotFixture: View {
             }
         }
         .foregroundColor(palette.foreground)
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .padding([.leading, .top, .bottom], 24)
         .padding(.trailing, example == .progress ? 0 : 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
