@@ -3,7 +3,6 @@ import SwiftUI
 public struct FoundationDropdownMenu<Trigger: View, Items: View>: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.foundationSurface) private var surface
     @Environment(\.font) private var font
     #if os(iOS)
     @Environment(\.isEnabled) private var isEnabled
@@ -24,7 +23,7 @@ public struct FoundationDropdownMenu<Trigger: View, Items: View>: View {
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
         let nova = theme.preset == .nova
         let height = max(32, novaHeight)
-        let outlineFill = colorScheme == .dark ? palette.novaDarkOutlineFill(in: surface) : Color.clear
+        let outlineFill = colorScheme == .dark ? palette.novaDarkOutlineFill : Color.clear
         let outlineBorder = colorScheme == .dark ? palette.input : palette.border
 
         Menu {

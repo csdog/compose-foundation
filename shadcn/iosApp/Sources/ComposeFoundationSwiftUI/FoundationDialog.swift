@@ -303,7 +303,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
                     Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
                     footer.frame(maxWidth: .infinity, alignment: .trailing).padding(16)
                 }
-                .background(palette.novaCardFooterFill(for: colorScheme))
+                .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
                 .environment(\.foundationSurface, .cardFooter)
                 .layoutPriority(1)
             }
