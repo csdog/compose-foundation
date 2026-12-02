@@ -8,6 +8,20 @@ private final class PresentationResult: ObservableObject {
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    var reduceMotion: Bool?
+    var panelMounted = false
+    var panelDisappearedAt: TimeInterval?
+    var nativePanelDetachedAt: TimeInterval?
+    weak var nativePanel: NSView?
+    var backdropCallback: BackdropCallback?
+    var triggerKeys = 0
+}
+
+private struct BackdropCallback {
+    let time: TimeInterval
+    let panelMounted: Bool
+    let nativePanelAttached: Bool
+    let fieldEditorActive: Bool
 }
 
 private enum PresentationKind: String {
@@ -35,7 +49,9 @@ private enum PresentationKind: String {
 private struct PresentationProbe: View {
     @ObservedObject var state: PresentationResult
     let kind: PresentationKind
+    let traceBackdrop: Bool
     @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @ViewBuilder var body: some View {
         switch kind {
@@ -69,20 +85,38 @@ private struct PresentationProbe: View {
                 isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
                 side: kind.sheetEdge, onDismiss: dismissed
             ) {
-                if kind == .sheetRTL {
-                    FoundationInput("الاسم", text: $state.name)
-                        .foundationTheme(FoundationTheme(preset: .nova))
-                } else {
-                    TextField("Name", text: $state.name)
-                        .textFieldStyle(.plain)
-                        .frame(height: 44)
-                }
+                sheetForm
             }.maximumPanelHeight(kind == .sheetTop || kind == .sheetBottom ? 220 : 330))
             .environment(\.layoutDirection, kind == .sheetRTL ? .rightToLeft : .leftToRight)
         case .sheet:
             trigger.modifier(FoundationSheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
             })
+        }
+    }
+
+    private var sheetForm: some View {
+        Group {
+            if kind == .sheetRTL {
+                FoundationInput("الاسم", text: $state.name)
+                    .foundationTheme(FoundationTheme(preset: .nova))
+            } else {
+                TextField("Name", text: $state.name)
+                    .textFieldStyle(.plain)
+                    .frame(height: 44)
+            }
+        }
+        .background {
+            if traceBackdrop {
+                SheetPanelWitness(state: state)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .onAppear { state.panelMounted = true }
+                    .onDisappear {
+                        state.panelMounted = false
+                        state.panelDisappearedAt = ProcessInfo.processInfo.systemUptime
+                    }
+            }
         }
     }
 
@@ -93,6 +127,7 @@ private struct PresentationProbe: View {
                 .focused($focused)
                 .onChange(of: focused) { _, value in state.triggerFocused = value }
                 .onKeyPress(keys: ["d"], phases: .down) { _ in
+                    state.triggerKeys += 1
                     state.presented = true
                     return .handled
                 }
@@ -100,6 +135,7 @@ private struct PresentationProbe: View {
             Spacer()
         }
         .frame(width: 420, height: 330)
+        .onAppear { state.reduceMotion = reduceMotion }
     }
 
     private var content: some View {
@@ -108,7 +144,37 @@ private struct PresentationProbe: View {
 
     private func dismissed() {
         state.dismissals += 1
+        if traceBackdrop {
+            state.backdropCallback = BackdropCallback(
+                time: ProcessInfo.processInfo.systemUptime,
+                panelMounted: state.panelMounted,
+                nativePanelAttached: state.nativePanel?.window != nil,
+                fieldEditorActive: (NSApp.keyWindow?.firstResponder as? NSTextView)?.isFieldEditor == true
+            )
+        }
         focused = true
+    }
+}
+
+private struct SheetPanelWitness: NSViewRepresentable {
+    let state: PresentationResult
+
+    func makeNSView(context: Context) -> NSView {
+        let witness = NativeSheetPanelWitness()
+        witness.detached = { state.nativePanelDetachedAt = ProcessInfo.processInfo.systemUptime }
+        state.nativePanel = witness
+        return witness
+    }
+
+    func updateNSView(_ witness: NSView, context: Context) {}
+}
+
+private final class NativeSheetPanelWitness: NSView {
+    var detached: (() -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { detached?() }
     }
 }
 
@@ -121,12 +187,15 @@ struct MacPresentationFocusAudit {
         app.setActivationPolicy(.regular)
         let state = PresentationResult()
         let kind = CommandLine.arguments.dropFirst().first.flatMap(PresentationKind.init(rawValue:)) ?? .drawer
+        let backdropMode = CommandLine.arguments.dropFirst(2).first
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
-        window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind))
+        window.contentView = NSHostingView(rootView: PresentationProbe(
+            state: state, kind: kind, traceBackdrop: backdropMode != nil
+        ))
         window.center()
         app.activate()
         window.makeKeyAndOrderFront(nil)
@@ -137,6 +206,11 @@ struct MacPresentationFocusAudit {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
             window.makeKeyAndOrderFront(nil)
             guard await waitUntil({ window.isKeyWindow }) else { fail("Parent window did not become key", state) }
+
+            if let backdropMode {
+                await verifySheetBackdrop(state, kind: kind, mode: backdropMode, app: app, window: window)
+                exit(0)
+            }
 
             state.presented = true
             try? await Task.sleep(for: .milliseconds(350))
@@ -204,6 +278,83 @@ struct MacPresentationFocusAudit {
             exit(0)
         }
         app.run()
+    }
+
+    @MainActor
+    private static func verifySheetBackdrop(
+        _ state: PresentationResult, kind: PresentationKind, mode: String, app: NSApplication, window: NSWindow
+    ) async {
+        guard (kind == .sheetTrailing || kind == .sheetRTL) && (mode == "normal" || mode == "reduced") else {
+            fail("Use sheet-trailing or sheet-rtl with normal or reduced mode", state)
+        }
+        let systemReduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        print("macOS Reduce Motion system=\(systemReduced), SwiftUI=\(String(describing: state.reduceMotion))")
+        guard systemReduced == (mode == "reduced") && state.reduceMotion == systemReduced else {
+            fail("System Reduce Motion and SwiftUI did not enter the requested mode", state)
+        }
+
+        state.presented = true
+        guard await waitUntil({ state.panelMounted && state.nativePanel?.window === window }) else {
+            fail("The Sheet panel and its native view were never attached", state)
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        click(NSPoint(x: 205, y: 225), app: app)
+        guard await waitUntil({ (window.firstResponder as? NSTextView)?.isFieldEditor == true }) else {
+            fail("The form did not receive a native field editor before backdrop dismissal", state)
+        }
+        if kind == .sheetRTL, let editor = window.firstResponder as? NSTextView {
+            editor.setSelectedRange(NSRange(location: state.name.utf16.count, length: 0))
+            press(123, String(UnicodeScalar(NSLeftArrowFunctionKey)!), app: app)
+        }
+        press(0, "a", app: app)
+        guard await waitUntil({ kind == .sheetRTL ? state.name == "Pedrao" : state.name.contains("a") }) else {
+            fail("The focused form did not accept text", state)
+        }
+
+        let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
+        var backdropDelivery: TimeInterval?
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
+            if event.windowNumber == window.windowNumber && event.locationInWindow == backdrop && backdropDelivery == nil {
+                backdropDelivery = ProcessInfo.processInfo.systemUptime
+            }
+            return event
+        }
+        defer { if let monitor { NSEvent.removeMonitor(monitor) } }
+        click(backdrop, app: app)
+        click(backdrop, app: app)
+        guard await waitUntil({ !state.presented && state.backdropCallback != nil }),
+              let delivered = backdropDelivery, let callback = state.backdropCallback else {
+            fail("The delivered backdrop clicks did not close the Sheet and call onDismiss", state)
+        }
+        guard await waitUntil({ !state.panelMounted && state.nativePanel?.window == nil }) else {
+            fail("The Sheet form stayed attached after backdrop dismissal", state)
+        }
+        print("Sheet backdrop timeline in ms from mouse up: onDismiss=\((callback.time - delivered) * 1_000), " +
+              "SwiftUI disappearance=\(relativeMilliseconds(state.panelDisappearedAt, from: delivered)), " +
+              "AppKit detachment=\(relativeMilliseconds(state.nativePanelDetachedAt, from: delivered)), " +
+              "at callback: mounted=\(callback.panelMounted), nativeAttached=\(callback.nativePanelAttached), " +
+              "fieldEditor=\(callback.fieldEditorActive)")
+        guard await waitUntil({ state.triggerFocused && window.isKeyWindow }) else {
+            fail("Backdrop dismissal did not restore focus to the opener", state)
+        }
+        press(2, "d", app: app)
+        guard await waitUntil({ state.presented && state.triggerKeys == 1 && state.nativePanel?.window === window }) else {
+            fail("The restored opener did not receive its key and reopen the Sheet", state)
+        }
+        print("Sheet backdrop restored opener: hardware key deliveries=\(state.triggerKeys)")
+        try? await Task.sleep(for: .milliseconds(300))
+        guard state.dismissals == 1 && state.backgroundActivations == 0 && state.presented else {
+            fail("Repeated backdrop clicks must dismiss once and keep the keyboard-reopened Sheet presented", state)
+        }
+        guard !callback.panelMounted && !callback.nativePanelAttached && !callback.fieldEditorActive else {
+            fail("onDismiss ran before the Sheet form and its field editor were removed", state)
+        }
+        print("PASS: \(kind.rawValue) \(mode) Sheet backdrop removes the form before one callback and restores keyboard opening")
+    }
+
+    private static func relativeMilliseconds(_ time: TimeInterval?, from start: TimeInterval) -> String {
+        guard let time else { return "unobserved" }
+        return String(format: "%.3f", (time - start) * 1_000)
     }
 
     @MainActor

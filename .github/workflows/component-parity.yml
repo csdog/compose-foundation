@@ -54,6 +54,27 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  swiftui-sheet-backdrop:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'sheet-backdrop-focus-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify macOS Sheet backdrop focus and removal
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - name: Verify trailing and RTL Sheet with both Reduce Motion settings
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+        run: bash shadcn/iosApp/validation/verify_sheet_backdrop_macos.sh "$RUNNER_TEMP/sheet-backdrop-focus" hosted-modes
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: swiftui-sheet-backdrop-focus
+          path: ${{ runner.temp }}/sheet-backdrop-focus
+          retention-days: 7
+
   ios-menu-keyboard:
     if: github.event_name == 'workflow_dispatch' && inputs.update == 'no' && startsWith(inputs.component, 'navigation-menu-hid-')
     name: SwiftUI menu hardware keyboard / ${{ inputs.component }}
@@ -84,7 +105,8 @@ jobs:
 
   baseline:
     if: >-
-      (github.event_name != 'workflow_dispatch' || !startsWith(inputs.component, 'navigation-menu-hid-')) &&
+      (github.event_name != 'workflow_dispatch' || (!startsWith(inputs.component, 'navigation-menu-hid-') &&
+        !(inputs.component == 'sheet-backdrop-focus-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'))) &&
       (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
