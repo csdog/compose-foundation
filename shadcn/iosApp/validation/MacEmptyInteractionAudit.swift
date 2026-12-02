@@ -11,13 +11,13 @@ private struct EmptyProbe: View {
     @ObservedObject var result: EmptyResult
 
     var body: some View {
-        FoundationEmpty("No Projects Yet", variant: .outline) {
+        Shadcn.Empty("No Projects Yet", variant: .outline) {
             HStack(spacing: 8) {
                 action("Create")
                 action("Import").disabled(result.importDisabled)
             }
         }
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .frame(width: 300, height: 220)
     }
 
@@ -72,12 +72,12 @@ enum MacEmptyInteractionAudit {
     }
 
     private static func copyWidths(ancestor: Font?) -> (title: Int, message: Int) {
-        var light = FoundationPalette.neutralLight
+        var light = Palette.neutralLight
         light.foreground = .black
         light.mutedForeground = Color(red: 1, green: 0, blue: 0)
-        let sample = FoundationEmpty("Sample", message: "Sample")
+        let sample = Shadcn.Empty("Sample", message: "Sample")
             .font(ancestor)
-            .foundationTheme(FoundationTheme(preset: .nova, light: light))
+            .shadcnTheme(Theme(preset: .nova, light: light))
             .environment(\.colorScheme, .light)
             .frame(width: 300, height: 160)
         guard let image = ImageRenderer(content: sample).cgImage else {

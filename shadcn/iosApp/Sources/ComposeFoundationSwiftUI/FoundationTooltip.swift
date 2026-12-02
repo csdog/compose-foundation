@@ -4,8 +4,8 @@ import SwiftUI
 import AppKit
 #endif
 
-public struct FoundationTooltip: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Tooltip: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var direction
     @Environment(\.isEnabled) private var isEnabled

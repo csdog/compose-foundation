@@ -13,7 +13,7 @@ private struct AlertDialogAuditFixture: View {
     @ObservedObject var state: AlertDialogAuditState
 
     var body: some View {
-        var palette = FoundationPalette.neutralLight
+        var palette = Palette.neutralLight
         palette.muted = .blue
         palette.secondary = .red
         return ZStack(alignment: .topLeading) {
@@ -26,12 +26,12 @@ private struct AlertDialogAuditFixture: View {
         }
         .frame(width: 720, height: 400, alignment: .topLeading)
         .background(Color.white)
-        .modifier(FoundationAlertDialog(
+        .modifier(AlertDialog(
             isPresented: $state.visible, title: "Are you absolutely sure?",
             message: "This action cannot be undone. This will permanently delete your account from our servers.",
             size: .regular, onCancel: { state.cancelled += 1 }, onConfirm: { state.confirmed += 1 }
         ))
-        .foundationTheme(FoundationTheme(preset: .nova, light: palette))
+        .shadcnTheme(Theme(preset: .nova, light: palette))
         .environment(\.colorScheme, .light)
     }
 }
