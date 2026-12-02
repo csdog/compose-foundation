@@ -194,13 +194,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let palette = Theme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
-                let useComparisonViewport = ["tabs", "button", "badge", "separator"].contains(name)
+                let useComparisonViewport = [
+                    "tabs", "button", "badge", "separator", "kbd", "skeleton", "spinner", "progress"
+                ].contains(name)
                 let content: AnyView
                 switch name {
                 case "tabs": content = AnyView(TabsInitialScreenshotFixture())
                 case "button": content = AnyView(ButtonInitialScreenshotFixture())
                 case "badge": content = AnyView(BadgeInitialScreenshotFixture())
                 case "separator": content = AnyView(SeparatorInitialScreenshotFixture())
+                case "kbd": content = AnyView(StatusInitialScreenshotFixture(example: .kbd))
+                case "skeleton": content = AnyView(StatusInitialScreenshotFixture(example: .skeleton))
+                case "spinner": content = AnyView(StatusInitialScreenshotFixture(example: .spinner))
+                case "progress": content = AnyView(StatusInitialScreenshotFixture(example: .progress))
                 default:
                     content = AnyView(fixture().padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -825,6 +831,64 @@ private struct SeparatorInitialScreenshotFixture: View {
         .shadcnTheme(theme)
         .padding(.leading, 18)
         .padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct StatusInitialScreenshotFixture: View {
+    enum Example { case kbd, skeleton, spinner, progress }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        return Group {
+            switch example {
+            case .kbd:
+                VStack(spacing: 16) {
+                    HStack(spacing: 4) {
+                        ForEach(["⌘", "⇧", "⌥", "⌃"], id: \.self) { Kbd($0) }
+                    }
+                    HStack(spacing: 4) {
+                        Kbd("Ctrl")
+                        Text("+").font(.system(size: 14))
+                        Kbd("B")
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            case .skeleton:
+                HStack(spacing: 16) {
+                    Skeleton(cornerRadius: 24, animates: false).frame(width: 48, height: 48)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Skeleton(animates: false).frame(width: 250, height: 16)
+                        Skeleton(animates: false).frame(width: 200, height: 16)
+                    }
+                }
+            case .progress:
+                Shadcn.Progress(value: 0.66)
+                    .frame(width: 403.2)
+            case .spinner:
+                HStack(spacing: 10) {
+                    Spinner(accessibilityLabel: "Processing payment", animates: false)
+                    Text("Processing payment...")
+                        .font(.system(size: 14, weight: .medium))
+                    Spacer(minLength: 0)
+                    Text("$100.00")
+                        .font(.system(size: 14).monospacedDigit())
+                }
+                .padding(.horizontal, 13)
+                .frame(width: 320, height: 42)
+                .background(RoundedRectangle(cornerRadius: 16).fill(palette.muted.opacity(0.5)))
+            }
+        }
+        .foregroundColor(palette.foreground)
+        .shadcnTheme(theme)
+        .padding([.leading, .top, .bottom], 24)
+        .padding(.trailing, example == .progress ? 0 : 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
