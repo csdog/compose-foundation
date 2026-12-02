@@ -42,23 +42,23 @@ private struct PresentationProbe: View {
     @ViewBuilder var body: some View {
         switch kind {
         case .drawer:
-            trigger.modifier(FoundationDrawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
+            trigger.modifier(Drawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
                 content
             })
         case .drawerNova, .drawerRhea:
-            trigger.modifier(FoundationDrawer(
+            trigger.modifier(Drawer(
                 isPresented: $state.presented, title: "Audit drawer", description: "A footer-close layout",
                 closeTitle: "Cancel", onDismiss: dismissed
             ) {
                 content
             })
-            .foundationTheme(FoundationTheme(preset: kind == .drawerNova ? .nova : .rhea))
+            .shadcnTheme(Theme(preset: kind == .drawerNova ? .nova : .rhea))
         case .dialog:
-            trigger.modifier(FoundationDialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
+            trigger.modifier(Dialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
                 content
             })
         case .dialogCentered:
-            trigger.modifier(FoundationDialog(
+            trigger.modifier(Dialog(
                 isPresented: $state.presented, title: "Audit dialog", description: "A centered layout",
                 presentation: .centered, onDismiss: dismissed
             ) {
@@ -67,23 +67,23 @@ private struct PresentationProbe: View {
                     .frame(height: 44)
             })
         case .sheetTrailing, .sheetTrailingNova, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
-            trigger.modifier(FoundationSheet(
+            trigger.modifier(Sheet(
                 isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
                 side: kind.sheetEdge, onDismiss: dismissed
             ) {
                 if kind == .sheetRTL {
-                    FoundationInput("الاسم", text: $state.name)
-                        .foundationTheme(FoundationTheme(preset: .nova))
+                    Input("الاسم", text: $state.name)
+                        .shadcnTheme(Theme(preset: .nova))
                 } else {
                     TextField("Name", text: $state.name)
                         .textFieldStyle(.plain)
                         .frame(height: 44)
                 }
             }.maximumPanelHeight(kind == .sheetTop || kind == .sheetBottom ? 220 : 330))
-            .foundationTheme(kind == .sheetTrailingNova ? FoundationTheme(preset: .nova) : FoundationTheme())
+            .shadcnTheme(kind == .sheetTrailingNova ? Theme(preset: .nova) : Theme())
             .environment(\.layoutDirection, kind == .sheetRTL ? .rightToLeft : .leftToRight)
         case .sheet:
-            trigger.modifier(FoundationSheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
+            trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
             })
         }

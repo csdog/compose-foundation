@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationSheet<SheetContent: View>: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Sheet<SheetContent: View>: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -152,7 +152,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
             .accessibilityHidden(true)
     }
 
-    private func novaEdgeOverlay(edge: Edge, palette: FoundationPalette) -> some View {
+    private func novaEdgeOverlay(edge: Edge, palette: Palette) -> some View {
         // Keep the parent present so SwiftUI can run each child's transition.
         GeometryReader { geometry in
             ZStack {
@@ -210,7 +210,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         return .offset(offset).combined(with: .opacity).animation(.easeInOut(duration: transitionDuration))
     }
 
-    private func panelSurface(edge: Edge, size: CGSize, palette: FoundationPalette) -> some View {
+    private func panelSurface(edge: Edge, size: CGSize, palette: Palette) -> some View {
         let horizontal = edge == .leading || edge == .trailing
         let edgeWidth = size.width * 0.75
         let width = horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width
@@ -253,7 +253,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         }
     }
 
-    private func styledPanel(_ palette: FoundationPalette, fullHeight: Bool) -> some View {
+    private func styledPanel(_ palette: Palette, fullHeight: Bool) -> some View {
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
             .accessibilityAddTraits(.isHeader)
@@ -278,14 +278,13 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
             }
         }
         .foregroundColor(palette.foreground)
-        .environment(\.foundationSurface, .card)
         .accentColor(palette.primary)
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { close() }
     }
 
     private func regions<Heading: View, Close: View>(
-        heading: Heading, close: Close, palette: FoundationPalette, fullHeight: Bool
+        heading: Heading, close: Close, palette: Palette, fullHeight: Bool
     ) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
@@ -369,5 +368,38 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
 
     private func close() {
         isPresented = false
+    }
+}
+
+/// A button that toggles the same presentation binding used by a `Sheet`.
+public struct SheetTrigger<Label: View>: View {
+    @Binding private var isPresented: Bool
+    private let label: Label
+    private let usesDefaultStyle: Bool
+
+    public init(isPresented: Binding<Bool>, @ViewBuilder label: () -> Label) {
+        self.init(isPresented: isPresented, usesDefaultStyle: false, label: label())
+    }
+
+    private init(isPresented: Binding<Bool>, usesDefaultStyle: Bool, label: Label) {
+        self._isPresented = isPresented
+        self.usesDefaultStyle = usesDefaultStyle
+        self.label = label
+    }
+
+    public var body: some View {
+        let button = Button(action: { isPresented.toggle() }) { label }
+            .accessibilityValue(isPresented ? Text("Expanded") : Text("Collapsed"))
+        if usesDefaultStyle {
+            button.buttonStyle(Shadcn.ButtonStyle())
+        } else {
+            button
+        }
+    }
+}
+
+public extension SheetTrigger where Label == Text {
+    init(_ title: String, isPresented: Binding<Bool>) {
+        self.init(isPresented: isPresented, usesDefaultStyle: true, label: Text(title))
     }
 }

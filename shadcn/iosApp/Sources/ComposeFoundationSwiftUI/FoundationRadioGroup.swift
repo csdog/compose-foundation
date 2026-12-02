@@ -1,16 +1,16 @@
 import SwiftUI
 
-public struct FoundationRadioGroup<Value: Hashable>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct RadioGroup<Value: Hashable>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.font) private var font
     @ScaledMetric(relativeTo: .subheadline) private var labelSize: CGFloat = 14
     @Binding private var selection: Value?
 
-    private let choices: [FoundationChoice<Value>]
+    private let choices: [Choice<Value>]
 
-    public init(_ choices: [FoundationChoice<Value>], selection: Binding<Value?>) {
+    public init(_ choices: [Choice<Value>], selection: Binding<Value?>) {
         self.choices = choices
         self._selection = selection
     }
@@ -43,7 +43,7 @@ public struct FoundationRadioGroup<Value: Hashable>: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func indicator(selected: Bool, nova: Bool, palette: FoundationPalette) -> some View {
+    private func indicator(selected: Bool, nova: Bool, palette: Palette) -> some View {
         let ring = selected ? palette.primary : palette.input
         let background = nova && colorScheme == .dark ? palette.novaDarkOutlineFill : Color.clear
         let fill = nova && selected ? palette.primary : background
