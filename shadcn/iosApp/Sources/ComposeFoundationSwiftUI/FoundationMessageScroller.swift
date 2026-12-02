@@ -66,6 +66,16 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
                         withAnimation(reduceMotion ? nil : .easeOut) { proxy.scrollTo(tail, anchor: .bottom) }
                     }
                 }
+                #if os(iOS)
+                // An append can replace the first geometry sample of a touch scroll.
+                // Observe the existing scroll gesture before later revisions pull it back to the tail.
+                .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { drag in
+                    if followsLatest && viewportObserver.canScrollTowardStart
+                        && drag.translation.height > abs(drag.translation.width) {
+                        followsLatest = false
+                    }
+                })
+                #endif
                 if !followsLatest {
                     Button {
                         followsLatest = true
@@ -115,6 +125,8 @@ private final class MessageScrollerViewportObserver<Revision: Equatable>: Observ
 
     // Bounds move on every native scroll event. Only a follow-state change redraws the view.
     private var previous: Sample?
+
+    var canScrollTowardStart: Bool { (previous?.offset ?? 0) > 1 }
 
     @MainActor
     func followChange(from geometry: MessageScrollerGeometry<Revision>, following: Bool) -> Bool? {
