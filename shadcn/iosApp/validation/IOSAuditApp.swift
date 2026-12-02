@@ -15,6 +15,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
         self.window = window
 
+        if ProcessInfo.processInfo.arguments.contains("--progress-accessibility") {
+            window.rootViewController = UIHostingController(rootView: ProgressAccessibilityFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--sheet-animation") {
             window.overrideUserInterfaceStyle = .light
             let marker = UIWindow(windowScene: windowScene)
@@ -408,6 +414,19 @@ private struct PopoverAuditCase: Decodable {
     let variant: Variant
     let status: Status
     let viewport: [Int]
+}
+
+private struct ProgressAccessibilityFixture: View {
+    var body: some View {
+        VStack(spacing: 24) {
+            Shadcn.Progress(value: 0.66, accessibilityLabel: "Download progress")
+            Shadcn.Progress("Upload progress", value: 56, total: 100)
+            Shadcn.Progress("تقدم الرفع", value: 56, total: 100, valueLabel: "٥٦%")
+                .environment(\.layoutDirection, .rightToLeft)
+        }
+        .padding(24)
+        .shadcnTheme(Theme(preset: .nova))
+    }
 }
 
 private struct ProgressScreenshotFixture: View {
