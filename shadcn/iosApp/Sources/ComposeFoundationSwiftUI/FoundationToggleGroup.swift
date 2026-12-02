@@ -1,20 +1,20 @@
 import SwiftUI
 
-public struct FoundationToggleGroup<Value: Hashable>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct ToggleGroup<Value: Hashable>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Binding private var selection: Set<Value>
 
-    private let choices: [FoundationChoice<Value>]
+    private let choices: [Choice<Value>]
     private let allowsMultiple: Bool
     private let allowsEmpty: Bool
-    private let variant: FoundationToggleVariant?
-    private let size: FoundationToggleSize
-    private let label: ((FoundationChoice<Value>) -> AnyView)?
+    private let variant: ToggleVariant?
+    private let size: ToggleSize
+    private let label: ((Choice<Value>) -> AnyView)?
 
     public init(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         selection: Binding<Set<Value>>,
         allowsMultiple: Bool = false,
         allowsEmpty: Bool = true
@@ -29,13 +29,13 @@ public struct FoundationToggleGroup<Value: Hashable>: View {
     }
 
     public init<Label: View>(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         selection: Binding<Set<Value>>,
-        variant: FoundationToggleVariant,
-        size: FoundationToggleSize = .regular,
+        variant: ToggleVariant,
+        size: ToggleSize = .regular,
         allowsMultiple: Bool = false,
         allowsEmpty: Bool = true,
-        @ViewBuilder label: @escaping (FoundationChoice<Value>) -> Label
+        @ViewBuilder label: @escaping (Choice<Value>) -> Label
     ) {
         self.choices = choices
         self._selection = selection
@@ -59,7 +59,7 @@ public struct FoundationToggleGroup<Value: Hashable>: View {
                             get: { selection.contains(choice.value) },
                             set: { if $0 != selection.contains(choice.value) { toggle(choice.value) } }
                         )
-                        FoundationToggle(isOn: pressed, variant: appearance, size: size) {
+                        Shadcn.Toggle(isOn: pressed, variant: appearance, size: size) {
                             if let label { label(choice) } else { Text(choice.title) }
                         }
                         .accessibilityLabel(Text(choice.title))

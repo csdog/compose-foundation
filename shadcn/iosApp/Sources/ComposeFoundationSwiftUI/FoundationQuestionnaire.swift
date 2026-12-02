@@ -1,9 +1,9 @@
 import SwiftUI
 
-public struct FoundationQuestionnaire: View {
+public struct Questionnaire: View {
     public enum Kind {
-        case single([FoundationChoice<String>])
-        case multiple([FoundationChoice<String>])
+        case single([Choice<String>])
+        case multiple([Choice<String>])
         case text(placeholder: String)
     }
 
@@ -27,7 +27,7 @@ public struct FoundationQuestionnaire: View {
         }
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var answers: [String: Answer]
     @Binding private var index: Int
