@@ -54,11 +54,36 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  swiftui-input-otp-focus:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'input-otp-focus-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify SwiftUI Input OTP focus and input on iOS
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Exercise numeric entry and sample the first and last focus rings
+        run: bash shadcn/iosApp/validation/probe_simulator_hid.sh input-otp-iphone "$RUNNER_TEMP/input-otp-focus"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: swiftui-input-otp-focus
+          path: ${{ runner.temp }}/input-otp-focus
+          retention-days: 7
+
   baseline:
     if: >-
+      !(github.event_name == 'workflow_dispatch' && inputs.component == 'input-otp-focus-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no') &&
+      (
       github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
-       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
+       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
