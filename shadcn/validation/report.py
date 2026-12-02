@@ -226,6 +226,29 @@ def report_images(root, platform, screenshot, captured, *, include_upstream):
     return {label: path.relative_to(root) for label, path in files.items() if path.is_file()}
 
 
+def upstream_style(root, screenshot, images):
+    provenance = images.get("上游截图来源")
+    if not provenance:
+        return ""
+    try:
+        record = json.loads((root / provenance).read_text(encoding="utf-8"))
+        example = record.get("example", record)
+        if screenshot.name not in example.get("images", []):
+            return ""
+        styles = example.get("sourceExampleStyles") or [example.get("sourceExampleStyle")]
+        if len(styles) != 1:
+            return ""
+        return {
+            "base-nova": "Base Nova",
+            "base-rhea": "Base Rhea",
+            "radix-nova": "Radix Nova",
+            "radix-rhea": "Radix Rhea",
+            "example-defined": "示例自定义样式",
+        }.get(styles[0], "")
+    except (AttributeError, OSError, TypeError, ValueError):
+        return ""
+
+
 def shadcn_difference(root, artifact, screenshot, images, viewport, origin):
     output = artifact / "diff-shadcn" / screenshot
     output.unlink(missing_ok=True)
@@ -308,6 +331,8 @@ def summarize(args, plan):
                 paths["浏览器明细"] = browser_summary.relative_to(args.output)
             targets.update(paths.values())
             links = {label: f"[{label}]({quote(path.as_posix())})" for label, path in paths.items()}
+            if style := upstream_style(args.output, screenshot, images):
+                links["上游截图"] += f"（{style}）"
             rows.append((columns, links, against, baseline_source, upstream_change, status == "failed"))
     details = ["", "| 组件 | 首版上游参考与视觉审核 | 平台交互待验 | 无障碍待验 | 平台动画待验 |",
                "| --- | --- | --- | --- | --- |"]
