@@ -35,9 +35,17 @@ def main():
         assert all(state.get(key) == value for key, value in expected.items()), f"{step}: expected {expected}"
 
     def launch():
-        subprocess.run(["xcrun", "simctl", "terminate", args.device, args.bundle], capture_output=True, timeout=20)
         snapshot.unlink(missing_ok=True)
-        subprocess.run(["xcrun", "simctl", "launch", args.device, args.bundle], check=True, timeout=30)
+        command = ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle]
+        try:
+            subprocess.run(command, check=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            # simctl can time out even though the newly launched app wrote its state.
+            if snapshot.is_file():
+                print("simctl launch timed out after the fixture reported readiness", flush=True)
+            else:
+                print("simctl launch timed out before fixture readiness; retrying once", flush=True)
+                subprocess.run(command, check=True, timeout=30)
         labels = {"Parent editor", "Schedule hover", "Trigger action", "Outside control", "End hover", "Open active card"}
         for _ in range(45):
             try:
