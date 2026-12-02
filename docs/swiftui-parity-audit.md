@@ -73,6 +73,8 @@ Input 覆盖完整的 API Key 字段和独立输入框。API Key 示例使用系
 
 上一轮深浅色共八张新图，复拍逐字节一致。原有 60 张 iPhone 图也与前一轮一致。浅色占位文字的可见边界与参考图最多差 1 px。Textarea 使用原生滚动编辑器，上游网页有拖拽调整尺寸的手柄。macOS Swift Package 构建和 Tabs 导航回归通过。 [上一轮 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46016882459/artifacts/15207916190)
 
+Nova 在 iOS 16、macOS 13 起使用同一种原生文字布局绘制占位与输入内容，占位层位于可编辑区域和光标下方。较低版本和其他预设保留原生背景与原占位路径。iOS 用例增加默认字号、辅助功能字号和调用方字体的文字位置检查，待当前提交运行。 [PR #14](https://github.com/csdog/compose-foundation/pull/14)
+
 当前截图使用默认 Nova 配色。Input 占位文字限制在单行，沿用上游单行输入框的行为。当前提交的深浅色截图、窄屏下的长占位文字、实际输入、安全遮蔽、错误和焦点态及 VoiceOver 待验收。 [上游 Input 源码](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/input.tsx)
 
 ## 各条目

@@ -28,8 +28,25 @@ public struct FoundationTextarea: View {
         let nova = theme.preset == .nova
         let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill : .clear) : palette.card
         let editorFont = nova ? (font ?? .system(size: novaFontSize)) : theme.font(.body)
+        let usesNativePlaceholder: Bool
+        if #available(iOS 16, macOS 13, *) {
+            usesNativePlaceholder = nova
+        } else {
+            usesNativePlaceholder = false
+        }
 
         editor(hideBackground: nova)
+            .background(Group {
+                if #available(iOS 16, macOS 13, *), usesNativePlaceholder, text.isEmpty, !placeholder.isEmpty {
+                    // Typeset the placeholder in the same native layout, behind the editable caret.
+                    TextEditor(text: .constant(placeholder))
+                        .scrollContentBackground(.hidden)
+                        .foregroundColor(palette.mutedForeground)
+                        .disabled(true)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            })
             .font(editorFont)
             .foregroundColor(palette.foreground)
             .frame(minHeight: nova ? 64 : 80)
@@ -37,7 +54,7 @@ public struct FoundationTextarea: View {
             .background(shape.fill(fill))
             .overlay(
                 Group {
-                    if text.isEmpty && !placeholder.isEmpty {
+                    if !usesNativePlaceholder && text.isEmpty && !placeholder.isEmpty {
                         Text(placeholder)
                             .font(editorFont)
                             .foregroundColor(palette.mutedForeground)

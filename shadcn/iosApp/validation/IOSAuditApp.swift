@@ -138,6 +138,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         if #available(iOS 16, *), names.contains("button") {
             try ButtonTypographyProbe.verifyDynamicType()
         }
+        if #available(iOS 16, *), names.contains("textarea") {
+            try await TextareaPlaceholderProbe.verify(in: root)
+        }
 
         let outputDirectory = try prepareOutputDirectory()
         let comparisonFixtures: [String: () -> AnyView] = [
@@ -811,6 +814,97 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+@available(iOS 16, *)
+@MainActor
+private enum TextareaPlaceholderProbe {
+    static func verify(in root: UIViewController) async throws {
+        let appearances: [(DynamicTypeSize, Font?)] = [
+            (.large, nil),
+            (.accessibility1, nil),
+            (.large, .system(size: 23, weight: .semibold, design: .monospaced)),
+        ]
+        for (category, override) in appearances {
+            let placeholder = try await renderInk(in: root, value: "", category: category, font: override)
+            let entered = try await renderInk(in: root, value: "Hg", category: category, font: override)
+            guard abs(placeholder.minX - entered.minX) <= 1, abs(placeholder.minY - entered.minY) <= 1,
+                  abs(placeholder.width - entered.width) <= 1, abs(placeholder.height - entered.height) <= 1 else {
+                throw failure("Textarea placeholder \(placeholder) does not match entered text \(entered) at \(category)")
+            }
+        }
+    }
+
+    private static func renderInk(
+        in root: UIViewController, value: String, category: DynamicTypeSize, font: Font?
+    ) async throws -> CGRect {
+        var palette = FoundationPalette.neutralLight
+        palette.foreground = .red
+        palette.mutedForeground = .red
+        let content = FoundationTextarea("Message", text: .constant(value), placeholder: "Hg")
+            .foundationTheme(FoundationTheme(preset: .nova, light: palette))
+            .font(font)
+            .dynamicTypeSize(category)
+            .environment(\.colorScheme, .light)
+            .frame(width: 230, height: 90)
+            .background(Color.white)
+        let host = UIHostingController(rootView: content)
+        let bounds = CGRect(x: 0, y: 0, width: 230, height: 90)
+        root.addChild(host)
+        host.view.frame = bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        root.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 32_000_000)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        format.opaque = true
+        format.preferredRange = .standard
+        var rendered = false
+        let screenshot = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            rendered = host.view.drawHierarchy(in: bounds, afterScreenUpdates: true)
+        }
+        guard rendered, let bitmap = screenshot.cgImage, let ink = inkBounds(in: bitmap) else {
+            throw failure("Could not render Textarea ink for \(value.isEmpty ? "placeholder" : "entered text")")
+        }
+        return ink
+    }
+
+    private static func inkBounds(in bitmap: CGImage) -> CGRect? {
+        let width = bitmap.width
+        let height = bitmap.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let copied = pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(bitmap, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard copied else { return nil }
+        var ink = CGRect.null
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                let red = Int(pixels[offset])
+                let green = Int(pixels[offset + 1])
+                let blue = Int(pixels[offset + 2])
+                if red - max(green, blue) >= 60 {
+                    ink = ink.union(CGRect(x: CGFloat(x), y: CGFloat(y), width: 1, height: 1))
+                }
+            }
+        }
+        return ink.isNull ? nil : ink
+    }
+
+    private static func failure(_ message: String) -> CocoaError {
+        CocoaError(.validationMissingMandatoryProperty, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }
 
