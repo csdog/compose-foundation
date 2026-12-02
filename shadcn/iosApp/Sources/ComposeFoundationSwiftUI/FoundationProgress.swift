@@ -64,7 +64,7 @@ public extension Shadcn {
             let animation: Animation = nova
                 ? .timingCurve(0.4, 0, 0.2, 1, duration: 0.15)
                 : .easeInOut(duration: theme.preset?.metrics.transition ?? 0.15)
-            return GeometryReader { geometry in
+            let track = GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule().fill(nova ? palette.muted : palette.secondary)
                     if nova {
@@ -77,7 +77,13 @@ public extension Shadcn {
                 }
             }
             .frame(height: nova ? 4 : 6)
-            .clipShape(Capsule())
+            return Group {
+                if nova {
+                    track.clipShape(Capsule())
+                } else {
+                    track
+                }
+            }
             .animation(reduceMotion ? nil : animation, value: fraction)
         }
     }
