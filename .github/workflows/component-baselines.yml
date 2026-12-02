@@ -14,16 +14,18 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 6
+          fetch-depth: 8
           persist-credentials: false
       - name: Measure the same AppKit scroll path in both revisions
         env:
-          BASE_REVISION: 21a94a0424de8dde009b1659b81e655f233bf891
+          BASE_REVISION: bef34e3989f1ae8614df92ce73c245f0fd2d39f8
         run: |
           sources=shadcn/iosApp/Sources/ComposeFoundationSwiftUI
           probe=shadcn/iosApp/validation/MacMessageScrollerAudit.swift
           audit=$(mktemp -d "$RUNNER_TEMP/message-scroller.XXXXXX")
           target="$(uname -m)-apple-macos11.0"
+          git ls-tree "$BASE_REVISION" -- "$sources/FoundationMessageScroller.swift"
+          git ls-tree HEAD -- "$sources/FoundationMessageScroller.swift"
           git show "$BASE_REVISION:$sources/FoundationMessageScroller.swift" > "$audit/FoundationMessageScroller.swift"
 
           xcrun swiftc -swift-version 6 -target "$target" -parse-as-library \
