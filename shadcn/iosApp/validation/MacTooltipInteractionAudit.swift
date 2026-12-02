@@ -8,6 +8,7 @@ private final class TooltipAuditState: ObservableObject {
     @Published var enabled = true
     var triggerFocused = false
     var parentEscapes = 0
+    weak var pointerProbe: TooltipPointerProbeView?
 }
 
 private struct TooltipKeyboardFixture: View {
@@ -44,6 +45,7 @@ private struct TooltipAuditFixture: View {
     var body: some View {
         Button("Hover") {}
             .frame(width: 64, height: 32)
+            .background(TooltipPointerProbe(state: state).accessibilityHidden(true))
             .modifier(FoundationTooltip("Add to library", presentation: $state.visible, side: .bottom,
                                         delay: 0.12, interaction: interaction))
             .disabled(!state.enabled)
@@ -52,6 +54,46 @@ private struct TooltipAuditFixture: View {
             .foundationTheme(FoundationTheme(preset: .nova))
             .frame(width: 200, height: 150)
             .background(Color.white)
+    }
+}
+
+private struct TooltipPointerProbe: NSViewRepresentable {
+    let state: TooltipAuditState
+
+    func makeNSView(context: Context) -> TooltipPointerProbeView {
+        let view = TooltipPointerProbeView()
+        state.pointerProbe = view
+        return view
+    }
+
+    func updateNSView(_ view: TooltipPointerProbeView, context: Context) {}
+}
+
+private final class TooltipPointerProbeView: NSView {
+    private var pointerArea: NSTrackingArea?
+    private(set) var entries = 0
+    private(set) var exits = 0
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if pointerArea == nil {
+            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                      owner: self, userInfo: nil)
+            addTrackingArea(area)
+            pointerArea = area
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func mouseEntered(with event: NSEvent) {
+        entries += 1
+        print("TRACE: probe enter \(entries) window=\(event.windowNumber) point=\(event.locationInWindow) time=\(event.timestamp)")
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        exits += 1
+        print("TRACE: probe exit \(exits) window=\(event.windowNumber) point=\(event.locationInWindow) time=\(event.timestamp)")
     }
 }
 
@@ -208,43 +250,81 @@ enum MacTooltipInteractionAudit {
     }
 
     private static func verifyNativeHover(in window: NSWindow, state: TooltipAuditState) async {
-        let inside = CGPoint(x: 100, y: 94)
-        let outside = CGPoint(x: 16, y: 16)
+        guard let probe = state.pointerProbe, probe.window === window, !probe.bounds.isEmpty,
+              let content = window.contentView else {
+            require(false, "The native tracking probe must be attached to the visible trigger")
+            return
+        }
+        let trigger = probe.convert(probe.bounds, to: nil)
+        let inside = CGPoint(x: trigger.midX, y: trigger.midY)
+        let outside = content.convert(CGPoint(x: content.bounds.minX + 16, y: content.bounds.midY), to: nil)
+        require(!trigger.contains(outside), "The native pointer test needs a point outside the trigger")
+        print("TRACE: tracking trigger=\(trigger) window=\(window.windowNumber) appActive=\(NSApp.isActive) " +
+              "HIDAccess=\(CGPreflightPostEventAccess())")
         movePointer(to: outside, in: window)
         try? await Task.sleep(for: .milliseconds(200))
-        require(!state.visible, "The tooltip must be hidden outside the trigger")
+        require(!trigger.contains(window.mouseLocationOutsideOfEventStream) && !state.visible,
+                "The tooltip must be hidden while the system pointer is outside the trigger")
 
+        let firstEntry = probe.entries
         movePointer(to: inside, in: window)
         try? await Task.sleep(for: .milliseconds(350))
-        require(state.visible && window.isKeyWindow, "Moving the pointer over the trigger reveals the hint without changing windows")
+        checkPointerDelivery(in: window, trigger: trigger, expectedInside: true, delivered: probe.entries > firstEntry)
+        require(state.visible && window.isKeyWindow,
+                "An AppKit-tracked pointer entry reveals the hint without changing windows")
 
         pressEscape(in: window)
         try? await Task.sleep(for: .milliseconds(350))
-        require(!state.visible, "Escape hides the hint while the pointer remains over the trigger")
+        require(!state.visible && trigger.contains(window.mouseLocationOutsideOfEventStream),
+                "Escape hides the hint while the system pointer remains over the trigger")
 
+        let firstExit = probe.exits
         movePointer(to: outside, in: window)
         try? await Task.sleep(for: .milliseconds(180))
+        checkPointerDelivery(in: window, trigger: trigger, expectedInside: false, delivered: probe.exits > firstExit)
+        let secondEntry = probe.entries
         movePointer(to: inside, in: window)
         try? await Task.sleep(for: .milliseconds(350))
+        checkPointerDelivery(in: window, trigger: trigger, expectedInside: true, delivered: probe.entries > secondEntry)
         require(state.visible, "The pointer can reveal the hint again after leaving and re-entering")
+        let secondExit = probe.exits
         movePointer(to: outside, in: window)
         try? await Task.sleep(for: .milliseconds(180))
+        checkPointerDelivery(in: window, trigger: trigger, expectedInside: false, delivered: probe.exits > secondExit)
         require(!state.visible, "Moving the pointer out of the trigger hides the hint")
+    }
+
+    private static func checkPointerDelivery(in window: NSWindow, trigger: CGRect, expectedInside: Bool, delivered: Bool) {
+        let pointer = window.mouseLocationOutsideOfEventStream
+        require(trigger.contains(pointer) == expectedInside,
+                "The system pointer was at \(pointer); expected inside=\(expectedInside) for trigger \(trigger)")
+        require(delivered, "AppKit did not deliver the expected tracking event (enter=\(expectedInside), pointer=\(pointer))")
     }
 
     private static func movePointer(to location: CGPoint, in window: NSWindow) {
         let screen = window.convertPoint(toScreen: location)
-        let position = CGPoint(x: screen.x, y: CGDisplayBounds(CGMainDisplayID()).height - screen.y)
-        guard let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
-                                  mouseCursorPosition: position, mouseButton: .left) else {
-            require(false, "Could not create a mouse-moved event")
-            return
-        }
+        let primaryTop = NSScreen.screens.first?.frame.maxY ?? CGDisplayBounds(CGMainDisplayID()).height
+        let position = CGPoint(x: screen.x, y: primaryTop - screen.y)
+        let timestamp = ProcessInfo.processInfo.systemUptime
         if CGPreflightPostEventAccess() {
+            guard let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                                      mouseCursorPosition: position, mouseButton: .left) else {
+                require(false, "Could not create a global mouse-moved event")
+                return
+            }
+            print("TRACE: HID mouse move screen=\(position) local=\(location) time=\(timestamp)")
             event.post(tap: .cghidEventTap)
         } else {
             require(CGWarpMouseCursorPosition(position) == .success, "Could not move the pointer on this runner")
-            event.postToPid(getpid())
+            guard let event = NSEvent.mouseEvent(
+                with: .mouseMoved, location: location, modifierFlags: [], timestamp: timestamp,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+            ) else {
+                require(false, "Could not create an AppKit mouse-moved event")
+                return
+            }
+            print("TRACE: AppKit mouse move window=\(event.windowNumber) screen=\(position) local=\(location) time=\(event.timestamp)")
+            NSApp.postEvent(event, atStart: false)
         }
     }
 
