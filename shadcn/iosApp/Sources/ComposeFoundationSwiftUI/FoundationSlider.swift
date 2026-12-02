@@ -3,32 +3,34 @@ import SwiftUI
 import UIKit
 #endif
 
-public struct FoundationSlider: View {
-    @Environment(\.foundationTheme) private var theme
-    @Environment(\.colorScheme) private var colorScheme
-    @Binding private var value: Double
+public extension Shadcn {
+    struct Slider: View {
+        @Environment(\.shadcnTheme) private var theme
+        @Environment(\.colorScheme) private var colorScheme
+        @Binding private var value: Double
 
-    private let title: String
-    private let bounds: ClosedRange<Double>
-    private let step: Double
+        private let title: String
+        private let bounds: ClosedRange<Double>
+        private let step: Double
 
-    public init(_ title: String, value: Binding<Double>, in bounds: ClosedRange<Double>, step: Double = 1) {
-        self.title = title
-        self._value = value
-        self.bounds = bounds
-        self.step = step.isFinite && step > 0 ? step : 1
-    }
+        public init(_ title: String, value: Binding<Double>, in bounds: ClosedRange<Double>, step: Double = 1) {
+            self.title = title
+            self._value = value
+            self.bounds = bounds
+            self.step = step.isFinite && step > 0 ? step : 1
+        }
 
-    @ViewBuilder
-    public var body: some View {
-        let palette = theme.palette(for: colorScheme)
-        let scale = SliderScale(bounds: bounds, step: step)
-        if theme.preset == .nova, scale.span.isFinite, scale.span > 0,
-           #available(iOS 17, macOS 14, *) {
-            NovaSlider(title: title, value: $value, scale: scale, palette: palette)
-        } else {
-            Slider(value: $value, in: bounds, step: step) { Text(title) }
-                .accentColor(palette.primary)
+        @ViewBuilder
+        public var body: some View {
+            let palette = theme.palette(for: colorScheme)
+            let scale = SliderScale(bounds: bounds, step: step)
+            if theme.preset == .nova, scale.span.isFinite, scale.span > 0,
+               #available(iOS 17, macOS 14, *) {
+                NovaSlider(title: title, value: $value, scale: scale, palette: palette)
+            } else {
+                SwiftUI.Slider(value: $value, in: bounds, step: step) { SwiftUI.Text(title) }
+                    .accentColor(palette.primary)
+            }
         }
     }
 }
@@ -79,7 +81,7 @@ private struct NovaSlider: View {
     let title: String
     @Binding var value: Double
     let scale: SliderScale
-    let palette: FoundationPalette
+    let palette: Palette
 
     var body: some View {
         GeometryReader { geometry in

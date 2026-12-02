@@ -14,14 +14,14 @@ private struct ToggleProbe: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            FoundationToggle(isOn: $result.bookmark, variant: .outline) {
+            Shadcn.Toggle(isOn: $result.bookmark, variant: .outline) {
                 Text("Bookmark")
             }
-            FoundationToggleGroup(
+            ToggleGroup(
                 [
-                    FoundationChoice("Bold", value: "bold"),
-                    FoundationChoice("Italic", value: "italic"),
-                    FoundationChoice("Underline", value: "underline", isEnabled: false),
+                    Choice("Bold", value: "bold"),
+                    Choice("Italic", value: "italic"),
+                    Choice("Underline", value: "underline", isEnabled: false),
                 ],
                 selection: $result.selection,
                 variant: .outline,
@@ -33,7 +33,7 @@ private struct ToggleProbe: View {
             .frame(width: 136, height: 44)
         }
         .disabled(!result.isEnabled)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .frame(width: 360, height: 140)
     }
 }
@@ -94,7 +94,7 @@ enum MacToggleInteractionAudit {
 
     @available(macOS 13, *)
     private static func verifyDisabledOpacity() {
-        let standalone = FoundationToggle(isOn: .constant(false), variant: .outline) {
+        let standalone = Shadcn.Toggle(isOn: .constant(false), variant: .outline) {
             Color.black.frame(width: 14, height: 14)
         }
         let group = opacityGroup(itemEnabled: true)
@@ -112,8 +112,8 @@ enum MacToggleInteractionAudit {
     }
 
     private static func opacityGroup(itemEnabled: Bool) -> some View {
-        FoundationToggleGroup(
-            [FoundationChoice("Bold", value: "bold", isEnabled: itemEnabled)],
+        ToggleGroup(
+            [Choice("Bold", value: "bold", isEnabled: itemEnabled)],
             selection: .constant(Set<String>()),
             variant: .outline
         ) { _ in
@@ -124,7 +124,7 @@ enum MacToggleInteractionAudit {
     @available(macOS 13, *)
     private static func darkestPixel<Content: View>(in content: Content) -> CGFloat {
         let renderer = ImageRenderer(content: content
-            .foundationTheme(FoundationTheme(preset: .nova))
+            .shadcnTheme(Theme(preset: .nova))
             .environment(\.colorScheme, .light)
             .frame(width: 100, height: 64)
             .background(Color.white))
