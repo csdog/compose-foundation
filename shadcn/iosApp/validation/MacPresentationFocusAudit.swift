@@ -16,6 +16,7 @@ private final class PresentationResult: ObservableObject {
     var gapDismissedAt: TimeInterval?
     var gapPanelAtDismissal: SheetPanelSample?
     var reduceMotion = false
+    var observedMotionPreference = false
     weak var panelMotionProbe: NSView?
     var panelWitnessLayout: LayoutDirection?
 
@@ -170,7 +171,10 @@ private struct PresentationProbe: View {
             Spacer()
         }
         .frame(width: 420, height: 330)
-        .onAppear { state.reduceMotion = reduceMotion }
+        .onAppear {
+            state.reduceMotion = reduceMotion
+            state.observedMotionPreference = true
+        }
         .overlay(alignment: .bottomLeading) {
             if kind == .sheetTrailingNova {
                 Button("Background action") {
@@ -258,6 +262,13 @@ struct MacPresentationFocusAudit {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
             window.makeKeyAndOrderFront(nil)
             guard await waitUntil({ window.isKeyWindow }) else { fail("Parent window did not become key", state) }
+            if kind == .sheetTrailingNova, CommandLine.arguments.contains("--check-horizontal-motion") {
+                guard await waitUntil({ state.observedMotionPreference }) else {
+                    fail("The Sheet host did not report its motion preference", state)
+                }
+                await verifyNovaHorizontalMotion(state, in: window, disablesAnimations: disablesAnimations)
+                exit(0)
+            }
 
             state.presented = true
             try? await Task.sleep(for: .milliseconds(350))
@@ -281,11 +292,7 @@ struct MacPresentationFocusAudit {
             guard state.backgroundActivations == 0 else { fail("Keyboard activated background content", state) }
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
             if kind == .sheetTrailingNova {
-                if CommandLine.arguments.contains("--check-horizontal-motion") {
-                    await verifyNovaHorizontalMotion(state, in: window, disablesAnimations: disablesAnimations)
-                } else {
-                    await verifyNovaDismissalHitTesting(state, in: window, app: app)
-                }
+                await verifyNovaDismissalHitTesting(state, in: window, app: app)
             }
             if kind == .dialogCentered || kind == .sheetTrailing || kind == .sheetRTL {
                 press(2, "d", app: app)
@@ -344,7 +351,9 @@ struct MacPresentationFocusAudit {
     private static func verifyNovaHorizontalMotion(
         _ state: PresentationResult, in window: NSWindow, disablesAnimations: Bool
     ) async {
-        guard !state.reduceMotion, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, !disablesAnimations else {
+        let systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        print("macOS Reduce Motion system=\(systemReduceMotion), SwiftUI=\(state.reduceMotion)")
+        guard !state.reduceMotion, !systemReduceMotion, !disablesAnimations else {
             fail("The Nova Sheet horizontal motion probe requires system and fixture animations", state)
         }
         let previousDismissals = state.dismissals
