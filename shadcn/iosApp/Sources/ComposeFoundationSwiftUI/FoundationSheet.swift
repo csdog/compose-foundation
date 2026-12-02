@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationSheet<SheetContent: View>: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Sheet<SheetContent: View>: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var isPresented: Bool
 
@@ -47,5 +47,38 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
             .accentColor(palette.primary)
             .accessibilityAction(.escape) { isPresented = false }
         }
+    }
+}
+
+/// A button that toggles the same presentation binding used by a `Sheet`.
+public struct SheetTrigger<Label: View>: View {
+    @Binding private var isPresented: Bool
+    private let label: Label
+    private let usesDefaultStyle: Bool
+
+    public init(isPresented: Binding<Bool>, @ViewBuilder label: () -> Label) {
+        self.init(isPresented: isPresented, usesDefaultStyle: false, label: label())
+    }
+
+    private init(isPresented: Binding<Bool>, usesDefaultStyle: Bool, label: Label) {
+        self._isPresented = isPresented
+        self.usesDefaultStyle = usesDefaultStyle
+        self.label = label
+    }
+
+    public var body: some View {
+        let button = Button(action: { isPresented.toggle() }) { label }
+            .accessibilityValue(isPresented ? Text("Expanded") : Text("Collapsed"))
+        if usesDefaultStyle {
+            button.buttonStyle(Shadcn.ButtonStyle())
+        } else {
+            button
+        }
+    }
+}
+
+public extension SheetTrigger where Label == Text {
+    init(_ title: String, isPresented: Binding<Bool>) {
+        self.init(isPresented: isPresented, usesDefaultStyle: true, label: Text(title))
     }
 }

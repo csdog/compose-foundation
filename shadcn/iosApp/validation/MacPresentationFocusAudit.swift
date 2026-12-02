@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 private final class PresentationResult: ObservableObject {
     @Published var presented = false
-    @Published var drawerPresetOverride: FoundationStylePreset?
+    @Published var drawerPresetOverride: StylePreset?
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
@@ -28,23 +28,23 @@ private struct PresentationProbe: View {
     @ViewBuilder var body: some View {
         switch kind {
         case .drawer:
-            trigger.modifier(FoundationDrawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
+            trigger.modifier(Drawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
                 content
             })
         case .drawerNova, .drawerRhea:
-            trigger.modifier(FoundationDrawer(
+            trigger.modifier(Drawer(
                 isPresented: $state.presented, title: "Audit drawer", description: "A footer-close layout",
                 closeTitle: "Cancel", onDismiss: dismissed
             ) {
                 content
             })
-            .foundationTheme(FoundationTheme(preset: state.drawerPresetOverride ?? (kind == .drawerNova ? .nova : .rhea)))
+            .shadcnTheme(Theme(preset: state.drawerPresetOverride ?? (kind == .drawerNova ? .nova : .rhea)))
         case .dialog:
-            trigger.modifier(FoundationDialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
+            trigger.modifier(Dialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
                 content
             })
         case .sheet:
-            trigger.modifier(FoundationSheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
+            trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
             })
         }
@@ -164,6 +164,13 @@ struct MacPresentationFocusAudit {
             press(53, "\u{1b}", app: app)
             guard await waitUntil({ !state.presented }) else { fail("Could not start Nova Drawer dismissal", state) }
             try? await Task.sleep(for: .milliseconds(120))
+            guard state.dismissals == expectedDismissals else {
+                fail("The Nova Drawer exit finished before the keyboard probe", state)
+            }
+            press(2, "d", app: app)
+            guard !state.presented, state.dismissals == expectedDismissals else {
+                fail("The background trigger received its shortcut during Nova Drawer exit", state)
+            }
             var deliveries: [Int] = []
             let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
                 if points.contains(event.locationInWindow) { deliveries.append(state.dismissals) }

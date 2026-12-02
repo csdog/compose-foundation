@@ -20,12 +20,12 @@ private struct TabsProbe: View {
     let rtl: Bool
 
     var body: some View {
-        FoundationTabs(
+        Tabs(
             [
-                FoundationChoice("Overview", value: "Overview"),
-                FoundationChoice("Restricted", value: "Restricted", isEnabled: false),
-                FoundationChoice("Activity", value: "Activity"),
-                FoundationChoice("Settings", value: "Settings"),
+                Choice("Overview", value: "Overview"),
+                Choice("Restricted", value: "Restricted", isEnabled: false),
+                Choice("Activity", value: "Activity"),
+                Choice("Settings", value: "Settings"),
             ],
             selection: Binding(get: { result.selection }, set: { result.select($0) }),
             activationMode: manual ? .manual : .automatic

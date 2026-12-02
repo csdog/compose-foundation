@@ -1,4 +1,4 @@
-"""Select screenshot components and runners for Component parity."""
+"""Select screenshot and animation publication scopes for Component baselines."""
 
 import json
 import os
@@ -7,7 +7,14 @@ from pathlib import Path
 RUNNERS = {
     "cmp-web": "ubuntu-24.04",
     "cmp-android": "ubuntu-24.04",
+    "cmp-ios": "macos-15",
+    "cmp-desktop": "ubuntu-24.04",
+    "jetpack-compose": "ubuntu-24.04",
     "swiftui-ios": "macos-15",
+}
+ANIMATION_LABELS = {
+    "publish:sheet": "all",
+    "publish:swiftui:sheet": "swiftui-ios",
 }
 
 
@@ -20,11 +27,12 @@ def capture_matrix(plan, component="", labels=None, platform=""):
     }
     selected = {name: set() for name in platforms}
     if labels is None:
-        if component and component not in components:
-            raise ValueError(f"Unknown component {component!r}. Enter the slug, for example popover.")
+        slugs = [slug.strip() for slug in component.split(",")] if component else components
         if platform not in ("", "all") and platform not in platforms:
             raise ValueError(f"No automated capture for platform {platform!r}")
-        for slug in [component] if component else components:
+        for slug in slugs:
+            if slug not in components:
+                raise ValueError(f"Unknown component {slug!r}. Enter slugs such as popover or button,tabs.")
             for name in supported[slug]:
                 if platform in ("", "all", name):
                     selected[name].add(slug)
@@ -35,10 +43,12 @@ def capture_matrix(plan, component="", labels=None, platform=""):
             target = label.removeprefix("publish:")
             swiftui_only = target.startswith("swiftui:")
             slug = target.removeprefix("swiftui:")
-            if slug not in supported:
+            if slug not in supported and label not in ANIMATION_LABELS:
                 raise ValueError(f"Unknown baseline publication label: {label!r}")
-            destinations = supported[slug] & {"swiftui-ios"} if swiftui_only else supported[slug]
-            if not destinations:
+            destinations = supported.get(slug, set())
+            if swiftui_only:
+                destinations = destinations & {"swiftui-ios"}
+            if not destinations and label not in ANIMATION_LABELS:
                 raise ValueError(f"No automated capture for publication label {label!r}")
             for name in destinations:
                 selected[name].add(slug)
@@ -58,6 +68,11 @@ if __name__ == "__main__":
     labels = None
     if os.environ["GITHUB_EVENT_NAME"] == "pull_request_target":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-        labels = [item["name"] for item in event["pull_request"]["labels"]]
+        labels = [label["name"] for label in event["pull_request"]["labels"]]
     matrix = capture_matrix(plan, os.environ.get("COMPONENT", ""), labels, os.environ.get("CAPTURE_PLATFORM", ""))
     print(f"matrix={json.dumps(matrix, separators=(',', ':'))}")
+    print(f"has_scope={str(bool(matrix['include'])).lower()}")
+    if labels is not None:
+        animation_platforms = {ANIMATION_LABELS[label] for label in labels if label in ANIMATION_LABELS}
+        animation = "all" if "all" in animation_platforms else next(iter(animation_platforms), "")
+        print(f"animation={animation}")

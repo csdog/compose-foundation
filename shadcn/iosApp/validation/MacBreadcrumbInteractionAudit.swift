@@ -10,12 +10,12 @@ private struct BreadcrumbProbe: View {
     let result: BreadcrumbResult
 
     var body: some View {
-        FoundationBreadcrumb([
+        Breadcrumb([
             .init(id: "home", title: "Home", action: { result.actions.append("Home") }),
             .init(id: "components", title: "Components", action: { result.actions.append("Components") }),
             .init(id: "current", title: "Breadcrumb", action: { result.actions.append("Current") }),
         ], separatorSymbol: "circle.fill", separatorSize: 4)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .frame(height: 44)
         .padding(.horizontal, 20)
         .frame(width: 360, height: 140)
