@@ -14,6 +14,37 @@ enum SwiftUIAuditFixtures {
     ]
     private static let date = Date(timeIntervalSince1970: 1_750_000_000)
 
+    static let questionnaireQuestions: [Questionnaire.Question] = [
+        .init(
+            id: "direction", title: "What should the agent build next?",
+            description: "Choose a direction or describe another task.",
+            choices: [
+                Choice("Tool call timeline", value: "tool-calls"),
+                Choice("Approval checkpoints", value: "approvals"),
+                Choice("Sub-agent handoffs", value: "handoffs"),
+            ],
+            alternativeInputLabel: "Another agent feature",
+            alternativeInputPlaceholder: "Describe another feature…"
+        ),
+        .init(
+            id: "signals", title: "What should every progress update include?",
+            description: "Select all that apply, or skip this question.",
+            kind: .multiple([
+                Choice("Progress", value: "progress"), Choice("Decisions", value: "decisions"),
+                Choice("Risks", value: "risks"), Choice("Next step", value: "next-step"),
+            ]),
+            isRequired: false
+        ),
+        .init(
+            id: "timing", title: "When should work begin?",
+            description: "Choose when the agent should begin the work.",
+            kind: .single([
+                Choice("Start now", value: "now"), Choice("Next development cycle", value: "next-cycle"),
+                Choice("Add it to the backlog", value: "backlog"),
+            ])
+        ),
+    ]
+
     static var cases: [String: () -> AnyView] {
         [
             "accordion": { AnyView(Accordion(options, expanded: .constant(["general"])) { Text($0) }) },
@@ -105,9 +136,9 @@ enum SwiftUIAuditFixtures {
                 Text("Popover body")
             })) },
             "progress": { AnyView(Shadcn.Progress(value: 0.45)) },
-            "questionnaire": { AnyView(Questionnaire([
-                .init(id: "q1", title: "Choose an option", kind: .single(options))
-            ], index: .constant(0), answers: .constant(["q1": .single("general")])) { _ in }) },
+            "questionnaire": { AnyView(Questionnaire(
+                questionnaireQuestions, index: .constant(0), answers: .constant([:])
+            ) { _ in }.shadcnTheme(Theme(preset: .nova))) },
             "radio-group": { AnyView(RadioGroup(options, selection: .constant("general"))) },
             "resizable": { AnyView(ResizablePanelGroup(fraction: .constant(0.4)) { Text("First") }
                 second: { Text("Second") }.frame(height: 150)) },

@@ -23,6 +23,17 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "questionnaire": {
+      "title": "Questionnaire",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/questionnaire-demo.tsx",
+      "visual": "compare the initial named choices and freeform input; SwiftUI omits per-choice descriptions and shortcuts",
+      "behavior": "replace a choice with freeform text or vice versa, retain draft on Back, validate spaces, and submit",
+      "accessibility": "verify input name, selected option, required error, and question order",
+      "motion": "static initial screenshot"
+    },
     "button": {
       "title": "Button",
       "variant": "variants",

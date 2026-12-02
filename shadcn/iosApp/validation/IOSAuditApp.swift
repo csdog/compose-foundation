@@ -760,28 +760,7 @@ private struct QuestionnaireAlternativeFixture: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Questionnaire([
-                .init(
-                    id: "direction", title: "What should the agent build next?",
-                    description: "Choose a direction or describe another task.",
-                    choices: [
-                        Choice("Tool call timeline", value: "tool-calls"),
-                        Choice("Approval checkpoints", value: "approvals"),
-                        Choice("Sub-agent handoffs", value: "handoffs"),
-                    ],
-                    alternativeInputLabel: "Another agent feature",
-                    alternativeInputPlaceholder: "Describe another feature…"
-                ),
-                .init(
-                    id: "signals", title: "What should every progress update include?",
-                    kind: .multiple([Choice("Progress", value: "progress"), Choice("Decisions", value: "decisions")]),
-                    isRequired: false
-                ),
-                .init(
-                    id: "timing", title: "When should work begin?",
-                    kind: .single([Choice("Start now", value: "now"), Choice("Next development cycle", value: "later")])
-                ),
-            ], index: $index, answers: $answers) { results in
+            Questionnaire(SwiftUIAuditFixtures.questionnaireQuestions, index: $index, answers: $answers) { results in
                 savedDirection = results["direction"]
             }
             Text("Direction: \(description(of: answers["direction"]))")
