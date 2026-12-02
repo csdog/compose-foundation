@@ -192,7 +192,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             guard let fixture = fixtures[name] else { continue }
             for dark in [false, true] {
                 let scheme: ColorScheme = dark ? .dark : .light
-                let palette = FoundationTheme().palette(for: scheme)
+                let palette = Theme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
                 let useComparisonViewport = name == "tabs" || name == "button"
                 let content: AnyView
@@ -374,7 +374,7 @@ private struct SheetAnimationFixture: View {
     var body: some View {
         Button("Edit profile") { state.presented = true }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .modifier(FoundationSheet(isPresented: $state.presented, title: "Profile") {
+            .modifier(Sheet(isPresented: $state.presented, title: "Profile") {
                 Text("Update your profile details.").onAppear(perform: state.appeared)
             })
             .onAppear { Task { await state.waitForCapture() } }
@@ -412,7 +412,7 @@ private struct PopoverScreenshotFixture: View {
         _active = State(initialValue: item.status.isOpen ? first : nil)
     }
 
-    private var palette: FoundationPalette { FoundationTheme().palette(for: scheme) }
+    private var palette: Palette { Theme().palette(for: scheme) }
     private var dark: Bool { scheme == .dark }
 
     var body: some View {
@@ -452,10 +452,10 @@ private struct PopoverScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
     }
 
-    private func aligned(_ title: String, alignment: FoundationPopoverAlignment) -> some View {
+    private func aligned(_ title: String, alignment: PopoverAlignment) -> some View {
         trigger(title, width: 160, alignment: alignment, compact: true) {
             Text("Aligned to \(title.lowercased())")
                 .font(.custom("Geist-Regular", size: 14))
@@ -472,7 +472,7 @@ private struct PopoverScreenshotFixture: View {
     private func trigger<Panel: View>(
         _ title: String,
         width: CGFloat,
-        alignment: FoundationPopoverAlignment,
+        alignment: PopoverAlignment,
         compact: Bool = false,
         edge: Edge = .top,
         rightToLeft: Bool = false,
@@ -497,7 +497,7 @@ private struct PopoverScreenshotFixture: View {
                         .font(.custom("Geist-Medium", size: 14, relativeTo: .subheadline))
                         .foregroundColor(dark ? palette.foreground : .black)
                 }
-                .buttonStyle(FoundationButtonStyle(.outline))
+                .buttonStyle(Shadcn.ButtonStyle(.outline))
                 // Position the visual border, centered within the 44-point hit target, at the canvas inset.
                 .padding(.top, -(44 - 32) / 2)
             } else {
@@ -522,7 +522,7 @@ private struct PopoverScreenshotFixture: View {
             }
         }
         .modifier(PopoverAuditTriggerFocus(requestFocus: focus))
-        .modifier(FoundationPopover(isPresented: open, arrowEdge: edge, alignment: alignment, width: width) {
+        .modifier(Popover(isPresented: open, arrowEdge: edge, alignment: alignment, width: width) {
             panel()
         })
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
@@ -653,14 +653,14 @@ private struct TabsInitialScreenshotFixture: View {
     @State private var selection = "home"
 
     var body: some View {
-        let theme = FoundationTheme(preset: .nova)
-        FoundationTabs([
-            FoundationChoice("Home", value: "home"),
-            FoundationChoice("Disabled", value: "settings", isEnabled: false),
+        let theme = Theme(preset: .nova)
+        Tabs([
+            Choice("Home", value: "home"),
+            Choice("Disabled", value: "settings", isEnabled: false),
         ], selection: $selection) { _ in
             EmptyView()
         }
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .padding(.horizontal, 24)
         // The 32-point rail is centered inside its 44-point touch targets.
         .padding(.top, 18)
@@ -681,7 +681,7 @@ private struct ButtonTypographyProbe: View {
     }
 
     static func verifyDynamicType() throws {
-        let sizes: [(FoundationButtonStyle.Size, CGFloat)] = [
+        let sizes: [(Shadcn.ButtonStyle.Size, CGFloat)] = [
             (.extraSmall, 12), (.small, 12.8), (.regular, 14), (.large, 14),
         ]
         for (size, points) in sizes {
@@ -714,10 +714,10 @@ private struct ButtonTypographyProbe: View {
         }
     }
 
-    private static func font(for size: FoundationButtonStyle.Size, category: DynamicTypeSize) throws -> Font {
+    private static func font(for size: Shadcn.ButtonStyle.Size, category: DynamicTypeSize) throws -> Font {
         var measured: Font?
         let button = Button {} label: { ButtonTypographyProbe { measured = $0 } }
-            .buttonStyle(FoundationButtonStyle(size: size))
+            .buttonStyle(Shadcn.ButtonStyle(size: size))
             .dynamicTypeSize(category)
             .fixedSize()
         guard ImageRenderer(content: button).cgImage != nil, let measured else {
@@ -734,7 +734,7 @@ private struct ButtonTypographyProbe: View {
 
     private static func paddedWidth(category: DynamicTypeSize) -> Int? {
         let button = Button {} label: { Color.clear.frame(width: 80, height: 16) }
-            .buttonStyle(FoundationButtonStyle(size: .regular))
+            .buttonStyle(Shadcn.ButtonStyle(size: .regular))
             .dynamicTypeSize(category)
             .fixedSize()
         return renderedWidth(of: button)
@@ -751,10 +751,10 @@ private struct ButtonInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let theme = FoundationTheme(preset: .nova)
+        let theme = Theme(preset: .nova)
         HStack(spacing: 2) {
             Button("Button") {}
-                .buttonStyle(FoundationButtonStyle(.outline))
+                .buttonStyle(Shadcn.ButtonStyle(.outline))
             Button {} label: {
                 Path { path in
                     path.move(to: CGPoint(x: 8, y: 12.67))
@@ -766,10 +766,10 @@ private struct ButtonInitialScreenshotFixture: View {
                 .stroke(style: StrokeStyle(lineWidth: 1.33, lineCap: .round, lineJoin: .round))
                 .frame(width: 16, height: 16)
             }
-            .buttonStyle(FoundationButtonStyle(.outline, size: .icon))
+            .buttonStyle(Shadcn.ButtonStyle(.outline, size: .icon))
             .accessibilityLabel("Arrow up")
         }
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .padding(.horizontal, 24)
         .padding(.top, 18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -18,11 +18,11 @@ struct MacControlTypographyAudit {
     static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let ancestor = Font.system(size: 36, weight: .heavy)
-        let sera = FoundationTheme(preset: .sera)
+        let sera = Theme(preset: .sera)
         checkButton("Sera caption and weight under an ancestor font", theme: sera, ancestor: ancestor,
                     expected: sera.font(.caption, weight: .semibold))
 
-        let nova = FoundationTheme(preset: .nova)
+        let nova = Theme(preset: .nova)
         checkButton("extra-small size under an ancestor font", theme: nova, ancestor: ancestor,
                     size: .extraSmall, expected: .system(size: 12, weight: .medium))
         checkButton("regular size under an ancestor font", theme: nova, ancestor: ancestor,
@@ -41,26 +41,26 @@ struct MacControlTypographyAudit {
     }
 
     @MainActor
-    private static func tabs(_ title: String, theme: FoundationTheme) -> some View {
-        FoundationTabs([
-            FoundationChoice(title, value: 0),
-            FoundationChoice("Activity", value: 1)
+    private static func tabs(_ title: String, theme: Theme) -> some View {
+        Tabs([
+            Choice(title, value: 0),
+            Choice("Activity", value: 1)
         ], selection: .constant(0)) { _ in
             EmptyView()
         }
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .environment(\.colorScheme, .light)
         .frame(width: 260, height: 52, alignment: .topLeading)
     }
 
     @MainActor
     private static func checkButton(
-        _ name: String, theme: FoundationTheme, ancestor: Font, size: FoundationButtonStyle.Size? = nil,
+        _ name: String, theme: Theme, ancestor: Font, size: Shadcn.ButtonStyle.Size? = nil,
         labelOverride: Font? = nil, expected: Font
     ) {
         var actual: Font?
         let probe = FontProbe { actual = $0 }
-        let style = size.map { FoundationButtonStyle(size: $0) } ?? FoundationButtonStyle()
+        let style = size.map { Shadcn.ButtonStyle(size: $0) } ?? Shadcn.ButtonStyle()
         let button = Button {} label: {
             if let labelOverride {
                 probe.font(labelOverride)
@@ -69,7 +69,7 @@ struct MacControlTypographyAudit {
             }
         }
         .buttonStyle(style)
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .font(ancestor)
         .fixedSize()
         _ = render(button)
