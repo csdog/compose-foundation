@@ -253,6 +253,8 @@ iPhone 17 Pro（iOS 26.2）使用 402 × 520 共同比较区域，收起与展�
 
 macOS 实际窗口调用悬停回调，验证配置的延迟、提前移出取消、已打开后移出关闭和禁用关闭。气泡显示在按钮下方，窗口保持 key 状态。SwiftUI 包构建与 Tabs 导航回归通过。系统指针路径、iOS 实际长按、Escape 和 VoiceOver 待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46067416555/job/140736147725)
 
+后续 macOS 检查补齐了 Escape、修饰键透传及同窗键盘焦点。最新候选增加了系统指针进入、停留时按 Escape、重新进入与离开，以及长文本在 288 pt 上限内换行的回归，待对应提交的 macOS 运行确认。窄窗气泡避让、iOS 实际长按及 VoiceOver 仍待验收。 [Escape 检查](https://github.com/csdog/compose-foundation/actions/runs/46666302610/job/143161359132) · [PR #34](https://github.com/csdog/compose-foundation/pull/34)
+
 ### Alert Dialog 居中面板与确认操作
 
 对照 shadcn Base UI / Nova 的 `alert-dialog-demo.tsx`，保留 Show Dialog、标题、说明及 Cancel、Continue。通过新增 `size:` 初始化器，调用方可以在填满呈现区域的容器上使用带遮罩和页脚的面板。常规尺寸随可用宽度切换横排和叠放操作，紧凑尺寸采用并排操作。原初始化器继续呈现系统确认框。
