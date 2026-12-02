@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationHoverCard<Card: View>: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct HoverCard<Card: View>: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @State private var isPresented = false
     @StateObject private var interaction: FoundationHoverCardInteraction
@@ -39,7 +39,7 @@ public struct FoundationHoverCard<Card: View>: ViewModifier {
             .onDisappear { interaction.cancel() }
 
         if theme.preset == .nova {
-            trigger.modifier(FoundationPopover(
+            trigger.modifier(Popover(
                 isPresented: presented, width: width ?? 256, alignmentOffset: 4, takesFocus: !interaction.openedByHover,
                 onPanelHover: { interaction.pointerChanged($0, isTrigger: false, presented: presented, closeDelay: delay) },
                 content: card

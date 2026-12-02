@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationScrollArea<Content: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct ScrollArea<Content: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     private let axes: Axis.Set
     private let showsIndicators: Bool

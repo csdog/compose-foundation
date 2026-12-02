@@ -12,7 +12,7 @@ private struct ItemProbe: View {
     @ObservedObject var result: ItemResult
 
     var body: some View {
-        FoundationItem("Report", description: "Ready for review", variant: .outline) {
+        Item("Report", description: "Ready for review", variant: .outline) {
             Image(systemName: "doc").accessibilityHidden(true)
         } actions: {
             HStack(spacing: 8) {
@@ -20,7 +20,7 @@ private struct ItemProbe: View {
                 action("Approve").disabled(result.approveDisabled)
             }
         }
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .environment(\.layoutDirection, result.rightToLeft ? .rightToLeft : .leftToRight)
         .frame(width: 320, height: 140)
     }
@@ -75,16 +75,16 @@ enum MacItemInteractionAudit {
     private static func verifyOptionalSlots() {
         let title = "Export monthly report"
         let description = "The archived report is available for review."
-        var palette = FoundationPalette.neutralLight
+        var palette = Palette.neutralLight
         palette.foreground = Color(red: 1, green: 0, blue: 0)
-        let theme = FoundationTheme(preset: .nova, light: palette)
+        let theme = Theme(preset: .nova, light: palette)
         func media() -> some View { Color.purple.frame(width: 20, height: 20) }
         func action(width: CGFloat = 40) -> some View { Color.teal.frame(width: width, height: 24) }
 
         func rendered(_ item: some View, width: CGFloat) -> Data? {
             let renderer = ImageRenderer(content: item
                 .frame(width: width)
-                .foundationTheme(theme)
+                .shadcnTheme(theme)
                 .environment(\.colorScheme, .light))
             renderer.scale = 1
             return renderer.cgImage.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
@@ -100,19 +100,19 @@ enum MacItemInteractionAudit {
             }
         }
 
-        let empty = FoundationItem(title, description: description, variant: .outline) {
+        let empty = Item(title, description: description, variant: .outline) {
             EmptyView()
         } actions: {
             EmptyView()
         }
-        let populated = FoundationItem(title, description: description, variant: .outline) {
+        let populated = Item(title, description: description, variant: .outline) {
             media()
         } actions: {
             action()
         }
         func conditional(visible: Bool) -> some View {
             let actionWidth: CGFloat? = visible ? 40 : nil
-            return FoundationItem(title, description: description, variant: .outline) {
+            return Item(title, description: description, variant: .outline) {
                 if visible { media() }
             } actions: {
                 if let actionWidth { action(width: actionWidth) }

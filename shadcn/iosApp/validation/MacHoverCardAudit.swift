@@ -26,10 +26,10 @@ private struct HoverCardProbe: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .modifier(FoundationHoverCard(presentation: state.presentation, interaction: state.interaction) {
+        .modifier(HoverCard(presentation: state.presentation, interaction: state.interaction) {
             Text("Profile card").frame(height: 60)
         })
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .frame(width: 420, height: 330)
     }
 }
