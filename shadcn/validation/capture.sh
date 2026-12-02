@@ -227,6 +227,7 @@ PY
   done
 done
 if [[ "$platform" == swiftui-ios && -n "${MESSAGE_SCROLLER_TOUCH_LOGS:-}" ]]; then
+  xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool NO
   bash "$swiftui/validation/with_simulator_hid.sh" "$device" "$MESSAGE_SCROLLER_TOUCH_LOGS" \
     "$swiftui/validation/verify_message_scroller_touch.py" "$bundle" || capture_status=1
 fi
