@@ -141,8 +141,15 @@ private struct NovaSlider: View {
             return .handled
         }
         .accessibilityRepresentation {
-            let accessibleValue = Binding(get: { scale.clamped(value) }, set: { value = $0 })
+            let accessibleValue = Binding(
+                get: { scale.clamped(value) },
+                set: { newValue in
+                    guard isEnabled else { return }
+                    value = newValue
+                }
+            )
             Slider(value: accessibleValue, in: scale.bounds, step: scale.step) { Text(title) }
+                .disabled(!isEnabled)
         }
     }
 
