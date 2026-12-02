@@ -1068,10 +1068,15 @@ jobs:
             if [[ "$kind" == dialog-centered ]]; then expected=3; fi
             test "$(grep -c '^PASS:' "$log")" -eq "$expected"
           done
-          log="$RUNNER_TEMP/presentation-dialog-centered-no-animation.log"
-          open -n -W --stdout "$log" --stderr "$log" "$app" --args dialog-centered --no-animation
-          cat "$log"
-          test "$(grep -c '^PASS:' "$log")" -eq 3
+          for mode in no-animation nova nova-no-animation; do
+            args=(dialog-centered)
+            if [[ "$mode" == *nova* ]]; then args+=(--nova); fi
+            if [[ "$mode" == *no-animation* ]]; then args+=(--no-animation); fi
+            log="$RUNNER_TEMP/presentation-dialog-centered-$mode.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}"
+            cat "$log"
+            test "$(grep -c '^PASS:' "$log")" -eq 3
+          done
 
   report:
     name: Component parity report
