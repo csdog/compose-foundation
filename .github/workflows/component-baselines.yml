@@ -508,6 +508,10 @@ jobs:
       - name: Compile the native SwiftUI package for macOS
         run: swift build --package-path shadcn/iosApp
 
+      - name: Verify native SwiftUI Progress motion
+        if: contains(needs.baseline.outputs.matrix, '"progress"')
+        run: bash shadcn/iosApp/validation/verify_progress_motion_macos.sh "$RUNNER_TEMP/progress-motion" hosted-modes
+
       - name: Verify SwiftUI Button and Tabs typography
         run: |
           swiftui=shadcn/iosApp
