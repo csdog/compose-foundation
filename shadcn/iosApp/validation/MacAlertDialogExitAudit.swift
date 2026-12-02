@@ -37,17 +37,19 @@ private struct AlertExitFixture: View {
         .background(Color.white)
         .modifier(FoundationAlertDialog(
             isPresented: $state.isPresented, title: "Confirm change", message: "Review the consequences.",
-            size: .regular, onCancel: { state.cancellations += 1 }, media: {
-            Color.purple.frame(width: 16, height: 16)
-                .onAppear {
-                    state.mediaMounted = true
-                    state.mediaMounts += 1
-                }
-                .onDisappear {
-                    state.mediaMounted = false
-                    state.mediaRemovedAt = .now
-                }
-        }).onDismiss {
+            size: .regular, onCancel: { state.cancellations += 1 }, onConfirm: {},
+            media: {
+                Color.purple.frame(width: 16, height: 16)
+                    .onAppear {
+                        state.mediaMounted = true
+                        state.mediaMounts += 1
+                    }
+                    .onDisappear {
+                        state.mediaMounted = false
+                        state.mediaRemovedAt = .now
+                    }
+            }
+        ).onDismiss {
             state.dismissals += 1
             triggerFocused = true
         })
