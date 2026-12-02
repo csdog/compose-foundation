@@ -3,8 +3,12 @@ import SwiftUI
 
 @MainActor
 private final class MessageScrollerAuditState: ObservableObject {
-    @Published var count = 50
-    @Published var followsLatest = true
+    @Published var count = 50 {
+        didSet { print("TRACE count: \(oldValue) -> \(count)") }
+    }
+    @Published var followsLatest = true {
+        didSet { print("TRACE follow binding: \(oldValue) -> \(followsLatest)") }
+    }
 }
 
 private struct MessageScrollerAuditFixture: View {
@@ -53,10 +57,12 @@ enum MacMessageScrollerAudit {
                 position(of: scroll).end - position(of: scroll).offset > 40 && !state.followsLatest
             }
             let paused = position(of: scroll)
+            print("TRACE paused at \(paused)")
             state.count += 4
             await wait("Appended rows did not update the document") { position(of: scroll).end > paused.end }
             try? await Task.sleep(nanoseconds: 150_000_000)
             let afterAppend = position(of: scroll)
+            print("TRACE after append at \(afterAppend), followsLatest=\(state.followsLatest)")
             guard !state.followsLatest, abs(afterAppend.offset - paused.offset) < 2 else {
                 fail("Appending while reading history moved the viewport: \(paused) → \(afterAppend)")
             }

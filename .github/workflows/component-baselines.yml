@@ -25,11 +25,15 @@ jobs:
           audit=$(mktemp -d "$RUNNER_TEMP/message-scroller.XXXXXX")
           target="$(uname -m)-apple-macos11.0"
           git show "$BASE_REVISION:$sources/FoundationMessageScroller.swift" > "$audit/FoundationMessageScroller.swift"
+          sed 's/LazyVStack(alignment: .leading, spacing: 8)/VStack(alignment: .leading, spacing: 8)/' \
+            "$sources/FoundationMessageScroller.swift" > "$audit/MeasuredMessageScroller.swift"
 
           xcrun swiftc -swift-version 6 -target "$target" -parse-as-library \
             "$sources/FoundationTheme.swift" "$audit/FoundationMessageScroller.swift" "$probe" -o "$audit/before"
           xcrun swiftc -swift-version 6 -target "$target" -parse-as-library \
             "$sources/FoundationTheme.swift" "$sources/FoundationMessageScroller.swift" "$probe" -o "$audit/after"
+          xcrun swiftc -swift-version 6 -target "$target" -parse-as-library \
+            "$sources/FoundationTheme.swift" "$audit/MeasuredMessageScroller.swift" "$probe" -o "$audit/alternate"
 
           before_status=0
           "$audit/before" > "$audit/before.log" 2>&1 || before_status=$?
@@ -37,6 +41,10 @@ jobs:
           after_status=0
           "$audit/after" > "$audit/after.log" 2>&1 || after_status=$?
           cat "$audit/after.log"
+          alternate_status=0
+          "$audit/alternate" > "$audit/alternate.log" 2>&1 || alternate_status=$?
+          printf 'Non-lazy stack experiment exited with status %s\n' "$alternate_status"
+          cat "$audit/alternate.log"
 
           [[ "$before_status" == 1 ]]
           grep -Fx 'FAIL: Moving the native viewport away from the end did not pause following' "$audit/before.log"

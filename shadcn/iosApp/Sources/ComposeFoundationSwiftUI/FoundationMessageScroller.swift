@@ -52,16 +52,20 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
                 .onPreferenceChange(MessageScrollerGeometryKey<Revision>.self) { measurements in
                     if let geometry = measurements[tail],
                        let shouldFollow = viewportObserver.followChange(from: geometry, following: followsLatest) {
+                        print("TRACE preference sets followsLatest=\(shouldFollow), revision=\(revision)")
                         followsLatest = shouldFollow
                     }
                 }
                 .onAppear {
+                    print("TRACE appear followsLatest=\(followsLatest), revision=\(revision)")
                     if followsLatest { proxy.scrollTo(tail, anchor: .bottom) }
                 }
                 .foundationOnChange(of: revision) { _ in
+                    print("TRACE revision callback followsLatest=\(followsLatest), revision=\(revision)")
                     if followsLatest { proxy.scrollTo(tail, anchor: .bottom) }
                 }
                 .foundationOnChange(of: followsLatest) { shouldFollow in
+                    print("TRACE follow callback followsLatest=\(shouldFollow), revision=\(revision)")
                     if shouldFollow {
                         withAnimation(reduceMotion ? nil : .easeOut) { proxy.scrollTo(tail, anchor: .bottom) }
                     }
@@ -126,6 +130,7 @@ private final class MessageScrollerViewportObserver<Revision: Equatable>: Observ
             viewportSize: viewport.size,
             revision: revision
         )
+        print("TRACE geometry revision=\(revision), content=\(content), viewport=\(viewport), offset=\(next.offset), atEnd=\(next.atEnd), following=\(following)")
         defer { previous = next }
         guard let previous, previous.revision == next.revision, previous.viewportSize == next.viewportSize,
               previous.atEnd != next.atEnd else { return nil }
