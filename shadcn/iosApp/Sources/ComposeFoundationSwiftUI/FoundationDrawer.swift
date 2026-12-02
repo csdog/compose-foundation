@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationDrawer<Panel: View>: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Drawer<Panel: View>: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding private var isPresented: Bool

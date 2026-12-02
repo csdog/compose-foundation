@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationField<Content: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Field<Content: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let title: String
