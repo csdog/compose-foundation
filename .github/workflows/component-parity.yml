@@ -54,11 +54,36 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  ios-hover-card-hid:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'hover-card-hid' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify iPad Hover Card Escape and outside tap
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Run iPad HID dismissal audit
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+        run: bash shadcn/iosApp/validation/probe_hover_card_hid.sh "$RUNNER_TEMP/hover-card-hid"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: swiftui-hover-card-hid
+          path: ${{ runner.temp }}/hover-card-hid
+          retention-days: 7
+
   baseline:
     if: >-
-      github.event_name != 'pull_request_target' ||
+      (github.event_name != 'workflow_dispatch' || !(inputs.component == 'hover-card-hid' && inputs.platform == 'swiftui-ios' && inputs.update == 'no')) &&
+      (github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
-       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
+       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
