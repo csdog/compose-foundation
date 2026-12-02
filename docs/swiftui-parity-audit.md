@@ -29,6 +29,12 @@ Button 的文字尺寸由 `Size` 设定基准字号，再随 Dynamic Type 缩放
 
 iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图，两轮逐文件一致。禁用标签以半透明绘制，模拟器验证了禁用项不会切换面板。深色 Tabs 用 `input.opacity(0.3)` 合成选中填充，浅色沿用默认前景。取样值记录在 [对齐计划](swiftui-parity-plan.md)。macOS 排版检查通过，确认主题字体、显式按钮尺寸及标签自己的字体均按预期生效。
 
+### Text、Icon 和 Emoji Text 原生截图
+
+固定的 shadcn Base / Nova 没有这三项的直接对应示例。iOS 采集计划为每项保留一组深浅色原生截图。Text 展示 title、headline、body、caption 和 muted 五种角色。Icon 使用有无障碍名称的文件夹与装饰性 SF Symbol。Emoji Text 以普通文字混排单个 emoji、ZWJ 序列和肤色修饰符。
+
+截图用于检查本端排版和渲染。新用例的模拟器出图、原生无障碍树与 VoiceOver 仍待运行验证。
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
@@ -58,11 +64,11 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | dialog | 原生 sheet 显示标题、说明、内容和关闭按钮。iOS 模拟器与 macOS 已验证 Return、Escape 和关闭后的触发器焦点。Compose 另有遮罩、portal、尺寸与页脚控制。 |
 | drawer | 支持底部面板、遮罩点击、拖动关闭、减少动态效果和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和键盘关闭后归还焦点。macOS 已验证向下拖动关闭和向上拖动边界。Compose 另有多方向、吸附点和背景缩进。 |
 | dropdown-menu | 自定义外部触发器外观，菜单内容走 SwiftUI Menu。Compose 可控制菜单锚点、portal、焦点和自定义条目状态。 |
-| emoji-text | Apple 系统彩色 emoji，可保留 ZWJ 等 Unicode 序列。Compose 使用自己的 emoji 图形与替换逻辑。 |
+| emoji-text | SwiftUI 将原始 Unicode 文本交给系统字体，默认使用 `.body`，也可传入 `Font`。Compose 将受支持的 emoji 替换为内联矢量，对其余序列保留系统文本，默认使用 `LabelSmall`。 |
 | empty | 支持符号、标题、说明和操作 slot。缺少 Compose 的默认/虚线框变体和说明换行策略。 |
 | field | 纵向显示标题、说明、错误及任意输入。缺少 FieldSet/Legend、横向/响应式排列及 Compose 的分组语义。 |
 | hover-card | 触发器和卡片有延迟打开、指针离开后延迟关闭，并支持触摸长按。Compose 另有共享 provider、位置和更完整的指针过渡控制。 |
-| icon | 支持 SF Symbols、动态字号和可选无障碍标签。Compose 可传入任意 ImageVector 并选择图标变体。 |
+| icon | SwiftUI 使用 SF Symbols、随 Dynamic Type 缩放的字号和主题前景。有名称的图标提供无障碍标签，装饰图标从无障碍树隐藏。Compose 接收任意 `ImageVector`、可选内容描述、Default/Small 尺寸和自定义 tint。 |
 | input | 原生单行输入，支持错误、禁用和编辑时的边框反馈。缺少密码/数字等内建类型和 Compose 样式变体。 |
 | input-group | 横向 leading/content/trailing slots。Compose 还支持上下 addon、组合焦点及明确的 input/textarea/button slots。 |
 | input-otp | 数字规整、定长槽位、iOS 自动填码。缺少 Compose 的字母数字输入类型、分组分隔符和逐槽状态控制。 |
@@ -94,7 +100,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | switch | 原生 SwiftUI 开关，使用主题 tint；尺寸和交互由平台决定。Compose 提供专有 size 和轨道样式。 |
 | table | 支持标题、数据行、列宽、排序与水平滚动。Compose 有任意内容单元格、caption/footer 和独立表结构 slots。 |
 | tabs | 支持选择绑定、禁用、横向 tabs 与内容切换。iOS 17 / macOS 14 起提供左右键、Home / End、禁用项跳过，以及自动或手动激活。iOS 26.2 模拟器已验证 LTR、RTL、跨组 Tab、长列表滚动、自动激活及手动模式的独立焦点与提交。macOS 15.6.1 已验证自动模式跳过禁用项、跨组 Tab 和手动激活。Compose 另有纵向、list variant 和独立焦点移动 API。 |
-| text | 支持标题、headline、正文、caption 和 muted 文本。Compose 有更多主题字体角色及自定义内容和样式参数。 |
+| text | SwiftUI 使用 `String` 和五种系统字体角色，muted 用主题的 `mutedForeground`，其余用 `foreground`。Compose 另有 `AnnotatedString`、内联内容、主题排版和样式参数，允许从祖先继承内容颜色。 |
 | textarea | 原生 TextEditor，多行绑定与错误边框齐备。Compose 的变体、placeholder/尺寸参数及自定义焦点样式未对齐。 |
 | theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、卡片和 Popover 间距、部分字体和动效提供默认值。Compose 的配色集合、图表色及各组件状态样式仍有差别。 |
 | toast | 支持原有单条通知和 `ToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。面板目前纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 |

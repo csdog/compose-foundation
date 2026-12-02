@@ -75,13 +75,20 @@ enum SwiftUIAuditFixtures {
             "drawer": { AnyView(Text("Background").frame(maxWidth: .infinity, maxHeight: .infinity)
                 .modifier(Drawer(isPresented: .constant(true), title: "Edit") { Text("Drawer content") })) },
             "dropdown-menu": { AnyView(DropdownMenu { Button("Edit") {} } trigger: { Text("Actions") }) },
-            "emoji-text": { AnyView(EmojiText("Hello 👋 👩‍💻")) },
+            "emoji-text": { AnyView(VStack(alignment: .leading, spacing: 8) {
+                EmojiText("Hello 👋")
+                EmojiText("Developer 👩‍💻")
+                EmojiText("Approved 👍🏽", font: .caption)
+            }.shadcnTheme(Theme(preset: .nova))) },
             "empty": { AnyView(Shadcn.Empty("No files", message: "Upload a file.", symbol: "tray")) },
             "field": { AnyView(Field("Email", description: "Work address", error: "Required") {
                 TextField("Email", text: .constant(""))
             }) },
             "hover-card": { AnyView(Text("Hover here").modifier(HoverCard { Text("Card") })) },
-            "icon": { AnyView(Icon(systemName: "folder", accessibilityLabel: "Folder")) },
+            "icon": { AnyView(HStack(spacing: 16) {
+                Icon(systemName: "folder", accessibilityLabel: "Folder")
+                Icon(systemName: "sparkles")
+            }.shadcnTheme(Theme(preset: .nova))) },
             "input": { AnyView(Input("Name", text: .constant("Ada"), invalid: true)) },
             "input-group": { AnyView(InputGroup { TextField("Search", text: .constant("Query")) }
                 leading: { Image(systemName: "magnifyingglass") } trailing: { Text("⌘K") }) },
@@ -129,7 +136,13 @@ enum SwiftUIAuditFixtures {
             "table": { AnyView(Shadcn.Table(columns: [.init(id: "name", title: "Name", value: \.name)],
                 rows: [Row(id: 1, name: "Ada")])) },
             "tabs": { AnyView(Tabs(options, selection: .constant("advanced")) { Text($0) }) },
-            "text": { AnyView(Shadcn.Text("Native typography", variant: .title)) },
+            "text": { AnyView(VStack(alignment: .leading, spacing: 8) {
+                Shadcn.Text("Native typography", variant: .title)
+                Shadcn.Text("Headline", variant: .headline)
+                Shadcn.Text("Body text")
+                Shadcn.Text("Caption", variant: .caption)
+                Shadcn.Text("Muted caption", variant: .muted)
+            }.shadcnTheme(Theme(preset: .nova))) },
             "textarea": { AnyView(Textarea("Notes", text: .constant("A note"), invalid: true).frame(height: 130)) },
             "theme": { AnyView(Card { Shadcn.Text("Neutral palette", variant: .headline) }
                 .shadcnTheme(Theme(cornerRadius: 18))) },
