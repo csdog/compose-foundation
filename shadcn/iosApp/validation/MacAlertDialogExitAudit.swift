@@ -13,6 +13,7 @@ private final class AlertExitState: ObservableObject {
     var backgroundKeys = 0
     var cancellations = 0
     var dismissals = 0
+    var mediaMountedAtDismissal: [Bool] = []
 }
 
 private struct AlertExitFixture: View {
@@ -51,6 +52,7 @@ private struct AlertExitFixture: View {
             }
         ).onDismiss {
             state.dismissals += 1
+            state.mediaMountedAtDismissal.append(state.mediaMounted)
             triggerFocused = true
         })
         .foundationTheme(FoundationTheme(preset: state.preset))
@@ -131,6 +133,7 @@ enum MacAlertDialogExitAudit {
                 "Both pointer phases must land while the departing panel is still mounted")
         require(!state.mediaMounted && state.dismissals == 1 && state.backgroundActions == 1,
                 "The departing Alert Dialog must block background actions and dismiss once")
+        require(state.mediaMountedAtDismissal == [false], "Dismissal must follow removal of the departing panel")
         click(point, in: window)
         try? await Task.sleep(for: .milliseconds(120))
         require(state.backgroundActions == 2, "Background input must resume after the panel is removed")
@@ -160,23 +163,25 @@ enum MacAlertDialogExitAudit {
         try? await Task.sleep(for: .milliseconds(240))
         require(state.mediaMounted && state.mediaMounts == 1, "A single panel must mount initially")
 
-        state.isPresented = false
         let clock = ContinuousClock()
-        let deadline = clock.now + .milliseconds(85)
-        while state.dismissals == 0 && clock.now < deadline {
-            try? await clock.sleep(for: .milliseconds(2))
-        }
-        require(state.dismissals == 1 && state.mediaMounted,
-                "The trigger focus callback must run before the departing panel unmounts")
+        let started = clock.now
+        state.isPresented = false
+        try? await clock.sleep(until: started + .milliseconds(50))
+        let reversedAt = started.duration(to: clock.now)
+        print("Alert Dialog reopen after \(reversedAt), mounted=\(state.mediaMounted), dismissals=\(state.dismissals)")
+        require((.milliseconds(35)...(.milliseconds(85))).contains(reversedAt) && state.mediaMounted,
+                "Reopening must occur during the observed departure")
+        require(state.dismissals == 0, "The trigger must not regain focus during departure")
         state.isPresented = true
         try? await Task.sleep(for: .milliseconds(180))
-        require(state.isPresented && state.mediaMounted && state.mediaMounts == 1,
-                "Reopening while departing must keep the original panel")
+        require(state.isPresented && state.mediaMounted && state.mediaMounts == 1 && state.dismissals == 0,
+                "Reopening must retain the panel and cancel the interrupted dismissal callback")
 
         press(36, "\r", in: window)
         try? await Task.sleep(for: .milliseconds(190))
-        require(!state.isPresented && !state.mediaMounted && state.cancellations == 1 && state.dismissals == 2,
-                "Return must cancel the reopened Alert Dialog without duplicating callbacks")
+        require(!state.isPresented && !state.mediaMounted && state.cancellations == 1 &&
+                state.dismissals == 1 && state.mediaMountedAtDismissal == [false],
+                "Return must cancel the reopened Alert Dialog and report its final removal once")
         press(46, "m", in: window)
         try? await Task.sleep(for: .milliseconds(120))
         require(state.backgroundKeys == 1, "After final dismissal the restored trigger must receive its key")
