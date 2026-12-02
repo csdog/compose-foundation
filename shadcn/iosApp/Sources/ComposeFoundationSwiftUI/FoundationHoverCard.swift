@@ -95,7 +95,7 @@ final class FoundationHoverCardInteraction: ObservableObject {
     private func schedule(_ show: Bool, presented: Binding<Bool>, delay: UInt64) {
         let task = Task { @MainActor [weak self] in
             do { try await Task.sleep(nanoseconds: delay) } catch { return }
-            guard let self else { return }
+            guard !Task.isCancelled, let self else { return }
             self.transition = nil
             self.openedByHover = show
             presented.wrappedValue = show
