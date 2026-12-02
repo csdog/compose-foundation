@@ -75,16 +75,29 @@ enum MacItemInteractionAudit {
     private static func verifyOptionalSlots() {
         let title = "Export monthly report"
         let description = "The archived report is available for review."
+        var palette = FoundationPalette.neutralLight
+        palette.foreground = Color(red: 1, green: 0, blue: 0)
+        let theme = FoundationTheme(preset: .nova, light: palette)
         func media() -> some View { Color.purple.frame(width: 20, height: 20) }
         func action(width: CGFloat = 40) -> some View { Color.teal.frame(width: width, height: 24) }
 
         func rendered(_ item: some View, width: CGFloat) -> Data? {
             let renderer = ImageRenderer(content: item
                 .frame(width: width)
-                .foundationTheme(FoundationTheme(preset: .nova))
+                .foundationTheme(theme)
                 .environment(\.colorScheme, .light))
             renderer.scale = 1
             return renderer.cgImage.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+        }
+
+        func titleLeading(in image: Data?) -> Int? {
+            guard let image, let bitmap = NSBitmapImageRep(data: image) else { return nil }
+            return (0..<bitmap.pixelsWide).first { x in
+                (0..<bitmap.pixelsHigh).contains { y in
+                    guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                    return pixel.alphaComponent > 0.85 && pixel.redComponent - max(pixel.greenComponent, pixel.blueComponent) > 0.6
+                }
+            }
         }
 
         let empty = FoundationItem(title, description: description, variant: .outline) {
@@ -114,6 +127,12 @@ enum MacItemInteractionAudit {
             let withSlots = rendered(populated, width: width)
             require(withSlots != nil && withSlots != reference && withSlots == rendered(visible, width: width),
                     "Visible conditional Item slots must match direct slots at \(width) pt")
+            guard let emptyLeading = titleLeading(in: reference), let mediaLeading = titleLeading(in: withSlots) else {
+                require(false, "Item title must be visible at \(width) pt")
+                return
+            }
+            require((13...16).contains(emptyLeading), "Text-only Item title must start at its content inset, got \(emptyLeading) pt")
+            require(abs(mediaLeading - emptyLeading - 30) <= 2, "Visible media should add its 20 pt width and 10 pt gap")
         }
     }
 
