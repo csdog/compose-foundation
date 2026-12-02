@@ -1,11 +1,11 @@
 import SwiftUI
 
-public struct FoundationDialog<DialogContent: View>: ViewModifier {
+public struct Dialog<DialogContent: View>: ViewModifier {
     public enum Presentation: Sendable {
         case sheet, centered
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -13,6 +13,9 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
     @State private var presentedPanel: UUID?
+    #if os(macOS)
+    @State private var backdropDismissalPanel: UUID?
+    #endif
 
     private let title: String
     private let description: String?
@@ -20,7 +23,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
     private let onDismiss: () -> Void
     private let footer: AnyView?
     private let dialogContent: () -> DialogContent
-    private var commandFocusSearchOnOpen: Bool?
+    private var commandFocusSearchOnOpen = false
 
     public init(
         isPresented: Binding<Bool>,
@@ -103,10 +106,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
                         GeometryReader { geometry in
                             ZStack {
                                 Color.black.opacity(0.10)
-                                    .onTapGesture {
-                                        foundationEndEditingBeforeBackdropDismissal()
-                                        close()
-                                    }
+                                    .onTapGesture(perform: closeFromBackdrop)
                                     .accessibilityHidden(true)
                                 centeredPanel(palette)
                                     .frame(width: min(384, max(1, geometry.size.width - 32)))
@@ -116,7 +116,11 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
                         }
                         .transition(.opacity)
                         .onAppear {
-                            if waitsForAnimationCompletion { presentedPanel = UUID() }
+                            guard waitsForAnimationCompletion else { return }
+                            presentedPanel = UUID()
+                            #if os(macOS)
+                            backdropDismissalPanel = nil
+                            #endif
                         }
                         .onDisappear {
                             guard !waitsForAnimationCompletion, !isPresented else { return }
@@ -135,7 +139,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
                             Text($0).font(.subheadline).foregroundColor(palette.mutedForeground)
                         },
                         alignment: .top, close: closeButton, dismiss: close,
-                        initiallyFocusClose: commandFocusSearchOnOpen != true
+                        initiallyFocusClose: !commandFocusSearchOnOpen
                     )
                     dialogContent()
                     footer
@@ -149,26 +153,41 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
     }
 
     private var waitsForAnimationCompletion: Bool {
-        if #available(iOS 17, macOS 14, *) { return commandFocusSearchOnOpen != nil }
+        if #available(iOS 17, macOS 14, *) { return true }
         return false
+    }
+
+    private var centeredAnimation: Animation? {
+        reduceMotion ? nil : .easeOut(duration: 0.10)
     }
 
     @ViewBuilder
     private func animateCentered<Panel: View>(_ content: Panel) -> some View {
-        let animated = content.animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: isPresented)
-        if #available(iOS 17, macOS 14, *), waitsForAnimationCompletion {
+        let animated = content.animation(centeredAnimation, value: isPresented)
+        if #available(iOS 17, macOS 14, *) {
             animated.transaction(value: isPresented) { transaction in
                 guard !isPresented, let panel = presentedPanel else { return }
+                #if os(macOS)
+                guard backdropDismissalPanel != panel else { return }
+                #endif
                 transaction.addAnimationCompletion(criteria: .removed) {
-                    DispatchQueue.main.async {
-                        guard !isPresented, presentedPanel == panel else { return }
-                        presentedPanel = nil
-                        onDismiss()
-                    }
+                    notifyCenteredDismissal(of: panel)
                 }
             }
         } else {
             animated
+        }
+    }
+
+    private func notifyCenteredDismissal(of panel: UUID) {
+        DispatchQueue.main.async {
+            guard presentedPanel == panel else { return }
+            #if os(macOS)
+            if backdropDismissalPanel == panel { backdropDismissalPanel = nil }
+            #endif
+            guard !isPresented else { return }
+            presentedPanel = nil
+            onDismiss()
         }
     }
 
@@ -182,7 +201,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
         .accessibilityLabel(Text("Close"))
     }
 
-    private func centeredPanel(_ palette: FoundationPalette) -> some View {
+    private func centeredPanel(_ palette: Palette) -> some View {
         let shape = RoundedRectangle(cornerRadius: theme.popoverCornerRadius + 2)
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
@@ -195,7 +214,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
         return Group {
             if #available(iOS 17, macOS 14, *) {
                 FoundationPresentationFocus(
-                    heading: heading, close: closeControl, onActivate: close, initiallyFocusClose: commandFocusSearchOnOpen != true
+                    heading: heading, close: closeControl, onActivate: close, initiallyFocusClose: !commandFocusSearchOnOpen
                 ) { heading, close in
                     regions(heading: heading, close: close, palette: palette)
                 }
@@ -204,7 +223,6 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
             }
         }
         .foregroundColor(palette.foreground)
-        .environment(\.foundationSurface, .card)
         .background(shape.fill(palette.card))
         .clipShape(shape)
         .overlay(shape.strokeBorder(palette.foreground.opacity(0.10)).allowsHitTesting(false))
@@ -212,7 +230,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
         .accessibilityAction(.escape) { close() }
     }
 
-    private func regions<Heading: View, Close: View>(heading: Heading, close: Close, palette: FoundationPalette) -> some View {
+    private func regions<Heading: View, Close: View>(heading: Heading, close: Close, palette: Palette) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 heading.padding(.trailing, 32)
@@ -244,11 +262,27 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
                     Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
                     footer.frame(maxWidth: .infinity, alignment: .trailing).padding(16)
                 }
-                .background(palette.novaCardFooterFill(for: colorScheme))
-                .environment(\.foundationSurface, .cardFooter)
+                .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
                 .layoutPriority(1)
             }
         }
+    }
+
+    private func closeFromBackdrop() {
+        #if os(macOS)
+        if #available(macOS 14, *), let panel = presentedPanel {
+            guard isPresented, backdropDismissalPanel != panel else { return }
+            backdropDismissalPanel = panel
+            foundationEndEditingBeforeBackdropDismissal()
+            // Attach the completion to the transition that actually removes the backdrop and panel.
+            withAnimation(centeredAnimation, completionCriteria: .removed, { close() }, completion: {
+                notifyCenteredDismissal(of: panel)
+            })
+            return
+        }
+        #endif
+        foundationEndEditingBeforeBackdropDismissal()
+        close()
     }
 
     private func close() {

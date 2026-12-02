@@ -29,14 +29,14 @@ private struct CommandDialogFixture: View {
         }
         .padding(20)
         .frame(width: 480, height: 420)
-        .modifier(FoundationCommandDialog(isPresented: $state.presented, sections: [
+        .modifier(CommandDialog(isPresented: $state.presented, sections: [
             .init(id: "suggestions", title: "Suggestions", actions: [.init("Calendar", value: "calendar")]),
             .init(id: "settings", title: "Settings", actions: [.init("Billing", value: "billing")]),
         ], onDismiss: {
             state.dismissals += 1
             triggerFocused = true
         }) { state.actions.append($0) })
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
     }
 }
 

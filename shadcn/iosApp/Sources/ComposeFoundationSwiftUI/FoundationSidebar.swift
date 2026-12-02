@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationSidebar<Sidebar: View, Main: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Sidebar<Sidebar: View, Main: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding private var isOpen: Bool
@@ -55,7 +55,7 @@ public struct FoundationSidebar<Sidebar: View, Main: View>: View {
         }
     }
 
-    private func rail(width: CGFloat, palette: FoundationPalette) -> some View {
+    private func rail(width: CGFloat, palette: Palette) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(title).font(.headline).accessibilityAddTraits(.isHeader)

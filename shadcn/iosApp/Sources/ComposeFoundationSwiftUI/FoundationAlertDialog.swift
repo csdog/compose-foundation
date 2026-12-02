@@ -1,11 +1,11 @@
 import SwiftUI
 
-public struct FoundationAlertDialog: ViewModifier {
+public struct AlertDialog: ViewModifier {
     public enum Size: Sendable {
         case regular, small
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -87,7 +87,8 @@ public struct FoundationAlertDialog: ViewModifier {
         self.onConfirm = onConfirm
     }
 
-    /// Runs after a styled panel closes and its background controls are enabled again.
+    /// Reports closure of the styled panel once its background controls are enabled again.
+    /// Restore the presenting control's focus here when the caller owns that focus.
     public func onDismiss(perform action: @escaping () -> Void) -> Self {
         var dialog = self
         dialog.panelDismissal = action
@@ -107,11 +108,18 @@ public struct FoundationAlertDialog: ViewModifier {
                     if isPresented {
                         GeometryReader { geometry in
                             let wide = size == .regular && geometry.size.width >= 640
+                            let content = panel(wide: wide, equalActions: size == .small)
+                                .frame(width: min(wide ? 384 : 320, max(1, geometry.size.width - 32)))
+                                .padding(.vertical, 16)
                             ZStack {
                                 Color.black.opacity(0.10).accessibilityHidden(true)
-                                panel(wide: wide, equalActions: size == .small)
-                                    .frame(width: min(wide ? 384 : 320, max(1, geometry.size.width - 32)))
-                                    .padding(.vertical, 16)
+                                if #available(iOS 16, macOS 13, *) {
+                                    content
+                                } else {
+                                    ScrollView(.vertical) {
+                                        content.frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                                    }
+                                }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
@@ -149,10 +157,10 @@ public struct FoundationAlertDialog: ViewModifier {
         let cancel = Button { finish(with: onCancel) } label: {
             actionLabel(cancelTitle, flexible: !wide)
         }
-        .buttonStyle(FoundationButtonStyle(.outline))
+        .buttonStyle(Shadcn.ButtonStyle(.outline))
         .keyboardShortcut(.cancelAction)
         let confirm = confirmationButton(flexible: !wide)
-            .buttonStyle(FoundationButtonStyle(destructive ? .destructive : .primary))
+            .buttonStyle(Shadcn.ButtonStyle(destructive ? .destructive : .primary))
 
         return VStack(spacing: 0) {
             if #available(iOS 17, macOS 14, *) {
@@ -178,7 +186,7 @@ public struct FoundationAlertDialog: ViewModifier {
     }
 
     private func sections<Heading: View, Actions: View>(
-        heading: Heading, actions: Actions, palette: FoundationPalette, wide: Bool
+        heading: Heading, actions: Actions, palette: Palette, wide: Bool
     ) -> some View {
         VStack(spacing: 0) {
             let copy = VStack(alignment: wide ? .leading : .center, spacing: 6) {
@@ -191,9 +199,10 @@ public struct FoundationAlertDialog: ViewModifier {
             }
             let header = Group {
                 if let media {
+                    let mediaFill = theme.preset == .nova ? palette.muted : palette.secondary
                     let badge = media
                         .frame(width: 40, height: 40)
-                        .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.secondary))
+                        .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(mediaFill))
                     if wide {
                         HStack(alignment: .top, spacing: 16) {
                             badge
@@ -224,8 +233,7 @@ public struct FoundationAlertDialog: ViewModifier {
                 Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
                 actions.padding(16)
             }
-            .background(palette.novaCardFooterFill(for: colorScheme))
-            .environment(\.foundationSurface, .cardFooter)
+            .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
         }
     }
 
