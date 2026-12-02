@@ -141,6 +141,33 @@ def main():
     tap(rows, append)
     expect("Appending after the jump did not reveal Message 62", lambda rows: latest(rows, 62), stable_for=0.35)
     print("PASS: MessageScroller touch pauses following, preserves the row position, and follows new messages after both swipe and jump")
+    rows = elements()
+    tap(rows, "Start streaming messages")
+
+    def message_count(rows):
+        return max((int(label.partition(": ")[2]) for label in rows
+                    if label.startswith("Message count: ")), default=0)
+
+    rows = expect("Incoming messages paused following before any input",
+                  lambda rows: "Stop streaming messages" in rows and "Following latest" in rows
+                  and message_count(rows) >= 68)
+    initial_count = message_count(rows)
+    swipe(rows, toward_latest=False)
+    rows = expect(
+        "Touch did not pause following while messages were arriving",
+        lambda rows: "Stop streaming messages" in rows and "Reading history" in rows
+        and jump in rows and message_count(rows) >= initial_count + 5
+        and bool(visible_messages(rows)) and f"Message {message_count(rows)}" not in visible_messages(rows),
+    )
+    reading_count = message_count(rows)
+    print(f"TRACE touch paused while messages streamed, count {initial_count} → {reading_count}", flush=True)
+    tap(rows, "Stop streaming messages")
+    rows = expect("Stopping the stream did not preserve history and the jump control",
+                  lambda rows: "Start streaming messages" in rows and "Reading history" in rows and jump in rows)
+    final_count = message_count(rows)
+    tap(rows, jump)
+    expect("Jump after streaming did not reveal its last message", lambda rows: latest(rows, final_count))
+    print("PASS: MessageScroller can pause and resume following during incoming revisions")
 
 
 if __name__ == "__main__":

@@ -328,6 +328,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 private struct MessageScrollerTouchFixture: View {
     @State private var count = 50
     @State private var followsLatest = true
+    @State private var streaming = false
+    private let messages = Timer.publish(every: 0.020, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -335,6 +337,10 @@ private struct MessageScrollerTouchFixture: View {
             Text("Message count: \(count)")
             Button("Append four messages") { count += 4 }
                 .padding(.vertical, 8)
+            Button(streaming ? "Stop streaming messages" : "Start streaming messages") {
+                streaming.toggle()
+            }
+            .padding(.vertical, 8)
 
             Text("Viewport start")
             MessageScroller(revision: count, followsLatest: $followsLatest) {
@@ -348,6 +354,9 @@ private struct MessageScrollerTouchFixture: View {
             Text("Viewport end")
         }
         .shadcnTheme(Theme(preset: .nova))
+        .onReceive(messages) { _ in
+            if streaming { count += 1 }
+        }
     }
 }
 
