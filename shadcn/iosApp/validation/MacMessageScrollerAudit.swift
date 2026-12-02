@@ -37,7 +37,11 @@ enum MacMessageScrollerAudit {
         window.makeKeyAndOrderFront(nil)
 
         Task { @MainActor in
-            app.activate()
+            if #available(macOS 14, *) {
+                app.activate()
+            } else {
+                app.activate(ignoringOtherApps: true)
+            }
             await wait("The audit needs a native scrolling viewport") { scrollView(in: host)?.documentView != nil }
             guard let scroll = scrollView(in: host) else { fail("No AppKit scroll view") }
             await wait("Initial follow did not scroll to the end") {
