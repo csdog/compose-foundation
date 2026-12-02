@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import SwiftUI
 
 @MainActor
@@ -57,14 +58,16 @@ private struct TooltipAuditFixture: View {
 private struct TooltipArrowFixture: View {
     let side: Edge
     let direction: LayoutDirection
+    var title = "Hint"
+    var width: CGFloat = 200
 
     var body: some View {
         var palette = FoundationPalette.neutralLight
         palette.foreground = Color(red: 1, green: 0, blue: 1)
         return Color.clear.frame(width: 64, height: 32)
-            .modifier(FoundationTooltip("Hint", isPresented: .constant(true), side: side))
-            .position(x: 100, y: 75)
-            .frame(width: 200, height: 150)
+            .modifier(FoundationTooltip(title, isPresented: .constant(true), side: side))
+            .position(x: width / 2, y: 75)
+            .frame(width: width, height: 150)
             .background(Color.white)
             .foundationTheme(FoundationTheme(preset: .nova, light: palette))
             .environment(\.colorScheme, .light)
@@ -84,6 +87,7 @@ enum MacTooltipInteractionAudit {
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: TooltipAuditFixture(state: state, interaction: interaction))
         window.contentView = host
+        window.acceptsMouseMovedEvents = true
         window.center()
         window.makeKeyAndOrderFront(nil)
 
@@ -93,14 +97,17 @@ enum MacTooltipInteractionAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(400))
             require(window.isKeyWindow, "Expected the parent window to have focus")
+            await verifyNativeHover(in: window, state: state)
             let closed = darkPixels(in: host)
             let delay: UInt64 = 120_000_000
 
             interaction.pointerChanged(true, presented: binding, delay: delay)
             require(!state.visible, "The hint waits for the configured pointer delay")
             interaction.pointerChanged(false, presented: binding, delay: delay)
+            interaction.pointerChanged(true, presented: binding, delay: delay)
+            interaction.pointerChanged(false, presented: binding, delay: delay)
             try? await Task.sleep(for: .milliseconds(180))
-            require(!state.visible, "Moving away cancels the pending reveal")
+            require(!state.visible, "Moving away cancels an original or replacement pending reveal")
 
             interaction.pointerChanged(true, presented: binding, delay: delay)
             try? await Task.sleep(for: .milliseconds(230))
@@ -193,10 +200,91 @@ enum MacTooltipInteractionAudit {
                     print("Tooltip arrow passed for \(direction), \(side)")
                 }
             }
-            print("PASS: Tooltip preserves hover and keyboard behavior and points toward its trigger in LTR and RTL")
+            await verifyWrapping(in: window)
+            print("PASS: Tooltip preserves hover and keyboard behavior, wraps long content, and points toward its trigger in LTR and RTL")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyNativeHover(in window: NSWindow, state: TooltipAuditState) async {
+        let inside = CGPoint(x: 100, y: 94)
+        let outside = CGPoint(x: 16, y: 16)
+        movePointer(to: outside, in: window)
+        try? await Task.sleep(for: .milliseconds(200))
+        require(!state.visible, "The tooltip must be hidden outside the trigger")
+
+        movePointer(to: inside, in: window)
+        try? await Task.sleep(for: .milliseconds(350))
+        require(state.visible && window.isKeyWindow, "Moving the pointer over the trigger reveals the hint without changing windows")
+
+        pressEscape(in: window)
+        try? await Task.sleep(for: .milliseconds(350))
+        require(!state.visible, "Escape hides the hint while the pointer remains over the trigger")
+
+        movePointer(to: outside, in: window)
+        try? await Task.sleep(for: .milliseconds(180))
+        movePointer(to: inside, in: window)
+        try? await Task.sleep(for: .milliseconds(350))
+        require(state.visible, "The pointer can reveal the hint again after leaving and re-entering")
+        movePointer(to: outside, in: window)
+        try? await Task.sleep(for: .milliseconds(180))
+        require(!state.visible, "Moving the pointer out of the trigger hides the hint")
+    }
+
+    private static func movePointer(to location: CGPoint, in window: NSWindow) {
+        let screen = window.convertPoint(toScreen: location)
+        let position = CGPoint(x: screen.x, y: CGDisplayBounds(CGMainDisplayID()).height - screen.y)
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                                  mouseCursorPosition: position, mouseButton: .left) else {
+            require(false, "Could not create a mouse-moved event")
+            return
+        }
+        if CGPreflightPostEventAccess() {
+            event.post(tap: .cghidEventTap)
+        } else {
+            require(CGWarpMouseCursorPosition(position) == .success, "Could not move the pointer on this runner")
+            event.postToPid(getpid())
+        }
+    }
+
+    private static func verifyWrapping(in window: NSWindow) async {
+        let width: CGFloat = 440
+        window.setContentSize(CGSize(width: width, height: 150))
+        let short = NSHostingView(rootView: TooltipArrowFixture(side: .bottom, direction: .leftToRight, width: width))
+        window.contentView = short
+        try? await Task.sleep(for: .milliseconds(100))
+        let shortBounds = bubbleBounds(in: short)
+        let long = NSHostingView(rootView: TooltipArrowFixture(
+            side: .bottom, direction: .leftToRight,
+            title: "A tooltip with enough text to take two lines keeps every word visible on a wide window.",
+            width: width
+        ))
+        window.contentView = long
+        try? await Task.sleep(for: .milliseconds(100))
+        let longBounds = bubbleBounds(in: long)
+        require(!shortBounds.isNull && !longBounds.isNull && longBounds.width > shortBounds.width
+                && longBounds.width <= 288 && longBounds.height >= shortBounds.height + 10,
+                "A long tooltip must wrap within 288 pt (short: \(shortBounds), long: \(longBounds))")
+    }
+
+    private static func bubbleBounds(in view: NSView) -> CGRect {
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return .null }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+        var bounds = CGRect.null
+        for y in 0..<Int(view.bounds.height) {
+            for x in 0..<Int(view.bounds.width) where isBubblePixel(bitmap, scale: scale, x: x, y: y) {
+                bounds = bounds.union(CGRect(x: CGFloat(x), y: CGFloat(y), width: 1, height: 1))
+            }
+        }
+        return bounds
+    }
+
+    private static func isBubblePixel(_ bitmap: NSBitmapImageRep, scale: CGFloat, x: Int, y: Int) -> Bool {
+        let pixel = bitmap.colorAt(x: Int((CGFloat(x) + 0.5) * scale), y: Int((CGFloat(y) + 0.5) * scale))
+        guard let color = pixel?.usingColorSpace(.sRGB) else { return false }
+        return color.redComponent > 0.7 && color.blueComponent > 0.7 && color.greenComponent < 0.45
     }
 
     private static func verifyArrow(in view: NSView, bubbleOnLeft: Bool) {
@@ -209,9 +297,7 @@ enum MacTooltipInteractionAudit {
         let xCoordinates = bubbleOnLeft ? Array((60..<68).reversed()) : Array(132..<140)
         let columns = xCoordinates.map { x in
             (70..<80).filter { y in
-                let pixel = bitmap.colorAt(x: Int((CGFloat(x) + 0.5) * scale), y: Int((CGFloat(y) + 0.5) * scale))
-                guard let color = pixel?.usingColorSpace(.sRGB) else { return false }
-                return color.redComponent > 0.7 && color.blueComponent > 0.7 && color.greenComponent < 0.45
+                isBubblePixel(bitmap, scale: scale, x: x, y: y)
             }.count
         }
         guard let tip = columns.firstIndex(where: { $0 > 0 }) else {
