@@ -16,7 +16,7 @@ func foundationEndEditingBeforeBackdropDismissal() {
 }
 
 struct FoundationPresentationHeader<Close: View>: View {
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.textCase) private var textCase
     let title: String
     let description: Text?
@@ -44,7 +44,7 @@ struct FoundationPresentationHeader<Close: View>: View {
     }
 }
 
-@available(iOS 17, macOS 14, *)
+@available(iOS 15, macOS 12, *)
 struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @FocusState private var closeFocused: Bool
@@ -55,6 +55,7 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
     let onActivate: () -> Void
     @ViewBuilder let layout: (AnyView, AnyView) -> Layout
 
+    @available(iOS 17, macOS 14, *)
     private var closeFocusInteractions: FocusInteractions {
         #if os(macOS)
         [.edit, .activate]
@@ -64,9 +65,23 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
     }
 
     var body: some View {
-        layout(
-            AnyView(heading.accessibilityFocused($headingFocused)),
-            AnyView(close.focusable(interactions: closeFocusInteractions)
+        content
+            .task {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                if voiceOverEnabled {
+                    headingFocused = true
+                } else {
+                    closeFocused = true
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        let focusedHeading = AnyView(heading.accessibilityFocused($headingFocused))
+        if #available(iOS 17, macOS 14, *) {
+            layout(focusedHeading, AnyView(close.focusable(interactions: closeFocusInteractions)
                 .focused($closeFocused)
                 .onKeyPress(keys: [.return, .space], phases: .down) { press in
                     guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
@@ -74,17 +89,10 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
                     }
                     onActivate()
                     return .handled
-                })
-        )
-        .defaultFocus($closeFocused, !voiceOverEnabled)
-        .task {
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            if voiceOverEnabled {
-                headingFocused = true
-            } else {
-                closeFocused = true
-            }
+                }))
+                .defaultFocus($closeFocused, !voiceOverEnabled)
+        } else {
+            layout(focusedHeading, AnyView(close.focused($closeFocused)))
         }
     }
 }

@@ -11,7 +11,7 @@ private struct SelectAuditFixture: View {
     @ObservedObject var state: SelectAuditState
 
     var body: some View {
-        FoundationSelect("Choose produce", groups: [
+        Select("Choose produce", groups: [
             .init("Fruit", choices: [.init("Apple", value: "apple"), .init("Apricot", value: "apricot", isEnabled: false)]),
             .init("Empty group", choices: []),
             .init("Vegetables", choices: [
@@ -23,14 +23,14 @@ private struct SelectAuditFixture: View {
         .disabled(!state.isEnabled)
         .frame(width: 192)
         .frame(width: 360, height: 180)
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .environment(\.colorScheme, .light)
     }
 
-    private var theme: FoundationTheme {
-        var palette = FoundationPalette.neutralLight
+    private var theme: Theme {
+        var palette = Palette.neutralLight
         palette.foreground = .red
-        return FoundationTheme(preset: .nova, light: palette)
+        return Theme(preset: .nova, light: palette)
     }
 }
 
