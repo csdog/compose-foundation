@@ -54,11 +54,11 @@ private struct InputGroupDisabledAppearanceProbe: View {
         groupPalette.input = .clear
         groupPalette.primary = Color(red: 0, green: 0, blue: 1)
         var inputPalette = groupPalette
-        inputPalette.input = Color(red: 1, green: 0, blue: 1)
+        inputPalette.card = Color(red: 1, green: 0, blue: 1)
 
         return FoundationInputGroup {
             FoundationInput("Editor", text: .constant(""), placeholder: "")
-                .foundationTheme(FoundationTheme(preset: .nova, light: inputPalette))
+                .foundationTheme(FoundationTheme(light: inputPalette))
                 .disabled(result.childrenDisabled)
                 .frame(width: 116)
         } leading: {
@@ -129,13 +129,14 @@ enum MacInputGroupFocusAudit {
         window.contentView = host
         try? await Task.sleep(for: .milliseconds(150))
         let active = controlColorStrength(in: host)
-        require(active.input > 0.85 && active.button > 0.85, "Both enabled controls must be visible")
+        require(active.input > 0.85 && active.button > 0.85,
+                "Both enabled controls must be visible (enabled: \(active))")
 
         result.childrenDisabled = true
         try? await Task.sleep(for: .milliseconds(150))
         let independent = controlColorStrength(in: host)
         require(independent.input < active.input - 0.15 && independent.button < active.button - 0.15,
-                "Disabling the children independently must still dim each control")
+                "Disabling the children independently must still dim each control (enabled: \(active), independent: \(independent))")
 
         result.childrenDisabled = false
         result.groupDisabled = true
