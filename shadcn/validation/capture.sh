@@ -87,7 +87,7 @@ if [[ "$platform" == swiftui-ios ]]; then
     "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
     "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
   runtime='com.apple.CoreSimulator.SimRuntime.iOS-26-2'
-  type='com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro'
+  type="com.apple.CoreSimulator.SimDeviceType.${SWIFTUI_AUDIT_SIMULATOR_TYPE:-iPhone-17-Pro}"
   device="$(xcrun simctl create 'Compose Foundation screenshots' "$type" "$runtime")"
   trap 'xcrun simctl delete "$device" || true; rm -rf "$work"' EXIT
   printf '%s %s\n' "$runtime" "$type"

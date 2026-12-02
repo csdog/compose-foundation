@@ -23,6 +23,18 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "progress": {
+      "title": "Progress",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/progress-demo.tsx",
+      "shadcnComparisonViewport": {"swiftui-ios": [440, 520]},
+      "visual": "compare the complete 403-point track at 66 percent",
+      "behavior": "read the percentage from the supplied value",
+      "accessibility": "progress label and percentage value",
+      "motion": "static settled frame"
+    },
     "button": {
       "title": "Button",
       "variant": "variants",

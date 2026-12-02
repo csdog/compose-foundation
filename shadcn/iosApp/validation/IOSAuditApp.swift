@@ -194,11 +194,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let palette = Theme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
-                let useComparisonViewport = name == "tabs" || name == "button"
+                let useComparisonViewport = ["tabs", "button", "progress"].contains(name)
                 let content: AnyView
                 switch name {
                 case "tabs": content = AnyView(TabsInitialScreenshotFixture())
                 case "button": content = AnyView(ButtonInitialScreenshotFixture())
+                case "progress":
+                    content = AnyView(Shadcn.Progress(value: 0.66)
+                        .frame(width: 403.2)
+                        .shadcnTheme(Theme(preset: .nova))
+                        .padding([.leading, .top], 24)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .background(palette.background))
                 default:
                     content = AnyView(fixture().padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
