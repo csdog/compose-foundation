@@ -23,6 +23,17 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "chip": {
+      "title": "Chip",
+      "variant": "variants",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": null,
+      "visual": "review default, selected, outlined and disabled chips using theme colors",
+      "behavior": "activate via touch and hardware keyboard; verify disabled state blocks activation",
+      "accessibility": "verify the accessible name, button role, selected state and disabled state",
+      "motion": "review native press feedback"
+    },
     "text": {
       "title": "Text",
       "variant": "default",
