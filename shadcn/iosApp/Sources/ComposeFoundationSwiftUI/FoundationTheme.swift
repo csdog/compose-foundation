@@ -1,6 +1,9 @@
 import SwiftUI
 
-public struct FoundationPalette: Sendable {
+/// Compose component names that also exist in Apple frameworks.
+public enum Shadcn {}
+
+public struct Palette: Sendable {
     public var background: Color
     public var foreground: Color
     public var primary: Color
@@ -53,11 +56,11 @@ public struct FoundationPalette: Sendable {
     )
 
     var novaDarkOutlineFill: Color {
-        input.opacity(0.3)
+        return input.opacity(0.3)
     }
 }
 
-public enum FoundationStylePreset: String, CaseIterable, Sendable {
+public enum StylePreset: String, CaseIterable, Sendable {
     case vega, nova, maia, lyra, mira, luma, sera, rhea
 
     struct Metrics {
@@ -111,15 +114,15 @@ public enum FoundationStylePreset: String, CaseIterable, Sendable {
     }
 }
 
-public struct FoundationTheme: Sendable {
-    public var light: FoundationPalette
-    public var dark: FoundationPalette
+public struct Theme: Sendable {
+    public var light: Palette
+    public var dark: Palette
     public var cornerRadius: CGFloat
-    public let preset: FoundationStylePreset?
+    public let preset: StylePreset?
 
     public init(
-        light: FoundationPalette = .neutralLight,
-        dark: FoundationPalette = .neutralDark,
+        light: Palette = .neutralLight,
+        dark: Palette = .neutralDark,
         cornerRadius: CGFloat = 8
     ) {
         self.light = light
@@ -129,9 +132,9 @@ public struct FoundationTheme: Sendable {
     }
 
     public init(
-        preset: FoundationStylePreset,
-        light: FoundationPalette = .neutralLight,
-        dark: FoundationPalette = .neutralDark,
+        preset: StylePreset,
+        light: Palette = .neutralLight,
+        dark: Palette = .neutralDark,
         cornerRadius: CGFloat? = nil
     ) {
         self.light = light
@@ -140,7 +143,7 @@ public struct FoundationTheme: Sendable {
         self.preset = preset
     }
 
-    public func palette(for colorScheme: ColorScheme) -> FoundationPalette {
+    public func palette(for colorScheme: ColorScheme) -> Palette {
         colorScheme == .dark ? dark : light
     }
 
@@ -166,7 +169,7 @@ public struct FoundationTheme: Sendable {
     }
 }
 
-public struct FoundationChoice<Value: Hashable>: Identifiable {
+public struct Choice<Value: Hashable>: Identifiable {
     public var id: Value { value }
     public let value: Value
     public let title: String
@@ -180,30 +183,30 @@ public struct FoundationChoice<Value: Hashable>: Identifiable {
 }
 
 /// Choices share a selection model across groups. Each value should be unique within the control.
-public struct FoundationChoiceGroup<Value: Hashable> {
+public struct ChoiceGroup<Value: Hashable> {
     public let title: String?
-    public let choices: [FoundationChoice<Value>]
+    public let choices: [Choice<Value>]
 
-    public init(_ title: String? = nil, choices: [FoundationChoice<Value>]) {
+    public init(_ title: String? = nil, choices: [Choice<Value>]) {
         self.title = title
         self.choices = choices
     }
 }
 
 private struct FoundationThemeKey: EnvironmentKey {
-    static let defaultValue = FoundationTheme()
+    static let defaultValue = Theme()
 }
 
 public extension EnvironmentValues {
-    var foundationTheme: FoundationTheme {
+    var shadcnTheme: Theme {
         get { self[FoundationThemeKey.self] }
         set { self[FoundationThemeKey.self] = newValue }
     }
 }
 
 public extension View {
-    func foundationTheme(_ theme: FoundationTheme) -> some View {
-        environment(\.foundationTheme, theme)
+    func shadcnTheme(_ theme: Theme) -> some View {
+        environment(\.shadcnTheme, theme)
     }
 }
 

@@ -11,7 +11,7 @@ private struct CardProbe: View {
     @ObservedObject var result: CardResult
 
     var body: some View {
-        FoundationCard {
+        Card {
             Button { result.actions.append("body") } label: {
                 Text("Body action").frame(width: 140, height: 44).contentShape(Rectangle())
             }
@@ -25,7 +25,7 @@ private struct CardProbe: View {
             .disabled(result.footerDisabled)
             .frame(maxWidth: .infinity)
         }
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .frame(width: 240)
         .frame(width: 320, height: 220)
     }
@@ -68,21 +68,21 @@ enum MacCardInteractionAudit {
     }
 
     private static func verifyFooterSurface() {
-        var palette = FoundationPalette.neutralLight
+        var palette = Palette.neutralLight
         palette.card = .black
         palette.secondary = .red
         palette.muted = .blue
         palette.border = Color(red: 0, green: 1, blue: 0)
 
-        for preset: FoundationStylePreset? in [.nova, .vega, nil] {
-            let theme = preset.map { FoundationTheme(preset: $0, light: palette) } ?? FoundationTheme(light: palette)
-            let card = FoundationCard {
+        for preset: StylePreset? in [.nova, .vega, nil] {
+            let theme = preset.map { Theme(preset: $0, light: palette) } ?? Theme(light: palette)
+            let card = Card {
                 Color.clear.frame(width: 160, height: 24)
             } footer: {
                 Color.clear.frame(height: 24)
             }
             .frame(width: 200)
-            .foundationTheme(theme)
+            .shadcnTheme(theme)
             .environment(\.colorScheme, .light)
             let renderer = ImageRenderer(content: card)
             renderer.scale = 1
