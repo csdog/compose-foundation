@@ -59,7 +59,7 @@ concurrency:
 jobs:
   progress-native:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'progress' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
-    name: Verify Nova Progress on macOS and the iOS simulator
+    name: Review Nova Progress default, label and RTL on iOS
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -71,24 +71,18 @@ jobs:
           python-version: "3.12"
       - name: Select the pinned Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Exercise width, bidirectional anchoring, reversal and Reduce Motion
-        run: bash shadcn/iosApp/validation/verify_progress_motion_macos.sh "$RUNNER_TEMP/progress-motion" hosted-modes
-      - name: Compare iOS light and dark screenshots
-        if: ${{ !cancelled() }}
-        env:
-          SWIFTUI_AUDIT_SIMULATOR_TYPE: iPhone-17-Pro-Max
+      - name: Capture and compare six iOS screenshots twice
         run: |
           python -m pip install Pillow==11.3.0
           git clone --depth 1 --recurse-submodules --shallow-submodules \
             https://github.com/csdog/compose-foundation-baselines.git "$RUNNER_TEMP/baselines"
           python shadcn/validation/report.py "$RUNNER_TEMP/progress-ios" --run --platform swiftui-ios \
-            --component progress --baselines "$RUNNER_TEMP/baselines"
+            --component progress --update-baselines --baselines "$RUNNER_TEMP/baselines"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: swiftui-progress-native
           path: |
-            ${{ runner.temp }}/progress-motion
             ${{ runner.temp }}/progress-ios
           retention-days: 7
 

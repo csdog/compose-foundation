@@ -176,6 +176,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         let outputDirectory = try prepareOutputDirectory()
+        if !names.isDisjoint(with: ["popover", "progress"]) {
+            try registerComparisonFonts()
+        }
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
         var count = 0
         for name in names.sorted() {
@@ -194,69 +197,71 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let palette = Theme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
-                let useComparisonViewport = ["tabs", "button", "progress"].contains(name)
-                let content: AnyView
+                let comparisonCases: [(String, AnyView)]
                 switch name {
-                case "tabs": content = AnyView(TabsInitialScreenshotFixture())
-                case "button": content = AnyView(ButtonInitialScreenshotFixture())
+                case "tabs": comparisonCases = [(name, AnyView(TabsInitialScreenshotFixture()))]
+                case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()))]
                 case "progress":
-                    content = AnyView(Shadcn.Progress(value: 0.66)
-                        .frame(width: 403.2)
-                        .shadcnTheme(Theme(preset: .nova))
-                        .padding([.leading, .top], 24)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .background(palette.background))
+                    comparisonCases = ProgressScreenshotFixture.Example.allCases.map { example in
+                        ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)))
+                    }
                 default:
-                    content = AnyView(fixture().padding(16)
+                    comparisonCases = [(name, AnyView(fixture().padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(palette.background))
+                        .background(palette.background)))]
                 }
-                let host = UIHostingController(rootView: content
-                    .environment(\.colorScheme, scheme)
-                    .environment(\.locale, Locale(identifier: "en_US")))
-                root.addChild(host)
-                host.view.frame = root.view.bounds
-                root.view.addSubview(host.view)
-                host.didMove(toParent: root)
-                root.view.layoutIfNeeded()
-                try await Task.sleep(nanoseconds: 32_000_000)
-                let format = UIGraphicsImageRendererFormat()
-                format.scale = 1
-                var bounds = root.view.bounds
-                if useComparisonViewport {
-                    // Compare the shared viewport at one pixel per layout point.
-                    bounds.size.height = min(bounds.height, 520)
-                    format.preferredRange = .standard
-                    format.opaque = true
+                let useComparisonViewport = ["tabs", "button", "progress"].contains(name)
+                for (key, content) in comparisonCases {
+                    let host = UIHostingController(rootView: content
+                        .environment(\.colorScheme, scheme)
+                        .environment(\.locale, Locale(identifier: "en_US")))
+                    root.addChild(host)
+                    host.view.frame = root.view.bounds
+                    root.view.addSubview(host.view)
+                    host.didMove(toParent: root)
+                    root.view.layoutIfNeeded()
+                    try await Task.sleep(nanoseconds: 32_000_000)
+                    let format = UIGraphicsImageRendererFormat()
+                    format.scale = 1
+                    var bounds = root.view.bounds
+                    if useComparisonViewport {
+                        // Compare the shared viewport at one pixel per layout point.
+                        bounds.size.height = min(bounds.height, 520)
+                        format.preferredRange = .standard
+                        format.opaque = true
+                    }
+                    var captureSucceeded = false
+                    let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+                        captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+                    }
+                    guard captureSucceeded, let data = image.pngData() else {
+                        throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
+                    }
+                    let appearance = dark ? "dark" : "light"
+                    try data.write(to: outputDirectory.appendingPathComponent("\(key)-\(appearance).png"))
+                    host.willMove(toParent: nil)
+                    host.view.removeFromSuperview()
+                    host.removeFromParent()
+                    count += 1
                 }
-                var captureSucceeded = false
-                let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-                    captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
-                }
-                guard captureSucceeded, let data = image.pngData() else {
-                    throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
-                }
-                let appearance = dark ? "dark" : "light"
-                try data.write(to: outputDirectory.appendingPathComponent("\(name)-\(appearance).png"))
-                host.willMove(toParent: nil)
-                host.view.removeFromSuperview()
-                host.removeFromParent()
-                count += 1
             }
         }
         window.rootViewController = UIHostingController(rootView: Text("Rendered \(count) audit fixtures"))
         return count
     }
 
-    private func loadPopoverCases() throws -> [PopoverAuditCase] {
-        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else {
-            return []
-        }
+    private func registerComparisonFonts() throws {
         for name in ["geist_regular", "geist_medium"] {
             guard let font = Bundle.main.url(forResource: name, withExtension: "ttf"),
                   CTFontManagerRegisterFontsForURL(font as CFURL, .process, nil) else {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: name])
             }
+        }
+    }
+
+    private func loadPopoverCases() throws -> [PopoverAuditCase] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else {
+            return []
         }
         struct Plan: Decodable {
             struct Component: Decodable { let platformCases: [String: [PopoverAuditCase]]? }
@@ -401,6 +406,33 @@ private struct PopoverAuditCase: Decodable {
     let variant: Variant
     let status: Status
     let viewport: [Int]
+}
+
+private struct ProgressScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, label, rtl }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let rtl = example == .rtl
+        Group {
+            if example == .default {
+                Shadcn.Progress(value: 0.66)
+            } else {
+                Shadcn.Progress(rtl ? "تقدم الرفع" : "Upload progress", value: 56, total: 100,
+                                valueLabel: rtl ? "٥٦%" : nil)
+                    .font(rtl ? .system(size: 14) : .custom("Geist-Regular", size: 14))
+                    .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+            }
+        }
+        .frame(width: 403.2)
+        .shadcnTheme(theme)
+        .padding([.leading, .top], 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+    }
 }
 
 private struct PopoverScreenshotFixture: View {
