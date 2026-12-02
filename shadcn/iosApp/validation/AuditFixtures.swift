@@ -14,6 +14,29 @@ enum SwiftUIAuditFixtures {
     ]
     private static let date = Date(timeIntervalSince1970: 1_750_000_000)
 
+    private struct StepperFixture: View {
+        let options: [Choice<String>]
+        @State private var current = "advanced"
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Horizontal").font(.headline)
+                    Shadcn.Stepper(options, current: current, orientation: .horizontal) { current = $0 }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Vertical").font(.headline)
+                    Shadcn.Stepper(options, current: current, orientation: .vertical)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Default layout").font(.headline)
+                    Shadcn.Stepper(options, current: current)
+                }
+            }
+            .shadcnTheme(Theme(preset: .nova))
+        }
+    }
+
     static var cases: [String: () -> AnyView] {
         [
             "accordion": { AnyView(Accordion(options, expanded: .constant(["general"])) { Text($0) }) },
@@ -124,7 +147,7 @@ enum SwiftUIAuditFixtures {
             "skeleton": { AnyView(Skeleton().frame(height: 28)) },
             "slider": { AnyView(Shadcn.Slider("Level", value: .constant(25), in: 0...100)) },
             "spinner": { AnyView(Spinner()) },
-            "stepper": { AnyView(Shadcn.Stepper(options, current: "advanced")) },
+            "stepper": { AnyView(StepperFixture(options: options)) },
             "switch": { AnyView(Toggle("Preferences", isOn: .constant(true)).toggleStyle(SwitchStyle())) },
             "table": { AnyView(Shadcn.Table(columns: [.init(id: "name", title: "Name", value: \.name)],
                 rows: [Row(id: 1, name: "Ada")])) },
