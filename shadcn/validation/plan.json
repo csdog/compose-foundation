@@ -86,6 +86,15 @@
       "visual": "compare initial line numbers and JSON text with the Base Rhea example",
       "behavior": "verify horizontal scrolling and separately exercise the native copy button and disabled state",
       "accessibility": "verify the numbers are decorative and separately exercise copy confirmation",
+    "questionnaire": {
+      "title": "Questionnaire",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/questionnaire-demo.tsx",
+      "visual": "compare the initial named choices and freeform input; SwiftUI omits per-choice descriptions and shortcuts",
+      "behavior": "replace a choice with freeform text or vice versa, retain draft on Back, validate spaces, and submit",
+      "accessibility": "verify input name, selected option, required error, and question order",
       "motion": "static initial screenshot"
     },
     "button": {

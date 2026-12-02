@@ -68,6 +68,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--questionnaire-alternative") {
+            window.rootViewController = UIHostingController(rootView: QuestionnaireAlternativeFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--calendar-navigation") {
             window.rootViewController = UIHostingController(rootView: ScrollView { CalendarNavigationFixture() })
             window.makeKeyAndVisible()
@@ -750,6 +756,34 @@ private struct ButtonTypographyProbe: View {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 3
         return renderer.cgImage?.width
+    }
+}
+
+private struct QuestionnaireAlternativeFixture: View {
+    @State private var index = 0
+    @State private var answers: [String: Questionnaire.Answer] = [:]
+    @State private var savedDirection: Questionnaire.Answer?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Questionnaire(SwiftUIAuditFixtures.questionnaireQuestions, index: $index, answers: $answers) { results in
+                savedDirection = results["direction"]
+            }
+            Text("Direction: \(description(of: answers["direction"]))")
+            Text("Saved direction: \(description(of: savedDirection))")
+        }
+        .font(.body)
+        .padding(20)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+
+    private func description(of answer: Questionnaire.Answer?) -> String {
+        switch answer {
+        case let .single(value): "choice \(value)"
+        case let .text(value): "text \(value)"
+        default: "none"
+        }
     }
 }
 
