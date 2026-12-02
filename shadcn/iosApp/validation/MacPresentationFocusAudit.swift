@@ -12,16 +12,33 @@ private final class PresentationResult: ObservableObject {
     var reduceMotion: Bool?
     var formMounted = false
     var nativePanelAttached = false
-    var events: [(name: String, time: UInt64)] = []
+    var events: [(name: String, time: UInt64, routing: String)] = []
 
     func record(_ name: String) {
-        if tracesDismissOrder { events.append((name, DispatchTime.now().uptimeNanoseconds)) }
+        guard tracesDismissOrder else { return }
+        let time = DispatchTime.now().uptimeNanoseconds
+        let window = NSApp.keyWindow
+        let responder = window?.firstResponder
+        let responderType = responder.map { String(describing: type(of: $0)) } ?? "none"
+        let fieldEditor = (responder as? NSTextView)?.isFieldEditor == true
+        let contentView = responder != nil && responder === window?.contentView
+        let event: String
+        switch NSApp.currentEvent?.type {
+        case .leftMouseDown: event = "leftMouseDown"
+        case .leftMouseUp: event = "leftMouseUp"
+        case .keyDown: event = "keyDown"
+        case .keyUp: event = "keyUp"
+        case let type?: event = "\(type.rawValue)"
+        case nil: event = "none"
+        }
+        let routing = "firstResponder=\(responderType), contentView=\(contentView), fieldEditor=\(fieldEditor), event=\(event)"
+        events.append((name, time, routing))
     }
 
     func printDismissOrder() {
         guard let start = events.first?.time else { return }
         for event in events {
-            print("DISMISS TRACE +\(Double(event.time - start) / 1_000_000) ms \(event.name)")
+            print("DISMISS TRACE +\(Double(event.time - start) / 1_000_000) ms \(event.name), \(event.routing)")
         }
     }
 }
@@ -129,6 +146,7 @@ private struct PresentationProbe: View {
         state.dismissals += 1
         state.record("onDismiss #\(state.dismissals)")
         focused = true
+        state.record("requested opener focus")
     }
 }
 
