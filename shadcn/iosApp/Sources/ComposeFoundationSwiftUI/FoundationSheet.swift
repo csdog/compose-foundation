@@ -1,7 +1,4 @@
 import SwiftUI
-#if os(macOS)
-import AppKit
-#endif
 
 public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.shadcnTheme) private var theme
@@ -11,7 +8,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
+    @State private var edgePresentation: UUID?
 
+    private let edgeTransitionDuration: TimeInterval = 0.20
     private let title: String
     private let description: String?
     private let edge: Edge?
@@ -81,33 +80,36 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     public func body(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
         if let edge {
-            content
+            animateEdge(content
                 .disabled(isPresented)
                 .allowsHitTesting(!isPresented)
                 .accessibilityHidden(isPresented)
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
-                .overlay(Group {
-                    if isPresented {
-                        GeometryReader { geometry in
-                            ZStack {
+                .overlay(
+                    GeometryReader { geometry in
+                        ZStack {
+                            if isPresented {
                                 Color.black.opacity(0.10)
                                     .onTapGesture(perform: closeFromBackdrop)
                                     .accessibilityHidden(true)
+                                    .transition(.opacity)
+                                    .zIndex(1)
                                 positionedPanel(edge: edge, size: geometry.size, palette: palette)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        .transition(.opacity)
-                        .onDisappear {
-                            guard !isPresented else { return }
-                            DispatchQueue.main.async {
-                                if !isPresented { onDismiss() }
+                                    .transition(.move(edge: edge))
+                                    .zIndex(2)
+                                    .onDisappear(perform: finishLegacyEdgePresentation)
                             }
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                })
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: isPresented)
+                ))
+                .onAppear {
+                    if isPresented { edgePresentation = UUID() }
+                }
+                .onChange(of: isPresented) { presented in
+                    if presented { edgePresentation = UUID() }
+                }
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -123,6 +125,39 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 .accentColor(palette.primary)
                 .accessibilityAction(.escape) { close() }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func animateEdge<Panel: View>(_ content: Panel) -> some View {
+        let animated = content.animation(reduceMotion ? nil : .easeInOut(duration: edgeTransitionDuration),
+                                         value: isPresented)
+        if #available(iOS 17, macOS 14, *) {
+            animated.transaction(value: isPresented) { transaction in
+                guard !isPresented, let presentation = edgePresentation else { return }
+                transaction.addAnimationCompletion(criteria: .removed) {
+                    notifyEdgeDismissal(of: presentation)
+                }
+            }
+        } else {
+            animated
+        }
+    }
+
+    private func finishLegacyEdgePresentation() {
+        if #available(iOS 17, macOS 14, *) { return }
+        guard !isPresented, let presentation = edgePresentation else { return }
+        let delay = reduceMotion ? 0 : edgeTransitionDuration
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            notifyEdgeDismissal(of: presentation)
+        }
+    }
+
+    private func notifyEdgeDismissal(of presentation: UUID) {
+        DispatchQueue.main.async {
+            guard !isPresented, edgePresentation == presentation else { return }
+            edgePresentation = nil
+            onDismiss()
         }
     }
 
@@ -143,7 +178,6 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             )
             .compositingGroup()
             .shadow(color: .black.opacity(0.12), radius: 8)
-            .transition(.move(edge: edge))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panelAlignment(for: edge))
     }
 
@@ -236,13 +270,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     private func closeFromBackdrop() {
-        #if os(macOS)
-        // Let the platform field editor relinquish focus before removing its sheet.
-        if let window = NSApplication.shared.keyWindow,
-           let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
-            window.makeFirstResponder(nil)
-        }
-        #endif
+        foundationEndEditingBeforeBackdropDismissal()
         close()
     }
 
