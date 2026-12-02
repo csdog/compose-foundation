@@ -127,8 +127,11 @@ private final class MessageScrollerViewportObserver<Revision: Equatable>: Observ
             revision: revision
         )
         defer { previous = next }
-        guard let previous, previous.revision == next.revision, previous.viewportSize == next.viewportSize,
-              previous.atEnd != next.atEnd else { return nil }
+        guard let previous, previous.revision == next.revision, previous.viewportSize == next.viewportSize else {
+            return nil
+        }
+        // A lazy stack can revise its estimated end while the viewport remains still.
+        // Follow changes require movement in the matching direction.
         if following && !next.atEnd && next.offset < previous.offset { return false }
         if !following && next.atEnd && next.offset > previous.offset { return true }
         return nil

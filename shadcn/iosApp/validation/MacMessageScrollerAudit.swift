@@ -3,8 +3,37 @@ import SwiftUI
 
 @MainActor
 private final class MessageScrollerAuditState: ObservableObject {
-    @Published var count = 50
-    @Published var followsLatest = true
+    var viewport: CGRect?
+    var latestRow: [Int: CGRect] = [:]
+
+    var visibleTail: Bool {
+        guard let viewport, let row = latestRow[count], !row.isEmpty else { return false }
+        let bottomGap = viewport.maxY - row.maxY
+        return viewport.intersection(row).height >= row.height - 1 && (-1...12).contains(bottomGap)
+    }
+
+    @Published var count = 50 {
+        didSet { print("TRACE count: \(oldValue) -> \(count)") }
+    }
+    @Published var followsLatest = true {
+        didSet { print("TRACE follow binding: \(oldValue) -> \(followsLatest)") }
+    }
+}
+
+private struct AuditViewportKey: PreferenceKey {
+    static var defaultValue: CGRect? { nil }
+
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        value = nextValue() ?? value
+    }
+}
+
+private struct AuditLatestRowKey: PreferenceKey {
+    static var defaultValue: [Int: CGRect] { [:] }
+
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue()) { _, newer in newer }
+    }
 }
 
 private struct MessageScrollerAuditFixture: View {
@@ -16,10 +45,23 @@ private struct MessageScrollerAuditFixture: View {
                 Text("Message \(row + 1)")
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 32)
+                    .background(Group {
+                        if row + 1 == state.count {
+                            GeometryReader { geometry in
+                                Color.clear.preference(key: AuditLatestRowKey.self,
+                                                       value: [row + 1: geometry.frame(in: .global)])
+                            }
+                        }
+                    })
             }
         }
         .shadcnTheme(Theme(preset: .nova))
         .frame(width: 300, height: 220)
+        .background(GeometryReader { geometry in
+            Color.clear.preference(key: AuditViewportKey.self, value: geometry.frame(in: .global))
+        })
+        .onPreferenceChange(AuditLatestRowKey.self) { state.latestRow = $0 }
+        .onPreferenceChange(AuditViewportKey.self) { state.viewport = $0 }
     }
 }
 
@@ -48,28 +90,50 @@ enum MacMessageScrollerAudit {
                 state.followsLatest && atEnd(of: scroll)
             }
 
-            moveViewport(in: scroll, to: 0.4)
-            await wait("Moving the native viewport away from the end did not pause following") {
-                position(of: scroll).end - position(of: scroll).offset > 40 && !state.followsLatest
+            let initial = position(of: scroll)
+            scrollWheel(in: scroll, dy: 320)
+            await wait("The AppKit wheel event did not move the native viewport") {
+                position(of: scroll).offset < initial.offset - 40
             }
+            print("TRACE native wheel moved the viewport: \(initial) → \(position(of: scroll))")
+            await wait("Moving the native viewport away from the end did not pause following") {
+                !state.followsLatest
+            }
+            try? await Task.sleep(nanoseconds: 150_000_000)
             let paused = position(of: scroll)
+            print("TRACE paused at \(paused)")
             state.count += 4
             await wait("Appended rows did not update the document") { position(of: scroll).end > paused.end }
             try? await Task.sleep(nanoseconds: 150_000_000)
             let afterAppend = position(of: scroll)
+            print("TRACE after append at \(afterAppend), followsLatest=\(state.followsLatest)")
             guard !state.followsLatest, abs(afterAppend.offset - paused.offset) < 2 else {
                 fail("Appending while reading history moved the viewport: \(paused) → \(afterAppend)")
             }
 
-            moveViewport(in: scroll, to: 1)
+            for _ in 0..<5 where !atEnd(of: scroll) {
+                scrollWheel(in: scroll, dy: -320)
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
             await wait("Returning the native viewport to the end did not resume following") {
                 atEnd(of: scroll) && state.followsLatest
             }
-            let resumed = position(of: scroll)
-            state.count += 4
-            await wait("Following did not keep the viewport at the new end") {
-                atEnd(of: scroll) && position(of: scroll).end > resumed.end && state.followsLatest
+            let settled = CommandLine.arguments.contains("--settled-append")
+            if settled {
+                try? await Task.sleep(nanoseconds: 750_000_000)
+                guard state.followsLatest, state.visibleTail else {
+                    fail("Following did not hold the current last row while the layout settled")
+                }
             }
+            print("TRACE resumed at \(position(of: scroll)), followsLatest=\(state.followsLatest), visibleTail=\(state.visibleTail)")
+            state.count += 4
+            await wait("Following did not keep the viewport at the new end", onTimeout: {
+                print("TRACE follow append final=\(position(of: scroll)), followsLatest=\(state.followsLatest)")
+                print("TRACE latest row=\(String(describing: state.latestRow[state.count])), viewport=\(String(describing: state.viewport))")
+            }) {
+                state.visibleTail && state.followsLatest
+            }
+            print("TRACE visible new tail at \(position(of: scroll)), followsLatest=\(state.followsLatest)")
             print("PASS: The native viewport holds the reading position while history is open and follows again at the end")
             exit(0)
         }
@@ -94,21 +158,24 @@ enum MacMessageScrollerAudit {
         return (offset, max(0, bounds.height - visible.height))
     }
 
-    private static func moveViewport(in scroll: NSScrollView, to fraction: CGFloat) {
-        guard let document = scroll.documentView else { fail("No native document view") }
-        let bounds = document.bounds
-        let offset = position(of: scroll).end * fraction
-        var visible = scroll.documentVisibleRect
-        visible.origin.y = document.isFlipped ? bounds.minY + offset : bounds.maxY - visible.height - offset
-        let target = scroll.contentView.convert(visible, from: document)
-        scroll.contentView.scroll(to: target.origin)
-        scroll.reflectScrolledClipView(scroll.contentView)
+    private static func scrollWheel(in scroll: NSScrollView, dy: Int32) {
+        guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                  wheel1: dy, wheel2: 0, wheel3: 0),
+              let event = NSEvent(cgEvent: wheel) else {
+            fail("Could not create an AppKit wheel event")
+        }
+        scroll.scrollWheel(with: event)
     }
 
-    private static func wait(_ message: String, until condition: () -> Bool) async {
+    private static func wait(
+        _ message: String, onTimeout: (() -> Void)? = nil, until condition: () -> Bool
+    ) async {
         let deadline = ProcessInfo.processInfo.systemUptime + 3
         while !condition() {
-            guard ProcessInfo.processInfo.systemUptime < deadline else { fail(message) }
+            guard ProcessInfo.processInfo.systemUptime < deadline else {
+                onTimeout?()
+                fail(message)
+            }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
     }
