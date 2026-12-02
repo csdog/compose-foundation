@@ -107,9 +107,12 @@ Toggle 对照完整描边书签的关闭和选中态。Toggle Group 对照 Bold�
 
 iPhone 17 Pro（iOS 26.2）深浅色共八张新图，与复拍逐字节一致。原有 82 张图也与上一轮一致，外边界与 shadcn 参考相差最多 2 px。macOS 窗口通过 AppKit 鼠标事件验证单按钮切换、单选替换、多选保留、最后一项必选及单项和整组禁用。实际 iOS 触控、硬件键盘、VoiceOver 和组内方向键导航仍待验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46028364880/artifacts/15214950117) · [macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46028364880/job/140605804826)
 
-上游 Toggle 与 Toggle Group 的禁用外观共用 50% 不透明度。后续 iPadOS 26.2 键盘验证运行使用相同的 SwiftUI Toggle 实现。浅色图中，禁用 Italic 的实心字形从启用项的 `#0A0A0A` 淡为 `#848484`，轮廓从 `#E5E5E5` 淡为 `#F2F2F2`，与在白底上一层 50% 透明度的合成结果一致。Nova 沿用系统按钮样式的禁用淡化。该取样覆盖分组的禁用项，独立按钮、整组禁用及 macOS 的视觉表现仍待专项取样。 [上游样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/toggle.tsx#L7-L9) · [审查意见](https://github.com/csdog/compose-foundation/pull/17#discussion_r4721562267) · [iPad 实拍](https://github.com/csdog/compose-foundation/actions/runs/46127910706/artifacts/15258345325)
+上游 Toggle 与 Toggle Group 的禁用外观共用 50% 不透明度。后续 iPadOS 26.2 键盘验证运行使用相同的 SwiftUI Toggle 实现。浅色图中，禁用 Italic 的实心字形从启用项的 `#0A0A0A` 淡为 `#848484`，轮廓从 `#E5E5E5` 淡为 `#F2F2F2`，与在白底上一层 50% 透明度的合成结果一致。Nova 沿用系统按钮样式的禁用淡化。该取样覆盖分组的禁用项，已在现有 macOS 回归中加入独立按钮、单项禁用和整组禁用取样，与同一渲染器合成的一层 50% 不透明度对照。候选仍待 Apple runner。 [上游样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/toggle.tsx#L7-L9) · [审查意见](https://github.com/csdog/compose-foundation/pull/17#discussion_r4721562267) · [iPad 实拍](https://github.com/csdog/compose-foundation/actions/runs/46127910706/artifacts/15258345325)
 
 ### Button Group 三种尺寸和纵向布局
+
+SwiftUI 的普通圆角矩形和分组使用的不等半径圆角矩形默认都采用 `.continuous`，分组只改变各角半径。Web CSS 圆角与 SwiftUI 连续曲率的渲染差异仍按平台记录。 [普通圆角矩形](https://developer.apple.com/documentation/swiftui/roundedrectangle/init(cornerradius:style:)) · [不等半径圆角矩形](https://developer.apple.com/documentation/swiftui/unevenroundedrectangle/init(topleadingradius:bottomleadingradius:bottomtrailingradius:toptrailingradius:style:))
+
 
 对照 Nova 的 `button-group-size.tsx` 和 `button-group-orientation.tsx`。横向图保留 Small、Default、Large 三排共十二个按钮，纵向图保留完整的加减组。相邻按钮共用一道接缝，只有整组的外角保留圆角。SwiftUI 的组内图标按钮宽度至少 44 pt，纵向组每项高 44 pt。上游纵向示例每项为 32 CSS px。
 
