@@ -176,7 +176,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         let outputDirectory = try prepareOutputDirectory()
-        if !names.isDisjoint(with: ["popover", "progress"]) {
+        let hasComparisonPlan = Bundle.main.url(forResource: "parity-plan", withExtension: "json") != nil
+        if hasComparisonPlan, !names.isDisjoint(with: ["popover", "progress"]) {
             try registerComparisonFonts()
         }
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
@@ -201,7 +202,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 switch name {
                 case "tabs": comparisonCases = [(name, AnyView(TabsInitialScreenshotFixture()))]
                 case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()))]
-                case "progress":
+                case "progress" where hasComparisonPlan:
                     comparisonCases = ProgressScreenshotFixture.Example.allCases.map { example in
                         ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)))
                     }
@@ -210,7 +211,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(palette.background)))]
                 }
-                let useComparisonViewport = ["tabs", "button", "progress"].contains(name)
+                let useComparisonViewport = ["tabs", "button"].contains(name)
+                    || (name == "progress" && hasComparisonPlan)
                 for (key, content) in comparisonCases {
                     let host = UIHostingController(rootView: content
                         .environment(\.colorScheme, scheme)
