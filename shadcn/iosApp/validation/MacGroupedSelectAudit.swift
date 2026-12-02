@@ -11,15 +11,26 @@ private struct SelectAuditFixture: View {
     @ObservedObject var state: SelectAuditState
 
     var body: some View {
-        FoundationSelect("Choose produce", groups: [
+        Select("Choose produce", groups: [
             .init("Fruit", choices: [.init("Apple", value: "apple"), .init("Apricot", value: "apricot", isEnabled: false)]),
             .init("Empty group", choices: []),
-            .init("Vegetables", choices: [.init("Carrot", value: "carrot")]),
+            .init("Vegetables", choices: [
+                .init("Carrot", value: "carrot"),
+                .init("An exceptionally long option to verify that the grouped Select trigger uses a single line",
+                      value: "long"),
+            ]),
         ], selection: $state.selection)
         .disabled(!state.isEnabled)
         .frame(width: 192)
         .frame(width: 360, height: 180)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(theme)
+        .environment(\.colorScheme, .light)
+    }
+
+    private var theme: Theme {
+        var palette = Palette.neutralLight
+        palette.foreground = .red
+        return Theme(preset: .nova, light: palette)
     }
 }
 
@@ -52,6 +63,10 @@ enum MacGroupedSelectAudit {
             let fruit = await render(host)
             require(fruit != vegetable && fruit != placeholder, "Selection should update across groups")
 
+            state.selection = "long"
+            let long = await render(host)
+            verifySingleLine(long, height: host.bounds.height)
+
             state.selection = "missing"
             let missing = await render(host)
             require(missing == placeholder, "An unavailable selection should use the placeholder")
@@ -59,10 +74,25 @@ enum MacGroupedSelectAudit {
             state.isEnabled = false
             let disabled = await render(host)
             require(disabled != placeholder, "A disabled control should update its appearance")
-            print("PASS: Grouped Select renders bound selections, missing-value fallback, and disabled appearance")
+            print("PASS: Grouped Select renders bound selections, a single line for long values, fallback, and disabled appearance")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifySingleLine(_ drawing: Data, height: CGFloat) {
+        guard let bitmap = NSBitmapImageRep(data: drawing), height > 0 else {
+            fail("Could not read the long Select value")
+        }
+        let textRows = (0..<bitmap.pixelsHigh).filter { row in
+            (0..<bitmap.pixelsWide).contains { column in
+                guard let pixel = bitmap.colorAt(x: column, y: row)?.usingColorSpace(.deviceRGB) else { return false }
+                return pixel.redComponent > 0.6 && pixel.greenComponent < 0.45 && pixel.blueComponent < 0.45
+            }
+        }
+        let scale = CGFloat(bitmap.pixelsHigh) / height
+        guard let first = textRows.first, let last = textRows.last else { fail("The long value must be visible") }
+        require(CGFloat(last - first + 1) <= 22 * scale, "The long value must be rendered on one line")
     }
 
     private static func render(_ view: NSView) async -> Data {

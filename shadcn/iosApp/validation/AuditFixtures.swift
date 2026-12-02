@@ -8,138 +8,138 @@ enum SwiftUIAuditFixtures {
     }
 
     private static let options = [
-        FoundationChoice("General", value: "general"),
-        FoundationChoice("Advanced", value: "advanced"),
-        FoundationChoice("Disabled", value: "disabled", isEnabled: false)
+        Choice("General", value: "general"),
+        Choice("Advanced", value: "advanced"),
+        Choice("Disabled", value: "disabled", isEnabled: false)
     ]
     private static let date = Date(timeIntervalSince1970: 1_750_000_000)
 
     static var cases: [String: () -> AnyView] {
         [
-            "accordion": { AnyView(FoundationAccordion(options, expanded: .constant(["general"])) { Text($0) }) },
-            "alert": { AnyView(FoundationAlert("Error", message: "Check the settings.", variant: .destructive)) },
-            "alert-dialog": { AnyView(Button("Delete") {}.modifier(FoundationAlertDialog(
+            "accordion": { AnyView(Accordion(options, expanded: .constant(["general"])) { Text($0) }) },
+            "alert": { AnyView(Shadcn.Alert("Error", message: "Check the settings.", variant: .destructive)) },
+            "alert-dialog": { AnyView(Button("Delete") {}.modifier(AlertDialog(
                 isPresented: .constant(false), title: "Delete", message: "Confirm deletion", destructive: true
             ) {})) },
-            "aspect-ratio": { AnyView(FoundationAspectRatio(16 / 9) { Text("16:9").padding() }.border(.gray)) },
-            "attachment": { AnyView(FoundationAttachment("Report", detail: "12 KB", state: .uploading(0.5)) {
+            "aspect-ratio": { AnyView(AspectRatio(16 / 9) { Text("16:9").padding() }.border(.gray)) },
+            "attachment": { AnyView(Attachment("Report", detail: "12 KB", state: .uploading(0.5)) {
                 Image(systemName: "doc")
             }) },
-            "avatar": { AnyView(FoundationAvatar("Ada Lovelace")) },
+            "avatar": { AnyView(Avatar("Ada Lovelace")) },
             "badge": { AnyView(HStack {
-                FoundationBadge { Text("Default") }
-                FoundationBadge(.secondary) { Text("Secondary") }
-                FoundationBadge(.outline) { Text("Outline") }
-                FoundationBadge(.destructive) { Text("Error") }
+                Badge { Text("Default") }
+                Badge(.secondary) { Text("Secondary") }
+                Badge(.outline) { Text("Outline") }
+                Badge(.destructive) { Text("Error") }
             }) },
-            "breadcrumb": { AnyView(FoundationBreadcrumb([
+            "breadcrumb": { AnyView(Breadcrumb([
                 .init(id: "home", title: "Home") {}, .init(id: "docs", title: "Docs")
             ])) },
-            "bubble": { AnyView(FoundationBubble(.outgoing) { Text("Sent") }) },
+            "bubble": { AnyView(Bubble(.outgoing) { Text("Sent") }) },
             "button": { AnyView(VStack {
-                Button("Primary") {}.buttonStyle(FoundationButtonStyle())
-                Button("Secondary") {}.buttonStyle(FoundationButtonStyle(.secondary))
-                Button("Outline") {}.buttonStyle(FoundationButtonStyle(.outline))
-                Button("Ghost") {}.buttonStyle(FoundationButtonStyle(.ghost))
-                Button("Delete") {}.buttonStyle(FoundationButtonStyle(.destructive)).disabled(true)
-                Button("Link") {}.buttonStyle(FoundationButtonStyle(.link))
+                Button("Primary") {}.buttonStyle(Shadcn.ButtonStyle())
+                Button("Secondary") {}.buttonStyle(Shadcn.ButtonStyle(.secondary))
+                Button("Outline") {}.buttonStyle(Shadcn.ButtonStyle(.outline))
+                Button("Ghost") {}.buttonStyle(Shadcn.ButtonStyle(.ghost))
+                Button("Delete") {}.buttonStyle(Shadcn.ButtonStyle(.destructive)).disabled(true)
+                Button("Link") {}.buttonStyle(Shadcn.ButtonStyle(.link))
             }) },
-            "button-group": { AnyView(FoundationButtonGroup {
+            "button-group": { AnyView(ButtonGroup {
                 Button("Back") {}
                 Button("Next") {}
             }) },
-            "calendar": { AnyView(FoundationCalendar(
-                range: .constant(FoundationCalendarRange(start: date, end: date.addingTimeInterval(86400 * 4))),
+            "calendar": { AnyView(Shadcn.Calendar(
+                range: .constant(CalendarRange(start: date, end: date.addingTimeInterval(86400 * 4))),
                 in: date...date.addingTimeInterval(86400 * 12)
             )) },
-            "card": { AnyView(FoundationCard { Text("Project details") }) },
-            "carousel": { AnyView(FoundationCarousel(pageCount: 3, selection: .constant(1)) { Text("Page \($0 + 1)") }) },
-            "chart": { AnyView(FoundationChart(labels: ["A", "B", "C"], series: [
+            "card": { AnyView(Card { Text("Project details") }) },
+            "carousel": { AnyView(Carousel(pageCount: 3, selection: .constant(1)) { Text("Page \($0 + 1)") }) },
+            "chart": { AnyView(Shadcn.Chart(labels: ["A", "B", "C"], series: [
                 .init("Series", values: [1, -0.5, 2])
             ], variant: .area, selection: .constant(1)).frame(height: 160)) },
             "checkbox": { AnyView(VStack(alignment: .leading) {
-                Toggle("Verified", isOn: .constant(true)).toggleStyle(FoundationCheckbox())
-                FoundationTriStateCheckbox(state: .constant(.mixed)) { Text("Some options verified") }
-                FoundationTriStateCheckbox(state: .constant(.unchecked)) { Text("Verification pending") }
+                Toggle("Verified", isOn: .constant(true)).toggleStyle(CheckboxStyle())
+                TriStateCheckbox(state: .constant(.mixed)) { Text("Some options verified") }
+                TriStateCheckbox(state: .constant(.unchecked)) { Text("Verification pending") }
                     .disabled(true)
             }) },
-            "chip": { AnyView(FoundationChip("Selected", isSelected: .constant(true))) },
-            "code-block": { AnyView(FoundationCodeBlock("let value = 1\nprint(value)", language: "swift", showLineNumbers: true)) },
-            "collapsible": { AnyView(FoundationCollapsible("Details", isExpanded: .constant(true)) { Text("Expanded") }) },
-            "combobox": { AnyView(FoundationCombobox("Choose a section", choices: options, selection: .constant("advanced"))) },
-            "command": { AnyView(FoundationCommand(sections: [.init(id: "settings", title: "Settings", actions: options)]) { _ in }) },
-            "context-menu": { AnyView(Text("Context menu trigger").modifier(FoundationContextMenu { Button("Copy") {} })) },
-            "dialog": { AnyView(Button("Open dialog") {}.modifier(FoundationDialog(
+            "chip": { AnyView(Chip("Selected", isSelected: .constant(true))) },
+            "code-block": { AnyView(CodeBlock("let value = 1\nprint(value)", language: "swift", showLineNumbers: true)) },
+            "collapsible": { AnyView(Collapsible("Details", isExpanded: .constant(true)) { Text("Expanded") }) },
+            "combobox": { AnyView(Combobox("Choose a section", choices: options, selection: .constant("advanced"))) },
+            "command": { AnyView(Command(sections: [.init(id: "settings", title: "Settings", actions: options)]) { _ in }) },
+            "context-menu": { AnyView(Text("Context menu trigger").modifier(Shadcn.ContextMenu { Button("Copy") {} })) },
+            "dialog": { AnyView(Button("Open dialog") {}.modifier(Dialog(
                 isPresented: .constant(false), title: "Edit"
             ) { Text("Dialog content") })) },
             "drawer": { AnyView(Text("Background").frame(maxWidth: .infinity, maxHeight: .infinity)
-                .modifier(FoundationDrawer(isPresented: .constant(true), title: "Edit") { Text("Drawer content") })) },
-            "dropdown-menu": { AnyView(FoundationDropdownMenu { Button("Edit") {} } trigger: { Text("Actions") }) },
-            "emoji-text": { AnyView(FoundationEmojiText("Hello 👋 👩‍💻")) },
-            "empty": { AnyView(FoundationEmpty("No files", message: "Upload a file.", symbol: "tray")) },
-            "field": { AnyView(FoundationField("Email", description: "Work address", error: "Required") {
+                .modifier(Drawer(isPresented: .constant(true), title: "Edit") { Text("Drawer content") })) },
+            "dropdown-menu": { AnyView(DropdownMenu { Button("Edit") {} } trigger: { Text("Actions") }) },
+            "emoji-text": { AnyView(EmojiText("Hello 👋 👩‍💻")) },
+            "empty": { AnyView(Shadcn.Empty("No files", message: "Upload a file.", symbol: "tray")) },
+            "field": { AnyView(Field("Email", description: "Work address", error: "Required") {
                 TextField("Email", text: .constant(""))
             }) },
-            "hover-card": { AnyView(Text("Hover here").modifier(FoundationHoverCard { Text("Card") })) },
-            "icon": { AnyView(FoundationIcon(systemName: "folder", accessibilityLabel: "Folder")) },
-            "input": { AnyView(FoundationInput("Name", text: .constant("Ada"), invalid: true)) },
-            "input-group": { AnyView(FoundationInputGroup { TextField("Search", text: .constant("Query")) }
+            "hover-card": { AnyView(Text("Hover here").modifier(HoverCard { Text("Card") })) },
+            "icon": { AnyView(Icon(systemName: "folder", accessibilityLabel: "Folder")) },
+            "input": { AnyView(Input("Name", text: .constant("Ada"), invalid: true)) },
+            "input-group": { AnyView(InputGroup { TextField("Search", text: .constant("Query")) }
                 leading: { Image(systemName: "magnifyingglass") } trailing: { Text("⌘K") }) },
-            "input-otp": { AnyView(FoundationInputOtp(code: .constant("123"))) },
-            "item": { AnyView(FoundationItem("Report", description: "Ready for review") { Image(systemName: "doc") }
+            "input-otp": { AnyView(InputOTP(code: .constant("123"))) },
+            "item": { AnyView(Item("Report", description: "Ready for review") { Image(systemName: "doc") }
                 actions: { Button("Open") {} }) },
-            "kbd": { AnyView(FoundationKbd("⌘K")) },
-            "label": { AnyView(FoundationLabel("Name")) },
-            "marker": { AnyView(FoundationMarker("Today", variant: .separator)) },
-            "menubar": { AnyView(FoundationMenubar { Menu("File") { Button("New") {} } }) },
-            "message": { AnyView(FoundationMessage(alignment: .outgoing, author: "Ada", timestamp: date) { Text("Sent") }) },
-            "message-scroller": { AnyView(FoundationMessageScroller(revision: 1, followsLatest: .constant(false)) {
+            "kbd": { AnyView(Kbd("⌘K")) },
+            "label": { AnyView(Shadcn.Label("Name")) },
+            "marker": { AnyView(Shadcn.Marker("Today", variant: .separator)) },
+            "menubar": { AnyView(Menubar { Menu("File") { Button("New") {} } }) },
+            "message": { AnyView(Message(alignment: .outgoing, author: "Ada", timestamp: date) { Text("Sent") }) },
+            "message-scroller": { AnyView(MessageScroller(revision: 1, followsLatest: .constant(false)) {
                 ForEach(0..<6) { Text("Message \($0 + 1)") }
             }.frame(height: 160)) },
-            "navigation-menu": { AnyView(FoundationNavigationMenu {
+            "navigation-menu": { AnyView(NavigationMenu {
                 Button("Home") {}
                 Button("Docs") {}
             }) },
-            "pagination": { AnyView(FoundationPagination(pageCount: 100, page: .constant(50))) },
-            "popover": { AnyView(Button("Open popover") {}.modifier(FoundationPopover(isPresented: .constant(false)) {
+            "pagination": { AnyView(Pagination(pageCount: 100, page: .constant(50))) },
+            "popover": { AnyView(Button("Open popover") {}.modifier(Popover(isPresented: .constant(false)) {
                 Text("Popover body")
             })) },
-            "progress": { AnyView(FoundationProgress(value: 0.45)) },
-            "questionnaire": { AnyView(FoundationQuestionnaire([
+            "progress": { AnyView(Shadcn.Progress(value: 0.45)) },
+            "questionnaire": { AnyView(Questionnaire([
                 .init(id: "q1", title: "Choose an option", kind: .single(options))
             ], index: .constant(0), answers: .constant(["q1": .single("general")])) { _ in }) },
-            "radio-group": { AnyView(FoundationRadioGroup(options, selection: .constant("general"))) },
-            "resizable": { AnyView(FoundationResizable(fraction: .constant(0.4)) { Text("First") }
+            "radio-group": { AnyView(RadioGroup(options, selection: .constant("general"))) },
+            "resizable": { AnyView(ResizablePanelGroup(fraction: .constant(0.4)) { Text("First") }
                 second: { Text("Second") }.frame(height: 150)) },
-            "scroll-area": { AnyView(FoundationScrollArea { ForEach(0..<20) { Text("Item \($0 + 1)") } }.frame(height: 130)) },
-            "scroll-fade": { AnyView(Rectangle().fill(.gray).frame(height: 120).modifier(FoundationScrollFade())) },
-            "select": { AnyView(FoundationSelect("Choose a section", choices: options, selection: .constant("advanced"))) },
-            "separator": { AnyView(FoundationSeparator()) },
-            "sheet": { AnyView(Button("Show sheet") {}.modifier(FoundationSheet(isPresented: .constant(false), title: "Edit") {
+            "scroll-area": { AnyView(ScrollArea { ForEach(0..<20) { Text("Item \($0 + 1)") } }.frame(height: 130)) },
+            "scroll-fade": { AnyView(Rectangle().fill(.gray).frame(height: 120).modifier(ScrollFade())) },
+            "select": { AnyView(Select("Choose a section", choices: options, selection: .constant("advanced"))) },
+            "separator": { AnyView(Separator()) },
+            "sheet": { AnyView(Button("Show sheet") {}.modifier(Sheet(isPresented: .constant(false), title: "Edit") {
                 Text("Sheet content")
             })) },
-            "shimmer": { AnyView(Rectangle().fill(.gray).frame(height: 50).modifier(FoundationShimmer())) },
-            "sidebar": { AnyView(FoundationSidebar(isOpen: .constant(true)) { Text("Navigation") }
+            "shimmer": { AnyView(Rectangle().fill(.gray).frame(height: 50).modifier(Shimmer())) },
+            "sidebar": { AnyView(Sidebar(isOpen: .constant(true)) { Text("Navigation") }
                 content: { Text("Main") }.frame(height: 200)) },
-            "skeleton": { AnyView(FoundationSkeleton().frame(height: 28)) },
-            "slider": { AnyView(FoundationSlider("Level", value: .constant(25), in: 0...100)) },
-            "spinner": { AnyView(FoundationSpinner()) },
-            "stepper": { AnyView(FoundationStepper(options, current: "advanced")) },
-            "switch": { AnyView(Toggle("Preferences", isOn: .constant(true)).toggleStyle(FoundationSwitchStyle())) },
-            "table": { AnyView(FoundationTable(columns: [.init(id: "name", title: "Name", value: \.name)],
+            "skeleton": { AnyView(Skeleton().frame(height: 28)) },
+            "slider": { AnyView(Shadcn.Slider("Level", value: .constant(25), in: 0...100)) },
+            "spinner": { AnyView(Spinner()) },
+            "stepper": { AnyView(Shadcn.Stepper(options, current: "advanced")) },
+            "switch": { AnyView(Toggle("Preferences", isOn: .constant(true)).toggleStyle(SwitchStyle())) },
+            "table": { AnyView(Shadcn.Table(columns: [.init(id: "name", title: "Name", value: \.name)],
                 rows: [Row(id: 1, name: "Ada")])) },
-            "tabs": { AnyView(FoundationTabs(options, selection: .constant("advanced")) { Text($0) }) },
-            "text": { AnyView(FoundationText("Native typography", variant: .title)) },
-            "textarea": { AnyView(FoundationTextarea("Notes", text: .constant("A note"), invalid: true).frame(height: 130)) },
-            "theme": { AnyView(FoundationCard { FoundationText("Neutral palette", variant: .headline) }
-                .foundationTheme(FoundationTheme(cornerRadius: 18))) },
-            "toast": { AnyView(Color.clear.frame(height: 150).modifier(FoundationToast(
+            "tabs": { AnyView(Tabs(options, selection: .constant("advanced")) { Text($0) }) },
+            "text": { AnyView(Shadcn.Text("Native typography", variant: .title)) },
+            "textarea": { AnyView(Textarea("Notes", text: .constant("A note"), invalid: true).frame(height: 130)) },
+            "theme": { AnyView(Card { Shadcn.Text("Neutral palette", variant: .headline) }
+                .shadcnTheme(Theme(cornerRadius: 18))) },
+            "toast": { AnyView(Color.clear.frame(height: 150).modifier(Toast(
                 isPresented: .constant(true), title: "Saved", message: "Changes are ready.", autoDismiss: false
             ))) },
-            "toggle": { AnyView(FoundationToggle(isOn: .constant(true)) { Text("Bold") }) },
-            "toggle-group": { AnyView(FoundationToggleGroup(options, selection: .constant(["advanced"]))) },
-            "tooltip": { AnyView(Text("Tooltip target").modifier(FoundationTooltip("A hint"))) },
-            "trace": { AnyView(FoundationTrace("Index documents", status: .succeeded, isExpanded: .constant(true)) {
+            "toggle": { AnyView(Shadcn.Toggle(isOn: .constant(true)) { Text("Bold") }) },
+            "toggle-group": { AnyView(ToggleGroup(options, selection: .constant(["advanced"]))) },
+            "tooltip": { AnyView(Text("Tooltip target").modifier(Tooltip("A hint"))) },
+            "trace": { AnyView(Trace("Index documents", status: .succeeded, isExpanded: .constant(true)) {
                 Text("12 indexed")
             }) }
         ]
@@ -188,7 +188,7 @@ struct MenuGroupsInteractionFixture: View {
     }
 
     private var menubar: some View {
-        FoundationMenubar(groups: [
+        Menubar(groups: [
             .init(id: "file", title: "File", actions: [
                 .init(id: "new", title: "New file") { result = "New file" },
                 .init(id: "locked", title: "Locked file", isEnabled: false) { result = "Locked file" },
@@ -203,7 +203,7 @@ struct MenuGroupsInteractionFixture: View {
     }
 
     @ViewBuilder private var navigationMenu: some View {
-        let menu = FoundationNavigationMenu(items: [
+        let menu = NavigationMenu(items: [
             .group(.init(id: "project", title: "Project", actions: [
                 .init(id: "overview", title: "Overview") { result = "Overview" },
                 .init(id: "settings", title: "Settings") { result = "Settings" },
@@ -250,7 +250,7 @@ struct PopoverInteractionFixture: View {
             Button("Open popover") { expanded.toggle() }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .modifier(FoundationPopover(isPresented: $expanded, arrowEdge: .top) {
+                .modifier(Popover(isPresented: $expanded, arrowEdge: .top) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Popover content").font(.headline)
                         Text("Anchored to the button above.").font(.subheadline)
@@ -281,7 +281,7 @@ struct PopoverFocusInteractionFixture: View {
                     return .handled
                 }
                 .padding(10)
-                .modifier(FoundationPopover(isPresented: $expanded, onDismiss: {
+                .modifier(Popover(isPresented: $expanded, onDismiss: {
                     dismissals += 1
                     triggerFocused = true
                 }) {
@@ -322,21 +322,21 @@ struct PopoverFocusInteractionFixture: View {
 }
 
 struct ThemePresetSample: View {
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @State private var name = "Taylor"
     @State private var saves = 0
 
     var body: some View {
-        FoundationCard {
+        Card {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Account")
                     .font(theme.font(.title2, weight: .semibold, heading: true))
                     .textCase(theme.preset == .sera ? .uppercase : nil)
-                FoundationLabel("Display name")
-                FoundationInput("Display name", text: $name)
+                Shadcn.Label("Display name")
+                Input("Display name", text: $name)
                 HStack {
-                    Button("Save changes") { saves += 1 }.buttonStyle(FoundationButtonStyle())
-                    Button("Reset name") { name = "Taylor" }.buttonStyle(FoundationButtonStyle(.outline))
+                    Button("Save changes") { saves += 1 }.buttonStyle(Shadcn.ButtonStyle())
+                    Button("Reset name") { name = "Taylor" }.buttonStyle(Shadcn.ButtonStyle(.outline))
                 }
                 Text("Saves: \(saves)").font(theme.font(.caption))
             }
@@ -345,17 +345,17 @@ struct ThemePresetSample: View {
 }
 
 struct ThemePresetsInteractionFixture: View {
-    @State private var preset: FoundationStylePreset = .nova
+    @State private var preset: StylePreset = .nova
     @State private var dark = false
 
     var body: some View {
         let scheme: ColorScheme = dark ? .dark : .light
-        let theme = FoundationTheme(preset: preset)
+        let theme = Theme(preset: preset)
 
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Menu {
-                    ForEach(FoundationStylePreset.allCases, id: \.self) { style in
+                    ForEach(StylePreset.allCases, id: \.self) { style in
                         Button(style.rawValue.capitalized) { preset = style }
                     }
                 } label: {
@@ -373,7 +373,7 @@ struct ThemePresetsInteractionFixture: View {
         .foregroundColor(theme.palette(for: scheme).foreground)
         .background(theme.palette(for: scheme).background.ignoresSafeArea())
         .environment(\.colorScheme, scheme)
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
     }
 }
 
@@ -394,7 +394,7 @@ struct CarouselInteractionFixture: View {
         ScrollView {
             VStack(spacing: 12) {
                 Text("Bound selection: \(selection + 1)")
-                FoundationCarousel(pageCount: heights.count, selection: $selection) { index in
+                Carousel(pageCount: heights.count, selection: $selection) { index in
                     ZStack {
                         colors[index].accessibilityHidden(true)
                         VStack(spacing: 8) {
@@ -427,14 +427,14 @@ struct CalendarNavigationFixture: View {
         calendar.date(from: DateComponents(year: year, month: month, day: day))!
     }
 
-    @State private var range: FoundationCalendarRange? = .init(
+    @State private var range: CalendarRange? = .init(
         start: Self.date(2025, 1, 20), end: Self.date(2025, 1, 20)
     )
 
     var body: some View {
         VStack(spacing: 8) {
             Text("Range: \(dayLabel(range?.start)) to \(dayLabel(range?.end))")
-            FoundationCalendar(
+            Shadcn.Calendar(
                 range: $range, in: Self.date(2025, 1, 20)...Self.date(2026, 3, 10),
                 numberOfMonths: 2, captionLayout: .dropdown
             )
@@ -461,22 +461,22 @@ struct ChoiceGroupsInteractionFixture: View {
     @State private var selected: String?
 
     private let groups = [
-        FoundationChoiceGroup("Fruit", choices: [
-            FoundationChoice("Apple", value: "Apple"),
-            FoundationChoice("Apricot", value: "Apricot", isEnabled: false),
+        ChoiceGroup("Fruit", choices: [
+            Choice("Apple", value: "Apple"),
+            Choice("Apricot", value: "Apricot", isEnabled: false),
         ]),
-        FoundationChoiceGroup("Empty group", choices: []),
-        FoundationChoiceGroup("Vegetables", choices: [
-            FoundationChoice("Carrot", value: "Carrot"),
-            FoundationChoice("Celery", value: "Celery"),
+        ChoiceGroup("Empty group", choices: []),
+        ChoiceGroup("Vegetables", choices: [
+            Choice("Carrot", value: "Carrot"),
+            Choice("Celery", value: "Celery"),
         ]),
     ]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            FoundationCombobox("Grouped Combobox", groups: groups, selection: $combo)
-            FoundationCombobox("Grouped multi-select", groups: groups, selection: $multi)
-            FoundationSelect("Grouped Select", groups: groups, selection: $selected)
+            Combobox("Grouped Combobox", groups: groups, selection: $combo)
+            Combobox("Grouped multi-select", groups: groups, selection: $multi)
+            Select("Grouped Select", groups: groups, selection: $selected)
             Text("Combobox: \(combo ?? "none")")
             Text("Select: \(selected ?? "none")")
             Spacer()
@@ -487,7 +487,7 @@ struct ChoiceGroupsInteractionFixture: View {
 }
 
 struct ToastInteractionFixture: View {
-    @StateObject private var toasts = FoundationToastState()
+    @StateObject private var toasts = ToastState()
     @State private var undoCount = 0
 
     var body: some View {
@@ -498,7 +498,7 @@ struct ToastInteractionFixture: View {
                 toasts.show("Third notice", variant: .warning, durationMilliseconds: 0)
                 toasts.show(
                     "Saved", variant: .success, durationMilliseconds: 0,
-                    action: FoundationToastAction("Undo") { undoCount += 1 }
+                    action: ToastAction("Undo") { undoCount += 1 }
                 )
             }
             Button("Add timed notification") {
@@ -510,7 +510,7 @@ struct ToastInteractionFixture: View {
         }
         .padding(.top, 36)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(FoundationToaster(state: toasts))
+        .modifier(Toaster(state: toasts))
     }
 }
 
@@ -529,7 +529,7 @@ struct OverlayFocusInteractionFixture: View {
             Button("Open dialog") { dialog = true }
                 .focusable()
                 .focused($focused, equals: .dialog)
-                .modifier(FoundationDialog(isPresented: $dialog, title: "Audit dialog", onDismiss: {
+                .modifier(Dialog(isPresented: $dialog, title: "Audit dialog", onDismiss: {
                     dialogDismissals += 1
                     focused = .dialog
                 }) {
@@ -538,7 +538,7 @@ struct OverlayFocusInteractionFixture: View {
             Button("Open sheet") { sheet = true }
                 .focusable()
                 .focused($focused, equals: .sheet)
-                .modifier(FoundationSheet(isPresented: $sheet, title: "Audit sheet", onDismiss: {
+                .modifier(Sheet(isPresented: $sheet, title: "Audit sheet", onDismiss: {
                     sheetDismissals += 1
                     focused = .sheet
                 }) {
@@ -547,6 +547,7 @@ struct OverlayFocusInteractionFixture: View {
             Text("Dialog dismissals: \(dialogDismissals)")
             Text("Sheet dismissals: \(sheetDismissals)")
             Text(focusDescription)
+            SheetTrigger("Open sheet by touch", isPresented: $sheet)
             Spacer()
         }
         .padding()
@@ -585,7 +586,7 @@ struct DrawerFocusInteractionFixture: View {
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .modifier(FoundationDrawer(isPresented: $drawer, title: "Audit drawer", onDismiss: {
+        .modifier(Drawer(isPresented: $drawer, title: "Audit drawer", onDismiss: {
             dismissals += 1
             triggerFocused = true
         }) {
@@ -599,16 +600,16 @@ struct ComboboxInteractionFixture: View {
     @State private var multiple: Set<String> = ["general"]
 
     private let choices = [
-        FoundationChoice("General", value: "general"),
-        FoundationChoice("Restricted", value: "restricted", isEnabled: false),
-        FoundationChoice("Advanced", value: "advanced"),
-        FoundationChoice("Network", value: "network"),
+        Choice("General", value: "general"),
+        Choice("Restricted", value: "restricted", isEnabled: false),
+        Choice("Advanced", value: "advanced"),
+        Choice("Network", value: "network"),
     ]
 
     var body: some View {
         VStack(spacing: 24) {
-            FoundationCombobox("Single section", choices: choices, selection: $single)
-            FoundationCombobox("Multiple sections", choices: choices, selection: $multiple)
+            Combobox("Single section", choices: choices, selection: $single)
+            Combobox("Multiple sections", choices: choices, selection: $multiple)
             Spacer()
         }
         .padding()
@@ -620,15 +621,15 @@ struct TabsInteractionFixture: View {
     @State private var manual = "Overview"
     var showAutomatic = true
 
-    private var choices: [FoundationChoice<String>] {
+    private var choices: [Choice<String>] {
         var choices = [
-            FoundationChoice("Overview", value: "Overview"),
-            FoundationChoice("Restricted", value: "Restricted", isEnabled: false),
-            FoundationChoice("Activity", value: "Activity"),
-            FoundationChoice("Settings", value: "Settings"),
+            Choice("Overview", value: "Overview"),
+            Choice("Restricted", value: "Restricted", isEnabled: false),
+            Choice("Activity", value: "Activity"),
+            Choice("Settings", value: "Settings"),
         ]
         if ProcessInfo.processInfo.arguments.contains("--tabs-overflow") {
-            choices += (1...8).map { FoundationChoice("Extra section \($0)", value: "Extra \($0)") }
+            choices += (1...8).map { Choice("Extra section \($0)", value: "Extra \($0)") }
         }
         return choices
     }
@@ -636,11 +637,11 @@ struct TabsInteractionFixture: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             if showAutomatic {
-                FoundationTabs(choices, selection: $automatic) { value in
+                Tabs(choices, selection: $automatic) { value in
                     Text("Automatic panel: \(value)")
                 }
             }
-            FoundationTabs(choices, selection: $manual, activationMode: .manual) { value in
+            Tabs(choices, selection: $manual, activationMode: .manual) { value in
                 Text("Manual panel: \(value)")
             }
             Spacer()

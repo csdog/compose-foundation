@@ -19,12 +19,12 @@ private let novaCarouselDecay: (slow: Double, fast: Double) = {
     return (slowDecay, fastDecay)
 }()
 
-public enum FoundationCarouselNavigationPlacement: Sendable {
+public enum CarouselNavigationPlacement: Sendable {
     case below, sides
 }
 
-public struct FoundationCarousel<Page: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Carousel<Page: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -37,7 +37,7 @@ public struct FoundationCarousel<Page: View>: View {
     @State private var novaHolding = false
 
     private let pageCount: Int
-    private let navigation: FoundationCarouselNavigationPlacement
+    private let navigation: CarouselNavigationPlacement
     private let page: (Int) -> Page
 
     private struct PageDrag {
@@ -53,7 +53,7 @@ public struct FoundationCarousel<Page: View>: View {
     }
 
     public init(
-        pageCount: Int, selection: Binding<Int>, navigation: FoundationCarouselNavigationPlacement,
+        pageCount: Int, selection: Binding<Int>, navigation: CarouselNavigationPlacement,
         @ViewBuilder page: @escaping (Int) -> Page
     ) {
         self.pageCount = max(0, pageCount)

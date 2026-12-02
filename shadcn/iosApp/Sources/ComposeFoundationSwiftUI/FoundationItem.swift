@@ -1,22 +1,22 @@
 import SwiftUI
 
-public enum FoundationItemVariant: Sendable {
+public enum ItemVariant: Sendable {
     case standard, outline, muted
 }
 
-public enum FoundationItemSize: Sendable {
+public enum ItemSize: Sendable {
     case regular, small, extraSmall
 }
 
-public struct FoundationItem<Media: View, Actions: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Item<Media: View, Actions: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .subheadline) private var textSize: CGFloat = 14
 
     private let title: String
     private let description: String?
-    private let variant: FoundationItemVariant?
-    private let size: FoundationItemSize
+    private let variant: ItemVariant?
+    private let size: ItemSize
     private let media: Media
     private let actions: Actions
 
@@ -37,8 +37,8 @@ public struct FoundationItem<Media: View, Actions: View>: View {
     public init(
         _ title: String,
         description: String? = nil,
-        variant: FoundationItemVariant,
-        size: FoundationItemSize = .regular,
+        variant: ItemVariant,
+        size: ItemSize = .regular,
         @ViewBuilder media: () -> Media,
         @ViewBuilder actions: () -> Actions
     ) {
@@ -78,13 +78,11 @@ public struct FoundationItem<Media: View, Actions: View>: View {
         }
     }
 
-    private func styledContent(palette: FoundationPalette) -> some View {
+    private func styledContent(palette: Palette) -> some View {
         let compact = size == .extraSmall
         let gap: CGFloat = compact ? 8 : 10
         return HStack(alignment: description == nil ? .center : .top, spacing: gap) {
-            if Media.self != EmptyView.self {
-                media.padding(.top, description == nil ? 0 : 2)
-            }
+            media
             HStack(spacing: gap) {
                 textContent(
                     palette: palette, titleFont: .system(size: textSize, weight: .medium),
@@ -94,17 +92,16 @@ public struct FoundationItem<Media: View, Actions: View>: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if Actions.self != EmptyView.self {
-                    actions.layoutPriority(1)
-                }
+                Group { actions }.layoutPriority(1)
             }
+            .alignmentGuide(.top) { $0[.top] + 2 }
         }
         .padding(.horizontal, compact ? 11 : 13)
         .padding(.vertical, compact ? 9 : 11)
     }
 
     private func textContent(
-        palette: FoundationPalette, titleFont: Font, descriptionFont: Font, spacing: CGFloat,
+        palette: Palette, titleFont: Font, descriptionFont: Font, spacing: CGFloat,
         titleLineHeight: CGFloat? = nil, descriptionLineHeight: CGFloat? = nil
     ) -> some View {
         VStack(alignment: .leading, spacing: spacing) {

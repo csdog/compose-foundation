@@ -11,14 +11,14 @@ private struct CarouselAuditFixture: View {
     let rightToLeft: Bool
 
     var body: some View {
-        FoundationCarousel(pageCount: 3, selection: $state.selection, navigation: .sides) { index in
+        Carousel(pageCount: 3, selection: $state.selection, navigation: .sides) { index in
             [Color.red, Color.blue, Color.green][index]
                 .frame(height: 140)
         }
         .frame(width: 384)
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
         .frame(width: 500, height: 340)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .environment(\.colorScheme, .light)
         .background(Color.white)
     }

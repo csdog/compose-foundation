@@ -4,21 +4,21 @@ import SwiftUI
 private struct ScrollAreaProbe: View {
     var body: some View {
         HStack {
-            FoundationScrollArea(showsIndicators: false, showsBorder: true) {
+            ScrollArea(showsIndicators: false, showsBorder: true) {
                 VStack(spacing: 0) {
                     ForEach(0..<40) { row in Text("Row \(row)").frame(width: 110, height: 24) }
                 }
             }
             .frame(width: 120, height: 120)
 
-            FoundationScrollArea(.horizontal, showsIndicators: false, showsBorder: true) {
+            ScrollArea(.horizontal, showsIndicators: false, showsBorder: true) {
                 HStack(spacing: 0) {
                     ForEach(0..<40) { item in Text("Item \(item)").frame(width: 65, height: 110) }
                 }
             }
             .frame(width: 120, height: 120)
         }
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .frame(width: 300, height: 180)
     }
 }
