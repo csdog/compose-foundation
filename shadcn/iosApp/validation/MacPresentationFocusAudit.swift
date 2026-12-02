@@ -138,6 +138,7 @@ struct MacPresentationFocusAudit {
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
+        let disablesAnimations = CommandLine.arguments.contains("--no-animation")
         window.contentView = NSHostingView(rootView: ZStack(alignment: .bottomLeading) {
             if kind == .sheetTrailingNova {
                 Button("Underlying action") { state.underlyingActivations += 1 }
@@ -146,6 +147,8 @@ struct MacPresentationFocusAudit {
                     .padding(.bottom, 12)
             }
             PresentationProbe(state: state, kind: kind)
+        }.transaction { transaction in
+            if disablesAnimations { transaction.disablesAnimations = true }
         })
         window.center()
         app.activate()
@@ -202,15 +205,21 @@ struct MacPresentationFocusAudit {
                 }) else {
                     fail("The form did not accept typed text at the expected cursor position", state)
                 }
+                if kind == .dialogCentered, (window.firstResponder as? NSTextView)?.isFieldEditor != true {
+                    fail("The centered form must hold its AppKit field editor before the backdrop click", state)
+                }
                 let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
                 click(backdrop, app: app)
                 if kind == .sheetTrailing {
                     click(backdrop, app: app)
                 }
-                guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
+                guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }),
+                      kind != .dialogCentered || window.isKeyWindow else {
                     fail("The backdrop did not dismiss and restore the trigger", state)
                 }
-                if kind == .sheetTrailing {
+                if kind == .dialogCentered {
+                    await verifyCenteredDialogReopens(state, app: app)
+                } else if kind == .sheetTrailing {
                     try? await Task.sleep(for: .milliseconds(300))
                     guard state.dismissals == 3 && state.backgroundActivations == 0 else {
                         fail("Repeated backdrop taps must dismiss once without activating the background", state)
@@ -276,6 +285,21 @@ struct MacPresentationFocusAudit {
             fail("The background stayed blocked or a second dismiss callback fired after the exit", state)
         }
         print("PASS: sheet-trailing-nova blocks the background during panel exit and restores hit testing afterward")
+    }
+
+    @MainActor
+    private static func verifyCenteredDialogReopens(_ state: PresentationResult, app: NSApplication) async {
+        press(2, "d", app: app)
+        guard await waitUntil({ state.presented && state.dismissals == 3 }) else {
+            fail("The trigger did not receive its key after backdrop dismissal", state)
+        }
+        try? await Task.sleep(for: .milliseconds(350))
+        press(53, "\u{1b}", app: app)
+        guard await waitUntil({ !state.presented && state.dismissals == 4 && state.triggerFocused }),
+              state.backgroundActivations == 0 else {
+            fail("The reopened centered dialog did not dismiss once and restore its trigger", state)
+        }
+        print("PASS: Centered Dialog accepts form input, dismisses once on the backdrop and reopens by keyboard")
     }
 
     @MainActor
