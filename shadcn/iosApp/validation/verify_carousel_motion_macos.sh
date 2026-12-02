@@ -71,7 +71,7 @@ fi
 result=0
 for motion in "${modes[@]}"; do
   reduced=false
-  extra=()
+  extra=(--constant-selection)
   if [[ "$motion" == reduced ]]; then
     reduced=true
     extra=(--reduced-motion)
@@ -82,6 +82,7 @@ for motion in "${modes[@]}"; do
   fi
   for direction in ltr rtl; do
     log="$output_dir/$motion-$direction.log"
+    layout_direction=$(printf '%s' "$direction" | tr '[:lower:]' '[:upper:]')
     if ! open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$direction" --motion ${extra[@]+"${extra[@]}"}; then
       result=1
     fi
@@ -89,8 +90,12 @@ for motion in "${modes[@]}"; do
       result=1
       continue
     fi
-    if ! grep -Fxq "PASS: $(printf '%s' "$direction" | tr '[:lower:]' '[:upper:]') Carousel release trace with system Reduce Motion $reduced" "$log" ||
+    if ! grep -Fxq "PASS: $layout_direction Carousel release trace with system Reduce Motion $reduced" "$log" ||
        grep -q '^FAIL:' "$log"; then
+      result=1
+    fi
+    if [[ "$motion" == normal ]] &&
+       ! grep -Fxq "PASS: $layout_direction Carousel returns to page one after a read-only selection rejects the drag" "$log"; then
       result=1
     fi
   done

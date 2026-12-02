@@ -10,10 +10,12 @@ private final class CarouselAuditState: ObservableObject {
 private struct CarouselAuditFixture: View {
     @ObservedObject var state: CarouselAuditState
     let rightToLeft: Bool
+    var constantSelection = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        FoundationCarousel(pageCount: 3, selection: $state.selection, navigation: .sides) { index in
+        let selection: Binding<Int> = constantSelection ? .constant(0) : $state.selection
+        FoundationCarousel(pageCount: 3, selection: selection, navigation: .sides) { index in
             [Color.red, Color.blue, Color.green][index]
                 .frame(height: 140)
         }
@@ -58,6 +60,14 @@ enum MacCarouselDragAudit {
                 require(state.reduceMotion == reduced && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion == reduced,
                         "Set system Reduce Motion to the requested mode before running the audit")
                 await verifyRelease(in: host, window: window, state: state, direction: direction, reduced: reduced)
+                if CommandLine.arguments.contains("--constant-selection") {
+                    let constantHost = NSHostingView(rootView: CarouselAuditFixture(
+                        state: CarouselAuditState(), rightToLeft: rtl, constantSelection: true
+                    ))
+                    window.contentView = constantHost
+                    try? await Task.sleep(for: .milliseconds(350))
+                    await verifyConstantSelection(in: constantHost, window: window, direction: direction)
+                }
                 exit(0)
             }
             let previousDisabled = arrowInk(in: host, x: previousX)
@@ -99,6 +109,39 @@ enum MacCarouselDragAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyConstantSelection(in host: NSView, window: NSWindow, direction: CGFloat) async {
+        let viewport: Range<CGFloat> = 114..<386
+        let viewportWidth = viewport.upperBound - viewport.lowerBound
+        func firstPageWidth() -> CGFloat {
+            pageWidth(in: host, viewport: viewport) { color in
+                color.redComponent > color.blueComponent + 0.2 && color.redComponent > color.greenComponent + 0.2
+            }
+        }
+
+        let starting = firstPageWidth()
+        require(starting > viewportWidth - 2 && neighborWidth(in: host, viewport: viewport) < 2,
+                "The read-only fixture must start on page one")
+        let start = 250 - direction * 80
+        let distance = viewportWidth * 0.62
+        await mouse(.leftMouseDown, x: start, in: window)
+        for step in 1...5 {
+            await mouse(.leftMouseDragged, x: start + direction * distance * CGFloat(step) / 5, in: window)
+        }
+        try? await Task.sleep(for: .milliseconds(80))
+        let held = neighborWidth(in: host, viewport: viewport)
+        require(held > viewportWidth * 0.25 + 4, "The drag must expose page two beyond the paging threshold: \(held) pt")
+
+        await mouse(.leftMouseUp, x: start + direction * distance, in: window)
+        try? await Task.sleep(for: .milliseconds(1000))
+        let finalFirst = firstPageWidth()
+        let finalNeighbor = neighborWidth(in: host, viewport: viewport)
+        print("Carousel constant(0): page one started at \(starting) pt; page two held at \(held) pt; " +
+              "released with page one at \(finalFirst) pt and page two at \(finalNeighbor) pt")
+        require(finalFirst > viewportWidth - 2 && finalNeighbor < 2,
+                "A declined selection must restore the entire first page after release")
+        print("PASS: \(direction > 0 ? "RTL" : "LTR") Carousel returns to page one after a read-only selection rejects the drag")
     }
 
     private static func verifyRelease(
@@ -238,6 +281,12 @@ enum MacCarouselDragAudit {
     }
 
     private static func neighborWidth(in view: NSView, viewport: Range<CGFloat>) -> CGFloat {
+        pageWidth(in: view, viewport: viewport) { color in
+            color.blueComponent > color.redComponent + 0.2 && color.blueComponent > color.greenComponent + 0.2
+        }
+    }
+
+    private static func pageWidth(in view: NSView, viewport: Range<CGFloat>, matching matches: (NSColor) -> Bool) -> CGFloat {
         guard let bitmap = renderedBitmap(of: view) else {
             require(false, "Could not capture the Carousel viewport")
             return 0
@@ -248,7 +297,7 @@ enum MacCarouselDragAudit {
             guard let color = bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.deviceRGB) else {
                 return false
             }
-            return color.blueComponent > color.redComponent + 0.2 && color.blueComponent > color.greenComponent + 0.2
+            return matches(color)
         }
         return CGFloat(pixelCount) / scale
     }
