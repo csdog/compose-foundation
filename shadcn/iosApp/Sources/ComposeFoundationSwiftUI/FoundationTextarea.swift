@@ -28,11 +28,10 @@ public struct FoundationTextarea: View {
         let nova = theme.preset == .nova
         let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill : .clear) : palette.card
         let editorFont = nova ? (font ?? .system(size: novaFontSize)) : theme.font(.body)
-        let usesNativePlaceholder: Bool
-        if #available(iOS 16, macOS 13, *) {
-            usesNativePlaceholder = nova
+        let usesNativePlaceholder = if #available(iOS 16, macOS 13, *) {
+            nova
         } else {
-            usesNativePlaceholder = false
+            false
         }
 
         editor(hideBackground: nova)
