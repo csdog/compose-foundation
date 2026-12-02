@@ -47,32 +47,47 @@ private struct InputGroupProbe: View {
 
 private struct InputGroupDisabledAppearanceProbe: View {
     @ObservedObject var result: InputGroupResult
+    private let inputColor = Color(.sRGB, red: 1, green: 0, blue: 1)
+    private let buttonColor = Color(.sRGB, red: 0, green: 0, blue: 1)
 
     var body: some View {
         // Distinct colors let the audit measure each control independently.
         var groupPalette = FoundationPalette.neutralLight
         groupPalette.input = .clear
-        groupPalette.primary = Color(red: 0, green: 0, blue: 1)
+        groupPalette.primary = buttonColor
         var inputPalette = groupPalette
-        inputPalette.card = Color(red: 1, green: 0, blue: 1)
+        inputPalette.card = inputColor
 
-        return FoundationInputGroup {
-            FoundationInput("Editor", text: .constant(""), placeholder: "")
-                .foundationTheme(FoundationTheme(light: inputPalette))
-                .disabled(result.childrenDisabled)
-                .frame(width: 116)
-        } leading: {
-            EmptyView()
-        } trailing: {
-            Button {} label: { Color.clear.frame(width: 44, height: 12) }
-                .buttonStyle(FoundationButtonStyle(.primary, size: .regular))
-                .disabled(result.childrenDisabled)
+        return ZStack {
+            Color.white
+            FoundationInputGroup {
+                FoundationInput("Editor", text: .constant(""), placeholder: "")
+                    .foundationTheme(FoundationTheme(light: inputPalette))
+                    .disabled(result.childrenDisabled)
+                    .frame(width: 116)
+            } leading: {
+                EmptyView()
+            } trailing: {
+                Button {} label: { Color.clear.frame(width: 44, height: 12) }
+                    .buttonStyle(FoundationButtonStyle(.primary, size: .regular))
+                    .disabled(result.childrenDisabled)
+            }
+            .disabled(result.groupDisabled)
+            .foundationTheme(FoundationTheme(preset: .nova, light: groupPalette))
+            .position(x: 180, y: 40)
+            swatches(opacity: 1, y: 85)
+            swatches(opacity: 0.5, y: 120)
+            swatches(opacity: 0.25, y: 155)
         }
-        .disabled(result.groupDisabled)
-        .foundationTheme(FoundationTheme(preset: .nova, light: groupPalette))
         .environment(\.colorScheme, .light)
         .frame(width: 360, height: 200)
-        .background(Color.white)
+    }
+
+    private func swatches(opacity: Double, y: CGFloat) -> some View {
+        ZStack {
+            inputColor.frame(width: 24, height: 24).opacity(opacity).position(x: 128, y: y)
+            buttonColor.frame(width: 24, height: 24).opacity(opacity).position(x: 238, y: y)
+        }
     }
 }
 
@@ -128,45 +143,81 @@ enum MacInputGroupFocusAudit {
         let host = NSHostingView(rootView: InputGroupDisabledAppearanceProbe(result: result))
         window.contentView = host
         try? await Task.sleep(for: .milliseconds(150))
-        let active = controlColorStrength(in: host)
-        require(active.input > 0.85 && active.button > 0.85,
-                "Both enabled controls must be visible (enabled: \(active))")
+        let active = sampleAppearance(in: host, state: "enabled")
 
         result.childrenDisabled = true
         try? await Task.sleep(for: .milliseconds(150))
-        let independent = controlColorStrength(in: host)
-        require(independent.input < active.input - 0.15 && independent.button < active.button - 0.15,
-                "Disabling the children independently must still dim each control (enabled: \(active), independent: \(independent))")
+        let independent = sampleAppearance(in: host, state: "independent")
 
         result.childrenDisabled = false
         result.groupDisabled = true
         try? await Task.sleep(for: .milliseconds(150))
-        let grouped = controlColorStrength(in: host)
-        require(abs(grouped.input - independent.input) < 0.06 && abs(grouped.button - independent.button) < 0.06,
-                "Group dimming must match one independent dimming pass (independent: \(independent), group: \(grouped))")
+        let grouped = sampleAppearance(in: host, state: "grouped")
 
         result.groupDisabled = false
         try? await Task.sleep(for: .milliseconds(150))
-        let restored = controlColorStrength(in: host)
-        require(abs(restored.input - active.input) < 0.06 && abs(restored.button - active.button) < 0.06,
+        let restored = sampleAppearance(in: host, state: "restored")
+
+        // Collect all four frames before asserting so one failing run yields every sample.
+        for (state, samples, dimmed) in [("enabled", active, false), ("independent", independent, true),
+                                          ("grouped", grouped, true), ("restored", restored, false)] {
+            let opaque = samples.opaque
+            let singleDim = samples.singleDim
+            let doubleDim = samples.doubleDim
+            require(opaque.input > singleDim.input + 0.10 && opaque.button > singleDim.button + 0.10 &&
+                    singleDim.input > doubleDim.input + 0.10 && singleDim.button > doubleDim.button + 0.10,
+                    "Calibration swatches must distinguish full, half, and quarter opacity for \(state)")
+            require(samples.controls.matches(dimmed ? singleDim : opaque),
+                    "Input and button opacity must match the calibration swatches for \(state)")
+        }
+        require(grouped.controls.matches(independent.controls),
+                "Group dimming must match one independent dimming pass")
+        require(restored.controls.matches(active.controls),
                 "Re-enabling the group restores both control colors")
     }
 
-    private static func controlColorStrength(in view: NSView) -> (input: CGFloat, button: CGFloat) {
-        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return (0, 0) }
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        var strength: (input: CGFloat, button: CGFloat) = (0, 0)
-        for y in 0..<bitmap.pixelsHigh {
-            for x in 0..<bitmap.pixelsWide {
-                guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-                let red = pixel.redComponent
-                let green = pixel.greenComponent
-                let blue = pixel.blueComponent
-                strength.input = max(strength.input, min(red, blue) - green)
-                strength.button = max(strength.button, blue - max(red, green))
-            }
+    private struct Strength {
+        let input: CGFloat
+        let button: CGFloat
+
+        func matches(_ other: Strength) -> Bool {
+            abs(input - other.input) < 0.05 && abs(button - other.button) < 0.05
         }
-        return strength
+    }
+
+    private static func sampleAppearance(in view: NSView, state: String)
+        -> (controls: Strength, opaque: Strength, singleDim: Strength, doubleDim: Strength) {
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            fatalError("Could not create the Input Group sample bitmap")
+        }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        if let directory = CommandLine.arguments.dropFirst().first,
+           let png = bitmap.representation(using: .png, properties: [:]) {
+            let path = URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent("\(state).png")
+            do { try png.write(to: path) } catch { print("Could not save \(state) Input Group samples: \(error)") }
+        }
+
+        // Compare colors after the same compositing and display profile conversion.
+        func samples(at y: CGFloat) -> Strength {
+            let row = Int(CGFloat(bitmap.pixelsHigh) * y / view.bounds.height)
+            func color(at x: CGFloat) -> NSColor {
+                let column = Int(CGFloat(bitmap.pixelsWide) * x / view.bounds.width)
+                guard let pixel = bitmap.colorAt(x: column, y: row)?.usingColorSpace(.sRGB) else {
+                    fatalError("Could not read Input Group sample at \(column), \(row)")
+                }
+                return pixel
+            }
+            let input = color(at: 128)
+            let button = color(at: 238)
+            return Strength(input: min(input.redComponent, input.blueComponent) - input.greenComponent,
+                            button: button.blueComponent - max(button.redComponent, button.greenComponent))
+        }
+        let controls = samples(at: 40)
+        let opaque = samples(at: 85)
+        let singleDim = samples(at: 120)
+        let doubleDim = samples(at: 155)
+        print("Input Group \(state): controls=\(controls), opaque=\(opaque), single=\(singleDim), double=\(doubleDim)")
+        return (controls, opaque, singleDim, doubleDim)
     }
 
     private static func ringPixels(in view: NSView) -> Int {
