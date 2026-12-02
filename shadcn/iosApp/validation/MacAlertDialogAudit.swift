@@ -1,5 +1,4 @@
 import AppKit
-import ScreenCaptureKit
 import SwiftUI
 
 @MainActor
@@ -133,9 +132,9 @@ enum MacAlertDialogAudit {
                     try? await Task.sleep(for: .milliseconds(250))
                     if let directory = mediaDiagnostics {
                         do {
-                            try await captureMediaDiagnostics(in: window, host: media, preset: preset, directory: directory)
+                            try captureMediaDiagnostics(host: media, preset: preset, directory: directory)
                         } catch {
-                            print("FAIL: Could not capture native media diagnostic: \(error)")
+                            print("FAIL: Could not render media diagnostic: \(error)")
                             exit(1)
                         }
                     } else {
@@ -153,35 +152,31 @@ enum MacAlertDialogAudit {
         app.run()
     }
 
-    private static func captureMediaDiagnostics(
-        in window: NSWindow, host: NSView, preset: StylePreset, directory: String
-    ) async throws {
-        let available = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let target = available.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }),
-              let cached = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
-            failMediaCapture()
-        }
+    private static func captureMediaDiagnostics(host: NSView, preset: StylePreset, directory: String) throws {
         host.layoutSubtreeIfNeeded()
+        guard let cached = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { failMediaCapture() }
         host.cacheDisplay(in: host.bounds, to: cached)
-        let filter = SCContentFilter(desktopIndependentWindow: target)
-        let settings = SCStreamConfiguration()
-        settings.width = Int(target.frame.width)
-        settings.height = Int(target.frame.height)
-        settings.ignoreShadowsSingleWindow = true
-        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: settings)
-        let native = NSBitmapImageRep(cgImage: image)
-        print("TRACE frame preset=\(preset) window=\(target.frame.size) host=\(host.bounds.size)")
-        for (mode, bitmap) in [("cached", cached), ("native", native)] {
-            let url = URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent("\(preset)-\(mode).png")
-            guard let data = bitmap.representation(using: .png, properties: [:]) else { failMediaCapture() }
-            try data.write(to: url)
-            print("TRACE media preset=\(preset) mode=\(mode) blue=\(mediaArea(in: bitmap, expectsMuted: true)) "
-                + "red=\(mediaArea(in: bitmap, expectsMuted: false))")
-        }
+        try saveMediaDiagnostics(cached, mode: "cached", preset: preset, directory: directory)
+
+        let renderer = ImageRenderer(content: AlertDialogMediaFixture(preset: preset))
+        renderer.proposedSize = ProposedViewSize(width: 720, height: 400)
+        renderer.scale = CGFloat(cached.pixelsWide) / 720
+        guard let image = renderer.cgImage else { failMediaCapture() }
+        try saveMediaDiagnostics(NSBitmapImageRep(cgImage: image), mode: "renderer", preset: preset, directory: directory)
+    }
+
+    private static func saveMediaDiagnostics(
+        _ bitmap: NSBitmapImageRep, mode: String, preset: StylePreset, directory: String
+    ) throws {
+        let url = URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent("\(preset)-\(mode).png")
+        guard let data = bitmap.representation(using: .png, properties: [:]) else { failMediaCapture() }
+        try data.write(to: url)
+        print("TRACE media preset=\(preset) mode=\(mode) pixels=\(bitmap.pixelsWide)x\(bitmap.pixelsHigh) "
+            + "blue=\(mediaArea(in: bitmap, expectsMuted: true)) red=\(mediaArea(in: bitmap, expectsMuted: false))")
     }
 
     private static func failMediaCapture() -> Never {
-        print("FAIL: Capture did not find the owned audit window or its cached pixels")
+        print("FAIL: Could not render the Alert Dialog media fixture")
         exit(1)
     }
 

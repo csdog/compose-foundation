@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   alert-dialog-media:
-    name: Compare AppKit cached and native Alert Dialog media pixels
+    name: Compare cached and offscreen Alert Dialog media pixels
     runs-on: macos-15
     timeout-minutes: 10
     steps:
@@ -34,13 +34,15 @@ jobs:
           xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
             "$sources"/Foundation{Theme,ButtonStyle,AlertDialog}.swift \
             shadcn/iosApp/validation/MacAlertDialogAudit.swift -o "$app/Contents/MacOS/AlertDialogAudit"
+          status=0
           open -n -W --stdout "$output/results.log" --stderr "$output/results.log" "$app" \
-            --args "--media-audit-dir=$output"
+            --args "--media-audit-dir=$output" || status=$?
           cat "$output/results.log"
+          test "$status" -eq 0
           grep -q '^PASS:' "$output/results.log"
           test "$(find "$output" -name '*.png' | wc -l | tr -d ' ')" = 4
 
-      - name: Upload cached and actual window captures
+      - name: Upload cached and offscreen fixture captures
         if: always()
         uses: actions/upload-artifact@v7
         with:
