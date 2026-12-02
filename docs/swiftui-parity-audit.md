@@ -350,7 +350,7 @@ iPad mini（A17 Pro，iOS 26.2）在 720 × 520 画布上采集默认触发和�
 
 macOS 实际窗口在 LTR 与 RTL 下均验证拖动过程中相邻页已进入视口，绑定等到松手吸附后才更新。侧边按钮可以翻页，向首屏边界外拖动停在第一页。[macOS 拖动日志](https://github.com/csdog/compose-foundation/actions/runs/46094533306/job/140822790736)
 
-iPhone 17 Pro（iOS 26.2）的底部布局无障碍树包含 `Adjustable` 页码、前后箭头及当前页内容，且首尾箭头的禁用状态正确。后续原生侧边布局测试在 LTR 和 RTL 都读到 `Page 1 of 3` 和箭头，但同时缺少 `Slide 1` 和 `Activate slide 1`。侧边布局现将可调节页码放在原有按钮间距内的独立元素上，视口保留当前页自己的无障碍内容。修复后的模拟器复验待运行，检查 LTR 和 RTL 三页的独立元素、边界禁用、翻页及页内激活，保存扁平 AX 树和 `voiceOver`、`xctest` 客户端查询。实际 VoiceOver 聚焦页码、上下轻扫调节和逐项朗读仍待真机验收。[底部布局交互日志](https://github.com/csdog/compose-foundation/actions/runs/46609300982/job/142510103973) · [侧边布局失败复现](https://github.com/csdog/compose-foundation/actions/runs/46797512925/job/143175162884)
+iPhone 17 Pro（iOS 26.2）的底部布局无障碍树包含 `Adjustable` 页码、前后箭头及当前页内容，且首尾箭头的禁用状态正确。早期侧边布局在 LTR 和 RTL 都读到 `Page 1 of 3` 和箭头，但同时缺少 `Slide 1` 和 `Activate slide 1`。拆分后，iPhone 的三页核对通过，但间距中的页码 AX 区域仅有 12 × 44 pt。候选将其放在 Previous 上方的 44 × 44 pt 区域，保持箭头水平对齐和原有水平间距。导航列需要在 Previous 上下各容纳 44 pt，因此内容较矮时整行会增高。iPhone 复验在 LTR 和 RTL 要求三页（含矮页）的页码至少 44 × 44 pt，不与箭头或页内控件重叠，并核对边界禁用和页内激活。实际 VoiceOver、Voice Control 与 Switch Control 的焦点和动作仍待真机验收。[底部布局交互日志](https://github.com/csdog/compose-foundation/actions/runs/46609300982/job/142510103973) · [视口内容缺失复现](https://github.com/csdog/compose-foundation/actions/runs/46797512925/job/143175162884) · [12 pt 区域的原生树](https://github.com/csdog/compose-foundation/actions/runs/46814737466/artifacts/15576051262)
 
 iPad mini（A17 Pro，iOS 26.2）的默认和 RTL 共 4 张深浅色截图复拍逐字节一致。RTL 使用阿拉伯文页码。卡片取样底色与 shadcn 一致，浅色 `#FFFFFF`，深色 `#171717`。左侧按钮在截图中随上游示例画布裁切。SwiftUI 审计应用以 iOS 14 模拟器部署目标编译。[iOS 截图与差异报告](https://github.com/csdog/compose-foundation/actions/runs/46094533306/artifacts/15242433307)
 

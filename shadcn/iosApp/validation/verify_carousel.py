@@ -105,8 +105,18 @@ def main():
             arrows = center(rows["Next"], "x") - center(rows["Previous"], "x")
             assert (arrows < 0) == args.rtl
             assert abs(center(rows["Next"], "y") - center(rows[label], "y")) < 40, "Arrows must be beside the slide"
-            previous_x, slide_x = sorted((center(rows["Previous"], "x"), center(rows[label], "x")))
-            assert previous_x < center(rows[status], "x") < slide_x, "Page status needs its own frame beside the slide"
+            assert abs(center(rows["Previous"], "y") - center(rows["Next"], "y")) <= 1, "Side arrows must stay aligned"
+            frame = rows[status]["frame"]
+            assert frame["width"] >= 44 and frame["height"] >= 44, f"Page status needs a 44 × 44 pt frame: {frame}"
+            assert abs(center(rows[status], "x") - center(rows["Previous"], "x")) <= 1
+            assert frame["y"] + frame["height"] <= rows["Previous"]["frame"]["y"] + 0.1, (
+                "Page status must sit above Previous"
+            )
+            for name in ("Previous", "Next", label, action):
+                other = rows[name]["frame"]
+                horizontal = min(frame["x"] + frame["width"], other["x"] + other["width"]) - max(frame["x"], other["x"])
+                vertical = min(frame["y"] + frame["height"], other["y"] + other["height"]) - max(frame["y"], other["y"])
+                assert horizontal <= 0.1 or vertical <= 0.1, f"Page status overlaps {name}"
 
         for page in (1, 2, 3):
             side_page(page)
@@ -118,7 +128,7 @@ def main():
         tap("Previous")
         time.sleep(args.settle_seconds)
         side_page(2, "page-2-return")
-        print(f"PASS: side layout exposes adjustable page status and accessible slide content ({'RTL' if args.rtl else 'LTR'})")
+        print(f"PASS: side layout exposes a 44 pt adjustable page status and independent slide controls ({'RTL' if args.rtl else 'LTR'})")
         return
 
     rows = expect("Slide 1", "Bound selection: 1", "Previous", "Next", "Page 1 of 3", absent=("Slide 2", "Slide 3"))

@@ -384,7 +384,7 @@ struct CarouselInteractionFixture: View {
     @State private var selection = 0
     @State private var activated = 0
 
-    private let heights: [CGFloat] = [132, 184, 154]
+    private var heights: [CGFloat] { [132, 184, navigation == .sides ? 84 : 154] }
     private let colors: [Color] = [
         Color(red: 0.66, green: 0.12, blue: 0.24),
         Color(red: 0.14, green: 0.30, blue: 0.82),
