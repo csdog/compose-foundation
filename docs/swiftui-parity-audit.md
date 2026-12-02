@@ -87,6 +87,8 @@ iPhone 17 Pro（iOS 26.2）使用 402 × 520 画布采集深浅色六张新图�
 
 复验数字模式时，按[静态截图构建步骤](shadcn-component-sop.md#swiftui-静态截图)从当前提交安装原生审计应用，再连接该模拟器的 idb companion。脚本分别启动空白三加三示例，检查只有一个具名输入框，点击控件左右两端后键入 `12-34567`，并确认绑定值为 `123456`。无障碍证据覆盖具名字段的可见性和可操作性，VoiceOver 朗读、粘贴和系统自动填充另行验收。
 
+组边框在格内焦点环下方绘制。数字模式脚本用 Pillow 检查真实触控前后的截图，验证失焦时没有焦点环、激活首格及末格时上下边线均可见。此检查待当前提交的 iOS 模拟器验证。 [审查意见](https://github.com/csdog/compose-foundation/pull/15#discussion_r4738264132)
+
 ```sh
 python3 shadcn/iosApp/validation/verify_input_otp.py --device "$ios_device" --companion "$idb_companion"
 ```

@@ -107,8 +107,7 @@ public struct FoundationInputOtp: View {
                     )
             }
         }
-        .background(shape.fill(fill))
-        .overlay(shape.strokeBorder(palette.input))
+        .background(shape.fill(fill).overlay(shape.strokeBorder(palette.input)))
         .clipShape(shape)
     }
 

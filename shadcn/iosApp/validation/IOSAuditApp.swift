@@ -830,12 +830,15 @@ private struct NumericInputOtpInteractionFixture: View {
     @State private var code = ""
 
     var body: some View {
-        VStack(spacing: 16) {
+        var light = FoundationPalette.neutralLight
+        light.ring = Color(red: 1, green: 0, blue: 1)
+        return VStack(spacing: 16) {
             FoundationInputOtp(code: $code, groupBreaks: [3])
             Text("Accepted: \(code.isEmpty ? "empty" : code)")
         }
         .padding(24)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .foundationTheme(FoundationTheme(preset: .nova, light: light))
+        .environment(\.colorScheme, .light)
     }
 }
 
