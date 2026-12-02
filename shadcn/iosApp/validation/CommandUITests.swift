@@ -93,8 +93,9 @@ final class CommandUITests: XCTestCase {
 
         let result = try XCTUnwrap(trigger.value as? String)
         let counters = result.split(separator: ",").compactMap { Int($0) }
-        XCTAssertEqual(counters.count, 3)
-        XCTAssertEqual(Array(counters.prefix(2)), [1, 1])
+        XCTAssertEqual(counters.count, 4)
+        XCTAssertEqual(Array(counters.prefix(3)), [1, 0, 1],
+                       "The interrupted close must deliver no callback and the final close must deliver one")
         let delay = try XCTUnwrap(counters.last)
         let after = captureMotionFrame("Command Dialog after final close")
         let baseline = try XCTUnwrap(dialogViewportPixels(before))

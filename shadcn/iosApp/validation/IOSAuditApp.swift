@@ -3042,12 +3042,22 @@ private struct CommandDialogInteractionFixture: View {
     @State private var actionCount = 0
     @State private var dismissalCount = 0
     @State private var reopenDelayMilliseconds = 0
+    @State private var dismissalsBeforeFinalClose = -1
+
+    private var presentation: Binding<Bool> {
+        Binding(get: { presented }, set: { value, transaction in
+            if !value && presented && reopenDelayMilliseconds > 0 {
+                dismissalsBeforeFinalClose = dismissalCount
+            }
+            $presented.transaction(transaction).wrappedValue = value
+        })
+    }
 
     var body: some View {
         VStack(spacing: 16) {
             Button("Open command palette") { presented = true }
                 .keyboardShortcut("j")
-                .accessibilityValue("\(actionCount),\(dismissalCount),\(reopenDelayMilliseconds)")
+                .accessibilityValue("\(actionCount),\(dismissalsBeforeFinalClose),\(dismissalCount),\(reopenDelayMilliseconds)")
             if !reopenAfterAction {
                 Text(result).accessibilityIdentifier("command-dialog-result")
             }
@@ -3055,7 +3065,7 @@ private struct CommandDialogInteractionFixture: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(FoundationCommandDialog(isPresented: $presented, sections: [
+        .modifier(FoundationCommandDialog(isPresented: presentation, sections: [
             .init(id: "suggestions", title: "Suggestions", actions: [.init("Calendar", value: "Calendar")]),
             .init(id: "settings", title: "Settings", actions: [.init("Billing", value: "Billing")]),
         ], focusSearchOnOpen: focusSearchOnOpen, onDismiss: { dismissalCount += 1 }) { selection in
