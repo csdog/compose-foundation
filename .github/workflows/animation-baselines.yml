@@ -53,11 +53,23 @@ jobs:
     outputs:
       repository: ${{ steps.resolve.outputs.repository }}
       revision: ${{ steps.resolve.outputs.revision }}
+      pr_platforms: ${{ steps.scope.outputs.platforms }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_revision || github.sha }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && inputs.source_revision == '' && inputs.platform == '' && 2 || 1 }}
           persist-credentials: false
+      - name: Select PR animation platforms
+        id: scope
+        if: github.event_name == 'pull_request' && inputs.source_revision == '' && inputs.platform == ''
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [[ "$(python3 shadcn/validation/pr_visual_platform.py)" == swiftui-ios ]]; then
+            echo 'platforms=["swiftui-ios"]' >> "$GITHUB_OUTPUT"
+          fi
       - name: Read the animation baseline commit
         id: resolve
         env:
@@ -78,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ contains(fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]'), inputs.platform) && fromJSON(format('["{0}"]', inputs.platform)) || fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]') }}
+        platform: ${{ needs.reference.outputs.pr_platforms != '' && fromJSON(needs.reference.outputs.pr_platforms) || contains(fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]'), inputs.platform) && fromJSON(format('["{0}"]', inputs.platform)) || fromJSON('["cmp-desktop","cmp-web","cmp-android","jetpack-compose","cmp-ios","swiftui-ios"]') }}
         pass: ${{ inputs.review == true && fromJSON('["first","repeat"]') || fromJSON('["first"]') }}
     runs-on: ${{ endsWith(matrix.platform, '-ios') && 'macos-15' || 'ubuntu-24.04' }}
     timeout-minutes: 50
