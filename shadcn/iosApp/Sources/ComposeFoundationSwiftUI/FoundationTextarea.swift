@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationTextarea: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Textarea: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var font
     @ScaledMetric(relativeTo: .body) private var novaFontSize: CGFloat = 16

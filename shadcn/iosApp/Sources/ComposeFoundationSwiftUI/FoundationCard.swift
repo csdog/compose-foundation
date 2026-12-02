@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationCard<Content: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Card<Content: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .body) private var padding: CGFloat = 16
 

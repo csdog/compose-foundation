@@ -5,8 +5,10 @@ platform="${1:?Pass the platform name}"
 output="${2:?Pass an absolute artifact directory}"
 shift 2
 passes=(actual)
+update=false
 if [[ "${1:-}" == --update-baselines ]]; then
   passes+=(repeat)
+  update=true
   shift
 fi
 swiftui=shadcn/iosApp
@@ -26,10 +28,31 @@ case "$platform" in
     printf 'Playwright %s\n' "${PLAYWRIGHT_MODULE:?Set PLAYWRIGHT_MODULE to the installed Playwright entry point}"
     ;;
   cmp-desktop)
-    if [[ "${components[*]}" != popover ]]; then
-      echo "CMP Desktop capture currently supports Popover. Select --component popover." >&2
-      exit 2
+    mkdir "$work/desktop-fonts"
+    cp app/shared/src/commonMain/composeResources/font/geist_{regular,medium,semibold,bold}.ttf "$work/desktop-fonts/"
+    cp shadcn/validation/desktop-fonts.conf "$work/fonts.conf"
+    catalog_tests=()
+    popover_test=false
+    for component in "${components[@]}"; do
+      case "$component" in
+        button|tabs) catalog_tests+=(--tests "*ComponentBaselineCaptureTest.$component*") ;;
+        popover) popover_test=true ;;
+        *) echo "No CMP Desktop capture for $component" >&2; exit 2 ;;
+      esac
+    done
+    desktop_tasks=()
+    if (( "${#catalog_tests[@]}" )); then
+      desktop_tasks+=(:app:shared:jvmTest "${catalog_tests[@]}" --rerun)
     fi
+    if [[ "$popover_test" == true ]]; then
+      desktop_tasks+=(:shadcn:core:jvmTest --tests '*PopoverNovaScreenshotTest' --rerun)
+    fi
+    ;;
+  cmp-ios)
+    exec bash shadcn/validation/capture_component_ios.sh "$output" "$update" "${components[@]}"
+    ;;
+  jetpack-compose)
+    exec bash shadcn/validation/capture_jetpack_screenshots.sh "$output" "$update" "${components[@]}"
     ;;
   cmp-android)
     android_device="${ANDROID_SERIAL:?Set ANDROID_SERIAL to the running CMP simulator}"
@@ -149,9 +172,10 @@ for pass in "${passes[@]}"; do
       ;;
     cmp-desktop)
       COMPONENT_PARITY_SCREENSHOT_DIR="$work/$pass" \
+        FONTCONFIG_FILE="$work/fonts.conf" \
+        XDG_CACHE_HOME="$work/cache" \
         JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Droborazzi.test.record=true" \
-        xvfb-run -a -s '-screen 0 1024x768x24' ./gradlew :shadcn:core:jvmTest \
-          --tests '*PopoverNovaScreenshotTest' --rerun --console=plain || capture_status=1
+        xvfb-run -a -s '-screen 0 1024x768x24' ./gradlew "${desktop_tasks[@]}" --console=plain || capture_status=1
       ;;
     swiftui-ios)
       python3 - "$work/$pass" <<'PYTHON' || capture_status=1
@@ -196,7 +220,13 @@ PYTHON
       case "$platform" in
         cmp-web) source="$output/browser/$pass/$component/desktop-$theme.png" ;;
         cmp-android) source="$output/device/$pass/$theme/$component.png" ;;
-        cmp-desktop) source="$work/$pass/popover_nova_basic_$theme.png" ;;
+        cmp-desktop)
+          if [[ "$component" == popover ]]; then
+            source="$work/$pass/popover_nova_basic_$theme.png"
+          else
+            source="$work/$pass/${component}_$theme.png"
+          fi
+          ;;
         swiftui-ios) source="$work/$pass/$component-$theme.png" ;;
       esac
       if [[ "$platform" == cmp-android ]]; then

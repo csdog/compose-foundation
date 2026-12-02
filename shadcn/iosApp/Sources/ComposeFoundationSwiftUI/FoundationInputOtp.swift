@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationInputOtp: View {
-    @Environment(\.foundationTheme) private var theme
+public struct InputOTP: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.font) private var font
@@ -78,13 +78,13 @@ public struct FoundationInputOtp: View {
         return zip(boundaries, boundaries.dropFirst()).map { $0..<$1 }
     }
 
-    private func separator(palette: FoundationPalette) -> some View {
+    private func separator(palette: Palette) -> some View {
         Capsule().fill(palette.foreground).frame(width: 10, height: 1.33)
             .frame(width: 16)
     }
 
     private func novaGroup(
-        _ group: Range<Int>, digits: [Character], palette: FoundationPalette, shape: RoundedRectangle
+        _ group: Range<Int>, digits: [Character], palette: Palette, shape: RoundedRectangle
     ) -> some View {
         let fill = colorScheme == .dark ? palette.novaDarkOutlineFill : Color.clear
         let active = isEnabled && isEditing ? min(digits.count, length - 1) : nil
