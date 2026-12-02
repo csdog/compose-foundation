@@ -53,15 +53,35 @@ env:
   SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
+  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || inputs.component == 'nova-dialog-dismiss-order' && inputs.component || 'check' }}
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  mac-nova-dialog-dismiss-order:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'nova-dialog-dismiss-order' && inputs.update == 'no'
+    name: Verify Nova Dialog dismissal order on macOS Intel
+    runs-on: macos-15-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - name: Run Return, Escape and physical Close on macOS
+        run: bash shadcn/iosApp/validation/verify_nova_dialog_dismiss_order_macos.sh "$RUNNER_TEMP/nova-dialog-dismiss-order"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: swiftui-nova-dialog-dismiss-order
+          path: ${{ runner.temp }}/nova-dialog-dismiss-order
+          retention-days: 7
+
   baseline:
     if: >-
-      github.event_name != 'pull_request_target' ||
+      (github.event_name != 'workflow_dispatch' || !(inputs.component == 'nova-dialog-dismiss-order' && inputs.update == 'no')) &&
+      (github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
-       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
+       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
