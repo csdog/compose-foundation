@@ -193,9 +193,15 @@ struct MacPresentationFocusAudit {
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
-        window.contentView = NSHostingView(rootView: PresentationProbe(
-            state: state, kind: kind, traceBackdrop: backdropMode != nil
-        ))
+        let probe = PresentationProbe(state: state, kind: kind, traceBackdrop: backdropMode != nil)
+        if backdropMode == "caller-disabled" {
+            window.contentView = NSHostingView(rootView: probe.transaction { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            })
+        } else {
+            window.contentView = NSHostingView(rootView: probe)
+        }
         window.center()
         app.activate()
         window.makeKeyAndOrderFront(nil)
@@ -284,11 +290,12 @@ struct MacPresentationFocusAudit {
     private static func verifySheetBackdrop(
         _ state: PresentationResult, kind: PresentationKind, mode: String, app: NSApplication, window: NSWindow
     ) async {
-        guard (kind == .sheetTrailing || kind == .sheetRTL) && (mode == "normal" || mode == "reduced") else {
-            fail("Use sheet-trailing or sheet-rtl with normal or reduced mode", state)
+        guard (kind == .sheetTrailing || kind == .sheetRTL) && ["normal", "reduced", "caller-disabled"].contains(mode) else {
+            fail("Use sheet-trailing or sheet-rtl with normal, reduced or caller-disabled mode", state)
         }
         let systemReduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         print("macOS Reduce Motion system=\(systemReduced), SwiftUI=\(String(describing: state.reduceMotion))")
+        print("Sheet caller disables animations: \(mode == "caller-disabled")")
         guard systemReduced == (mode == "reduced") && state.reduceMotion == systemReduced else {
             fail("System Reduce Motion and SwiftUI did not enter the requested mode", state)
         }

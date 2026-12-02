@@ -2,18 +2,25 @@
 set -euo pipefail
 
 output_dir=${1:?Pass a directory for native Sheet logs}
-mode=${2:?Pass normal, reduced, or hosted-modes}
+mode=${2:?Pass normal, reduced, caller-disabled, or hosted-modes}
 case "$mode" in
-  normal|reduced) modes=("$mode") ;;
+  normal|reduced|caller-disabled) modes=("$mode") ;;
   hosted-modes)
     if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
-      echo 'Use normal or reduced with the matching system setting on a local Mac.' >&2
+      echo 'Use normal, reduced or caller-disabled with the matching system setting on a local Mac.' >&2
       exit 2
     fi
     modes=(normal reduced)
     ;;
-  *) echo 'Use normal, reduced, or hosted-modes.' >&2; exit 2 ;;
+  *) echo 'Use normal, reduced, caller-disabled, or hosted-modes.' >&2; exit 2 ;;
 esac
+if (( $# > 2 )); then
+  if [[ $# != 3 || "$3" != --include-caller-disabled || ( "$mode" != normal && "$mode" != hosted-modes ) ]]; then
+    echo 'Use --include-caller-disabled with normal or hosted-modes.' >&2
+    exit 2
+  fi
+  modes+=(caller-disabled)
+fi
 
 mkdir -p "$output_dir"
 output_dir=$(cd "$output_dir" && pwd)
