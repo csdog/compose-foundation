@@ -23,6 +23,19 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "marker": {
+      "title": "Marker",
+      "variant": "separator",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/marker-separator.tsx",
+      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
+      "shadcnComparisonOrigin": {"swiftui-ios": [6, 0]},
+      "visual": "compare the three Base Rhea separator labels and border-token lines in the shared viewport",
+      "behavior": "static separators; separately verify interactive custom content remains usable",
+      "accessibility": "verify labels are exposed and decorative icons and rules are hidden",
+      "motion": "static"
+    },
     "button": {
       "title": "Button",
       "variant": "variants",
