@@ -1,10 +1,10 @@
 import SwiftUI
 
-public enum FoundationToggleVariant: Sendable {
+public enum ToggleVariant: Sendable {
     case plain, outline
 }
 
-public enum FoundationToggleSize: Sendable {
+public enum ToggleSize: Sendable {
     case small, regular, large
 
     fileprivate var height: CGFloat {
@@ -18,70 +18,72 @@ public enum FoundationToggleSize: Sendable {
     fileprivate var fontSize: CGFloat { self == .small ? 12.8 : 14 }
 }
 
-public struct FoundationToggle<Label: View>: View {
-    @Environment(\.foundationTheme) private var theme
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.font) private var font
-    @Binding private var isOn: Bool
+public extension Shadcn {
+    struct Toggle<Label: View>: View {
+        @Environment(\.shadcnTheme) private var theme
+        @Environment(\.colorScheme) private var colorScheme
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.font) private var font
+        @Binding private var isOn: Bool
 
-    private let label: Label
-    private let variant: FoundationToggleVariant?
-    private let size: FoundationToggleSize
+        private let label: Label
+        private let variant: ToggleVariant?
+        private let size: ToggleSize
 
-    public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Label) {
-        self._isOn = isOn
-        self.label = label()
-        self.variant = nil
-        self.size = .regular
-    }
-
-    public init(
-        isOn: Binding<Bool>,
-        variant: FoundationToggleVariant,
-        size: FoundationToggleSize = .regular,
-        @ViewBuilder label: () -> Label
-    ) {
-        self._isOn = isOn
-        self.label = label()
-        self.variant = variant
-        self.size = size
-    }
-
-    public var body: some View {
-        let palette = theme.palette(for: colorScheme)
-        let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
-        let appearance = variant ?? (theme.preset == .nova ? .plain : nil)
-
-        Button {
-            isOn.toggle()
-        } label: {
-            if let appearance {
-                let outline = appearance == .outline
-                let styledShape = RoundedRectangle(cornerRadius: size == .small ? min(theme.cornerRadius, 8) : theme.cornerRadius)
-                label
-                    .font(font ?? .system(size: size.fontSize, weight: .medium))
-                    .foregroundColor(palette.foreground)
-                    .padding(.horizontal, outline ? 11 : 10)
-                    .frame(minWidth: size.height, minHeight: size.height)
-                    .background(styledShape.fill(isOn ? palette.secondary : .clear))
-                    .overlay(styledShape.strokeBorder(outline ? palette.input : .clear))
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-            } else {
-                label
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(isOn ? palette.primaryForeground : palette.foreground)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(shape.fill(isOn ? palette.primary : Color.clear))
-                    .overlay(shape.strokeBorder(isOn ? palette.primary : palette.border))
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                    .opacity(isEnabled ? 1 : 0.5)
-            }
+        public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Label) {
+            self._isOn = isOn
+            self.label = label()
+            self.variant = nil
+            self.size = .regular
         }
-        .buttonStyle(PlainButtonStyle())
-        .accessibilityAddTraits(isOn ? .isSelected : [])
+
+        public init(
+            isOn: Binding<Bool>,
+            variant: ToggleVariant,
+            size: ToggleSize = .regular,
+            @ViewBuilder label: () -> Label
+        ) {
+            self._isOn = isOn
+            self.label = label()
+            self.variant = variant
+            self.size = size
+        }
+
+        public var body: some View {
+            let palette = theme.palette(for: colorScheme)
+            let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
+            let appearance = variant ?? (theme.preset == .nova ? .plain : nil)
+
+            SwiftUI.Button {
+                isOn.toggle()
+            } label: {
+                if let appearance {
+                    let outline = appearance == .outline
+                    let styledShape = RoundedRectangle(cornerRadius: size == .small ? min(theme.cornerRadius, 8) : theme.cornerRadius)
+                    label
+                        .font(font ?? .system(size: size.fontSize, weight: .medium))
+                        .foregroundColor(palette.foreground)
+                        .padding(.horizontal, outline ? 11 : 10)
+                        .frame(minWidth: size.height, minHeight: size.height)
+                        .background(styledShape.fill(isOn ? palette.secondary : .clear))
+                        .overlay(styledShape.strokeBorder(outline ? palette.input : .clear))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                } else {
+                    label
+                        .font(.subheadline.weight(.medium))
+                        .foregroundColor(isOn ? palette.primaryForeground : palette.foreground)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(shape.fill(isOn ? palette.primary : Color.clear))
+                        .overlay(shape.strokeBorder(isOn ? palette.primary : palette.border))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .opacity(isEnabled ? 1 : 0.5)
+                }
+            }
+            .buttonStyle(PlainButtonStyle())
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+        }
     }
 }

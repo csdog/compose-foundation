@@ -1,35 +1,35 @@
 import SwiftUI
 
-public enum FoundationPaginationControls: Sendable {
+public enum PaginationControls: Sendable {
     case icons
     case labels(previous: String, next: String)
     case none
 }
 
-public enum FoundationPaginationWindow: Sendable {
+public enum PaginationWindow: Sendable {
     /// Keep the first and last pages visible, with up to two pages on each side of the current page.
     case standard
     /// Show up to three consecutive pages and an ellipsis on each side with omitted pages.
     case compact
 }
 
-public struct FoundationPagination: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Pagination: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
     @Binding private var page: Int
 
     private let count: Int
-    private let controls: FoundationPaginationControls
-    private let window: FoundationPaginationWindow
+    private let controls: PaginationControls
+    private let window: PaginationWindow
 
     public init(pageCount: Int, page: Binding<Int>) {
         self.init(pageCount: pageCount, page: page, controls: .icons)
     }
 
     public init(
-        pageCount: Int, page: Binding<Int>, controls: FoundationPaginationControls,
-        window: FoundationPaginationWindow = .standard
+        pageCount: Int, page: Binding<Int>, controls: PaginationControls,
+        window: PaginationWindow = .standard
     ) {
         self.count = max(pageCount, 0)
         self._page = page
@@ -110,7 +110,13 @@ public struct FoundationPagination: View {
         case .none:
             EmptyView()
         case .icons:
-            control(icon.font(theme.preset == .nova ? .system(size: 12) : nil), target: target, label: label)
+            control(Group {
+                if theme.preset == .nova {
+                    icon.font(.system(size: 12))
+                } else {
+                    icon
+                }
+            }, target: target, label: label)
         case let .labels(previousTitle, nextTitle):
             let title = previous ? previousTitle : nextTitle
             control(HStack(spacing: 6) {
@@ -145,7 +151,7 @@ public struct FoundationPagination: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
 
         if theme.preset == .nova {
-            button.buttonStyle(FoundationButtonStyle(selected ? .outline : .ghost, size: iconSize ? .icon : .regular))
+            button.buttonStyle(Shadcn.ButtonStyle(selected ? .outline : .ghost, size: iconSize ? .icon : .regular))
         } else {
             button.buttonStyle(PlainButtonStyle()).opacity(target == nil ? 0.4 : 1)
         }
