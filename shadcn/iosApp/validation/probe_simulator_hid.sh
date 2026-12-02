@@ -86,7 +86,8 @@ nc -z 127.0.0.1 "$port"
                 xcrun simctl launch --terminate-running-process "$device" "$bundle" \
                     --carousel-interaction --carousel-nova --carousel-sides ${launch[@]+"${launch[@]}"}
                 "${client[@]}" "$swiftui/validation/verify_carousel.py" \
-                    --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --side-status ${verify[@]+"${verify[@]}"} || status=1
+                    --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --side-status \
+                    --ax-output "$output" --settle-seconds 1.0 ${verify[@]+"${verify[@]}"} || status=1
             done
             exit "$status"
             ;;

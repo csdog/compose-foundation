@@ -68,12 +68,17 @@ public struct FoundationCarousel<Page: View>: View {
             let index = currentPage
 
             if navigation == .sides {
-                HStack(spacing: 12) {
+                let spacing: CGFloat = 12
+                HStack(spacing: 0) {
                     arrow("chevron.backward", label: "Previous", change: -1, enabled: index > 0)
-                    viewport(at: index)
-                        .accessibilityElement(children: .contain)
+                    // Give the adjustable status its own element in the existing gap.
+                    Color.clear
+                        .frame(width: spacing, height: 44)
+                        .accessibilityElement(children: .ignore)
                         .accessibilityLabel(Text("Page \(index + 1) of \(pageCount)"))
                         .accessibilityAdjustableAction(adjustPage)
+                    viewport(at: index)
+                    Color.clear.frame(width: spacing, height: 0).accessibilityHidden(true)
                     arrow("chevron.forward", label: "Next", change: 1, enabled: index + 1 < pageCount)
                 }
             } else {
