@@ -11,7 +11,7 @@ private struct CardProbe: View {
     @ObservedObject var result: CardResult
 
     var body: some View {
-        FoundationCard {
+        Card {
             Button { result.actions.append("body") } label: {
                 Text("Body action").frame(width: 140, height: 44).contentShape(Rectangle())
             }
@@ -25,7 +25,7 @@ private struct CardProbe: View {
             .disabled(result.footerDisabled)
             .frame(maxWidth: .infinity)
         }
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .frame(width: 240)
         .frame(width: 320, height: 220)
     }
@@ -51,6 +51,7 @@ enum MacCardInteractionAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(nanoseconds: 400_000_000)
             require(window.isKeyWindow, "The audit window needs focus")
+            verifyFooterSurface()
             await click(y: 148, window: window)
             await click(y: 72, window: window)
             require(result.actions == ["body", "footer"], "The body and footer should respond separately")
@@ -60,10 +61,47 @@ enum MacCardInteractionAudit {
             await click(y: 72, window: window)
             await click(y: 148, window: window)
             require(result.actions == ["body", "footer", "body"], "Disabling the footer should preserve the body action")
-            print("PASS: Nova Card body and footer controls remain independently actionable")
+            print("PASS: Nova Card footer styling and independent body and footer controls")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyFooterSurface() {
+        var palette = Palette.neutralLight
+        palette.card = .black
+        palette.secondary = .red
+        palette.muted = .blue
+        palette.border = Color(red: 0, green: 1, blue: 0)
+
+        for preset: StylePreset? in [.nova, .vega, nil] {
+            let theme = preset.map { Theme(preset: $0, light: palette) } ?? Theme(light: palette)
+            let card = Card {
+                Color.clear.frame(width: 160, height: 24)
+            } footer: {
+                Color.clear.frame(height: 24)
+            }
+            .frame(width: 200)
+            .shadcnTheme(theme)
+            .environment(\.colorScheme, .light)
+            let renderer = ImageRenderer(content: card)
+            renderer.scale = 1
+            guard let image = renderer.cgImage, image.height > 6 else {
+                require(false, "The Card surface probe did not render")
+                return
+            }
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            let pixels = (3..<(image.height - 3)).compactMap { y in
+                bitmap.colorAt(x: image.width / 2, y: y)?.usingColorSpace(.sRGB)
+            }
+            require(pixels.count == image.height - 6, "The Card surface probe needs valid sRGB pixels")
+            let hasMutedFill = pixels.filter { $0.blueComponent > 0.25 && $0.redComponent < 0.1 }.count >= 12
+            let hasSecondaryFill = pixels.contains { $0.redComponent > 0.25 }
+            let hasDivider = pixels.contains { $0.greenComponent > 0.6 }
+            require(!hasSecondaryFill, "The Card footer must follow muted even when secondary differs")
+            require(hasMutedFill == (preset == .nova), "Only Nova applies the muted footer fill")
+            require(hasDivider == (preset == .nova), "Only Nova draws the footer divider")
+        }
     }
 
     private static func require(_ condition: Bool, _ message: String) {

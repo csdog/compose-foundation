@@ -1,6 +1,6 @@
 import SwiftUI
 
-public struct FoundationBreadcrumb: View {
+public struct Breadcrumb: View {
     public struct MenuItem: Identifiable {
         public let id: String
         public let title: String
@@ -41,7 +41,7 @@ public struct FoundationBreadcrumb: View {
         }
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .subheadline) private var novaTextSize: CGFloat = 14
     private let entries: [Entry]
@@ -79,7 +79,7 @@ public struct FoundationBreadcrumb: View {
     }
 
     @ViewBuilder
-    private func crumb(_ entry: Entry, palette: FoundationPalette) -> some View {
+    private func crumb(_ entry: Entry, palette: Palette) -> some View {
         let isCurrent = entry.id == entries.last?.id
         if let items = entry.omittedItems {
             if items.isEmpty {
