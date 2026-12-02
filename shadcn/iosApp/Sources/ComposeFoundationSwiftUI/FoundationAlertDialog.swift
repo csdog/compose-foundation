@@ -87,7 +87,8 @@ public struct AlertDialog: ViewModifier {
         self.onConfirm = onConfirm
     }
 
-    /// Runs after a styled panel closes and its background controls are enabled again.
+    /// Reports closure of the styled panel once its background controls are enabled again.
+    /// Restore the presenting control's focus here when the caller owns that focus.
     public func onDismiss(perform action: @escaping () -> Void) -> Self {
         var dialog = self
         dialog.panelDismissal = action
