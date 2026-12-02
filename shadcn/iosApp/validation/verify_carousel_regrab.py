@@ -17,26 +17,41 @@ class InconclusiveTouchTiming(Exception):
     """UIKit did not receive the planned gesture within its measurement window."""
 
 
+class InconclusiveRecording(Exception):
+    """The simulator did not produce a readable recording."""
+
+
 def hid_plan(types, coordinates, mode):
     x, y, width, direction = coordinates
-    start = types.Point(x - direction * width * 0.31, y)
-    end = types.Point(x + direction * width * 0.31, y)
-    regrab = types.Point(x, y)
-    # The companion adds transport latency between contacts. Check the actual UIKit timestamps below.
-    events = [types.HIDSwipe(start, end, delta=24, duration=0.34), types.HIDDelay(0.020)]
+
+    def press(position, phase):
+        return types.HIDPress(types.HIDTouch(types.Point(position, y)), phase)
+
+    def contact(start, end, moves, interval, before_up):
+        down = types.HIDDirection.DOWN
+        events = [press(start, down)]
+        # idb 1.7.8 moves an active touch using another DOWN coordinate.
+        # Keep both contacts in one stream without its swipe's duplicate endpoint.
+        for index in range(1, moves + 1):
+            events.append(types.HIDDelay(interval))
+            events.append(press(start + (end - start) * index / moves, down))
+        events.append(types.HIDDelay(before_up))
+        events.append(press(end, types.HIDDirection.UP))
+        return events
+
+    start = x - direction * width * 0.31
+    end = x + direction * width * 0.31
+    events = contact(start, end, moves=4, interval=0.045, before_up=0.025)
+    events.append(types.HIDDelay(0.020))
     if mode == "hold":
-        touch = types.HIDTouch(regrab)
         events.extend([
-            types.HIDPress(touch, types.HIDDirection.DOWN),
+            press(x, types.HIDDirection.DOWN),
             types.HIDDelay(0.090),
-            types.HIDPress(touch, types.HIDDirection.UP),
+            press(x, types.HIDDirection.UP),
         ])
     else:
-        # Swipe owns the second contact from DOWN through UP. idb has no separate move RPC.
-        reverse = types.Point(x - direction * 28, y)
-        events.append(types.HIDSwipe(regrab, reverse, delta=14, duration=0.22))
+        events.extend(contact(x, x - direction * 28, moves=2, interval=0.070, before_up=0.040))
     return events
-
 
 async def inject(companion, coordinates, mode):
     from idb.common import types
@@ -128,7 +143,8 @@ def verify_trace(trace, samples, direction, mode):
     released = [row for row in samples if row["stage"] == 2]
     contact = [row for row in samples if row["stage"] == 3]
     settled = [row for row in samples if row["stage"] == 4]
-    assert released and len(contact) >= 3 and settled, "Video did not sample all UIKit contact stages"
+    if (not samples or samples[0]["stage"] != 0 or not released or len(contact) < 3 or not settled):
+        raise InconclusiveRecording("Video did not sample the initial state and all UIKit contact stages")
     before, first, last, final = released[-1], contact[0], contact[-1], settled[-1]
     assert before["pts_ms"] < first["pts_ms"] < last["pts_ms"] < final["pts_ms"], "Video timestamps are out of order"
     assert 0.52 * viewport <= before["blue_pt"] <= 0.96 * viewport, "Page two was not visibly settling at re-grab"
@@ -147,6 +163,17 @@ def verify_trace(trace, samples, direction, mode):
         assert 7 <= first["blue_pt"] - last["blue_pt"] <= 45, "The short reverse did not move from the held position"
     print(f"PASS: {mode}; UIKit handoff {handoff_ms:.1f} ms, contact {duration_ms:.1f} ms; "
           f"page two exposure {before['blue_pt']} → {first['blue_pt']} → {last['blue_pt']} → {final['blue_pt']} pt")
+
+
+def wait_for_recording(process, log_path):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise InconclusiveRecording(f"simctl recordVideo exited before starting: {process.returncode}")
+        if "Recording started" in log_path.read_text(errors="replace"):
+            return
+        time.sleep(0.05)
+    raise InconclusiveRecording("simctl recordVideo did not announce that it started")
 
 
 def run_case(args, mode, motion_file, attempt):
@@ -177,13 +204,13 @@ def run_case(args, mode, motion_file, attempt):
     screen_width = args.screen_width
     coordinates = (initial_x, center_y - 24, screen_width - 48, 1 if args.rtl else -1)
     video = prefix.with_suffix(".mov")
-    with prefix.with_suffix(".record.log").open("w") as recording_log:
+    log_path = prefix.with_suffix(".record.log")
+    with log_path.open("w") as recording_log:
         recording = subprocess.Popen([
             *simctl, "io", args.device, "recordVideo", "--codec=h264", "--force", str(video),
         ], stdout=recording_log, stderr=subprocess.STDOUT)
         try:
-            time.sleep(0.75)
-            assert recording.poll() is None, "simctl recordVideo exited before the test"
+            wait_for_recording(recording, log_path)
             asyncio.run(inject(args.companion, coordinates, mode))
             time.sleep(1.3)
         finally:
@@ -200,7 +227,12 @@ def run_case(args, mode, motion_file, attempt):
     prefix.with_suffix(".touch.json").write_text(raw_trace)
     trace = json.loads(raw_trace)
     assert abs(trace["width"] - screen_width) < 1, "--screen-width must match the logical width of the simulator"
-    samples = measure_video(video, trace, coordinates[1])
+    if not video.is_file() or video.stat().st_size == 0:
+        raise InconclusiveRecording("simctl recordVideo did not write the video")
+    try:
+        samples = measure_video(video, trace, coordinates[1])
+    except subprocess.CalledProcessError as error:
+        raise InconclusiveRecording(f"Unable to decode the simulator recording: {error}") from error
     prefix.with_suffix(".frames.json").write_text(json.dumps(samples, indent=2))
     expect("Slide 2", "Bound selection: 2", "Activated slide: 0", absent=("Slide 1", "Slide 3"))
     verify_trace(trace, samples, direction=coordinates[3], mode=mode)
@@ -240,7 +272,7 @@ def main():
             try:
                 run_case(args, mode, motion_file, attempt)
                 break
-            except InconclusiveTouchTiming as error:
+            except (InconclusiveTouchTiming, InconclusiveRecording) as error:
                 print(f"Inconclusive {mode}, attempt {attempt}: {error}")
                 if attempt == 2:
                     failures.append(f"{mode}: {error}")
