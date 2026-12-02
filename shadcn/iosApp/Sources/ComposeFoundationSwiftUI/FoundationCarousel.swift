@@ -2,9 +2,11 @@ import Foundation
 import SwiftUI
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
-private let novaCarouselSettleAnimation: Animation = {
+private let novaCarouselDecay: (slow: Double, fast: Double) = {
     // Embla's default snap integrates attraction and friction in 60 Hz steps.
     // Match the two decay rates with a continuous native spring.
     let updatesPerSecond = 60.0
@@ -14,9 +16,7 @@ private let novaCarouselSettleAnimation: Animation = {
     let separation = (sum * sum - 4 * friction).squareRoot()
     let slowDecay = -updatesPerSecond * log((sum + separation) / 2)
     let fastDecay = -updatesPerSecond * log((sum - separation) / 2)
-    return .interpolatingSpring(
-        mass: 1, stiffness: slowDecay * fastDecay, damping: slowDecay + fastDecay, initialVelocity: 0
-    )
+    return (slowDecay, fastDecay)
 }()
 
 public enum FoundationCarouselNavigationPlacement: Sendable {
@@ -32,6 +32,9 @@ public struct FoundationCarousel<Page: View>: View {
     @GestureState private var tracking = false
     @State private var width: CGFloat = 0
     @State private var drag: PageDrag?
+    @State private var novaDisplayedPage: CGFloat?
+    @State private var novaSettleTask: Task<Void, Never>?
+    @State private var novaHolding = false
 
     private let pageCount: Int
     private let navigation: FoundationCarouselNavigationPlacement
@@ -40,6 +43,7 @@ public struct FoundationCarousel<Page: View>: View {
     private struct PageDrag {
         let index: Int
         let horizontal: Bool
+        let displayedOrigin: CGFloat
         var translation: CGFloat = 0
     }
 
@@ -90,14 +94,18 @@ public struct FoundationCarousel<Page: View>: View {
 
     private var currentPage: Int { min(max(0, selection), pageCount - 1) }
     private var direction: CGFloat { layoutDirection == .leftToRight ? 1 : -1 }
+    private var usesNovaMotion: Bool { theme.preset == .nova && !reduceMotion }
     private var settleAnimation: Animation? {
         guard !reduceMotion else { return nil }
-        if theme.preset == .nova { return novaCarouselSettleAnimation }
+        if usesNovaMotion { return nil }
         return .easeOut(duration: theme.preset?.metrics.transition ?? 0.24)
     }
 
     private func viewport(at index: Int) -> some View {
-        let visible = max(0, index - 1)...min(pageCount - 1, index + 1)
+        let novaPage = usesNovaMotion ? novaDisplayedPage : nil
+        let shown = Int(floor(min(max(0, novaPage ?? CGFloat(index)), CGFloat(pageCount - 1))))
+        let visible = Set(max(0, index - 1)...min(pageCount - 1, index + 1))
+            .union(shown...min(pageCount - 1, shown + 1)).sorted()
         let translation = drag?.index == index ? drag?.translation ?? 0 : 0
         let slides = ZStack(alignment: .top) {
             ForEach(visible, id: \.self) { item in
@@ -105,7 +113,8 @@ public struct FoundationCarousel<Page: View>: View {
                     .frame(maxWidth: .infinity)
                     .layoutPriority(item == index ? 1 : 0)
                     // SwiftUI mirrors the offset in RTL. Convert the physical drag to its logical axis.
-                    .offset(x: CGFloat(item - index) * width + translation * direction)
+                    .offset(x: novaPage.map { (CGFloat(item) - $0) * width }
+                        ?? (CGFloat(item - index) * width + translation * direction))
                     .opacity(item == index || width > 0 ? 1 : 0)
                     .accessibilityHidden(item != index)
                     .allowsHitTesting(item == index)
@@ -120,10 +129,40 @@ public struct FoundationCarousel<Page: View>: View {
         .clipped()
         .contentShape(Rectangle())
         return dragSurface(slides, at: index)
+            .background(novaPointerObserver)
             .foundationOnChange(of: tracking) { isTracking in
                 if !isTracking, drag != nil { move(by: 0) }
             }
+            .onAppear { novaDisplayedPage = CGFloat(index) }
+            .onDisappear {
+                novaSettleTask?.cancel()
+                novaSettleTask = nil
+                novaHolding = false
+            }
+            .foundationOnChange(of: index) { destination in
+                if usesNovaMotion, drag == nil, !novaHolding {
+                    settleNova(to: destination)
+                } else if !usesNovaMotion {
+                    novaDisplayedPage = CGFloat(destination)
+                }
+            }
+            .foundationOnChange(of: usesNovaMotion) { _ in
+                novaSettleTask?.cancel()
+                novaSettleTask = nil
+                novaHolding = false
+                novaDisplayedPage = CGFloat(currentPage)
+            }
             .animation(settleAnimation, value: index)
+    }
+
+    @ViewBuilder private var novaPointerObserver: some View {
+        #if os(macOS)
+        if usesNovaMotion {
+            NovaCarouselPointerObserver(pressed: holdNovaPosition, released: releaseNovaPosition)
+        }
+        #else
+        EmptyView()
+        #endif
     }
 
     @ViewBuilder
@@ -158,7 +197,12 @@ public struct FoundationCarousel<Page: View>: View {
     private func updateDrag(at index: Int, translation: CGSize) {
         guard translation != .zero || drag != nil else { return }
         if drag == nil {
-            drag = PageDrag(index: index, horizontal: abs(translation.width) > abs(translation.height))
+            let horizontal = abs(translation.width) > abs(translation.height)
+            if horizontal && usesNovaMotion {
+                novaSettleTask?.cancel()
+                novaSettleTask = nil
+            }
+            drag = PageDrag(index: index, horizontal: horizontal, displayedOrigin: novaDisplayedPage ?? CGFloat(index))
         }
         guard drag?.horizontal == true, drag?.index == index, width > 0 else { return }
         let displacement = translation.width
@@ -166,7 +210,11 @@ public struct FoundationCarousel<Page: View>: View {
         let hasNeighbor = (0..<pageCount).contains(index + delta)
         let limit = width * (hasNeighbor ? 1 : 0.18)
         let offset = hasNeighbor ? displacement : displacement * 0.26
-        drag?.translation = min(max(-limit, offset), limit)
+        let bounded = min(max(-limit, offset), limit)
+        drag?.translation = bounded
+        if usesNovaMotion, let drag {
+            novaDisplayedPage = drag.displayedOrigin - bounded * direction / width
+        }
     }
 
     private func finishDrag(at index: Int, projected: CGFloat) {
@@ -178,9 +226,60 @@ public struct FoundationCarousel<Page: View>: View {
     }
 
     private func move(by delta: Int) {
+        if usesNovaMotion {
+            let destination = min(max(0, currentPage + delta), pageCount - 1)
+            drag = nil
+            novaHolding = false
+            if destination == currentPage {
+                settleNova(to: destination)
+            } else {
+                selection = destination
+            }
+            return
+        }
         withAnimation(settleAnimation) {
             drag = nil
             if delta != 0 { selection = min(max(0, currentPage + delta), pageCount - 1) }
+        }
+    }
+
+    private func holdNovaPosition() {
+        guard novaSettleTask != nil, drag == nil else { return }
+        novaHolding = true
+        novaSettleTask?.cancel()
+        novaSettleTask = nil
+    }
+
+    private func releaseNovaPosition() {
+        guard novaHolding else { return }
+        novaHolding = false
+        if drag == nil { settleNova(to: currentPage) }
+    }
+
+    private func settleNova(to index: Int) {
+        novaSettleTask?.cancel()
+        let destination = CGFloat(index)
+        let start = novaDisplayedPage ?? destination
+        guard start != destination else {
+            novaSettleTask = nil
+            return
+        }
+        novaSettleTask = Task { @MainActor in
+            let startedAt = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled {
+                let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
+                let slow = novaCarouselDecay.slow
+                let fast = novaCarouselDecay.fast
+                let remaining = (fast * exp(-slow * elapsed) - slow * exp(-fast * elapsed)) / (fast - slow)
+                let position = destination + (start - destination) * CGFloat(remaining)
+                if abs(position - destination) * max(1, width) < 0.25 {
+                    novaDisplayedPage = destination
+                    novaSettleTask = nil
+                    return
+                }
+                novaDisplayedPage = position
+                do { try await Task.sleep(nanoseconds: 16_666_667) } catch { return }
+            }
         }
     }
 
@@ -218,6 +317,49 @@ public struct FoundationCarousel<Page: View>: View {
         }
     }
 }
+
+#if os(macOS)
+private struct NovaCarouselPointerObserver: NSViewRepresentable {
+    let pressed: () -> Void
+    let released: () -> Void
+
+    func makeNSView(context: Context) -> ObserverView { ObserverView() }
+
+    func updateNSView(_ view: ObserverView, context: Context) {
+        view.pressed = pressed
+        view.released = released
+    }
+
+    final class ObserverView: NSView {
+        var pressed: (() -> Void)?
+        var released: (() -> Void)?
+        private var monitor: Any?
+        private var observingPress = false
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            observingPress = false
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+                guard let self else { return event }
+                if event.type == .leftMouseDown, event.window == window,
+                   bounds.contains(convert(event.locationInWindow, from: nil)) {
+                    observingPress = true
+                    pressed?()
+                } else if event.type == .leftMouseUp, observingPress {
+                    observingPress = false
+                    DispatchQueue.main.async { [weak self] in self?.released?() }
+                }
+                return event
+            }
+        }
+    }
+}
+#endif
 
 #if os(iOS)
 @available(iOS 18, *)
