@@ -206,6 +206,13 @@ struct MacPresentationFocusAudit {
             press(53, "\u{1b}", app: app)
             guard await waitUntil({ !state.presented }) else { fail("Could not start Nova Drawer dismissal", state) }
             try? await Task.sleep(for: .milliseconds(120))
+            guard state.dismissals == expectedDismissals else {
+                fail("The Nova Drawer exit finished before the keyboard probe", state)
+            }
+            press(2, "d", app: app)
+            guard !state.presented, state.dismissals == expectedDismissals else {
+                fail("The background trigger received its shortcut during Nova Drawer exit", state)
+            }
             var deliveries: [Int] = []
             let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
                 if points.contains(event.locationInWindow) { deliveries.append(state.dismissals) }
