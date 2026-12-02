@@ -175,6 +175,7 @@ struct MacPresentationFocusAudit {
         app.run()
     }
 
+    @MainActor
     private static func traceFailedFocus(_ state: PresentationResult, window: NSWindow, app: NSApplication) async {
         print("Focus after callback: SwiftUI=\(String(describing: state.readTriggerFocus?())), AppKit=\(String(describing: window.firstResponder))")
         press(2, "d", app: app)
