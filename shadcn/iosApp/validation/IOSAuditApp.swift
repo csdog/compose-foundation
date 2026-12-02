@@ -62,6 +62,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--questionnaire-alternative") {
+            window.rootViewController = UIHostingController(rootView: QuestionnaireAlternativeFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--calendar-navigation") {
             window.rootViewController = UIHostingController(rootView: ScrollView { CalendarNavigationFixture() })
             window.makeKeyAndVisible()
@@ -744,6 +750,55 @@ private struct ButtonTypographyProbe: View {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 3
         return renderer.cgImage?.width
+    }
+}
+
+private struct QuestionnaireAlternativeFixture: View {
+    @State private var index = 0
+    @State private var answers: [String: Questionnaire.Answer] = [:]
+    @State private var savedDirection: Questionnaire.Answer?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Questionnaire([
+                .init(
+                    id: "direction", title: "What should the agent build next?",
+                    description: "Choose a direction or describe another task.",
+                    choices: [
+                        Choice("Tool call timeline", value: "tool-calls"),
+                        Choice("Approval checkpoints", value: "approvals"),
+                        Choice("Sub-agent handoffs", value: "handoffs"),
+                    ],
+                    alternativeInputLabel: "Another agent feature",
+                    alternativeInputPlaceholder: "Describe another feature…"
+                ),
+                .init(
+                    id: "signals", title: "What should every progress update include?",
+                    kind: .multiple([Choice("Progress", value: "progress"), Choice("Decisions", value: "decisions")]),
+                    isRequired: false
+                ),
+                .init(
+                    id: "timing", title: "When should work begin?",
+                    kind: .single([Choice("Start now", value: "now"), Choice("Next development cycle", value: "later")])
+                ),
+            ], index: $index, answers: $answers) { results in
+                savedDirection = results["direction"]
+            }
+            Text("Direction: \(description(of: answers["direction"]))")
+            Text("Saved direction: \(description(of: savedDirection))")
+        }
+        .font(.body)
+        .padding(20)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+
+    private func description(of answer: Questionnaire.Answer?) -> String {
+        switch answer {
+        case let .single(value): "choice \(value)"
+        case let .text(value): "text \(value)"
+        default: "none"
+        }
     }
 }
 
