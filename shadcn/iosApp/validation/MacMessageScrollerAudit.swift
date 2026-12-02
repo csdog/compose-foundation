@@ -52,10 +52,14 @@ enum MacMessageScrollerAudit {
                 state.followsLatest && atEnd(of: scroll)
             }
 
-            moveViewport(in: scroll, to: 0.4)
-            await wait("Moving the native viewport away from the end did not pause following") {
-                position(of: scroll).end - position(of: scroll).offset > 40 && !state.followsLatest
+            scrollWheel(in: scroll, dy: 320)
+            await wait("The AppKit wheel event did not move the native viewport") {
+                position(of: scroll).end - position(of: scroll).offset > 40
             }
+            await wait("Moving the native viewport away from the end did not pause following") {
+                !state.followsLatest
+            }
+            try? await Task.sleep(nanoseconds: 150_000_000)
             let paused = position(of: scroll)
             print("TRACE paused at \(paused)")
             state.count += 4
@@ -67,7 +71,10 @@ enum MacMessageScrollerAudit {
                 fail("Appending while reading history moved the viewport: \(paused) → \(afterAppend)")
             }
 
-            moveViewport(in: scroll, to: 1)
+            for _ in 0..<5 where !atEnd(of: scroll) {
+                scrollWheel(in: scroll, dy: -320)
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
             await wait("Returning the native viewport to the end did not resume following") {
                 atEnd(of: scroll) && state.followsLatest
             }
@@ -100,15 +107,13 @@ enum MacMessageScrollerAudit {
         return (offset, max(0, bounds.height - visible.height))
     }
 
-    private static func moveViewport(in scroll: NSScrollView, to fraction: CGFloat) {
-        guard let document = scroll.documentView else { fail("No native document view") }
-        let bounds = document.bounds
-        let offset = position(of: scroll).end * fraction
-        var visible = scroll.documentVisibleRect
-        visible.origin.y = document.isFlipped ? bounds.minY + offset : bounds.maxY - visible.height - offset
-        let target = scroll.contentView.convert(visible, from: document)
-        scroll.contentView.scroll(to: target.origin)
-        scroll.reflectScrolledClipView(scroll.contentView)
+    private static func scrollWheel(in scroll: NSScrollView, dy: Int32) {
+        guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                  wheel1: dy, wheel2: 0, wheel3: 0),
+              let event = NSEvent(cgEvent: wheel) else {
+            fail("Could not create an AppKit wheel event")
+        }
+        scroll.scrollWheel(with: event)
     }
 
     private static func wait(_ message: String, until condition: () -> Bool) async {
