@@ -862,10 +862,10 @@ private struct StatusInitialScreenshotFixture: View {
                 .frame(maxWidth: .infinity)
             case .skeleton:
                 HStack(spacing: 16) {
-                    FoundationSkeleton(cornerRadius: 24).frame(width: 48, height: 48)
+                    FoundationSkeleton(cornerRadius: 24, animates: false).frame(width: 48, height: 48)
                     VStack(alignment: .leading, spacing: 8) {
-                        FoundationSkeleton().frame(width: 250, height: 16)
-                        FoundationSkeleton().frame(width: 200, height: 16)
+                        FoundationSkeleton(animates: false).frame(width: 250, height: 16)
+                        FoundationSkeleton(animates: false).frame(width: 200, height: 16)
                     }
                 }
             case .progress:

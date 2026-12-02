@@ -528,6 +528,12 @@ jobs:
             "$swiftui/validation/MacStatusControlsAudit.swift" -o "$RUNNER_TEMP/status-controls-audit"
           "$RUNNER_TEMP/status-controls-audit"
 
+      - name: Verify native SwiftUI Skeleton and Spinner motion
+        if: >-
+          contains(needs.baseline.outputs.matrix, '"skeleton"') ||
+          contains(needs.baseline.outputs.matrix, '"spinner"')
+        run: bash shadcn/iosApp/validation/verify_status_motion_macos.sh "$RUNNER_TEMP/status-motion" hosted-modes
+
   report:
     name: Component parity report
     needs: [baseline, capture, capture-animation, cmp-behavior, swift-logic, publish]
