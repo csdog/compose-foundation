@@ -8,6 +8,7 @@ private final class AccordionResult: ObservableObject {
     @Published var isEnabled = true
     private(set) var writes = 0
     var panelActions: [Int] = []
+    var panelFont: Font?
 
     func update(_ values: Set<Int>) {
         writes += 1
@@ -15,29 +16,42 @@ private final class AccordionResult: ObservableObject {
     }
 }
 
-private struct AccordionProbe: View {
-    @ObservedObject var result: AccordionResult
+private struct AccordionPanelLabel: View {
+    @Environment(\.font) private var font
+    let value: Int
+    let result: AccordionResult
 
     var body: some View {
-        FoundationAccordion(
+        Text("Panel \(value)")
+            .frame(maxWidth: .infinity)
+            .frame(height: 30)
+            .contentShape(Rectangle())
+            .onAppear { result.panelFont = font }
+    }
+}
+
+private struct AccordionProbe: View {
+    @ObservedObject var result: AccordionResult
+    static let ancestorFont = Font.system(size: 22, weight: .semibold, design: .monospaced)
+
+    var body: some View {
+        Accordion(
             [
-                FoundationChoice("First", value: 1),
-                FoundationChoice("Disabled", value: 2, isEnabled: false),
-                FoundationChoice("Third", value: 3),
+                Choice("First", value: 1),
+                Choice("Disabled", value: 2, isEnabled: false),
+                Choice("Third", value: 3),
             ],
             expanded: Binding(get: { result.expanded }, set: { result.update($0) }),
             allowsMultiple: result.allowsMultiple
         ) { value in
             Button { result.panelActions.append(value) } label: {
-                Text("Panel \(value)")
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 30)
-                    .contentShape(Rectangle())
+                AccordionPanelLabel(value: value, result: result)
             }
             .buttonStyle(PlainButtonStyle())
         }
+        .font(Self.ancestorFont)
         .disabled(!result.isEnabled)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .padding(20)
         .frame(width: 320, height: 280, alignment: .topLeading)
     }
@@ -72,6 +86,8 @@ enum MacAccordionInteractionAudit {
             }
 
             await expect([1], writes: 1, after: 42)
+            require(result.panelFont == AccordionProbe.ancestorFont,
+                    "A nested panel control should receive the caller's font environment")
             await expect([1], writes: 1, after: 127)
             await expect([3], writes: 2, after: 172)
             await expect([], writes: 3, after: 132)

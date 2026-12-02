@@ -1,18 +1,18 @@
 import SwiftUI
 
-public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Accordion<Value: Hashable, Panel: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var fontSize = 14.0
     @Binding private var expanded: Set<Value>
 
-    private let choices: [FoundationChoice<Value>]
+    private let choices: [Choice<Value>]
     private let allowsMultiple: Bool
     private let panel: (Value) -> Panel
 
     public init(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         expanded: Binding<Set<Value>>,
         allowsMultiple: Bool = false,
         @ViewBuilder panel: @escaping (Value) -> Panel
@@ -49,7 +49,7 @@ public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
         .accentColor(palette.primary)
     }
 
-    private func novaItem(_ choice: FoundationChoice<Value>, palette: FoundationPalette) -> some View {
+    private func novaItem(_ choice: Choice<Value>, palette: Palette) -> some View {
         let expansion = expansion(for: choice.value)
         let isOpen = expansion.wrappedValue
 
@@ -82,7 +82,6 @@ public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
 
             if isOpen {
                 panel(choice.value)
-                    .font(.system(size: fontSize))
                     .padding(.horizontal, 1)
                     .padding(.bottom, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
