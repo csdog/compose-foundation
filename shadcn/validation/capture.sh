@@ -16,7 +16,18 @@ plan=shadcn/validation/plan.json
 components=()
 while IFS= read -r component; do
   components+=("$component")
-done < <(python3 -c 'import json, sys; print(*(sys.argv[2:] or json.load(open(sys.argv[1]))["components"]), sep="\n")' "$plan" "$@")
+done < <(python3 - "$plan" "$platform" "$@" <<'PYTHON'
+import json
+import sys
+
+path, platform, *requested = sys.argv[1:]
+with open(path) as source:
+    components = json.load(source)["components"]
+for slug in requested or [slug for slug, config in components.items()
+                          if platform in config.get("platforms", [platform])]:
+    print(slug)
+PYTHON
+)
 
 mkdir -p "$output"
 work="$(mktemp -d)"
