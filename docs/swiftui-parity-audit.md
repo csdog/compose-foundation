@@ -50,7 +50,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | chart | 支持柱形、折线、面积、多序列和选点摘要。Compose 的独立图例、工具提示、序列主题配置和 indicator 选项未移植。 |
 | checkbox | 支持未选中、已选中和部分选中。部分选中使用减号、独立无障碍值和点按转全选。保留原有 Bool ToggleStyle API，支持 SwiftUI 提供的混合状态。 |
 | chip | 可切换选中状态，支持内容标签和选中语义。缺少 Compose 的独立 chip 样式变体。 |
-| code-block | 支持横向滚动、语言标签和行号。缺少复制按钮、行状态、页脚和操作栏。 |
+| code-block | 支持横向滚动、语言标签、行号和独立复制按钮。行状态、页脚和操作栏待对齐。 |
 | collapsible | 原生 DisclosureGroup 与展开绑定。Compose 的自定义 trigger slot、状态联动与展开动画参数未移植。 |
 | combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。iOS 模拟器和 macOS 已验证方向键跨组、跳过禁用项、Return 选择、Escape 关闭、多选、移除 chips 和搜索隐藏空分组。iOS 平铺模式此前还验证了软键盘提交和 VoiceOver 朗读。 |
 | command | 支持分组过滤、空态、禁用项和回车选择首个可用结果。缺少对话框、加载状态、footer 和逐项快捷键。 |
@@ -314,3 +314,11 @@ xcrun swiftc -parse-as-library -target arm64-apple-macos11.0 -swift-version 6 \
   shadcn/iosApp/validation/SelectionAudit.swift -o /tmp/compose-foundation-selection-audit
 /tmp/compose-foundation-selection-audit
 ```
+
+### Code Block 复制按钮
+
+`CodeBlockCopyButton` 采用 Compose 的独立按钮接口，复用 Ghost 与 Icon XS 样式。写入系统剪贴板时保留原始文本，复制后显示勾选图标、更新可访问名称并发出系统公告，两秒后复位。复制、禁用和临时反馈对应同一原生按钮。
+
+现有 Rhea 浅深色参考图覆盖默认初始态。默认键盘焦点参考落在 “Wrap lines”。复制成功、禁用和复制按钮的独立焦点没有对应参考图。SwiftUI 复用系统剪贴板、SF Symbols 和现有按钮的 44 pt 命中区。现有 Code Block 展示仍由原来的初始化器渲染。[固定组件源码](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/code-block.tsx) · [固定 Rhea 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-rhea.css) · [基准索引](https://github.com/csdog/shadcn-baselines/blob/3369d6e3dfaee687b5e4a130fa3a05a6dd1ee1ce/code-block/Index.md)
+
+iOS 和 macOS 审计应用均接受 `--code-block-copy-interaction`。可用 `CodeBlockCopyUITests.swift` 验证触控复制、UTF-8 文本与空白保留、标签复位以及禁用时剪贴板保持原值。macOS 可用上面的审计应用命令加此参数，在窗口中依次操作 “Seed clipboard”、复制按钮和 “Inspect clipboard”。当前候选仍待 Apple 原生执行和 VoiceOver 实读。

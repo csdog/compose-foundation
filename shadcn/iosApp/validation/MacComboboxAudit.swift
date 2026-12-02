@@ -14,12 +14,15 @@ struct MacComboboxAudit: App {
         let toasts = arguments.contains("--toast-interaction")
         let groups = arguments.contains("--choice-groups-interaction")
         let carousel = arguments.contains("--carousel-interaction")
-        let title = drawer ? "Drawer Focus Audit" : popover ? "Popover Focus Audit"
+        let copyCode = arguments.contains("--code-block-copy-interaction")
+        let title = copyCode ? "Code Block Copy Audit" : drawer ? "Drawer Focus Audit" : popover ? "Popover Focus Audit"
             : groups ? "Choice Groups Audit" : toasts ? "Toast Audit" : overlays ? "Overlay Focus Audit"
             : menus ? "Menu Audit" : tabs ? "Tabs Audit" : carousel ? "Carousel Audit" : "Combobox Audit"
         WindowGroup(title) {
             Group {
-                if groups {
+                if copyCode {
+                    CodeBlockCopyInteractionFixture()
+                } else if groups {
                     ChoiceGroupsInteractionFixture()
                 } else if carousel {
                     CarouselInteractionFixture(rightToLeft: arguments.contains("--carousel-rtl"))

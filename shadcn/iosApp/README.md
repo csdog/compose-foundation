@@ -72,6 +72,28 @@ Set `.shadcnTheme(Theme(...))` on an ancestor view to customize
 the light and dark palettes and corner radius. Components use the system's
 color scheme to select the palette.
 
+Place `CodeBlockCopyButton` in the actions you provide for a code example.
+Pass the original text so copying preserves indentation and trailing newlines.
+Use `.disabled(...)` to disable copying and supply your translated button
+labels when needed.
+
+```swift
+struct CodeExample: View {
+    let source: String
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            HStack {
+                Text("Example")
+                Spacer()
+                CodeBlockCopyButton(value: source)
+            }
+            CodeBlock(source, language: "Swift", showLineNumbers: true)
+        }
+    }
+}
+```
+
 Opt in to a shadcn style with `.shadcnTheme(Theme(preset: .nova))`.
 The preset choices are Vega, Nova, Maia, Lyra, Mira, Luma, Sera, and Rhea.
 Presets use the same palette API and accept an optional `cornerRadius`
