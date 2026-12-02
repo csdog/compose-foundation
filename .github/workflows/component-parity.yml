@@ -837,6 +837,7 @@ jobs:
           done
 
       - name: Verify Input Group focus and addon actions on macOS
+        id: input-group-focus
         if: contains(needs.baseline.outputs.matrix, '"input-group"')
         timeout-minutes: 2
         run: |
@@ -856,8 +857,12 @@ jobs:
             "$swiftui/validation/MacInputGroupFocusAudit.swift" \
             -o "$app/Contents/MacOS/InputGroupFocusAudit"
           log="$RUNNER_TEMP/input-group.log"
-          open -n -W --stdout "$log" --stderr "$log" "$app"
+          samples="$RUNNER_TEMP/input-group-samples"
+          mkdir -p "$samples"
+          status=0
+          open -n -W --stdout "$log" --stderr "$log" "$app" --args "$samples" || status=$?
           cat "$log"
+          test "$status" -eq 0
           grep -q '^PASS:' "$log"
       - name: Verify Table sorting, row actions and narrow scrolling in LTR and RTL on macOS
         if: contains(needs.baseline.outputs.matrix, '"table"')
@@ -883,6 +888,16 @@ jobs:
             grep -q "^PASS: $direction Table " "$log"
             if grep -q '^FAIL' "$log"; then exit 1; fi
           done
+
+      - name: Upload Input Group opacity samples when its audit fails
+        if: failure() && steps.input-group-focus.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-macos-input-group-audit
+          path: |
+            ${{ runner.temp }}/input-group.log
+            ${{ runner.temp }}/input-group-samples/*.png
+          retention-days: 7
 
       - name: Verify SwiftUI Button, Tabs, and Badge typography
         run: |
