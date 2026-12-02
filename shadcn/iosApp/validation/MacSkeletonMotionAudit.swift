@@ -34,6 +34,11 @@ private struct SkeletonMotionFixture: View {
     }
 }
 
+private final class SkeletonAuditWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
 @main @MainActor
 enum MacSkeletonMotionAudit {
     private struct Pixel {
@@ -54,8 +59,8 @@ enum MacSkeletonMotionAudit {
         app.setActivationPolicy(.regular)
         let state = SkeletonAuditState()
         let host = NSHostingView(rootView: SkeletonMotionFixture(state: state))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 88),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let window = SkeletonAuditWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 88),
+                                         styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
         window.center()
         app.activate()
@@ -67,6 +72,11 @@ enum MacSkeletonMotionAudit {
                 guard let ownWindow = available.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else {
                     fail("Could not find the audit window")
                 }
+                host.layoutSubtreeIfNeeded()
+                guard ownWindow.frame.size == host.bounds.size, window.frame.size == host.bounds.size else {
+                    fail("Capture must cover the hosted content exactly: capture \(ownWindow.frame), host \(host.bounds)")
+                }
+                print("TRACE: Screenshot and hosted content share a \(host.bounds.size) canvas")
                 let filter = SCContentFilter(desktopIndependentWindow: ownWindow)
                 let configuration = SCStreamConfiguration()
                 configuration.width = Int(ownWindow.frame.width)
@@ -74,7 +84,7 @@ enum MacSkeletonMotionAudit {
                 configuration.ignoreShadowsSingleWindow = true
                 let blank = try await capture(filter, configuration)
                 guard blank.redOverWhite > 0.98 else {
-                    fail("The center of the window must be white before showing the Skeleton: \(blank)")
+                    fail("The center of the hosted content must be white before showing the Skeleton: \(blank)")
                 }
 
                 for stage in ["initial", "reappeared"] {

@@ -532,7 +532,7 @@ jobs:
         if: >-
           contains(needs.baseline.outputs.matrix, '"skeleton"') ||
           contains(needs.baseline.outputs.matrix, '"spinner"')
-        run: bash shadcn/iosApp/validation/verify_status_motion_macos.sh "$RUNNER_TEMP/status-motion" hosted-modes
+        run: bash shadcn/iosApp/validation/verify_status_motion_macos.sh "$RUNNER_TEMP/status-motion"
 
   report:
     name: Component parity report
