@@ -262,7 +262,11 @@ jobs:
           REQUIRE_BASELINES: ${{ inputs.require_baselines }}
           BASELINE_REVISION: ${{ needs.baseline.outputs.revision }}
           COMPONENTS: ${{ toJSON(matrix.components) }}
+          RUN_MESSAGE_SCROLLER_TOUCH: ${{ github.event_name == 'workflow_dispatch' && inputs.update == 'review' && inputs.platform == 'swiftui-ios' && inputs.component == 'message-scroller' }}
         run: |
+          if [[ "$RUN_MESSAGE_SCROLLER_TOUCH" == true ]]; then
+            export MESSAGE_SCROLLER_TOUCH_LOGS="$RUNNER_TEMP/message-scroller-touch"
+          fi
           flags=()
           while IFS= read -r component; do
             flags+=(--component "$component")
@@ -297,6 +301,14 @@ jobs:
               tail -n 120 "$path"
             fi
           done
+      - name: Upload Message Scroller interaction logs
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update == 'review' && inputs.platform == 'swiftui-ios' && inputs.component == 'message-scroller' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-message-scroller-touch
+          retention-days: 7
+          path: ${{ runner.temp }}/message-scroller-touch/
+          if-no-files-found: ignore
       - name: Upload screenshot differences
         if: failure()
         uses: actions/upload-artifact@v7

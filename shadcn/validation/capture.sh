@@ -226,4 +226,8 @@ PY
     done
   done
 done
+if [[ "$platform" == swiftui-ios && -n "${MESSAGE_SCROLLER_TOUCH_LOGS:-}" ]]; then
+  bash "$swiftui/validation/with_simulator_hid.sh" "$device" "$MESSAGE_SCROLLER_TOUCH_LOGS" \
+    "$swiftui/validation/verify_message_scroller_touch.py" "$bundle" || capture_status=1
+fi
 exit "$capture_status"
