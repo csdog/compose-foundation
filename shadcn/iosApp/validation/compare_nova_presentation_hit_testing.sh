@@ -8,7 +8,6 @@ case "${1:?Pass sheet or drawer}" in
     dependencies=(Theme ButtonStyle Input PresentationHeader Drawer Dialog)
     reduced_pass='PASS: sheet-trailing-nova restores background hit testing after Reduce Motion dismissal'
     animated_pass='PASS: sheet-trailing-nova blocks the background during panel exit'
-    delivered='Nova Sheet accepted'
     baseline_failure='FAIL Nova Sheet taps reached the background or an underlying view during dismissal:'
     ;;
   drawer)
@@ -115,27 +114,40 @@ for log in "$before" "$after"; do
     echo 'Animated presentation exit not measured. System and SwiftUI Reduce Motion must both be off.' >&2
     exit 1
   fi
-  grep -q "^$delivered" "$log"
-  if [[ "$fixture" == sheet-trailing-nova ]]; then
-    for control in host underlying; do
-      grep -q "^Nova Sheet accepted $control probe at " "$log"
-    done
-  fi
 done
-grep -q "^$animated_pass" "$after"
-if grep -q '^FAIL' "$after"; then exit 1; fi
-if [[ "$fixture" == drawer-nova ]] || grep -q '^FAIL' "$before"; then
-  grep -q "^$baseline_failure" "$before"
-fi
+
+classify_sheet_log() {
+  local log=$1
+  if grep -q '^Nova Sheet accepted .*activated=true$' "$log" && grep -q "^$baseline_failure" "$log"; then
+    echo 'observed leak'
+  elif grep -q '^FAIL' "$log"; then
+    echo 'audit failure'
+  elif grep -q '^UNOBSERVED: sheet-trailing-nova' "$log"; then
+    echo 'exit window unobserved'
+  elif grep -q "^$animated_pass" "$log" &&
+       grep -q '^Nova Sheet accepted host probe at .*activated=false$' "$log" &&
+       grep -q '^Nova Sheet accepted underlying probe at .*activated=false$' "$log"; then
+    echo 'blocked'
+  else
+    echo 'audit failure'
+  fi
+}
+
 if [[ "$fixture" == sheet-trailing-nova ]]; then
-  if grep -q '^Nova Sheet accepted .*activated=true$' "$after"; then
+  baseline_result=$(classify_sheet_log "$before")
+  candidate_result=$(classify_sheet_log "$after")
+  printf 'Sheet comparison: baseline=%s, candidate=%s\n' "$baseline_result" "$candidate_result"
+  if [[ "$candidate_result" == 'observed leak' || "$candidate_result" == 'audit failure' || "$baseline_result" == 'audit failure' ]]; then
     exit 1
   fi
-  if grep -q '^Nova Sheet accepted .*activated=true$' "$before"; then
-    grep -q "^$baseline_failure" "$before"
-    echo 'Sheet comparison: reproduced an early click in the baseline and blocked both in the candidate.'
-  else
-    grep -q "^$animated_pass" "$before"
-    echo 'Sheet comparison: both builds passed. The baseline did not reproduce the issue.'
+  if [[ "$candidate_result" == 'exit window unobserved' || "$baseline_result" == 'exit window unobserved' ]]; then
+    echo 'Sheet comparison inconclusive: the probe did not reach both targets during a measured exit.' >&2
+    exit 2
   fi
+  exit 0
 fi
+
+for log in "$before" "$after"; do grep -q "^$delivered" "$log"; done
+grep -q "^$animated_pass" "$after"
+if grep -q '^FAIL' "$after"; then exit 1; fi
+grep -q "^$baseline_failure" "$before"
