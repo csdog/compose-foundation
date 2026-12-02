@@ -77,6 +77,7 @@ public extension Shadcn {
                 }
             }
             .frame(height: nova ? 4 : 6)
+            .animation(reduceMotion ? nil : animation, value: fraction)
             return Group {
                 if nova {
                     track.clipShape(Capsule())
@@ -84,7 +85,6 @@ public extension Shadcn {
                     track
                 }
             }
-            .animation(reduceMotion ? nil : animation, value: fraction)
         }
     }
 }
