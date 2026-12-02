@@ -1,11 +1,11 @@
 import SwiftUI
 
-public struct FoundationField<Content: View>: View {
+public struct Field<Content: View>: View {
     public enum DescriptionPlacement: Sendable {
         case beforeContent, afterContent
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var font
     @ScaledMetric(relativeTo: .subheadline) private var novaTextSize: CGFloat = 14
@@ -47,8 +47,8 @@ public struct FoundationField<Content: View>: View {
 
         VStack(alignment: .leading, spacing: nova ? 8 : 6) {
             if nova {
-                FoundationLabel(title)
-                    .font(font?.weight(.medium))
+                Shadcn.Label(title)
+                    .environment(\.font, nil)
                     .frame(minHeight: novaTextSize * (19.0 / 14))
             } else {
                 Text(title).font(.subheadline.weight(.medium)).foregroundColor(palette.foreground)

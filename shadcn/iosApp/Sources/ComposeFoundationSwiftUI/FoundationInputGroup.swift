@@ -1,9 +1,10 @@
 import SwiftUI
 
-public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct InputGroup<Leading: View, Content: View, Trailing: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.foundationSurface) private var surface
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.foundationInputGroupDimsDisabledControls) private var ancestorDimsDisabledControls
 
     private let axis: Axis
     private let isFocused: Bool
@@ -43,10 +44,20 @@ public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
         let nova = theme.preset == .nova
+        let novaDisabled = nova && !isEnabled
+        let dimsDisabledControls = novaDisabled && !ancestorDimsDisabledControls
+        let showsFocus = isFocused && !novaDisabled
         let inset: CGFloat = nova && axis == .horizontal ? 6 : 0
-        let border = isInvalid ? palette.destructive : isFocused ? palette.ring : palette.input
-        let ring = isInvalid ? palette.destructive.opacity(0.2) : isFocused ? palette.ring.opacity(0.5) : .clear
-        let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill(in: surface) : .clear) : palette.card
+        let invalidRingOpacity = nova && colorScheme == .dark ? 0.4 : 0.2
+        let border = isInvalid ? palette.destructive : showsFocus ? palette.ring : palette.input
+        let ring = isInvalid ? palette.destructive.opacity(invalidRingOpacity) : showsFocus ? palette.ring.opacity(0.5) : .clear
+        let fill: Color = if !nova {
+            palette.card
+        } else if novaDisabled {
+            palette.input.opacity(colorScheme == .dark ? 0.8 : 0.5)
+        } else {
+            colorScheme == .dark ? palette.novaDarkOutlineFill : .clear
+        }
 
         Group {
             if axis == .vertical {
@@ -76,5 +87,7 @@ public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         )
+        .environment(\.foundationInputGroupDimsDisabledControls, ancestorDimsDisabledControls || novaDisabled)
+        .opacity(dimsDisabledControls ? 0.5 : 1)
     }
 }
