@@ -1068,6 +1068,10 @@ jobs:
             if [[ "$kind" == dialog-centered ]]; then expected=3; fi
             test "$(grep -c '^PASS:' "$log")" -eq "$expected"
           done
+          log="$RUNNER_TEMP/presentation-dialog-centered-no-animation.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app" --args dialog-centered --no-animation
+          cat "$log"
+          test "$(grep -c '^PASS:' "$log")" -eq 3
 
   report:
     name: Component parity report
