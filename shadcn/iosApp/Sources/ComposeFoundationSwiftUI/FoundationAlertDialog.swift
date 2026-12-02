@@ -20,6 +20,7 @@ public struct AlertDialog: ViewModifier {
     private let media: AnyView?
     private let onCancel: () -> Void
     private let onConfirm: () -> Void
+    private var panelDismissal: (() -> Void)?
 
     public init(
         isPresented: Binding<Bool>,
@@ -86,6 +87,14 @@ public struct AlertDialog: ViewModifier {
         self.onConfirm = onConfirm
     }
 
+    /// Reports closure of the styled panel once its background controls are enabled again.
+    /// Restore the presenting control's focus here when the caller owns that focus.
+    public func onDismiss(perform action: @escaping () -> Void) -> Self {
+        var dialog = self
+        dialog.panelDismissal = action
+        return dialog
+    }
+
     @ViewBuilder
     public func body(content: Content) -> some View {
         if let size {
@@ -118,6 +127,12 @@ public struct AlertDialog: ViewModifier {
                     }
                 })
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: isPresented)
+                .onChange(of: isPresented) { presented in
+                    guard !presented, let panelDismissal else { return }
+                    DispatchQueue.main.async {
+                        if !isPresented { panelDismissal() }
+                    }
+                }
         } else {
             content.alert(isPresented: $isPresented) {
                 let confirm: Alert.Button = destructive
