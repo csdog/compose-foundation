@@ -935,13 +935,20 @@ jobs:
           test "$status" -eq 0
           grep -q '^PASS:' "$log"
 
-      - name: Upload Input Group opacity samples when its audit fails
+          spacing_log="$RUNNER_TEMP/input-group-spacing.log"
+          open -n -W --stdout "$spacing_log" --stderr "$spacing_log" "$app" --args --vertical-addon-spacing || status=$?
+          cat "$spacing_log"
+          test "$status" -eq 0
+          grep -Fxq 'PASS: Input Group applies vertical spacing only between resolved views' "$spacing_log"
+
+      - name: Upload Input Group samples when its audit fails
         if: failure() && steps.input-group-focus.outcome == 'failure'
         uses: actions/upload-artifact@v7
         with:
           name: swiftui-macos-input-group-audit
           path: |
             ${{ runner.temp }}/input-group.log
+            ${{ runner.temp }}/input-group-spacing.log
             ${{ runner.temp }}/input-group-samples/*.png
           retention-days: 7
 
