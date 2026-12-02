@@ -1,6 +1,6 @@
 import Foundation
 
-public enum FoundationCalendarCaptionLayout: Sendable {
+public enum CalendarCaptionLayout: Sendable {
     case label
     case dropdown
     case dropdownMonths

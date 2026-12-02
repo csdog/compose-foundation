@@ -31,7 +31,7 @@ SWIFT_SUPPORT_FILES = {
     "menubar": ("FoundationMenuGroups.swift", "FoundationPopover.swift"),
     "navigation-menu": ("FoundationMenuGroups.swift", "FoundationPopover.swift"),
     "pagination": ("FoundationButtonStyle.swift",),
-    "sheet": ("FoundationPresentationHeader.swift",),
+    "sheet": ("FoundationPresentationHeader.swift", "FoundationButtonStyle.swift"),
     "tabs": ("FoundationTabsNavigation.swift",),
     "toast": ("FoundationButtonStyle.swift",),
     "toggle-group": ("FoundationToggle.swift",),

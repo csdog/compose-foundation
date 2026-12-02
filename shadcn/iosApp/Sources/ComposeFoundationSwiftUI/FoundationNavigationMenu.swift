@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationNavigationMenu<Items: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct NavigationMenu<Items: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .subheadline) private var novaFontSize: CGFloat = 14
 
@@ -26,8 +26,14 @@ public struct FoundationNavigationMenu<Items: View>: View {
     }
 }
 
-public extension FoundationNavigationMenu where Items == AnyView {
-    init(groups: [FoundationMenuGroup]) {
-        self.init { AnyView(FoundationMenuGroups(groups: groups, spacing: 16, novaStyle: .novaNavigation)) }
+public extension NavigationMenu where Items == AnyView {
+    /// Use a shared keyboard focus order for group triggers and top-level links.
+    /// Give each item a stable identifier that is unique within the menu.
+    init(items: [NavigationMenuItem]) {
+        self.init { AnyView(FoundationMenuGroups(items: items, spacing: 16, novaStyle: .novaNavigation)) }
+    }
+
+    init(groups: [MenuGroup]) {
+        self.init(items: groups.map { .group($0) })
     }
 }

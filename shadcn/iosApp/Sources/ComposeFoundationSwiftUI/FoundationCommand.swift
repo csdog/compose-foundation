@@ -3,13 +3,13 @@ import SwiftUI
 import UIKit
 #endif
 
-public struct FoundationCommand<Value: Hashable>: View {
+public struct Command<Value: Hashable>: View {
     public struct Section: Identifiable {
         public let id: String
         public let title: String?
-        public let actions: [FoundationChoice<Value>]
+        public let actions: [Choice<Value>]
 
-        public init(id: String, title: String? = nil, actions: [FoundationChoice<Value>]) {
+        public init(id: String, title: String? = nil, actions: [Choice<Value>]) {
             self.id = id
             self.title = title
             self.actions = actions
@@ -31,7 +31,7 @@ public struct FoundationCommand<Value: Hashable>: View {
         let value: Value
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @ScaledMetric(relativeTo: .subheadline) private var novaFontSize: CGFloat = 14
@@ -80,7 +80,7 @@ public struct FoundationCommand<Value: Hashable>: View {
             if matches.isEmpty {
                 Text(emptyMessage)
                     .font(nova ? .system(size: novaFontSize) : .subheadline)
-                    .foregroundColor(palette.mutedForeground)
+                    .foregroundColor(nova ? palette.foreground : palette.mutedForeground)
                     .frame(maxWidth: nova ? .infinity : nil)
                     .padding(.vertical, nova ? 24 : 0)
             } else {
@@ -105,13 +105,13 @@ public struct FoundationCommand<Value: Hashable>: View {
         #endif
     }
 
-    private func searchField(_ palette: FoundationPalette, enabled: [RowID], highlighted: RowID?) -> some View {
+    private func searchField(_ palette: Palette, enabled: [RowID], highlighted: RowID?) -> some View {
         let submit = {
             guard isEnabled, let target = highlighted ?? enabled.first else { return }
             onAction(target.value)
         }
         let shape = RoundedRectangle(cornerRadius: nova ? theme.popoverCornerRadius : theme.cornerRadius)
-        let fill = colorScheme == .dark ? palette.novaDarkOutlineFill(in: .card) : palette.secondary.opacity(0.8)
+        let fill = colorScheme == .dark ? palette.novaDarkOutlineFill : palette.secondary.opacity(0.8)
         return HStack(spacing: nova ? 7 : 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundColor(nova ? palette.mutedForeground.opacity(0.65) : palette.foreground)
@@ -131,7 +131,7 @@ public struct FoundationCommand<Value: Hashable>: View {
 
     @ViewBuilder
     private func keyboardSearch(
-        _ palette: FoundationPalette, enabled: [RowID], highlighted: RowID?, submit: @escaping () -> Void
+        _ palette: Palette, enabled: [RowID], highlighted: RowID?, submit: @escaping () -> Void
     ) -> some View {
         if #available(iOS 17, macOS 14, *) {
             let move: (Int) -> Bool = { offset in
@@ -154,7 +154,7 @@ public struct FoundationCommand<Value: Hashable>: View {
         }
     }
 
-    private func results(_ matches: [Section], highlighted: RowID?, palette: FoundationPalette) -> some View {
+    private func results(_ matches: [Section], highlighted: RowID?, palette: Palette) -> some View {
         ScrollViewReader { scroll in
             ScrollView(showsIndicators: !nova) {
                 LazyVStack(alignment: .leading, spacing: nova ? 0 : 3) {
@@ -189,7 +189,7 @@ public struct FoundationCommand<Value: Hashable>: View {
         }
     }
 
-    private func row(_ choice: FoundationChoice<Value>, highlighted: Bool, palette: FoundationPalette) -> some View {
+    private func row(_ choice: Choice<Value>, highlighted: Bool, palette: Palette) -> some View {
         let appearance = actionAppearance[choice.value]
         return Button {
             onAction(choice.value)
