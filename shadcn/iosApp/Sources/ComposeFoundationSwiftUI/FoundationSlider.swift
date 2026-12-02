@@ -164,12 +164,13 @@ private struct NovaSlider: View {
         if #available(iOS 18, *) {
             content
                 .gesture(NovaSliderPan(
+                    isEnabled: isEnabled,
                     changed: { location in
                         panActive = true
                         update(location)
                     },
                     finished: { panActive = false }
-                ), including: mask)
+                ))
                 .simultaneousGesture(tap, including: mask)
         } else {
             // SwiftUI's older gesture can observe the pan alongside a parent ScrollView.
@@ -198,6 +199,7 @@ private struct NovaSlider: View {
 #if os(iOS)
 @available(iOS 18, *)
 private struct NovaSliderPan: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
     let changed: (CGFloat) -> Void
     let finished: () -> Void
 
@@ -207,7 +209,12 @@ private struct NovaSliderPan: UIGestureRecognizerRepresentable {
         let pan = UIPanGestureRecognizer()
         pan.delegate = context.coordinator
         pan.maximumNumberOfTouches = 1
+        pan.isEnabled = isEnabled
         return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+        pan.isEnabled = isEnabled
     }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
