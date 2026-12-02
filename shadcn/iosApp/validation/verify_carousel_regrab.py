@@ -41,7 +41,7 @@ def hid_plan(types, coordinates, mode):
 
     start = x - direction * width * 0.31
     end = x + direction * width * 0.31
-    events = contact(start, end, moves=4, interval=0.045, before_up=0.025)
+    events = contact(start, end, moves=3, interval=0.045, before_up=0.025)
     events.append(types.HIDDelay(0.020))
     if mode == "hold":
         events.extend([
@@ -161,7 +161,7 @@ def verify_trace(trace, samples, direction, mode):
         assert 20 <= reverse_pt <= 35, "UIKit did not receive the intended short reverse"
         assert last["pts_ms"] - first["pts_ms"] >= 100, "Video did not cover enough of the reverse drag"
         assert 7 <= first["blue_pt"] - last["blue_pt"] <= 45, "The short reverse did not move from the held position"
-    print(f"PASS: {mode}; UIKit handoff {handoff_ms:.1f} ms, contact {duration_ms:.1f} ms; "
+    print(f"{mode} trace; UIKit handoff {handoff_ms:.1f} ms, contact {duration_ms:.1f} ms; "
           f"page two exposure {before['blue_pt']} → {first['blue_pt']} → {last['blue_pt']} → {final['blue_pt']} pt")
 
 
@@ -234,8 +234,9 @@ def run_case(args, mode, motion_file, attempt):
     except subprocess.CalledProcessError as error:
         raise InconclusiveRecording(f"Unable to decode the simulator recording: {error}") from error
     prefix.with_suffix(".frames.json").write_text(json.dumps(samples, indent=2))
-    expect("Slide 2", "Bound selection: 2", "Activated slide: 0", absent=("Slide 1", "Slide 3"))
     verify_trace(trace, samples, direction=coordinates[3], mode=mode)
+    expect("Slide 2", "Bound selection: 2", "Activated slide: 0", absent=("Slide 1", "Slide 3"))
+    print(f"PASS: {mode}; selected slide, binding, and activation match the recorded gesture")
 
 
 def main():
