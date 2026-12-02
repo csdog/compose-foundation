@@ -119,7 +119,11 @@ struct MacPresentationFocusAudit {
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
-        window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind))
+        let disablesAnimations = CommandLine.arguments.contains("--no-animation")
+        window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind)
+            .transaction { transaction in
+                if disablesAnimations { transaction.disablesAnimations = true }
+            })
         window.center()
         app.activate()
         window.makeKeyAndOrderFront(nil)
@@ -163,15 +167,38 @@ struct MacPresentationFocusAudit {
                 guard await waitUntil({ state.presented && state.name.contains("a") }) else {
                     fail("The form did not accept typed text", state)
                 }
+                if kind == .dialogCentered, (window.firstResponder as? NSTextView)?.isFieldEditor != true {
+                    fail("The centered form must hold its AppKit field editor before the backdrop click", state)
+                }
                 click(NSPoint(x: 10, y: 10), app: app)
-                guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
+                guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }),
+                      kind != .dialogCentered || window.isKeyWindow else {
                     fail("The backdrop did not dismiss and restore the trigger", state)
                 }
-                print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
+                if kind == .dialogCentered {
+                    await verifyCenteredDialogReopens(state, app: app)
+                } else {
+                    print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
+                }
             }
             exit(0)
         }
         app.run()
+    }
+
+    @MainActor
+    private static func verifyCenteredDialogReopens(_ state: PresentationResult, app: NSApplication) async {
+        press(2, "d", app: app)
+        guard await waitUntil({ state.presented && state.dismissals == 3 }) else {
+            fail("The trigger did not receive its key after backdrop dismissal", state)
+        }
+        try? await Task.sleep(for: .milliseconds(350))
+        press(53, "\u{1b}", app: app)
+        guard await waitUntil({ !state.presented && state.dismissals == 4 && state.triggerFocused }),
+              state.backgroundActivations == 0 else {
+            fail("The reopened centered dialog did not dismiss once and restore its trigger", state)
+        }
+        print("PASS: Centered Dialog accepts form input, dismisses once on the backdrop and reopens by keyboard")
     }
 
     @MainActor
