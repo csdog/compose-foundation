@@ -1,16 +1,16 @@
 import SwiftUI
 
-public struct FoundationRadioGroup<Value: Hashable>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct RadioGroup<Value: Hashable>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.font) private var font
     @ScaledMetric(relativeTo: .subheadline) private var labelSize: CGFloat = 14
     @Binding private var selection: Value?
 
-    private let choices: [FoundationChoice<Value>]
+    private let choices: [Choice<Value>]
 
-    public init(_ choices: [FoundationChoice<Value>], selection: Binding<Value?>) {
+    public init(_ choices: [Choice<Value>], selection: Binding<Value?>) {
         self.choices = choices
         self._selection = selection
     }
@@ -37,7 +37,7 @@ public struct FoundationRadioGroup<Value: Hashable>: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func row(_ choice: FoundationChoice<Value>, labelFont: Font, nova: Bool, palette: FoundationPalette,
+    private func row(_ choice: Choice<Value>, labelFont: Font, nova: Bool, palette: Palette,
                      focused: Bool) -> some View {
         let selected = choice.value == selection
         let focusVisible = nova && focused && isEnabled && choice.isEnabled
@@ -66,7 +66,7 @@ public struct FoundationRadioGroup<Value: Hashable>: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func indicator(selected: Bool, nova: Bool, palette: FoundationPalette, focused: Bool) -> some View {
+    private func indicator(selected: Bool, nova: Bool, palette: Palette, focused: Bool) -> some View {
         let ring = focused ? palette.ring : selected ? palette.primary : palette.input
         let background = nova && colorScheme == .dark ? palette.novaDarkOutlineFill : Color.clear
         let fill = nova && selected ? palette.primary : background
@@ -86,10 +86,10 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focused: Value?
     @State private var cursor: Value?
-    let choices: [FoundationChoice<Value>]
+    let choices: [Choice<Value>]
     @Binding var selection: Value?
     let usesCustomFocusEffect: Bool
-    let row: (FoundationChoice<Value>, Bool) -> Row
+    let row: (Choice<Value>, Bool) -> Row
 
     var body: some View {
         let navigation = FoundationTabsNavigation(enabledValues: isEnabled ? choices.filter(\.isEnabled).map(\.value) : [])
