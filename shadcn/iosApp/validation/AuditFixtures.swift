@@ -121,7 +121,19 @@ enum SwiftUIAuditFixtures {
                     .disabled(true)
             }) },
             "chip": { AnyView(Chip("Selected", isSelected: .constant(true))) },
-            "code-block": { AnyView(CodeBlock("let value = 1\nprint(value)", language: "swift", showLineNumbers: true)) },
+            "code-block": {
+                AnyView(CodeBlock("""
+                    {
+                      "name": "chat",
+                      "private": true,
+                      "scripts": {
+                        "dev": "next dev",
+                        "build": "next build"
+                      }
+                    }
+                    """, showLineNumbers: true)
+                    .shadcnTheme(Theme(preset: .rhea)))
+            },
             "collapsible": { AnyView(Collapsible("Details", isExpanded: .constant(true)) { Text("Expanded") }) },
             "combobox": { AnyView(Combobox("Choose a section", choices: options, selection: .constant("advanced"))) },
             "command": { AnyView(Command(sections: [.init(id: "settings", title: "Settings", actions: options)]) { _ in }) },
