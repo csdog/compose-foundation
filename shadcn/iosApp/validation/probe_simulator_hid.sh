@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-audit="${1:?Select menu-iphone, menu-ipad or carousel-iphone}"
+audit="${1:?Select menu-iphone, menu-ipad, carousel-iphone or carousel-reverse-iphone}"
 case "$audit" in
-    menu-iphone|carousel-iphone) model=iPhone-17-Pro; size_class=compact ;;
+    menu-iphone|carousel-iphone|carousel-reverse-iphone) model=iPhone-17-Pro; size_class=compact ;;
     menu-ipad) model=iPad-mini-A17-Pro; size_class=regular ;;
-    *) echo "Select menu-iphone, menu-ipad or carousel-iphone." >&2; exit 2 ;;
+    *) echo "Unknown simulator audit: $audit" >&2; exit 2 ;;
 esac
 output="${2:?Pass an artifact directory}"
 mkdir -p "$output"
@@ -69,6 +69,12 @@ nc -z 127.0.0.1 "$port"
         menu-*)
             "${client[@]}" "$swiftui/validation/verify_menu_keyboard.py" "${args[@]}" \
                 --size-class "$size_class" --trace-output "$output"
+            ;;
+        carousel-reverse-iphone)
+            command -v ffmpeg
+            command -v ffprobe
+            "${client[@]}" "$swiftui/validation/verify_carousel_regrab.py" "${args[@]}" \
+                --output "$output" --case reverse --attempts 4
             ;;
         carousel-iphone)
             command -v ffmpeg

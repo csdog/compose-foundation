@@ -250,8 +250,12 @@ def main():
     parser.add_argument("--bundle", default="com.toutiaoyan.compose.foundation.audit")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--rtl", action="store_true")
+    parser.add_argument("--case", choices=("hold", "reverse"), help="Run only this handoff case")
+    parser.add_argument("--attempts", type=int, default=2, help="Attempts per case if recording or input timing is inconclusive")
     parser.add_argument("--screen-width", default=402, type=int, help="Logical simulator width in points")
     args = parser.parse_args()
+    if args.attempts < 1:
+        parser.error("--attempts must be at least 1")
     args.output.mkdir(parents=True, exist_ok=True)
     simctl = ["xcrun", "simctl"]
     result = query_simulator([
@@ -260,25 +264,28 @@ def main():
     result.check_returncode()
     container = result.stdout.decode().strip()
     motion_file = Path(container) / "Documents" / "carousel-touch.json"
-    rtl = ["--carousel-rtl"] if args.rtl else []
-    subprocess.run([
-        *simctl, "launch", "--terminate-running-process", args.device, args.bundle,
-        "--carousel-interaction", "--carousel-nova", *rtl,
-    ], check=True, timeout=15)
-    existing = subprocess.run([
-        sys.executable, str(Path(__file__).with_name("verify_carousel.py")),
-        "--idb", args.idb, "--companion", args.companion, "--settle-seconds", "1.0",
-        *(["--rtl"] if args.rtl else []),
-    ], timeout=100)
-    failures = ["existing tap/scroll/ordinary drag checks"] if existing.returncode else []
-    for mode in ("hold", "reverse"):
-        for attempt in (1, 2):
+    failures = []
+    if args.case is None:
+        rtl = ["--carousel-rtl"] if args.rtl else []
+        subprocess.run([
+            *simctl, "launch", "--terminate-running-process", args.device, args.bundle,
+            "--carousel-interaction", "--carousel-nova", *rtl,
+        ], check=True, timeout=15)
+        existing = subprocess.run([
+            sys.executable, str(Path(__file__).with_name("verify_carousel.py")),
+            "--idb", args.idb, "--companion", args.companion, "--settle-seconds", "1.0",
+            *(["--rtl"] if args.rtl else []),
+        ], timeout=100)
+        if existing.returncode:
+            failures.append("existing tap/scroll/ordinary drag checks")
+    for mode in (args.case,) if args.case else ("hold", "reverse"):
+        for attempt in range(1, args.attempts + 1):
             try:
                 run_case(args, mode, motion_file, attempt)
                 break
             except (InconclusiveTouchTiming, InconclusiveRecording) as error:
                 print(f"Inconclusive {mode}, attempt {attempt}: {error}")
-                if attempt == 2:
+                if attempt == args.attempts:
                     failures.append(f"{mode}: {error}")
             except (AssertionError, subprocess.SubprocessError) as error:
                 failures.append(f"{mode}: {error}")
