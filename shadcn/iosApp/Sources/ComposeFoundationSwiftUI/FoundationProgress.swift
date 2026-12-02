@@ -51,11 +51,11 @@ public extension Shadcn {
                         .frame(minHeight: nova ? labelSize * (20.0 / 14) : nil)
                         track(palette: palette, nova: nova)
                     }
-                    .accessibilityElement(children: .ignore)
                 } else {
                     track(palette: palette, nova: nova)
                 }
             }
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(SwiftUI.Text(label))
             .accessibilityValue(SwiftUI.Text(value))
         }

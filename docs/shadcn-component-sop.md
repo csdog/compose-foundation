@@ -36,6 +36,16 @@
 
 对拖动、碰撞和滚动定位，分别验证边界计算、给定状态的渲染和真实指针轨迹。只有产品确实支持的状态才需要相应测试，对不适用项写明原因。视觉变更先确认参考和变更范围，再更新相应基准。
 
+堆叠 PR 合入父分支或改变目标分支后，可以复用同一文件树的原生验收记录。填入已验收提交和实际目标分支、PR 头的完整 SHA，再核对 Git 预计合并的文件树。
+
+```sh
+tested_tree=$(git rev-parse "${tested_commit}^{tree}") &&
+merge_tree=$(git merge-tree --write-tree "$base_commit" "$head_commit") &&
+test "$tested_tree" = "$merge_tree"
+```
+
+记录已验收运行、对比的两个文件树、用例范围、Xcode 和系统版本。截图还要核对实际读取的基准 PNG、相关元数据及对应的 shadcn 子模块图。文件树相同且验收输入一致时，可引用已有结果并省去额外的手动复测。GitHub 当前提交的必选检查和审批仍按仓库规则执行。
+
 ## 4. 从仓库根目录运行
 
 ### 跨平台视觉回归试点
@@ -250,6 +260,16 @@ ffmpeg -i "$audit/ios/gesture.mov" -fps_mode passthrough "$audit/ios/frames/%05d
 ffprobe -v error -select_streams v:0 -show_frames -show_entries frame=best_effort_timestamp_time \
   -of csv=p=0 "$audit/ios/gesture.mov" > "$audit/ios/frame-times.csv"
 ```
+
+### SwiftUI PR 复审核对
+
+使用已登录的 GitHub CLI 查询当前提交、目标分支、测试合并提交和检查。可以一次查看多个堆叠 PR。
+
+```sh
+python3 scripts/verify_swiftui_pr_state.py 47 50 83 84 88
+```
+
+通过 `decisionsOnCurrentHead` 的链接核对正式批准是否覆盖目标分支。用 `checkLinksOutsideSuccess` 查阅未成功的检查。针对 `NEUTRAL` 检查，查看摘要和行内评论。针对 `SKIPPED` 检查，核对跳过原因和覆盖范围。`mergeTestMatchesCurrentRefs` 只核对当前合并预览的父提交。实际验收所用的源码要看对应作业的检出记录。若该值为 false，比较作业测试文件树与当前预计合入文件树。若报告标记历史记录或检查已截断，继续读取完整记录。合并与基准发布按仓库已有的审核规则执行。
 
 ## 5. 图像与验收结论存放
 

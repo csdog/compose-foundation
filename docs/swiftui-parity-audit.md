@@ -12,6 +12,12 @@ Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生�
 
 SwiftUI registry 当前有 69 个条目。基准仓库为其中 63 个条目提供 shadcn 截图。chip、emoji-text、icon、stepper、text、theme 缺少直接参考截图，现有原生样例继续用各自功能验收。各条目的视觉审核按变体、状态和主题记录。[shadcn 基准索引](https://github.com/csdog/compose-foundation-baselines/blob/b19fcbf62f182422a5f26d7b8ce3dd8006695858/shadcn/Index.md)
 
+日常 iOS 截图的采集范围由当前分支的 [Actions 采集配置](../shadcn/validation/plan.json) 决定。运行以下命令可同时核对 69 项审计记录及当前的自动采集范围。
+
+```sh
+python3 scripts/verify_swiftui_parity_audit.py --show-ios-ci-scope
+```
+
 ### Tabs 和 Button 初始态
 
 Button 的文字尺寸由 `Size` 设定基准字号，再随 Dynamic Type 缩放。省略尺寸时走主题字体，Sera 使用 caption / semibold。Nova Tabs 的组件字号也随 Dynamic Type 缩放。祖先的 `.font` 不会改变 Button 或 Tabs 的主题排版。截图使用默认 Nova 配色和组件实际的 SwiftUI 字体，Web 侧保留 Geist。
@@ -70,7 +76,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。iOS 26.2 模拟器已验证打开后通过方向键切换导航组和以 Return 执行操作。Compose 另有独立 viewport 和 indicator API。 |
 | pagination | 前后按钮、页码窗口、省略和当前页绑定。Compose 另有专门的首末按钮和内容 slots。 |
 | popover | iOS 和 macOS 使用锚定的无箭头圆角面板，默认居中显示在触发器下方，间距 4 pt，并根据可用空间翻转或调整位置。`arrowEdge` 指定首选方向，`onDismiss` 在窗口关闭后调用。iOS 模拟器已验证面板内键盘焦点、Return、Escape、触控关闭和跨窗口还原触发器焦点。 |
-| progress | 支持范围归一化、动画、减少动态效果与百分比无障碍语义。可显示标题和自定义值，英文和阿拉伯语 RTL 与纯轨道共六张 iPhone 17 Pro Max 截图复拍通过。macOS 原生验证双向填充、反向过渡和减少动态效果。实际 VoiceOver 与自定义 Track、Indicator slot 待验收。 [iOS Review](https://github.com/csdog/compose-foundation/actions/runs/46796717943) · [macOS 动效](https://github.com/csdog/compose-foundation/actions/runs/46795487620) |
+| progress | 支持范围归一化、动画、减少动态效果与百分比无障碍语义。可显示标题和自定义值，英文和阿拉伯语 RTL 与纯轨道共六张 iPhone 17 Pro Max 截图复拍通过。macOS 原生验证双向填充、反向过渡和减少动态效果。同次原生 AX 树确认三个进度控件分别只出现一次，英文和阿拉伯语值为 66%、56%、٥٦%。实际 VoiceOver 与自定义 Track、Indicator slot 待验收。 [iOS Review](https://github.com/csdog/compose-foundation/actions/runs/46807886954/artifacts/15575912996) · [AX 证据](https://github.com/csdog/compose-foundation/actions/runs/46807886954/artifacts/15575543644) · [macOS 动效](https://github.com/csdog/compose-foundation/actions/runs/46795487620) |
 | questionnaire | 单选、多选、文本题、验证、回退、跳过及提交可用。缺少 Compose 的快捷键、题定义 slots、重置与部分进度状态 API。 |
 | radio-group | 纵向单选与禁用状态。Compose 另有横向布局和独立 RadioButton。 |
 | resizable | 支持双窗格纵向/横向比例、拖动限制、RTL 和无障碍增减。拖动读取全局坐标，避免手柄移动改变手势参考点。Compose 另有专门的状态与面板 slots。 |
@@ -118,6 +124,8 @@ SwiftUI iOS 的计划包含默认态的收起、展开、键盘聚焦和键盘�
 在 iPhone 17 Pro（iOS 26.2）上，两轮各 24 张 PNG 逐文件一致。展开图同时保留触发器、背景和完整面板。当时的候选图使用固定深色填充。当前描边触发器使用 `input.opacity(0.3)`，与 shadcn 的 `input/30` 配方一致。Web 和 iOS 的文字光栅化、圆角与阴影仍有像素差异，逐项差异图收录在审核附件。macOS Swift Package 构建通过。[验证运行](https://github.com/csdog/compose-foundation/actions/runs/45988767609) · [24 张实拍与 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/45988767609/artifacts/15192533031)
 
 ## 复现
+
+运行 `python3 scripts/verify_swiftui_parity_audit.py` 可在 Linux 或 macOS 核对逐项表和生成的 SwiftUI registry。脚本报告缺项、多项及重复条目。原生验收结果见各条目的运行记录。
 
 ```sh
 python3 shadcn/registry/build.py
