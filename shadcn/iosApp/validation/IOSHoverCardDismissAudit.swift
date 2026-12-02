@@ -109,6 +109,7 @@ private struct HoverDismissAuditEditor: UIViewRepresentable {
         editor.placeholder = "Parent editor"
         editor.borderStyle = .roundedRect
         editor.autocorrectionType = .no
+        editor.autocapitalizationType = .none
         state.editor = editor
         return editor
     }
