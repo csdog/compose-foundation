@@ -18,12 +18,14 @@ private final class CarouselTouchAuditWindow: UIWindow {
         let markerX: CGFloat
         let markerY: CGFloat
         let milestones: [Milestone]
+        let moves: [[Milestone]]
     }
 
     private let marker = UIView()
     private let pulse = UIView()
     private let stages: [UIColor] = [.magenta, .cyan, .yellow, .green]
     private var milestones: [Milestone] = []
+    private var moves: [[Milestone]] = [[], []]
     private var displayLink: CADisplayLink?
 
     func showMarker() {
@@ -48,8 +50,13 @@ private final class CarouselTouchAuditWindow: UIWindow {
     override func sendEvent(_ event: UIEvent) {
         super.sendEvent(event)
         guard event.type == .touches, milestones.count < stages.count else { return }
+        guard let touches = event.touches(for: self) else { return }
+        if !milestones.count.isMultiple(of: 2), let move = touches.first(where: { $0.phase == .moved }) {
+            let point = move.location(in: self)
+            moves[milestones.count / 2].append(Milestone(uptime: move.timestamp, x: point.x, y: point.y))
+        }
         let expected: UITouch.Phase = milestones.count.isMultiple(of: 2) ? .began : .ended
-        guard let touch = event.touches(for: self)?.first(where: { $0.phase == expected }) else { return }
+        guard let touch = touches.first(where: { $0.phase == expected }) else { return }
         let point = touch.location(in: self)
         marker.backgroundColor = stages[milestones.count]
         milestones.append(Milestone(uptime: touch.timestamp, x: point.x, y: point.y))
@@ -60,7 +67,7 @@ private final class CarouselTouchAuditWindow: UIWindow {
         }
 
         let trace = Trace(width: bounds.width, height: bounds.height, markerX: marker.frame.midX,
-                          markerY: marker.frame.midY, milestones: milestones)
+                          markerY: marker.frame.midY, milestones: milestones, moves: moves)
         guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
         do {
             let encoder = JSONEncoder()

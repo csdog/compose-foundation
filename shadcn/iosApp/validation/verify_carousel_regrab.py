@@ -14,7 +14,7 @@ from verify_carousel import query_simulator
 
 
 class InconclusiveTouchTiming(Exception):
-    """The runner delivered the second touch outside the measurement window."""
+    """UIKit did not receive the planned gesture within its measurement window."""
 
 
 def hid_plan(types, coordinates, mode):
@@ -23,7 +23,7 @@ def hid_plan(types, coordinates, mode):
     end = types.Point(x + direction * width * 0.31, y)
     regrab = types.Point(x, y)
     # The companion adds transport latency between contacts. Check the actual UIKit timestamps below.
-    events = [types.HIDSwipe(start, end, delta=5, duration=0.34), types.HIDDelay(0.020)]
+    events = [types.HIDSwipe(start, end, delta=24, duration=0.34), types.HIDDelay(0.020)]
     if mode == "hold":
         touch = types.HIDTouch(regrab)
         events.extend([
@@ -34,7 +34,7 @@ def hid_plan(types, coordinates, mode):
     else:
         # Swipe owns the second contact from DOWN through UP. idb has no separate move RPC.
         reverse = types.Point(x - direction * 28, y)
-        events.append(types.HIDSwipe(regrab, reverse, delta=7, duration=0.22))
+        events.append(types.HIDSwipe(regrab, reverse, delta=14, duration=0.22))
     return events
 
 
@@ -109,8 +109,22 @@ def verify_trace(trace, samples, direction, mode):
         raise InconclusiveTouchTiming(f"UIKit handoff: {handoff_ms:.1f} ms")
     assert (up["x"] - down["x"]) * direction > viewport * 0.54, "UIKit did not receive the first full swipe"
     shortest = 55 if mode == "hold" else 135
-    if duration_ms <= shortest:
-        raise InconclusiveTouchTiming(f"Second contact shorter than the sampling window: {duration_ms:.1f} ms")
+    longest = 450 if mode == "hold" else 550
+    if not shortest < duration_ms <= longest:
+        raise InconclusiveTouchTiming(f"Second contact outside the sampling window: {duration_ms:.1f} ms")
+    seed_ms = (up["uptime"] - down["uptime"]) * 1000
+    if not 250 <= seed_ms <= 750:
+        raise InconclusiveTouchTiming(f"First swipe outside the sampling window: {seed_ms:.1f} ms")
+    seed_moves, regrab_moves = trace["moves"]
+    seed_positions = {round((move["x"] - down["x"]) * direction) for move in seed_moves
+                      if down["uptime"] < move["uptime"] < up["uptime"]}
+    if len(seed_positions) < 3 or max(seed_positions) < viewport * 0.48:
+        raise InconclusiveTouchTiming("UIKit did not receive the first swipe as a series of moves before lift")
+    if mode == "reverse":
+        reverse_positions = {round((regrab["x"] - move["x"]) * direction) for move in regrab_moves
+                             if regrab["uptime"] < move["uptime"] < lifted["uptime"]}
+        if len(reverse_positions) < 2 or max(reverse_positions) < 20:
+            raise InconclusiveTouchTiming("UIKit did not receive the reverse moves before lift")
     released = [row for row in samples if row["stage"] == 2]
     contact = [row for row in samples if row["stage"] == 3]
     settled = [row for row in samples if row["stage"] == 4]
