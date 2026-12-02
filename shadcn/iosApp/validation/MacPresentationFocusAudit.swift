@@ -8,6 +8,7 @@ private final class PresentationResult: ObservableObject {
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    var underlyingActivations = 0
 }
 
 private enum PresentationKind: String {
@@ -16,6 +17,7 @@ private enum PresentationKind: String {
     case drawerRhea = "drawer-rhea"
     case dialogCentered = "dialog-centered"
     case sheetTrailing = "sheet-trailing"
+    case sheetTrailingNova = "sheet-trailing-nova"
     case sheetLeading = "sheet-leading"
     case sheetTop = "sheet-top"
     case sheetBottom = "sheet-bottom"
@@ -40,23 +42,23 @@ private struct PresentationProbe: View {
     @ViewBuilder var body: some View {
         switch kind {
         case .drawer:
-            trigger.modifier(FoundationDrawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
+            trigger.modifier(Drawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
                 content
             })
         case .drawerNova, .drawerRhea:
-            trigger.modifier(FoundationDrawer(
+            trigger.modifier(Drawer(
                 isPresented: $state.presented, title: "Audit drawer", description: "A footer-close layout",
                 closeTitle: "Cancel", onDismiss: dismissed
             ) {
                 content
             })
-            .foundationTheme(FoundationTheme(preset: kind == .drawerNova ? .nova : .rhea))
+            .shadcnTheme(Theme(preset: kind == .drawerNova ? .nova : .rhea))
         case .dialog:
-            trigger.modifier(FoundationDialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
+            trigger.modifier(Dialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
                 content
             })
         case .dialogCentered:
-            trigger.modifier(FoundationDialog(
+            trigger.modifier(Dialog(
                 isPresented: $state.presented, title: "Audit dialog", description: "A centered layout",
                 presentation: .centered, onDismiss: dismissed
             ) {
@@ -64,23 +66,24 @@ private struct PresentationProbe: View {
                     .textFieldStyle(.plain)
                     .frame(height: 44)
             })
-        case .sheetTrailing, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
-            trigger.modifier(FoundationSheet(
+        case .sheetTrailing, .sheetTrailingNova, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
+            trigger.modifier(Sheet(
                 isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
                 side: kind.sheetEdge, onDismiss: dismissed
             ) {
                 if kind == .sheetRTL {
-                    FoundationInput("الاسم", text: $state.name)
-                        .foundationTheme(FoundationTheme(preset: .nova))
+                    Input("الاسم", text: $state.name)
+                        .shadcnTheme(Theme(preset: .nova))
                 } else {
                     TextField("Name", text: $state.name)
                         .textFieldStyle(.plain)
                         .frame(height: 44)
                 }
             }.maximumPanelHeight(kind == .sheetTop || kind == .sheetBottom ? 220 : 330))
+            .shadcnTheme(kind == .sheetTrailingNova ? Theme(preset: .nova) : Theme())
             .environment(\.layoutDirection, kind == .sheetRTL ? .rightToLeft : .leftToRight)
         case .sheet:
-            trigger.modifier(FoundationSheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
+            trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
             })
         }
@@ -96,10 +99,19 @@ private struct PresentationProbe: View {
                     state.presented = true
                     return .handled
                 }
-            Button("Background action") { state.backgroundActivations += 1 }
+            if kind != .sheetTrailingNova {
+                Button("Background action") { state.backgroundActivations += 1 }
+            }
             Spacer()
         }
         .frame(width: 420, height: 330)
+        .overlay(alignment: .bottomLeading) {
+            if kind == .sheetTrailingNova {
+                Button("Background action") { state.backgroundActivations += 1 }
+                    .frame(width: 120, height: 44)
+                    .padding(12)
+            }
+        }
     }
 
     private var content: some View {
@@ -126,7 +138,15 @@ struct MacPresentationFocusAudit {
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
-        window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind))
+        window.contentView = NSHostingView(rootView: ZStack(alignment: .bottomLeading) {
+            if kind == .sheetTrailingNova {
+                Button("Underlying action") { state.underlyingActivations += 1 }
+                    .frame(width: 100, height: 44)
+                    .padding(.leading, 135)
+                    .padding(.bottom, 12)
+            }
+            PresentationProbe(state: state, kind: kind)
+        })
         window.center()
         app.activate()
         window.makeKeyAndOrderFront(nil)
@@ -159,6 +179,9 @@ struct MacPresentationFocusAudit {
             }
             guard state.backgroundActivations == 0 else { fail("Keyboard activated background content", state) }
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
+            if kind == .sheetTrailingNova {
+                await verifyNovaDismissalHitTesting(state, app: app)
+            }
             if kind == .dialogCentered || kind == .sheetTrailing || kind == .sheetRTL {
                 press(2, "d", app: app)
                 guard await waitUntil({ state.presented }) else { fail("Could not reopen the presentation", state) }
@@ -179,15 +202,80 @@ struct MacPresentationFocusAudit {
                 }) else {
                     fail("The form did not accept typed text at the expected cursor position", state)
                 }
-                click(NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10), app: app)
+                let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
+                click(backdrop, app: app)
+                if kind == .sheetTrailing {
+                    click(backdrop, app: app)
+                }
                 guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
                     fail("The backdrop did not dismiss and restore the trigger", state)
                 }
-                print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
+                if kind == .sheetTrailing {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard state.dismissals == 3 && state.backgroundActivations == 0 else {
+                        fail("Repeated backdrop taps must dismiss once without activating the background", state)
+                    }
+                    press(2, "d", app: app)
+                    guard await waitUntil({ state.presented }) else {
+                        fail("The restored trigger did not reopen after repeated backdrop taps", state)
+                    }
+                    print("PASS: sheet-trailing accepts form input, dismisses once on backdrop retaps and reopens by keyboard")
+                } else {
+                    print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
+                }
             }
             exit(0)
         }
         app.run()
+    }
+
+    @MainActor
+    private static func verifyNovaDismissalHitTesting(_ state: PresentationResult, app: NSApplication) async {
+        let background = NSPoint(x: 72, y: 34)
+        let underlying = NSPoint(x: 185, y: 34)
+        try? await Task.sleep(for: .milliseconds(230))
+        click(background, app: app)
+        click(underlying, app: app)
+        guard await waitUntil({ state.backgroundActivations == 1 && state.underlyingActivations == 1 }) else {
+            fail("The background and underlying controls were not both hittable before the next open", state)
+        }
+        state.presented = true
+        try? await Task.sleep(for: .milliseconds(300))
+        let closeStarted = ProcessInfo.processInfo.systemUptime
+        state.presented = false
+        try? await Task.sleep(for: .milliseconds(170))
+        var deliveryTimes: [TimeInterval] = []
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            if event.locationInWindow == background || event.locationInWindow == underlying {
+                deliveryTimes.append(ProcessInfo.processInfo.systemUptime - closeStarted)
+            }
+            return event
+        }
+        defer { if let monitor { NSEvent.removeMonitor(monitor) } }
+        // AppKit may wait for mouse-up while handling mouse-down. Queue the complete clicks first.
+        click(background, app: app)
+        click(underlying, app: app)
+        guard await waitUntil({ deliveryTimes.count == 2 }),
+              deliveryTimes.allSatisfy({ (0.15..<0.195).contains($0) }) else {
+            fail("AppKit did not deliver both taps in the scrim/panel interval: \(deliveryTimes)", state)
+        }
+        guard state.backgroundActivations == 1 && state.underlyingActivations == 1 else {
+            fail("Nova Sheet taps reached the background or an underlying view during dismissal", state)
+        }
+        guard await waitUntil({ state.dismissals == 3 }) else {
+            fail("The Nova Sheet did not call dismiss exactly once", state)
+        }
+        try? await Task.sleep(for: .milliseconds(230))
+        guard state.backgroundActivations == 1 && state.underlyingActivations == 1 else {
+            fail("A queued dismissal tap reached a background control", state)
+        }
+        click(background, app: app)
+        click(underlying, app: app)
+        guard await waitUntil({ state.backgroundActivations == 2 && state.underlyingActivations == 2 }),
+              state.dismissals == 3 else {
+            fail("The background stayed blocked or a second dismiss callback fired after the exit", state)
+        }
+        print("PASS: sheet-trailing-nova blocks the background during panel exit and restores hit testing afterward")
     }
 
     @MainActor
