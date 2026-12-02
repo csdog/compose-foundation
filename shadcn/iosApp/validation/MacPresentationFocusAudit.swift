@@ -6,6 +6,8 @@ import SwiftUI
 private final class PresentationResult: ObservableObject {
     @Published var presented = false
     @Published var name = "Pedro"
+    @Published var novaSheetEdge: Edge = .trailing
+    @Published var novaSheetLayout: LayoutDirection = .leftToRight
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
@@ -15,6 +17,7 @@ private final class PresentationResult: ObservableObject {
     var gapPanelAtDismissal: SheetPanelSample?
     var reduceMotion = false
     weak var panelMotionProbe: NSView?
+    var panelWitnessLayout: LayoutDirection?
 
     func panelSample(in window: NSWindow) -> SheetPanelSample? {
         guard let probe = panelMotionProbe, probe.window === window,
@@ -122,7 +125,8 @@ private struct PresentationProbe: View {
         case .sheetTrailing, .sheetTrailingNova, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
             trigger.modifier(Sheet(
                 isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
-                side: kind.sheetEdge, onDismiss: dismissed
+                side: kind == .sheetTrailingNova ? state.novaSheetEdge : kind.sheetEdge,
+                onDismiss: dismissed
             ) {
                 if kind == .sheetRTL {
                     Input("الاسم", text: $state.name)
@@ -141,7 +145,8 @@ private struct PresentationProbe: View {
                 }
             }.maximumPanelHeight(kind == .sheetTop || kind == .sheetBottom ? 220 : 330))
             .shadcnTheme(kind == .sheetTrailingNova ? Theme(preset: .nova) : Theme())
-            .environment(\.layoutDirection, kind == .sheetRTL ? .rightToLeft : .leftToRight)
+            .environment(\.layoutDirection, kind == .sheetTrailingNova ? state.novaSheetLayout
+                         : kind == .sheetRTL ? .rightToLeft : .leftToRight)
         case .sheet:
             trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
@@ -199,11 +204,14 @@ private struct SheetPanelMotionWitness: NSViewRepresentable {
         // The transparent overlay borrows the field's size and never takes part in layout or hit testing.
         let witness = NoninteractiveSheetPanelWitness()
         witness.wantsLayer = true
-        state.panelMotionProbe = witness
+        updateNSView(witness, context: context)
         return witness
     }
 
-    func updateNSView(_ view: NSView, context: Context) { state.panelMotionProbe = view }
+    func updateNSView(_ view: NSView, context: Context) {
+        state.panelMotionProbe = view
+        state.panelWitnessLayout = context.environment.layoutDirection
+    }
 }
 
 private final class NoninteractiveSheetPanelWitness: NSView {
@@ -274,6 +282,9 @@ struct MacPresentationFocusAudit {
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
             if kind == .sheetTrailingNova {
                 await verifyNovaDismissalHitTesting(state, in: window, app: app)
+                if CommandLine.arguments.contains("--check-horizontal-motion") {
+                    await verifyNovaHorizontalMotion(state, in: window, disablesAnimations: disablesAnimations)
+                }
             }
             if kind == .dialogCentered || kind == .sheetTrailing || kind == .sheetRTL {
                 press(2, "d", app: app)
@@ -326,6 +337,69 @@ struct MacPresentationFocusAudit {
             exit(0)
         }
         app.run()
+    }
+
+    @MainActor
+    private static func verifyNovaHorizontalMotion(
+        _ state: PresentationResult, in window: NSWindow, disablesAnimations: Bool
+    ) async {
+        guard !state.reduceMotion, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, !disablesAnimations else {
+            fail("The Nova Sheet horizontal motion probe requires system and fixture animations", state)
+        }
+        let previousDismissals = state.dismissals
+        for layout in [LayoutDirection.leftToRight, .rightToLeft] {
+            var settledCenters: [CGFloat] = []
+            for edge in [Edge.leading, .trailing] {
+                state.novaSheetEdge = edge
+                state.novaSheetLayout = layout
+                try? await Task.sleep(for: .milliseconds(50))
+                let before = state.dismissals
+                state.presented = true
+                let opening = await sampleSheetPanel(state, in: window)
+                guard state.panelWitnessLayout == layout, let settled = opening.last, settled.opacity > 0.95 else {
+                    fail("The Nova Sheet panel did not settle in the requested layout direction", state)
+                }
+                settledCenters.append(settled.x)
+                state.presented = false
+                let closing = await sampleSheetPanel(state, in: window)
+                guard state.dismissals == before + 1 else {
+                    fail("The Nova Sheet motion probe did not dismiss exactly once", state)
+                }
+                let exitsLeft = (edge == .leading) != (layout == .rightToLeft)
+                let outward: CGFloat = exitsLeft ? -1 : 1
+                for (phase, samples) in [("opening", opening), ("closing", closing)] {
+                    let offsets = samples.map { outward * ($0.x - settled.x) }
+                    let minimum = offsets.min() ?? 0
+                    let maximum = offsets.max() ?? 0
+                    print("Nova Sheet \(layout) \(edge) \(phase), settled x=\(settled.x), "
+                          + "expected outward=\(exitsLeft ? "left" : "right"), offsets=\(minimum)...\(maximum) pt, "
+                          + "visible samples=\(samples.count)")
+                    guard minimum > -3 else { fail("The Nova Sheet moved toward the wrong physical edge", state) }
+                    guard maximum >= 8 else { fail("The Nova Sheet witness did not observe horizontal travel", state) }
+                }
+            }
+            let separation = settledCenters[1] - settledCenters[0]
+            guard (layout == .leftToRight ? separation : -separation) > 40 else {
+                fail("The Nova Sheet panels did not settle on opposite physical edges", state)
+            }
+        }
+        guard state.dismissals == previousDismissals + 4 else {
+            fail("The Nova Sheet motion matrix delivered an extra callback", state)
+        }
+        print("PASS: Nova Sheet leading and trailing motion follows both physical edges in LTR and RTL")
+    }
+
+    @MainActor
+    private static func sampleSheetPanel(_ state: PresentationResult, in window: NSWindow) async -> [SheetPanelSample] {
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.34
+        var samples: [SheetPanelSample] = []
+        repeat {
+            if let sample = state.panelSample(in: window), sample.opacity > 0.04 {
+                samples.append(sample)
+            }
+            try? await Task.sleep(for: .milliseconds(8))
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        return samples
     }
 
     @MainActor
