@@ -79,16 +79,25 @@ enum MacProgressMotionAudit {
                     }
                     state.value = 0.25
                     try? await Task.sleep(for: .milliseconds(220))
+                    let interruptible: ClosedRange<CGFloat> = 65...130
+                    let interruptionTimeout = 200
+                    let risingAgainAt = ContinuousClock.now
                     state.value = 0.75
-                    try? await Task.sleep(for: .milliseconds(65))
-                    let before = fill(host, direction: direction)
+                    let interruptionSamples = await sampleWidths(
+                        host, direction: direction, since: risingAgainAt, through: interruptionTimeout,
+                        stopWhen: { interruptible.contains($0) }
+                    )
                     let reversingAt = ContinuousClock.now
+                    guard let interruption = interruptionSamples.last, interruptible.contains(interruption.width),
+                          risingAgainAt.duration(to: reversingAt) <= .milliseconds(interruptionTimeout) else {
+                        fail("Progress did not present an interruptible width in \(direction): \(interruptionSamples)")
+                    }
+                    let before = interruption.width
                     state.value = 0.25
                     let reversal = await sampleWidths(host, direction: direction, since: reversingAt)
-                    print("Progress reversal \(direction) at width \(before): \(reversal)")
+                    print("Progress reversal \(direction) at width \(before) after \(interruption.elapsed): \(reversal)")
                     let reversalWidths = reversal.map { $0.width }
-                    guard (60...140).contains(before),
-                          let first = reversalWidths.first, abs(first - before) < 30,
+                    guard let first = reversalWidths.first, abs(first - before) < 30,
                           reversalWidths.dropFirst().contains(where: { $0 > 54 && $0 < first - 4 }),
                           zip(reversalWidths.dropFirst(), reversalWidths.dropFirst(2)).allSatisfy({ $1 <= $0 + 3 }),
                           let end = reversalWidths.last, abs(end - 50) < 4 else {
@@ -103,14 +112,17 @@ enum MacProgressMotionAudit {
     }
 
     private static func sampleWidths(
-        _ host: NSView, direction: LayoutDirection, since start: ContinuousClock.Instant
+        _ host: NSView, direction: LayoutDirection, since start: ContinuousClock.Instant,
+        through duration: Int = 240, stopWhen: (CGFloat) -> Bool = { _ in false }
     ) async -> [(elapsed: Duration, width: CGFloat)] {
         var samples: [(elapsed: Duration, width: CGFloat)] = []
         let clock = ContinuousClock()
-        for millisecond in stride(from: 16, through: 240, by: 16) {
+        for millisecond in stride(from: 16, through: duration, by: 16) {
             try? await clock.sleep(until: start.advanced(by: .milliseconds(millisecond)))
             let elapsed = start.duration(to: clock.now)
-            samples.append((elapsed, fill(host, direction: direction)))
+            let width = fill(host, direction: direction)
+            samples.append((elapsed, width))
+            if stopWhen(width) { break }
         }
         return samples
     }
