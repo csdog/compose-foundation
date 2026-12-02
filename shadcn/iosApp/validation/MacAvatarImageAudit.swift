@@ -18,13 +18,13 @@ private struct AvatarProbe: View {
 
     var body: some View {
         HStack(spacing: 20) {
-            FoundationAvatar("Local avatar", image: Image(nsImage: image))
-            FoundationAvatar("Remote avatar", imageURL: result.remoteImageURL, fallback: "")
-            FoundationAvatar("Unavailable image", imageURL: remote.appendingPathComponent("missing.png"), fallback: "")
+            Avatar("Local avatar", image: Image(nsImage: image))
+            Avatar("Remote avatar", imageURL: result.remoteImageURL, fallback: "")
+            Avatar("Unavailable image", imageURL: remote.appendingPathComponent("missing.png"), fallback: "")
         }
         .frame(width: 240, height: 120)
         .background(Color.white)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .environment(\.colorScheme, .light)
     }
 }

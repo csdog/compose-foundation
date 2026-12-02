@@ -14,7 +14,7 @@ private struct AspectRatioProbe: View {
             Button { result.targets.append("background") } label: {
                 Color.white.frame(width: 320, height: 260).contentShape(Rectangle())
             }
-            FoundationAspectRatio(16.0 / 9.0) {
+            AspectRatio(16.0 / 9.0) {
                 Button { result.targets.append("content") } label: {
                     Color.red.frame(width: 320, height: 260).contentShape(Rectangle())
                 }
@@ -63,7 +63,7 @@ enum MacAspectRatioAudit {
     }
 
     private static func assertSize(_ ratio: CGFloat, width: Int, height: Int) {
-        let renderer = ImageRenderer(content: FoundationAspectRatio(ratio) {
+        let renderer = ImageRenderer(content: AspectRatio(ratio) {
             Color.red.frame(width: 320, height: 320)
         }.frame(width: CGFloat(width)))
         renderer.scale = 1

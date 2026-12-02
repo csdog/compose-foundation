@@ -19,7 +19,7 @@ private struct InputGroupProbe: View {
     var body: some View {
         ZStack {
             Color.white
-            FoundationInputGroup(axis: .horizontal, isFocused: focus == .query || result.groupDisabled) {
+            InputGroup(axis: .horizontal, isFocused: focus == .query || result.groupDisabled) {
                 TextField("Search", text: $result.query).textFieldStyle(.plain)
                     .focused($focus, equals: .query)
             } leading: {
@@ -40,7 +40,7 @@ private struct InputGroupProbe: View {
         }
         .onChange(of: focus) { result.focused = $0 == .query }
         .environment(\.colorScheme, .light)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .frame(width: 360, height: 200)
     }
 }
@@ -52,7 +52,7 @@ private struct InputGroupDisabledAppearanceProbe: View {
 
     var body: some View {
         // Distinct colors let the audit measure each control independently.
-        var groupPalette = FoundationPalette.neutralLight
+        var groupPalette = Palette.neutralLight
         groupPalette.input = .clear
         groupPalette.primary = buttonColor
         var inputPalette = groupPalette
@@ -60,20 +60,20 @@ private struct InputGroupDisabledAppearanceProbe: View {
 
         return ZStack {
             Color.white
-            FoundationInputGroup {
-                FoundationInput("Editor", text: .constant(""), placeholder: "")
-                    .foundationTheme(FoundationTheme(light: inputPalette))
+            InputGroup {
+                Input("Editor", text: .constant(""), placeholder: "")
+                    .shadcnTheme(Theme(light: inputPalette))
                     .disabled(result.childrenDisabled)
                     .frame(width: 116)
             } leading: {
                 EmptyView()
             } trailing: {
                 Button {} label: { Color.clear.frame(width: 44, height: 12) }
-                    .buttonStyle(FoundationButtonStyle(.primary, size: .regular))
+                    .buttonStyle(Shadcn.ButtonStyle(.primary, size: .regular))
                     .disabled(result.childrenDisabled)
             }
             .disabled(result.groupDisabled)
-            .foundationTheme(FoundationTheme(preset: .nova, light: groupPalette))
+            .shadcnTheme(Theme(preset: .nova, light: groupPalette))
             .position(x: 180, y: 40)
             swatches(opacity: 1, y: 85)
             swatches(opacity: 0.5, y: 120)

@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct InputGroup<Leading: View, Content: View, Trailing: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.foundationInputGroupDimsDisabledControls) private var ancestorDimsDisabledControls

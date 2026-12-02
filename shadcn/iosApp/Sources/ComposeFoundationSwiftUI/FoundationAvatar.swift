@@ -1,6 +1,6 @@
 import SwiftUI
 
-public enum FoundationAvatarSize: Sendable {
+public enum AvatarSize: Sendable {
     case small
     case regular
     case large
@@ -22,7 +22,7 @@ public enum FoundationAvatarSize: Sendable {
     }
 }
 
-public struct FoundationAvatar: View {
+public struct Avatar: View {
     public struct Badge {
         public let label: String
         public let color: Color?
@@ -35,7 +35,7 @@ public struct FoundationAvatar: View {
         }
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.foundationAvatarGrouped) private var grouped
     @ScaledMetric(relativeTo: .caption) private var regularDiameter: CGFloat = 32
@@ -43,7 +43,7 @@ public struct FoundationAvatar: View {
     private let name: String
     private let image: Image?
     private let imageURL: URL?
-    private let size: FoundationAvatarSize
+    private let size: AvatarSize
     private let fallback: String?
     private let badge: Badge?
 
@@ -52,7 +52,7 @@ public struct FoundationAvatar: View {
     }
 
     public init(
-        _ name: String, image: Image? = nil, size: FoundationAvatarSize, fallback: String? = nil, badge: Badge? = nil
+        _ name: String, image: Image? = nil, size: AvatarSize, fallback: String? = nil, badge: Badge? = nil
     ) {
         self.name = name
         self.image = image
@@ -64,7 +64,7 @@ public struct FoundationAvatar: View {
 
     @available(iOS 15, macOS 12, *)
     public init(
-        _ name: String, imageURL: URL?, size: FoundationAvatarSize = .regular, fallback: String? = nil, badge: Badge? = nil
+        _ name: String, imageURL: URL?, size: AvatarSize = .regular, fallback: String? = nil, badge: Badge? = nil
     ) {
         self.name = name
         self.image = nil
@@ -90,7 +90,7 @@ public struct FoundationAvatar: View {
         .accessibilityValue(Text(badge?.label ?? ""))
     }
 
-    private func avatar(image: Image?, palette: FoundationPalette) -> some View {
+    private func avatar(image: Image?, palette: Palette) -> some View {
         let nova = theme.preset == .nova
         let scale = regularDiameter / 32
         let diameter = size.diameter * scale
@@ -118,9 +118,9 @@ public struct FoundationAvatar: View {
 
     private struct BadgeView: View {
         let badge: Badge?
-        let size: FoundationAvatarSize
+        let size: AvatarSize
         let scale: CGFloat
-        let palette: FoundationPalette
+        let palette: Palette
 
         var body: some View {
             if let badge {
@@ -141,7 +141,7 @@ public struct FoundationAvatar: View {
     }
 }
 
-public struct FoundationAvatarGroup<Content: View>: View {
+public struct AvatarGroup<Content: View>: View {
     private let content: Content
 
     public init(@ViewBuilder content: () -> Content) {
@@ -154,14 +154,14 @@ public struct FoundationAvatarGroup<Content: View>: View {
     }
 }
 
-public struct FoundationAvatarGroupCount: View {
-    @Environment(\.foundationTheme) private var theme
+public struct AvatarGroupCount: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .caption) private var regularDiameter: CGFloat = 32
     private let count: Int
-    private let size: FoundationAvatarSize
+    private let size: AvatarSize
 
-    public init(_ count: Int, size: FoundationAvatarSize = .regular) {
+    public init(_ count: Int, size: AvatarSize = .regular) {
         self.count = count
         self.size = size
     }
