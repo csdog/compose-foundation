@@ -5,12 +5,14 @@ import SwiftUI
 private final class PresentationResult: ObservableObject {
     @Published var presented = false
     @Published var drawerPresetOverride: FoundationStylePreset?
+    @Published var triggerFocusRequest = 0
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
     var siblingActivations = 0
     var reduceMotion = false
     var triggerEnabled = false
+    var readTriggerFocus: (() -> Bool)?
 }
 
 @available(macOS 14, *)
@@ -75,6 +77,10 @@ private struct PresentationProbe: View {
                     return .handled
                 }
                 .modifier(TriggerAvailability(state: state))
+                .onAppear { state.readTriggerFocus = { [focus = _focused] in focus.wrappedValue } }
+                .onChange(of: state.triggerFocusRequest) { _, _ in
+                    focused = true
+                }
             if kind != .drawerNova {
                 Button("Background action") { state.backgroundActivations += 1 }
             }
@@ -141,6 +147,9 @@ struct MacPresentationFocusAudit {
             try? await Task.sleep(for: .milliseconds(350))
             press(36, "\r", app: app)
             guard await waitUntil({ !state.presented && state.dismissals == 1 && state.triggerFocused && window.isKeyWindow }) else {
+                if kind == .drawerNova, !state.presented, state.dismissals == 1, state.triggerEnabled, window.isKeyWindow {
+                    await traceFailedFocus(state, window: window, app: app)
+                }
                 fail("Return did not dismiss from initial focus or did not restore the trigger", state)
             }
             print("PASS: \(kind.rawValue) Return dismisses from initial focus and restores the trigger")
@@ -158,12 +167,28 @@ struct MacPresentationFocusAudit {
             }
             guard state.backgroundActivations == 0 else { fail("Keyboard activated background content", state) }
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
-            if kind == .drawerNova {
+            if kind == .drawerNova, !CommandLine.arguments.contains("--focus-only") {
                 await verifyNovaBackground(state, window: window, app: app)
             }
             exit(0)
         }
         app.run()
+    }
+
+    private static func traceFailedFocus(_ state: PresentationResult, window: NSWindow, app: NSApplication) async {
+        print("Focus after callback: SwiftUI=\(String(describing: state.readTriggerFocus?())), AppKit=\(String(describing: window.firstResponder))")
+        press(2, "d", app: app)
+        if await waitUntil({ state.presented }) {
+            print("Focus probe: the trigger received d after the callback")
+            return
+        }
+        print("Focus probe: the trigger did not receive d after the callback")
+        state.triggerFocusRequest += 1
+        let focused = await waitUntil({ state.triggerFocused })
+        print("Focus after direct request: SwiftUI=\(String(describing: state.readTriggerFocus?())), AppKit=\(String(describing: window.firstResponder)), observed=\(focused)")
+        press(2, "d", app: app)
+        let reopened = await waitUntil({ state.presented })
+        print("Focus probe: direct request reopened via trigger d=\(reopened)")
     }
 
     @MainActor

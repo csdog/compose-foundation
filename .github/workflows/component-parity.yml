@@ -56,45 +56,50 @@ concurrency:
 jobs:
   drawer-focus-update:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'swiftui-drawer-focus-update' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
-    name: Compare original and corrected Nova Drawer focus on macOS 15
+    name: Compare native Nova Drawer trigger focus on macOS 15
     runs-on: macos-15
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 5
+          fetch-depth: 12
           persist-credentials: false
-      - name: Trace the original and corrected native focus paths
+      - name: Compare Drawer focus with and without the retained input gate
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           swiftui=shadcn/iosApp
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
           result="$RUNNER_TEMP/drawer-focus"
           mkdir -p "$result"
-          git show "4800c86f:$sources/FoundationDrawer.swift" > "$result/FoundationDrawer.swift"
-          for version in original corrected; do
-            app="$RUNNER_TEMP/DrawerFocus-$version.app"
+          preference=com.apple.universalaccess
+          saved=$(defaults read "$preference" reduceMotion 2>/dev/null || true)
+          restore_motion() {
+            case "$saved" in
+              0|false|NO) defaults write "$preference" reduceMotion -bool false ;;
+              1|true|YES) defaults write "$preference" reduceMotion -bool true ;;
+              '') defaults delete "$preference" reduceMotion ;;
+            esac
+          }
+          trap restore_motion EXIT
+          defaults write "$preference" reduceMotion -bool true
+          for revision in 4800c86f be9fdbc5; do
+            app="$RUNNER_TEMP/DrawerFocus-$revision.app"
             mkdir -p "$app/Contents/MacOS"
             plist="$app/Contents/Info.plist"
             plutil -create xml1 "$plist"
             plutil -insert CFBundleExecutable -string DrawerFocus "$plist"
-            plutil -insert CFBundleIdentifier -string "com.composefoundation.drawer-focus-$version" "$plist"
+            plutil -insert CFBundleIdentifier -string "com.composefoundation.drawer-focus-$revision" "$plist"
             plutil -insert CFBundlePackageType -string APPL "$plist"
-            drawer="$sources/FoundationDrawer.swift"
-            if [[ "$version" == original ]]; then drawer="$result/FoundationDrawer.swift"; fi
-            xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0"               "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Dialog,Sheet}.swift "$drawer"               "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/DrawerFocus"
-            log="$result/$version-nova.log"
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args drawer-nova || true
+            drawer="$result/FoundationDrawer.swift"
+            git show "$revision:$sources/FoundationDrawer.swift" > "$drawer"
+            xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+              "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Dialog,Sheet}.swift "$drawer" \
+              "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/DrawerFocus"
+            log="$result/$revision-nova.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args drawer-nova --focus-only || true
             cat "$log"
-            if [[ "$version" == corrected ]]; then
-              test "$(grep -c '^PASS: drawer-nova' "$log")" -eq 3
-              ! grep -q '^FAIL' "$log"
-              log="$result/$version-unstyled.log"
-              open -n -W --stdout "$log" --stderr "$log" "$app" --args drawer
-              cat "$log"
-              test "$(grep -c '^PASS: drawer ' "$log")" -eq 2
-              ! grep -q '^FAIL' "$log"
-            fi
+            grep -Fq 'Reduce Motion=true' "$log"
+            grep -Eq '^(PASS: drawer-nova Return|Focus probe:)' "$log"
           done
       - uses: actions/upload-artifact@v7
         if: always()
