@@ -59,7 +59,7 @@ public struct Popover<PopoverContent: View>: ViewModifier {
         #if os(iOS)
         content.background(FoundationPopoverAnchor(
             isPresented: $isPresented, placement: placement, panel: panel,
-            animatesNova: environment.foundationTheme.preset == .nova && !environment.accessibilityReduceMotion,
+            animatesNova: environment.shadcnTheme.preset == .nova && !environment.accessibilityReduceMotion,
             onDismiss: onDismiss
         ).allowsHitTesting(false).accessibilityHidden(true))
         #elseif os(macOS)
