@@ -45,6 +45,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--slider-interaction") {
+            let arguments = ProcessInfo.processInfo.arguments
+            window.rootViewController = UIHostingController(rootView: SliderTouchFixture(
+                rightToLeft: arguments.contains("--slider-rtl"),
+                disabled: arguments.contains("--slider-disabled")
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--theme-presets") {
             window.rootViewController = UIHostingController(rootView: ThemePresetsInteractionFixture())
             window.makeKeyAndVisible()
@@ -1010,6 +1020,35 @@ private enum ToggleScreenshotIcon: Shape, Hashable {
         return path.applying(CGAffineTransform(
             a: rect.width / 24, b: 0, c: 0, d: rect.height / 24, tx: rect.minX, ty: rect.minY
         ))
+    }
+}
+
+private struct SliderTouchFixture: View {
+    let rightToLeft: Bool
+    let disabled: Bool
+    @State private var value = 20.0
+    @State private var writes = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("Slider binding: \(Int(value)), writes: \(writes)").padding(12)
+            ScrollView {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 120)
+                    FoundationSlider("Volume", value: Binding(get: { value }, set: {
+                        value = $0
+                        writes += 1
+                    }), in: 0...100, step: 2)
+                    .frame(width: 320)
+                    .disabled(disabled)
+                    Text("Scroll witness").frame(height: 64)
+                    Color.clear.frame(height: 900)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .foundationTheme(FoundationTheme(preset: .nova))
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
     }
 }
 
