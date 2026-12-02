@@ -270,6 +270,9 @@ struct MacPresentationFocusAudit {
                     foundationEndEditingBeforeBackdropDismissal()
                     state.presented = false
                 } else {
+                    if kind == .dialogCentered, (window.firstResponder as? NSTextView)?.isFieldEditor != true {
+                        fail("The centered form must hold its AppKit field editor before the backdrop click", state)
+                    }
                     state.recordFocus("posting backdrop click after editing")
                     let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
                     click(backdrop, app: app)
@@ -277,7 +280,10 @@ struct MacPresentationFocusAudit {
                         click(backdrop, app: app)
                     }
                 }
-                guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
+                guard await waitUntil({
+                    !state.presented && state.dismissals == 3 && state.triggerFocused &&
+                        (kind != .dialogCentered || window.isKeyWindow)
+                }) else {
                     fail("Dismissal after editing did not restore the trigger", state)
                 }
                 if kind == .sheetTrailing {
@@ -287,7 +293,7 @@ struct MacPresentationFocusAudit {
                     }
                 }
                 press(2, "d", app: app)
-                guard await waitUntil({ state.presented }) else {
+                guard await waitUntil({ state.presented && state.dismissals == 3 }) else {
                     fail("The trigger did not receive the keyboard after backdrop dismissal", state)
                 }
                 try? await Task.sleep(for: .milliseconds(350))
