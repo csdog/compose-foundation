@@ -507,6 +507,36 @@ struct OverlayFocusInteractionFixture: View {
     }
 }
 
+struct NovaDialogTouchAuditFixture: View {
+    @State private var presented = false
+    @State private var opens = 0
+    @State private var dismissals = 0
+    @State private var backgroundActions = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Button("Open Nova dialog") {
+                opens += 1
+                presented = true
+            }
+            Button("Background action") { backgroundActions += 1 }
+            Text("Dialog opens: \(opens)")
+            Text("Dialog dismissals: \(dismissals)")
+            Text("Background actions: \(backgroundActions)")
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .modifier(FoundationDialog(
+            isPresented: $presented, title: "Nova dialog", presentation: .centered,
+            onDismiss: { dismissals += 1 }
+        ) {
+            Text("Nova dialog content")
+        })
+        .foundationTheme(FoundationTheme(preset: .nova))
+    }
+}
+
 @available(iOS 17, macOS 14, *)
 struct DrawerFocusInteractionFixture: View {
     @FocusState private var triggerFocused: Bool

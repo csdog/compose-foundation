@@ -54,8 +54,34 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  ios-nova-dialog-touch:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'nova-dialog-touch-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify SwiftUI Nova Dialog touch and callbacks on iOS
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Run the native Nova Dialog touch audit
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+        run: bash shadcn/iosApp/validation/probe_nova_dialog_touch.sh "$RUNNER_TEMP/nova-dialog-touch"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: swiftui-nova-dialog-touch
+          path: ${{ runner.temp }}/nova-dialog-touch
+          retention-days: 7
+
   baseline:
-    if: github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:'))
+    if: >-
+      (github.event_name != 'workflow_dispatch' || !(inputs.component == 'nova-dialog-touch-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no')) &&
+      (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
