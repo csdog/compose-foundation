@@ -59,15 +59,17 @@ jobs:
     name: Compare Nova Sheet dismissal hit testing on macOS
     runs-on: macos-26
     timeout-minutes: 8
+    env:
+      SHEET_AUDIT_BASELINE: 43a44a08c5ef99381fff177fbcc46a5edc4dc4a8
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 8
           persist-credentials: false
       - name: Run the same probe before and after the Sheet fix
-        run: >-
-          bash shadcn/iosApp/validation/compare_nova_presentation_hit_testing.sh sheet
-          43a44a08c5ef99381fff177fbcc46a5edc4dc4a8 "$RUNNER_TEMP/swiftui-sheet-hit-test" --check-hosted-modes
+        run: |
+          git fetch --no-tags --depth=1 origin "$SHEET_AUDIT_BASELINE"
+          bash shadcn/iosApp/validation/compare_nova_presentation_hit_testing.sh sheet \
+            "$SHEET_AUDIT_BASELINE" "$RUNNER_TEMP/swiftui-sheet-hit-test" --check-hosted-modes
       - uses: actions/upload-artifact@v7
         if: always()
         with:
