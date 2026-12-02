@@ -13,21 +13,35 @@ if [[ "${1:-}" == --update-baselines ]]; then
 fi
 swiftui=shadcn/iosApp
 plan=shadcn/validation/plan.json
-components=()
-while IFS= read -r component; do
-  components+=("$component")
-done < <(python3 - "$plan" "$platform" "$@" <<'PYTHON'
+selection="$(python3 - "$plan" "$platform" "$@" <<'PYTHON'
 import json
 import sys
 
 path, platform, *requested = sys.argv[1:]
 with open(path) as source:
-    components = json.load(source)["components"]
-for slug in requested or [slug for slug, config in components.items()
-                          if platform in config.get("platforms", [platform])]:
-    print(slug)
+    plan = json.load(source)
+if platform not in plan["platforms"]:
+    sys.exit(f"Unknown capture platform: {platform}")
+
+components = plan["components"]
+available = [slug for slug, config in components.items()
+             if platform in config.get("platforms", [platform])]
+unknown = [slug for slug in requested if slug not in components]
+if unknown:
+    sys.exit(f"Unknown capture components: {', '.join(unknown)}")
+unsupported = [slug for slug in requested if slug not in available]
+if unsupported:
+    sys.exit(f"Components unavailable on {platform}: {', '.join(unsupported)}")
+if not available:
+    sys.exit(f"No planned capture components on {platform}")
+
+print(*(requested or available), sep="\n")
 PYTHON
-)
+)"
+components=()
+while IFS= read -r component; do
+  components+=("$component")
+done <<< "$selection"
 
 mkdir -p "$output"
 work="$(mktemp -d)"
