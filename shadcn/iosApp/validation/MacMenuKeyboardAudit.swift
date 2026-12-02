@@ -13,7 +13,7 @@ private struct MenuProbe: View {
     let navigation: Bool
 
     var body: some View {
-        let groups: [FoundationMenuGroup] = [
+        let groups: [MenuGroup] = [
             .init(id: "first", title: "File", actions: [
                 action("New"),
                 action("Restricted", enabled: false),
@@ -24,17 +24,17 @@ private struct MenuProbe: View {
         ]
         Group {
             if navigation {
-                FoundationNavigationMenu(groups: groups)
+                NavigationMenu(groups: groups)
             } else {
-                FoundationMenubar(groups: groups)
+                Menubar(groups: groups)
             }
         }
         .disabled(!result.isEnabled)
         .frame(width: 400, height: 240)
     }
 
-    private func action(_ title: String, enabled: Bool = true) -> FoundationMenuAction {
-        FoundationMenuAction(id: title, title: title, isEnabled: enabled) {
+    private func action(_ title: String, enabled: Bool = true) -> MenuAction {
+        MenuAction(id: title, title: title, isEnabled: enabled) {
             result.actions.append(title)
         }
     }

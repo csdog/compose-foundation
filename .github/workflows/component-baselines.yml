@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       component:
-        description: Component slug. Leave empty for the full pilot. Use sheet with publish for animation only.
+        description: One component slug or a comma-separated list. Leave empty for the full pilot. Use sheet alone with publish for animation only.
         type: string
       platform:
         description: Platform to capture. Select all for every supported platform.

@@ -1,6 +1,6 @@
 import SwiftUI
 
-public struct FoundationAlertDialog: ViewModifier {
+public struct AlertDialog: ViewModifier {
     @Binding private var isPresented: Bool
 
     private let title: String
