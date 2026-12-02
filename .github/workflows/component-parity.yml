@@ -50,7 +50,7 @@ env:
   SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || (startsWith(inputs.component, 'navigation-menu-hid-') || inputs.component == 'carousel-simulator-audit' || inputs.component == 'carousel-reverse-audit') && inputs.component || 'check' }}
+  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || (startsWith(inputs.component, 'navigation-menu-hid-') || inputs.component == 'carousel-simulator-audit' || inputs.component == 'carousel-reverse-audit' || inputs.component == 'carousel-side-audit') && inputs.component || 'check' }}
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
@@ -74,7 +74,7 @@ jobs:
           retention-days: 7
 
   swiftui-carousel-simulator:
-    if: github.event_name == 'workflow_dispatch' && (inputs.component == 'carousel-simulator-audit' || inputs.component == 'carousel-reverse-audit') && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    if: github.event_name == 'workflow_dispatch' && (inputs.component == 'carousel-simulator-audit' || inputs.component == 'carousel-reverse-audit' || inputs.component == 'carousel-side-audit') && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     name: Verify Carousel release, touch, and accessibility on Apple platforms
     runs-on: macos-26
     timeout-minutes: 28
@@ -89,6 +89,7 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
       - name: Ensure simulator recording tools are available
+        if: inputs.component != 'carousel-side-audit'
         run: |
           if ! command -v ffmpeg || ! command -v ffprobe; then
             brew install ffmpeg
@@ -105,6 +106,10 @@ jobs:
         if: inputs.component == 'carousel-reverse-audit'
         timeout-minutes: 9
         run: bash shadcn/iosApp/validation/probe_simulator_hid.sh carousel-reverse-iphone "$RUNNER_TEMP/carousel-ios"
+      - name: Verify the side page target in both layout directions
+        if: inputs.component == 'carousel-side-audit'
+        timeout-minutes: 9
+        run: bash shadcn/iosApp/validation/probe_simulator_hid.sh carousel-side-iphone "$RUNNER_TEMP/carousel-ios"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -145,7 +150,7 @@ jobs:
   baseline:
     if: >-
       (github.event_name != 'workflow_dispatch' || !startsWith(inputs.component, 'navigation-menu-hid-')) &&
-      (github.event_name != 'workflow_dispatch' || !((inputs.component == 'carousel-release-audit' || inputs.component == 'carousel-simulator-audit' || inputs.component == 'carousel-reverse-audit') && inputs.platform == 'swiftui-ios' && inputs.update == 'no')) &&
+      (github.event_name != 'workflow_dispatch' || !((inputs.component == 'carousel-release-audit' || inputs.component == 'carousel-simulator-audit' || inputs.component == 'carousel-reverse-audit' || inputs.component == 'carousel-side-audit') && inputs.platform == 'swiftui-ios' && inputs.update == 'no')) &&
       (github.event_name != 'pull_request_target' || (github.event.pull_request.merged && contains(toJSON(github.event.pull_request.labels.*.name), '"publish:')))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04

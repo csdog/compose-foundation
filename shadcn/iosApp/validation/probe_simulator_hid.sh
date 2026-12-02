@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-audit="${1:?Select menu-iphone, menu-ipad, carousel-iphone or carousel-reverse-iphone}"
+audit="${1:?Select menu-iphone, menu-ipad, carousel-iphone, carousel-reverse-iphone or carousel-side-iphone}"
 case "$audit" in
-    menu-iphone|carousel-iphone|carousel-reverse-iphone) model=iPhone-17-Pro; size_class=compact ;;
+    menu-iphone|carousel-iphone|carousel-reverse-iphone|carousel-side-iphone) model=iPhone-17-Pro; size_class=compact ;;
     menu-ipad) model=iPad-mini-A17-Pro; size_class=regular ;;
     *) echo "Unknown simulator audit: $audit" >&2; exit 2 ;;
 esac
@@ -76,12 +76,14 @@ nc -z 127.0.0.1 "$port"
             "${client[@]}" "$swiftui/validation/verify_carousel_regrab.py" "${args[@]}" \
                 --output "$output" --case reverse --attempts 4
             ;;
-        carousel-iphone)
-            command -v ffmpeg
-            command -v ffprobe
+        carousel-iphone|carousel-side-iphone)
             status=0
-            "${client[@]}" "$swiftui/validation/verify_carousel_regrab.py" "${args[@]}" --output "$output" || status=1
-            "${client[@]}" "$swiftui/validation/verify_carousel_regrab.py" "${args[@]}" --output "$output" --rtl || status=1
+            if [[ "$audit" == carousel-iphone ]]; then
+                command -v ffmpeg
+                command -v ffprobe
+                "${client[@]}" "$swiftui/validation/verify_carousel_regrab.py" "${args[@]}" --output "$output" || status=1
+                "${client[@]}" "$swiftui/validation/verify_carousel_regrab.py" "${args[@]}" --output "$output" --rtl || status=1
+            fi
             for direction in ltr rtl; do
                 launch=()
                 verify=()
