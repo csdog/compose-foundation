@@ -906,6 +906,52 @@ jobs:
             if grep -q '^FAIL' "$log"; then exit 1; fi
           done
 
+      - name: Verify Input Group focus and addon actions on macOS
+        id: input-group-focus
+        if: contains(needs.baseline.outputs.matrix, '"input-group"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/InputGroupFocusAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string InputGroupFocusAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.input-group-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationInputGroup.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationInput.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationButtonStyle.swift" \
+            "$swiftui/validation/MacInputGroupFocusAudit.swift" \
+            -o "$app/Contents/MacOS/InputGroupFocusAudit"
+          log="$RUNNER_TEMP/input-group.log"
+          samples="$RUNNER_TEMP/input-group-samples"
+          mkdir -p "$samples"
+          status=0
+          open -n -W --stdout "$log" --stderr "$log" "$app" --args "$samples" || status=$?
+          cat "$log"
+          test "$status" -eq 0
+          grep -q '^PASS:' "$log"
+
+          spacing_log="$RUNNER_TEMP/input-group-spacing.log"
+          open -n -W --stdout "$spacing_log" --stderr "$spacing_log" "$app" --args --vertical-addon-spacing || status=$?
+          cat "$spacing_log"
+          test "$status" -eq 0
+          grep -Fxq 'PASS: Input Group applies vertical spacing only between resolved views' "$spacing_log"
+
+      - name: Upload Input Group samples when its audit fails
+        if: failure() && steps.input-group-focus.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-macos-input-group-audit
+          path: |
+            ${{ runner.temp }}/input-group.log
+            ${{ runner.temp }}/input-group-spacing.log
+            ${{ runner.temp }}/input-group-samples/*.png
+          retention-days: 7
+
       - name: Verify SwiftUI Button, Tabs, and Badge typography
         run: |
           swiftui=shadcn/iosApp

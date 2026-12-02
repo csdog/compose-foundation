@@ -197,6 +197,17 @@ private struct FoundationThemeKey: EnvironmentKey {
     static let defaultValue = Theme()
 }
 
+private struct FoundationInputGroupDimsDisabledControlsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var foundationInputGroupDimsDisabledControls: Bool {
+        get { self[FoundationInputGroupDimsDisabledControlsKey.self] }
+        set { self[FoundationInputGroupDimsDisabledControlsKey.self] = newValue }
+    }
+}
+
 public extension EnvironmentValues {
     var shadcnTheme: Theme {
         get { self[FoundationThemeKey.self] }
