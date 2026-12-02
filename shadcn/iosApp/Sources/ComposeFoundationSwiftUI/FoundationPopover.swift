@@ -86,6 +86,21 @@ public struct FoundationPopover<PopoverContent: View>: ViewModifier {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         )
+        #if os(iOS)
+        .background(Group {
+            if isPresented && !takesFocus {
+                // A passive overlay never joins the key window's responder chain.
+                Button { isPresented = false } label: {
+                    Color.clear
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        })
+        #endif
         #else
         content.popover(isPresented: $isPresented, arrowEdge: arrowEdge) {
             panel.onDisappear { if !isPresented { onDismiss() } }
@@ -235,12 +250,14 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
         }
     }
 
-    @MainActor final class Coordinator: NSObject {
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var configuration: FoundationPopoverAnchor?
         private var host: PopoverHost?
         private var sizingHost: UIHostingController<MeasuredPanel>?
         private var overlayWindow: PopoverWindow?
         private weak var returnWindow: UIWindow?
+        private weak var passiveAnchor: Anchor?
+        private var outsideTap: UITapGestureRecognizer?
 
         func refresh(from anchor: Anchor) {
             if let configuration, !configuration.isPresented {
@@ -308,6 +325,50 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                 returnWindow = window
                 configureFocus(of: overlay, host: host, parent: window, frame: frame, takesFocus: configuration.takesFocus)
             }
+            updateOutsideTap(in: window, anchor: anchor, passive: !configuration.takesFocus)
+        }
+
+        private func updateOutsideTap(in window: UIWindow, anchor: Anchor, passive: Bool) {
+            guard passive else {
+                removeOutsideTap()
+                return
+            }
+            passiveAnchor = anchor
+            guard outsideTap == nil else { return }
+            let tap = UITapGestureRecognizer(target: self, action: #selector(dismissFromOutsideTap))
+            tap.delegate = self
+            tap.cancelsTouchesInView = false
+            tap.delaysTouchesBegan = false
+            tap.delaysTouchesEnded = false
+            window.addGestureRecognizer(tap)
+            outsideTap = tap
+        }
+
+        private func removeOutsideTap() {
+            if let outsideTap { outsideTap.view?.removeGestureRecognizer(outsideTap) }
+            outsideTap = nil
+            passiveAnchor = nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let anchor = passiveAnchor, let parent = anchor.window, gestureRecognizer.view === parent,
+                  let overlayWindow, let frame = overlayWindow.passiveHitRegion else { return false }
+            let panel = parent.convert(frame, from: overlayWindow)
+            return !anchor.bounds.contains(touch.location(in: anchor)) && !panel.contains(touch.location(in: parent))
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
+            false
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            gestureRecognizer === outsideTap
+        }
+
+        @objc private func dismissFromOutsideTap() {
+            guard let configuration, configuration.isPresented, !configuration.takesFocus else { return }
+            dismiss()
         }
 
         private func configureFocus(of window: PopoverWindow, host: PopoverHost, parent: UIWindow,
@@ -333,6 +394,7 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
         private func dismiss() { configuration?.requestDismissal() }
 
         func remove() {
+            removeOutsideTap()
             let returnsKey = overlayWindow?.isKeyWindow == true
             overlayWindow?.isHidden = true
             overlayWindow?.rootViewController = nil
