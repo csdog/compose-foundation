@@ -52,10 +52,12 @@ enum MacMessageScrollerAudit {
                 state.followsLatest && atEnd(of: scroll)
             }
 
+            let initial = position(of: scroll)
             scrollWheel(in: scroll, dy: 320)
             await wait("The AppKit wheel event did not move the native viewport") {
-                position(of: scroll).end - position(of: scroll).offset > 40
+                position(of: scroll).offset < initial.offset - 40
             }
+            print("TRACE native wheel moved the viewport: \(initial) → \(position(of: scroll))")
             await wait("Moving the native viewport away from the end did not pause following") {
                 !state.followsLatest
             }
