@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import SwiftUI
 
 @MainActor
@@ -73,6 +74,8 @@ enum MacAlertDialogAudit {
         app.setActivationPolicy(.regular)
         let state = AlertDialogAuditState()
         let rightToLeft = CommandLine.arguments.contains("--rtl")
+        let mediaDiagnostics = CommandLine.arguments.first { $0.hasPrefix("--media-audit-dir=") }
+            .map { String($0.dropFirst("--media-audit-dir=".count)) }
         let triggerX: CGFloat = rightToLeft ? 650 : 70
         let confirmX: CGFloat = rightToLeft ? 225 : 495
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 400),
@@ -128,10 +131,21 @@ enum MacAlertDialogAudit {
                     let media = NSHostingView(rootView: AlertDialogMediaFixture(preset: preset))
                     window.contentView = media
                     try? await Task.sleep(for: .milliseconds(250))
-                    require(mediaUsesExpectedRole(in: media, expectsMuted: preset == .nova),
-                            "The \(preset) media badge did not use its expected theme role")
+                    if let directory = mediaDiagnostics {
+                        do {
+                            try await captureMediaDiagnostics(in: window, host: media, preset: preset, directory: directory)
+                        } catch {
+                            print("FAIL: Could not capture native media diagnostic: \(error)")
+                            exit(1)
+                        }
+                    } else {
+                        require(mediaUsesExpectedRole(in: media, expectsMuted: preset == .nova),
+                                "The \(preset) media badge did not use its expected theme role")
+                    }
                 }
-                print("Nova and Vega media badges use their own theme roles")
+                if mediaDiagnostics == nil {
+                    print("Nova and Vega media badges use their own theme roles")
+                }
             }
             print("PASS: Alert Dialog \(rightToLeft ? "RTL" : "LTR") restores focus and routes real keyboard reopening after each dismissal")
             exit(0)
@@ -139,12 +153,48 @@ enum MacAlertDialogAudit {
         app.run()
     }
 
+    private static func captureMediaDiagnostics(
+        in window: NSWindow, host: NSView, preset: StylePreset, directory: String
+    ) async throws {
+        let available = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let target = available.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }),
+              let cached = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            failMediaCapture()
+        }
+        host.layoutSubtreeIfNeeded()
+        host.cacheDisplay(in: host.bounds, to: cached)
+        let filter = SCContentFilter(desktopIndependentWindow: target)
+        let settings = SCStreamConfiguration()
+        settings.width = Int(target.frame.width)
+        settings.height = Int(target.frame.height)
+        settings.ignoreShadowsSingleWindow = true
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: settings)
+        let native = NSBitmapImageRep(cgImage: image)
+        print("TRACE frame preset=\(preset) window=\(target.frame.size) host=\(host.bounds.size)")
+        for (mode, bitmap) in [("cached", cached), ("native", native)] {
+            let url = URL(fileURLWithPath: directory, isDirectory: true).appendingPathComponent("\(preset)-\(mode).png")
+            guard let data = bitmap.representation(using: .png, properties: [:]) else { failMediaCapture() }
+            try data.write(to: url)
+            print("TRACE media preset=\(preset) mode=\(mode) blue=\(mediaArea(in: bitmap, expectsMuted: true)) "
+                + "red=\(mediaArea(in: bitmap, expectsMuted: false))")
+        }
+    }
+
+    private static func failMediaCapture() -> Never {
+        print("FAIL: Capture did not find the owned audit window or its cached pixels")
+        exit(1)
+    }
+
     private static func mediaUsesExpectedRole(in host: NSView, expectsMuted: Bool) -> Bool {
         guard host.bounds.width > 0, let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
             return false
         }
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+        return mediaArea(in: bitmap, expectsMuted: expectsMuted) > 400
+    }
+
+    private static func mediaArea(in bitmap: NSBitmapImageRep, expectsMuted: Bool) -> CGFloat {
+        let scale = CGFloat(bitmap.pixelsWide) / 720
         let columns = Int(320 * scale)..<Int(400 * scale)
         var matches = 0
         for x in columns {
@@ -157,7 +207,7 @@ enum MacAlertDialogAudit {
                 if selected > 0.8 && other < 0.15 { matches += 1 }
             }
         }
-        return CGFloat(matches) / (scale * scale) > 400
+        return CGFloat(matches) / (scale * scale)
     }
 
     private static func footerUsesMutedRole(in host: NSView) -> Bool {
