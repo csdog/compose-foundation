@@ -35,6 +35,7 @@ def main():
     client = [args.idb, "--companion", args.companion]
     describe = [*client, "ui", "describe-all", "--api", "ax"]
     describe_side = [*describe, "--client-type", "voiceOver", "--format", "complete"]
+    side_ready = not args.side_status
 
     def save_ax(stage, raw):
         if not args.side_status or args.ax_output is None:
@@ -54,6 +55,8 @@ def main():
     def snapshot():
         result = query_simulator(describe_side if args.side_status else describe)
         if result.returncode and b"no frontmost application" in result.stderr:
+            if args.side_status:
+                print("VoiceOver AX reported no frontmost application", flush=True)
             return (b'{"elements":[]}' if args.side_status else b"[]"), [], {}
         result.check_returncode()
         raw = result.stdout
@@ -65,9 +68,14 @@ def main():
         return raw, [row["AXLabel"] for row in entries], {row["AXLabel"]: row for row in entries}
 
     def expect(*present, absent=(), ax_stage=None):
-        deadline = time.monotonic() + 4
+        nonlocal side_ready
+        deadline = time.monotonic() + (4 if side_ready else 30)
         while True:
             raw, labels, rows = snapshot()
+            if not side_ready and any(label.startswith("Bound selection: ") for label in labels):
+                side_ready = True
+                print("VoiceOver AX reached the Carousel fixture", flush=True)
+                deadline = time.monotonic() + 4
             if set(present) <= rows.keys() and not rows.keys() & absent:
                 if ax_stage:
                     save_ax(ax_stage, raw)
@@ -76,6 +84,8 @@ def main():
             if time.monotonic() >= deadline:
                 if ax_stage:
                     save_ax(ax_stage, raw)
+                if not side_ready:
+                    raise AssertionError("VoiceOver AX never reached the Carousel fixture after launch")
                 raise AssertionError(f"Expected {present} and absent {absent}, got {tuple(rows)}")
             time.sleep(0.12)
 
