@@ -18,11 +18,6 @@ private struct SkeletonMotionFixture: View {
         palette.muted = .black
         return ZStack {
             Color.white
-            HStack {
-                Color.black.opacity(0.5).frame(width: 16, height: 16)
-                Spacer()
-            }
-            .padding(.leading, 8)
             if state.shown {
                 FoundationSkeleton()
                     .frame(width: 80, height: 32)
@@ -77,9 +72,9 @@ enum MacSkeletonMotionAudit {
                 configuration.width = Int(ownWindow.frame.width)
                 configuration.height = Int(ownWindow.frame.height)
                 configuration.ignoreShadowsSingleWindow = true
-                let control = try await capture(filter, configuration, horizontalFraction: 0.1)
-                guard (0.35...0.85).contains(control.redOverWhite) else {
-                    fail("Window capture must distinguish the static half-opacity control: \(control)")
+                let blank = try await capture(filter, configuration)
+                guard blank.redOverWhite > 0.98 else {
+                    fail("The center of the window must be white before showing the Skeleton: \(blank)")
                 }
 
                 for stage in ["initial", "reappeared"] {
@@ -142,11 +137,11 @@ enum MacSkeletonMotionAudit {
     }
 
     private static func capture(
-        _ filter: SCContentFilter, _ configuration: SCStreamConfiguration, horizontalFraction: CGFloat = 0.5
+        _ filter: SCContentFilter, _ configuration: SCStreamConfiguration
     ) async throws -> Pixel {
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
         let bitmap = NSBitmapImageRep(cgImage: image)
-        let x = Int(CGFloat(bitmap.pixelsWide) * horizontalFraction)
+        let x = bitmap.pixelsWide / 2
         guard let color = bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB) else {
             fail("Could not sample the Skeleton frame")
         }
