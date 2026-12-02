@@ -91,7 +91,10 @@ private struct PresentationProbe: View {
             Button("Open \(kind.rawValue)") { state.presented = true }
                 .focusable(interactions: [.edit, .activate])
                 .focused($focused)
-                .onChange(of: focused) { _, value in state.triggerFocused = value }
+                .onChange(of: focused) { _, value in
+                    state.triggerFocused = value
+                    print("TRACE trigger focused=\(value) presented=\(state.presented) dismissals=\(state.dismissals)")
+                }
                 .onKeyPress(keys: ["d"], phases: .down) { _ in
                     state.presented = true
                     return .handled
@@ -108,6 +111,12 @@ private struct PresentationProbe: View {
 
     private func dismissed() {
         state.dismissals += 1
+        let window = NSApp.keyWindow
+        let responder = window?.firstResponder
+        let event = NSApp.currentEvent
+        print("TRACE dismiss #\(state.dismissals) binding=\(focused) reported=\(state.triggerFocused) "
+            + "key=\(window?.isKeyWindow == true) event=\(String(describing: event?.type)) "
+            + "responder=\(String(describing: responder)) editor=\((responder as? NSTextView)?.isFieldEditor == true)")
         focused = true
     }
 }
@@ -180,6 +189,7 @@ struct MacPresentationFocusAudit {
                     fail("The form did not accept typed text at the expected cursor position", state)
                 }
                 let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
+                print("TRACE before backdrop key=\(window.isKeyWindow) responder=\(String(describing: window.firstResponder))")
                 click(backdrop, app: app)
                 if kind == .sheetTrailing {
                     click(backdrop, app: app)
