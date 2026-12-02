@@ -22,14 +22,14 @@ private struct CalendarAuditFixture: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            FoundationCalendar(selection: $state.selection, in: CalendarAuditState.date(11, 4)...CalendarAuditState.date(12, 15))
+            Shadcn.Calendar(selection: $state.selection, in: CalendarAuditState.date(11, 4)...CalendarAuditState.date(12, 15))
                 .frame(width: 324)
             Spacer(minLength: 0)
         }
         .frame(width: 360, height: 390)
         .environment(\.calendar, CalendarAuditState.calendar)
         .environment(\.locale, Locale(identifier: "en_US"))
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
     }
 }
 

@@ -12,16 +12,16 @@ private struct ButtonGroupProbe: View {
 
     var body: some View {
         HStack(spacing: 32) {
-            FoundationButtonGroup {
+            ButtonGroup {
                 icon("Back", systemImage: "arrow.left")
                 icon("Next", systemImage: "arrow.right").disabled(result.disableNext)
             }
-            FoundationButtonGroup(.vertical) {
+            ButtonGroup(.vertical) {
                 icon("Increase", systemImage: "plus")
                 icon("Decrease", systemImage: "minus")
             }
         }
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .frame(width: 320, height: 160)
     }
 
@@ -29,7 +29,7 @@ private struct ButtonGroupProbe: View {
         Button { result.actions.append(title) } label: {
             Image(systemName: systemImage).frame(width: 16, height: 16)
         }
-        .buttonStyle(FoundationButtonStyle(.outline, size: .icon))
+        .buttonStyle(Shadcn.ButtonStyle(.outline, size: .icon))
         .accessibilityLabel(Text(title))
     }
 }

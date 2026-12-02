@@ -22,23 +22,23 @@ enum SelectionAudit {
         let outside = try date(11, calendar: calendar)
         let bounds = first...last
 
-        var selectedRange: FoundationCalendarRange?
+        var selectedRange: CalendarRange?
         let range = FoundationCalendarBinding.range(Binding(get: { selectedRange }, set: { selectedRange = $0 }))
         func selectRange(_ date: Date) {
             range.write(range.value.selecting(date, calendar: calendar, bounds: bounds))
         }
         selectRange(last)
-        try expect(selectedRange == FoundationCalendarRange(start: last), "First click anchors the range")
+        try expect(selectedRange == CalendarRange(start: last), "First click anchors the range")
         selectRange(outside)
         try expect(selectedRange?.end == nil, "A disabled day cannot complete the range")
         selectRange(first)
-        try expect(selectedRange == FoundationCalendarRange(start: first, end: last), "Reverse selection is sorted")
+        try expect(selectedRange == CalendarRange(start: first, end: last), "Reverse selection is sorted")
         try expect(range.value.presentation(of: first, calendar: calendar) == .rangeStart, "Start has endpoint styling")
         try expect(range.value.presentation(of: middle, calendar: calendar) == .rangeInterior, "Interior is highlighted across DST")
         try expect(range.value.presentation(of: last, calendar: calendar) == .rangeEnd, "End has endpoint styling")
         try expect(range.value.presentation(of: outside, calendar: calendar) == .ordinary, "Outside days are not highlighted")
         selectRange(laterOnMiddle)
-        try expect(selectedRange == FoundationCalendarRange(start: middle), "A completed range starts over on the next click")
+        try expect(selectedRange == CalendarRange(start: middle), "A completed range starts over on the next click")
         selectRange(middle)
         try expect(range.value.presentation(of: middle, calendar: calendar) == .singleDayRange, "Same-day range is complete")
 
@@ -84,9 +84,9 @@ enum SelectionAudit {
         try expect(legacy.count == 36 && legacy.prefix(6).allSatisfy { $0 == nil },
                    "The original grid preserves leading placeholders")
 
-        try expect(FoundationCheckboxState.mixed.activated == .checked, "Mixed activation checks")
-        try expect(FoundationCheckboxState.checked.activated == .unchecked, "Checked activation clears")
-        try expect(FoundationCheckboxState.unchecked.activated == .checked, "Unchecked activation checks")
+        try expect(CheckboxState.mixed.activated == .checked, "Mixed activation checks")
+        try expect(CheckboxState.checked.activated == .unchecked, "Checked activation clears")
+        try expect(CheckboxState.unchecked.activated == .checked, "Unchecked activation checks")
         print("PASS Calendar selection, month navigation, and Checkbox three-state transitions")
     }
 

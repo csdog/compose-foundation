@@ -1,14 +1,21 @@
 import SwiftUI
 
-public struct FoundationSheet<SheetContent: View>: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Sheet<SheetContent: View>: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
+    @State private var novaHostShield = false
+    @State private var novaShieldRelease: Task<Void, Never>?
+    #if os(macOS)
+    @State private var pendingDismissal: Task<Void, Never>?
+    @State private var backdropDismissalID: UUID?
+    #endif
 
+    private let transitionDuration: TimeInterval = 0.20
     private let title: String
     private let description: String?
     private let edge: Edge?
@@ -88,31 +95,39 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         if let edge {
             content
                 .disabled(isPresented)
-                .allowsHitTesting(!isPresented)
+                .allowsHitTesting(!isPresented && (theme.preset != .nova || !novaHostShield))
                 .accessibilityHidden(isPresented)
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
                 .overlay(Group {
-                    if isPresented {
+                    if theme.preset == .nova {
+                        novaEdgeOverlay(edge: edge, palette: palette)
+                    } else if isPresented {
                         GeometryReader { geometry in
                             ZStack {
-                                Color.black.opacity(0.10)
-                                    .onTapGesture(perform: closeFromBackdrop)
-                                    .accessibilityHidden(true)
-                                positionedPanel(edge: edge, size: geometry.size, palette: palette)
+                                backdrop
+                                positionedPanel(
+                                    panelSurface(edge: edge, size: geometry.size, palette: palette)
+                                        .transition(.move(edge: edge)),
+                                    edge: edge
+                                )
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                         .transition(.opacity)
-                        .onDisappear {
-                            guard !isPresented else { return }
-                            DispatchQueue.main.async {
-                                if !isPresented { onDismiss() }
-                            }
-                        }
+                        .onDisappear(perform: notifyAfterDismissal)
                     }
                 })
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: isPresented)
+                .animation(reduceMotion ? nil : .easeInOut(duration: transitionDuration), value: isPresented)
+                #if os(macOS)
+                .onChange(of: isPresented) { presented in
+                    if presented {
+                        pendingDismissal?.cancel()
+                        backdropDismissalID = nil
+                    }
+                }
+                .onDisappear { pendingDismissal?.cancel() }
+                #endif
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -131,7 +146,71 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         }
     }
 
-    private func positionedPanel(edge: Edge, size: CGSize, palette: FoundationPalette) -> some View {
+    private var backdrop: some View {
+        Color.black.opacity(0.10)
+            .onTapGesture(perform: closeFromBackdrop)
+            .accessibilityHidden(true)
+    }
+
+    private func novaEdgeOverlay(edge: Edge, palette: Palette) -> some View {
+        // Keep the parent present so SwiftUI can run each child's transition.
+        GeometryReader { geometry in
+            ZStack {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                    .allowsHitTesting(novaHostShield && !isPresented)
+                    .accessibilityHidden(true)
+                if isPresented {
+                    backdrop
+                        .transition(reduceMotion ? .identity : .opacity.animation(.easeInOut(duration: 0.15)))
+                        .zIndex(1)
+                }
+                if isPresented {
+                    positionedPanel(panelSurface(edge: edge, size: geometry.size, palette: palette), edge: edge)
+                        .transition(novaPanelTransition(edge))
+                        .zIndex(2)
+                        .onDisappear(perform: notifyAfterDismissal)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear { novaHostShield = isPresented }
+        .onChange(of: isPresented, perform: updateNovaHostShield)
+        .onDisappear { novaShieldRelease?.cancel() }
+    }
+
+    private func updateNovaHostShield(_ presented: Bool) {
+        novaShieldRelease?.cancel()
+        if presented || reduceMotion {
+            novaHostShield = presented
+            return
+        }
+        // The scrim fades before the panel finishes. Block host taps until the panel's exit ends.
+        novaShieldRelease = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: UInt64(transitionDuration * 1_000_000_000)) }
+            catch { return }
+            guard !Task.isCancelled, !isPresented else { return }
+            novaHostShield = false
+        }
+    }
+
+    private func novaPanelTransition(_ edge: Edge) -> AnyTransition {
+        guard !reduceMotion else { return .identity }
+        // shadcn's 2.5rem offset uses a 16 CSS px root, mapped to logical points.
+        let distance: CGFloat = 2.5 * 16
+        // SwiftUI mirrors horizontal transitions for the layout direction.
+        let offset: CGSize
+        switch edge {
+        case .top: offset = CGSize(width: 0, height: -distance)
+        case .bottom: offset = CGSize(width: 0, height: distance)
+        case .leading: offset = CGSize(width: -distance, height: 0)
+        case .trailing: offset = CGSize(width: distance, height: 0)
+        }
+        return .offset(offset).combined(with: .opacity).animation(.easeInOut(duration: transitionDuration))
+    }
+
+    private func panelSurface(edge: Edge, size: CGSize, palette: Palette) -> some View {
         let horizontal = edge == .leading || edge == .trailing
         let edgeWidth = size.width * 0.75
         let width = horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width
@@ -150,8 +229,10 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
             )
             .compositingGroup()
             .shadow(color: .black.opacity(0.12), radius: 8)
-            .transition(.move(edge: edge))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panelAlignment(for: edge))
+    }
+
+    private func positionedPanel<Panel: View>(_ panel: Panel, edge: Edge) -> some View {
+        panel.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panelAlignment(for: edge))
     }
 
     private func panelAlignment(for edge: Edge) -> Alignment {
@@ -172,7 +253,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         }
     }
 
-    private func styledPanel(_ palette: FoundationPalette, fullHeight: Bool) -> some View {
+    private func styledPanel(_ palette: Palette, fullHeight: Bool) -> some View {
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
             .accessibilityAddTraits(.isHeader)
@@ -197,14 +278,13 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
             }
         }
         .foregroundColor(palette.foreground)
-        .environment(\.foundationSurface, .card)
         .accentColor(palette.primary)
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { close() }
     }
 
     private func regions<Heading: View, Close: View>(
-        heading: Heading, close: Close, palette: FoundationPalette, fullHeight: Bool
+        heading: Heading, close: Close, palette: Palette, fullHeight: Bool
     ) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
@@ -244,11 +324,82 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     }
 
     private func closeFromBackdrop() {
+        guard isPresented else { return }
         foundationEndEditingBeforeBackdropDismissal()
+        #if os(macOS)
+        if #available(macOS 14, *) {
+            // Wait for the panel and its native field to leave the hierarchy before the caller sets focus.
+            let id = UUID()
+            backdropDismissalID = id
+            withAnimation(
+                reduceMotion ? nil : .easeInOut(duration: transitionDuration), completionCriteria: .removed,
+                { close() },
+                completion: {
+                    DispatchQueue.main.async {
+                        guard !isPresented, backdropDismissalID == id else { return }
+                        onDismiss()
+                    }
+                }
+            )
+            return
+        }
+        #endif
         close()
+    }
+
+    private func notifyAfterDismissal() {
+        guard !isPresented else { return }
+        #if os(macOS)
+        guard backdropDismissalID == nil else { return }
+        // A departing AppKit field editor can clear focus while the edge transition is still running.
+        pendingDismissal?.cancel()
+        let delay = reduceMotion ? 0 : UInt64(transitionDuration * 1_000_000_000)
+        pendingDismissal = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: delay) } catch { return }
+            guard !Task.isCancelled, !isPresented else { return }
+            onDismiss()
+        }
+        #else
+        DispatchQueue.main.async {
+            if !isPresented { onDismiss() }
+        }
+        #endif
     }
 
     private func close() {
         isPresented = false
+    }
+}
+
+/// A button that toggles the same presentation binding used by a `Sheet`.
+public struct SheetTrigger<Label: View>: View {
+    @Binding private var isPresented: Bool
+    private let label: Label
+    private let usesDefaultStyle: Bool
+
+    public init(isPresented: Binding<Bool>, @ViewBuilder label: () -> Label) {
+        self.init(isPresented: isPresented, usesDefaultStyle: false, label: label())
+    }
+
+    private init(isPresented: Binding<Bool>, usesDefaultStyle: Bool, label: Label) {
+        self._isPresented = isPresented
+        self.usesDefaultStyle = usesDefaultStyle
+        self.label = label
+    }
+
+    public var body: some View {
+        let button = Button(action: { isPresented.toggle() }) { label }
+            .accessibilityValue(isPresented ? Text("Expanded") : Text("Collapsed"))
+        if usesDefaultStyle {
+            button.buttonStyle(Shadcn.ButtonStyle())
+        } else {
+            button
+        }
+    }
+}
+
+public extension SheetTrigger where Label == Text {
+    init(_ title: String, isPresented: Binding<Bool>) {
+        self.init(isPresented: isPresented, usesDefaultStyle: true, label: Text(title))
     }
 }

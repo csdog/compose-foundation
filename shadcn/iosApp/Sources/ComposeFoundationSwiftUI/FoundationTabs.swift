@@ -1,17 +1,17 @@
 import SwiftUI
 
-public struct FoundationTabs<Value: Hashable, Panel: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Tabs<Value: Hashable, Panel: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.font) private var labelFont
+    @ScaledMetric(relativeTo: .subheadline) private var novaLabelSize: CGFloat = 14
     @Binding private var selection: Value
 
-    private let choices: [FoundationChoice<Value>]
-    private let activationMode: FoundationTabsActivationMode
+    private let choices: [Choice<Value>]
+    private let activationMode: TabsActivationMode
     private let panel: (Value) -> Panel
 
     public init(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         selection: Binding<Value>,
         @ViewBuilder panel: @escaping (Value) -> Panel
     ) {
@@ -19,9 +19,9 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
     }
 
     public init(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         selection: Binding<Value>,
-        activationMode: FoundationTabsActivationMode,
+        activationMode: TabsActivationMode,
         @ViewBuilder panel: @escaping (Value) -> Panel
     ) {
         self.choices = choices
@@ -55,7 +55,7 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
                         }
                     }
                     .padding(.horizontal, 3)
-                    .background(shape.fill(palette.secondary).frame(height: nova ? 32 : nil))
+                    .background(shape.fill(palette.secondary).padding(.vertical, nova ? 6 : 0))
                 }
             }
             if choices.contains(where: { $0.value == selection }) {
@@ -65,7 +65,7 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
     }
 
     private func tab(
-        _ choice: FoundationChoice<Value>, focused: Bool, palette: FoundationPalette, shape: RoundedRectangle
+        _ choice: Choice<Value>, focused: Bool, palette: Palette, shape: RoundedRectangle
     ) -> some View {
         let selected = choice.value == selection
         return Button {
@@ -87,30 +87,27 @@ public struct FoundationTabs<Value: Hashable, Panel: View>: View {
         }
         .buttonStyle(PlainButtonStyle())
         .disabled(!choice.isEnabled)
-        .opacity(theme.preset == .nova || choice.isEnabled ? 1 : 0.5)
+        .opacity(choice.isEnabled ? 1 : 0.5)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
-    private func novaLabel(_ title: String, selected: Bool, focused: Bool, palette: FoundationPalette) -> some View {
+    private func novaLabel(_ title: String, selected: Bool, focused: Bool, palette: Palette) -> some View {
         let dark = colorScheme == .dark
         let shape = RoundedRectangle(cornerRadius: max(0, theme.cornerRadius - 2))
-        let neutral = palette.secondary == FoundationPalette.neutralDark.secondary
-            && palette.input == FoundationPalette.neutralDark.input
-        let referenceGrey = 47.0 / 255
-        let darkFill = neutral ? Color(.sRGB, red: referenceGrey, green: referenceGrey, blue: referenceGrey, opacity: 1)
-            : palette.input.opacity(0.30)
-        let selectedFill = dark ? darkFill : palette.background
+        let selectedFill = dark ? palette.input.opacity(0.3) : palette.background
         let foreground = selected ? palette.foreground : dark ? palette.mutedForeground : palette.foreground.opacity(0.60)
         return Text(title)
-            .font(labelFont ?? .system(size: 14, weight: .medium))
+            .font(.system(size: novaLabelSize, weight: .medium))
             .foregroundColor(foreground)
             .lineLimit(1)
             .padding(.horizontal, 7)
+            .padding(.vertical, 4)
             .frame(minHeight: 26)
             .background(shape.fill(selected ? selectedFill : .clear)
                 .shadow(color: selected ? .black.opacity(0.10) : .clear, radius: 1, y: 1))
             .overlay(shape.strokeBorder(focused ? palette.ring : selected && dark ? palette.input : .clear)
                 .allowsHitTesting(false))
-            .frame(minHeight: 44)
+            .padding(.vertical, 9)
+            .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
     }
 }
@@ -120,12 +117,12 @@ private struct FoundationKeyboardTabs<Value: Hashable, Row: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focused: Value?
-    let choices: [FoundationChoice<Value>]
+    let choices: [Choice<Value>]
     @Binding var selection: Value
-    let activationMode: FoundationTabsActivationMode
+    let activationMode: TabsActivationMode
     let spacing: CGFloat
     let scrollTo: (Value) -> Void
-    let row: (FoundationChoice<Value>, Bool) -> Row
+    let row: (Choice<Value>, Bool) -> Row
 
     private var navigation: FoundationTabsNavigation<Value> {
         FoundationTabsNavigation(enabledValues: isEnabled ? choices.filter(\.isEnabled).map(\.value) : [])
@@ -152,7 +149,7 @@ private struct FoundationKeyboardTabs<Value: Hashable, Row: View>: View {
         }
     }
 
-    private func handle(_ press: KeyPress, from choice: FoundationChoice<Value>) -> KeyPress.Result {
+    private func handle(_ press: KeyPress, from choice: Choice<Value>) -> KeyPress.Result {
         let navigation = self.navigation
         guard choice.isEnabled, navigation.enabledValues.contains(choice.value),
               press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
