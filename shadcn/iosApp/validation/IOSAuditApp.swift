@@ -3063,7 +3063,7 @@ private struct CommandDialogInteractionFixture: View {
             actionCount += 1
             if reopenAfterAction && actionCount == 1 {
                 let start = ProcessInfo.processInfo.systemUptime
-                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(66)) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(48)) {
                     reopenDelayMilliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1_000)
                     presented = true
                 }

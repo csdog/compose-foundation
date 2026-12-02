@@ -96,11 +96,11 @@ final class CommandUITests: XCTestCase {
         XCTAssertEqual(counters.count, 3)
         XCTAssertEqual(Array(counters.prefix(2)), [1, 1])
         let delay = try XCTUnwrap(counters.last)
-        XCTAssertTrue((55...90).contains(delay), "The dialog must reopen during its 100 ms exit, got \(delay) ms")
         let after = captureMotionFrame("Command Dialog after final close")
         let baseline = try XCTUnwrap(dialogViewportPixels(before))
         let closed = try XCTUnwrap(dialogViewportPixels(after))
         XCTAssertTrue(closed == baseline, "The closed panel and scrim must leave the viewport unchanged")
+        XCTAssertTrue((35...90).contains(delay), "The dialog must reopen during its 100 ms exit, got \(delay) ms")
     }
 
     @MainActor
