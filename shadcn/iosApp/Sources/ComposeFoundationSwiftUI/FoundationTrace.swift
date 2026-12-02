@@ -45,7 +45,7 @@ public struct Trace<Content: View>: View {
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
 
-        DisclosureGroup(isExpanded: $isExpanded) {
+        return DisclosureGroup(isExpanded: $isExpanded) {
             content.padding(.top, 6)
         } label: {
             HStack(spacing: 8) {
