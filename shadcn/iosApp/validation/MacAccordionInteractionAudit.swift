@@ -35,11 +35,11 @@ private struct AccordionProbe: View {
     static let ancestorFont = Font.system(size: 22, weight: .semibold, design: .monospaced)
 
     var body: some View {
-        FoundationAccordion(
+        Accordion(
             [
-                FoundationChoice("First", value: 1),
-                FoundationChoice("Disabled", value: 2, isEnabled: false),
-                FoundationChoice("Third", value: 3),
+                Choice("First", value: 1),
+                Choice("Disabled", value: 2, isEnabled: false),
+                Choice("Third", value: 3),
             ],
             expanded: Binding(get: { result.expanded }, set: { result.update($0) }),
             allowsMultiple: result.allowsMultiple
@@ -51,7 +51,7 @@ private struct AccordionProbe: View {
         }
         .font(Self.ancestorFont)
         .disabled(!result.isEnabled)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .padding(20)
         .frame(width: 320, height: 280, alignment: .topLeading)
     }

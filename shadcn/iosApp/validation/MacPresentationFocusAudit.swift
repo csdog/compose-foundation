@@ -24,23 +24,23 @@ private struct PresentationProbe: View {
     @ViewBuilder var body: some View {
         switch kind {
         case .drawer:
-            trigger.modifier(FoundationDrawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
+            trigger.modifier(Drawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
                 content
             })
         case .drawerNova, .drawerRhea:
-            trigger.modifier(FoundationDrawer(
+            trigger.modifier(Drawer(
                 isPresented: $state.presented, title: "Audit drawer", description: "A footer-close layout",
                 closeTitle: "Cancel", onDismiss: dismissed
             ) {
                 content
             })
-            .foundationTheme(FoundationTheme(preset: kind == .drawerNova ? .nova : .rhea))
+            .shadcnTheme(Theme(preset: kind == .drawerNova ? .nova : .rhea))
         case .dialog:
-            trigger.modifier(FoundationDialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
+            trigger.modifier(Dialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
                 content
             })
         case .sheet:
-            trigger.modifier(FoundationSheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
+            trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
             })
         }

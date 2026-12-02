@@ -1,11 +1,11 @@
 import SwiftUI
 
-public struct FoundationAlertDialog: ViewModifier {
+public struct AlertDialog: ViewModifier {
     public enum Size: Sendable {
         case regular, small
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -87,7 +87,8 @@ public struct FoundationAlertDialog: ViewModifier {
         self.onConfirm = onConfirm
     }
 
-    /// Runs after a styled panel closes and its background controls are enabled again.
+    /// Reports closure of the styled panel once its background controls are enabled again.
+    /// Restore the presenting control's focus here when the caller owns that focus.
     public func onDismiss(perform action: @escaping () -> Void) -> Self {
         var dialog = self
         dialog.panelDismissal = action
@@ -156,10 +157,10 @@ public struct FoundationAlertDialog: ViewModifier {
         let cancel = Button { finish(with: onCancel) } label: {
             actionLabel(cancelTitle, flexible: !wide)
         }
-        .buttonStyle(FoundationButtonStyle(.outline))
+        .buttonStyle(Shadcn.ButtonStyle(.outline))
         .keyboardShortcut(.cancelAction)
         let confirm = confirmationButton(flexible: !wide)
-            .buttonStyle(FoundationButtonStyle(destructive ? .destructive : .primary))
+            .buttonStyle(Shadcn.ButtonStyle(destructive ? .destructive : .primary))
 
         return VStack(spacing: 0) {
             if #available(iOS 17, macOS 14, *) {
@@ -185,7 +186,7 @@ public struct FoundationAlertDialog: ViewModifier {
     }
 
     private func sections<Heading: View, Actions: View>(
-        heading: Heading, actions: Actions, palette: FoundationPalette, wide: Bool
+        heading: Heading, actions: Actions, palette: Palette, wide: Bool
     ) -> some View {
         VStack(spacing: 0) {
             let copy = VStack(alignment: wide ? .leading : .center, spacing: 6) {
