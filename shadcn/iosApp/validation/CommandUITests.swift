@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class CommandUITests: XCTestCase {
@@ -67,6 +68,52 @@ final class CommandUITests: XCTestCase {
     }
 
     @MainActor
+    func testReversedDialogRestoresSearchFocusAndDismissesOnce() throws {
+        let app = launchFixture("--command-dialog-interaction", options: ["--command-dialog-reopen"])
+        let trigger = app.buttons["Open command palette"]
+        let field = app.textFields["Search commands"]
+        let before = captureMotionFrame("Command Dialog before opening")
+
+        trigger.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("bi")
+        app.buttons["Billing"].tap()
+
+        let calendar = app.buttons["Calendar"]
+        XCTAssertTrue(calendar.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText("cal")
+        XCTAssertTrue(calendar.exists)
+        XCTAssertFalse(app.buttons["Billing"].exists)
+        app.buttons["Close"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(trigger.isHittable)
+
+        let result = try XCTUnwrap(trigger.value as? String)
+        let counters = result.split(separator: ",").compactMap { Int($0) }
+        XCTAssertEqual(counters.count, 4)
+        XCTAssertEqual(Array(counters.prefix(3)), [1, 0, 1],
+                       "The interrupted close must deliver no callback and the final close must deliver one")
+        let delay = try XCTUnwrap(counters.last)
+        let after = captureMotionFrame("Command Dialog after final close")
+        let baseline = try XCTUnwrap(dialogViewportPixels(before))
+        let closed = try XCTUnwrap(dialogViewportPixels(after))
+        XCTAssertTrue(closed == baseline, "The closed panel and scrim must leave the viewport unchanged")
+        XCTAssertTrue((35...90).contains(delay), "The dialog must reopen during its 100 ms exit, got \(delay) ms")
+    }
+
+    @MainActor
+    func testDialogWithSearchAutofocusDisabledKeepsKeyboardHidden() {
+        let app = launchFixture("--command-dialog-interaction", options: ["--command-dialog-focus-close"])
+        app.buttons["Open command palette"].tap()
+        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.textFields["Search commands"].exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+    }
+
+    @MainActor
     func testFooterRemainsAvailableDuringLoadingAndWhenSearchIsEmpty() {
         let app = launchFixture("--command-states-interaction")
         let help = app.buttons["Command help"]
@@ -98,10 +145,35 @@ final class CommandUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchFixture(_ mode: String = "--command-interaction") -> XCUIApplication {
+    private func captureMotionFrame(_ name: String) -> XCUIScreenshot {
+        let screenshot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        return screenshot
+    }
+
+    @MainActor
+    private func dialogViewportPixels(_ screenshot: XCUIScreenshot) -> Data? {
+        guard let image = screenshot.image.cgImage else { return nil }
+        // Compare the middle of the app viewport, excluding the status bar and home indicator.
+        let height = image.height / 2
+        let rect = CGRect(x: 0, y: image.height / 4, width: image.width, height: height)
+        guard let crop = image.cropping(to: rect),
+              let context = CGContext(data: nil, width: crop.width, height: crop.height, bitsPerComponent: 8,
+                                      bytesPerRow: crop.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let bytes = context.data else { return nil }
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
+        return Data(bytes: bytes, count: context.bytesPerRow * context.height)
+    }
+
+    @MainActor
+    private func launchFixture(_ mode: String = "--command-interaction", options: [String] = []) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = [mode, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = [mode, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + options
         app.launch()
         return app
     }
