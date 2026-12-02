@@ -310,7 +310,7 @@ macOS 实际窗口复跑原版 Drawer、Nova Drawer、Rhea Drawer、Dialog 和 S
 
 Nova 拖动关闭按面板剩余距离与原生手势的释放速度计算时长，沿用 Base UI 的限幅与 Nova 的 400 ms 基准时长。面板按释放速度和剩余距离缩短退场，遮罩的退场时长配置为 400 ms。两者使用各自的缓动曲线。面板在低速、无有效速度与普通按钮关闭时使用默认的 400 ms。Swift 计算检查覆盖 11 组距离和速度。受控绑定拒绝一次快速拖动关闭时，下一次普通关闭仍使用 400 ms。iPhone 原生 XCTest 对同一构建各拖动 191 pt。SwiftUI 记录的快慢释放速度为 695.0 和 132.5 pt/s，配置的退出时长分别为 87.605 和 400 ms。两次均只关闭一次。暂未测得对应屏幕帧的实际完整退场时长，中途取消与快速反向的画面也仍待验证。 [原生 XCTest 采样](https://github.com/csdog/compose-foundation/actions/runs/46620617573/artifacts/15480915739) · [Base UI 1.6.0 释放逻辑](https://unpkg.com/@base-ui/react@1.6.0/drawer/viewport/DrawerViewport.mjs)
 
-此前的 macOS 专项在动效开启时验证了退场屏障拦截背景和同级视图的点击，以及重开取消旧回调。系统 Reduce Motion 开启时，关闭后能立即恢复背景输入。在重命名后的 `Drawer` 上仍需复验正常动效下的 Return、Escape、退出期键盘和指针拦截，以及主题切换后的背景输入。iOS 最低版本、VoiceOver 和合成帧时长也未在这次同步中实测。 [macOS 专项](https://github.com/csdog/compose-foundation/actions/runs/46676668210/job/142746336078)
+在合入命名更新前，macOS 15 专项验证了新版屏障在正常动效时拦截背景与同级视图的点击，触发器的快捷键也未提前重开 Drawer。Return 和 Escape 关闭后均恢复触发器焦点。专项另验证了重开只在最终关闭时回调一次、切换打开的主题后恢复背景输入，以及系统 Reduce Motion 下的关闭行为。重命名后的 `Drawer` 仍需原生复验。iOS 最低版本、VoiceOver 和合成帧时长仍待实测。 [macOS 15 专项](https://github.com/csdog/compose-foundation/actions/runs/46799158521/job/143180847780)
 
 ## 各条目
 
