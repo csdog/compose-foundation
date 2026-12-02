@@ -196,6 +196,12 @@ import sys
 from PIL import Image
 
 directory = Path(sys.argv[1])
+for capture in directory.glob("progress-*.png"):
+    with Image.open(capture) as image:
+        pixels = image.convert("RGB")
+        if pixels.getpixel((0, 0)) != pixels.getpixel((0, pixels.height - 1)):
+            raise ValueError(f"{capture.name}: the entire comparison viewport must use the theme background")
+
 for theme in ("light", "dark"):
     initial = directory / f"popover-default-initial-{theme}.png"
     if not initial.is_file():

@@ -432,6 +432,7 @@ private struct ProgressScreenshotFixture: View {
         .padding([.leading, .top], 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
     }
 }
 
