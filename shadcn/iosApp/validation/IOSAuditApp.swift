@@ -174,6 +174,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         if #available(iOS 16, *), names.contains("button") {
             try ButtonTypographyProbe.verifyDynamicType()
         }
+        if names.contains("switch") {
+            try await SwitchDisabledAppearanceProbe.verify(in: root)
+        }
 
         let outputDirectory = try prepareOutputDirectory()
         let comparisonFixtures: [String: () -> AnyView] = [
@@ -984,6 +987,114 @@ private struct CheckboxScreenshotFixture: View {
                 .foregroundColor(palette.mutedForeground)
                 .frame(height: 20)
         }
+    }
+}
+
+@MainActor
+private final class SwitchDisabledAppearanceState: ObservableObject {
+    @Published var isDisabled = false
+}
+
+private struct SwitchDisabledAppearanceFixture: View {
+    @ObservedObject var state: SwitchDisabledAppearanceState
+
+    var body: some View {
+        let paint = Color(red: 1, green: 0, blue: 1)
+        var palette = Palette.neutralLight
+        palette.input = paint
+        return VStack(spacing: 0) {
+            Toggle(isOn: .constant(false)) { EmptyView() }
+                .toggleStyle(SwitchStyle())
+                .frame(height: 44)
+            Button {} label: {
+                Capsule().fill(paint)
+                    .frame(width: 32, height: 18.4)
+                    .compositingGroup()
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(PlainButtonStyle())
+            .frame(height: 44)
+        }
+        .disabled(state.isDisabled)
+        .frame(width: 128, height: 88)
+        .background(Color.white)
+        .shadcnTheme(Theme(preset: .nova, light: palette))
+        .environment(\.colorScheme, .light)
+    }
+}
+
+@MainActor
+private enum SwitchDisabledAppearanceProbe {
+    static func verify(in root: UIViewController) async throws {
+        let state = SwitchDisabledAppearanceState()
+        let host = UIHostingController(rootView: SwitchDisabledAppearanceFixture(state: state))
+        root.addChild(host)
+        host.view.frame = CGRect(x: 32, y: 80, width: 128, height: 88)
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+
+        let enabled = try await paintLevels(in: host.view)
+        guard enabled.allSatisfy({ $0 > 220 }) else {
+            throw failure("Both enabled Switch and reference Button must render: \(enabled)")
+        }
+        state.isDisabled = true
+        let disabled = try await paintLevels(in: host.view)
+        guard zip(enabled, disabled).allSatisfy({ pair in pair.1 > 20 && pair.0 - pair.1 > 30 }),
+              abs(disabled[0] - disabled[1]) <= 10 else {
+            throw failure("Switch track should dim once like a native plain Button: \(enabled) → \(disabled)")
+        }
+        state.isDisabled = false
+        let restored = try await paintLevels(in: host.view)
+        guard restored == enabled else {
+            throw failure("Re-enabling the same Switch and Button must restore the colors: \(enabled) → \(restored)")
+        }
+    }
+
+    private static func paintLevels(in view: UIView) async throws -> [Int] {
+        view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 64_000_000)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        var rendered = false
+        let screenshot = UIGraphicsImageRenderer(bounds: view.bounds, format: format).image { _ in
+            rendered = view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+        }
+        guard rendered, let bitmap = screenshot.cgImage else {
+            throw failure("Could not render the hosted Switch")
+        }
+
+        let width = bitmap.width
+        let height = bitmap.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let copied = pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(bitmap, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+            return true
+        }
+        guard copied else { throw failure("Could not read the Switch and reference Button pixels") }
+        var peaks = [0, 0]
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                let paint = min(Int(pixels[offset]), Int(pixels[offset + 2])) - Int(pixels[offset + 1])
+                let row = y < height / 2 ? 0 : 1
+                peaks[row] = max(peaks[row], paint)
+            }
+        }
+        return peaks
+    }
+
+    private static func failure(_ message: String) -> CocoaError {
+        CocoaError(.validationMissingMandatoryProperty, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }
 
