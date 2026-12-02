@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct FoundationPresentationHeader<Close: View>: View {
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.textCase) private var textCase
     let title: String
     let description: Text?

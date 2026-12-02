@@ -1,31 +1,36 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
-public struct FoundationSlider: View {
-    @Environment(\.foundationTheme) private var theme
-    @Environment(\.colorScheme) private var colorScheme
-    @Binding private var value: Double
+public extension Shadcn {
+    struct Slider: View {
+        @Environment(\.shadcnTheme) private var theme
+        @Environment(\.colorScheme) private var colorScheme
+        @Binding private var value: Double
 
-    private let title: String
-    private let bounds: ClosedRange<Double>
-    private let step: Double
+        private let title: String
+        private let bounds: ClosedRange<Double>
+        private let step: Double
 
-    public init(_ title: String, value: Binding<Double>, in bounds: ClosedRange<Double>, step: Double = 1) {
-        self.title = title
-        self._value = value
-        self.bounds = bounds
-        self.step = step.isFinite && step > 0 ? step : 1
-    }
+        public init(_ title: String, value: Binding<Double>, in bounds: ClosedRange<Double>, step: Double = 1) {
+            self.title = title
+            self._value = value
+            self.bounds = bounds
+            self.step = step.isFinite && step > 0 ? step : 1
+        }
 
-    @ViewBuilder
-    public var body: some View {
-        let palette = theme.palette(for: colorScheme)
-        let scale = SliderScale(bounds: bounds, step: step)
-        if theme.preset == .nova, scale.span.isFinite, scale.span > 0,
-           #available(iOS 17, macOS 14, *) {
-            NovaSlider(title: title, value: $value, scale: scale, palette: palette)
-        } else {
-            Slider(value: $value, in: bounds, step: step) { Text(title) }
-                .accentColor(palette.primary)
+        @ViewBuilder
+        public var body: some View {
+            let palette = theme.palette(for: colorScheme)
+            let scale = SliderScale(bounds: bounds, step: step)
+            if theme.preset == .nova, scale.span.isFinite, scale.span > 0,
+               #available(iOS 17, macOS 14, *) {
+                NovaSlider(title: title, value: $value, scale: scale, palette: palette)
+            } else {
+                SwiftUI.Slider(value: $value, in: bounds, step: step) { SwiftUI.Text(title) }
+                    .accentColor(palette.primary)
+            }
         }
     }
 }
@@ -66,12 +71,17 @@ private struct NovaSlider: View {
     @Environment(\.layoutDirection) private var direction
     @Environment(\.isEnabled) private var isEnabled
     @FocusState private var focused: Bool
+    #if os(iOS)
+    @GestureState private var dragIsHorizontal: Bool? = nil
+    @State private var panActive = false
+    #else
     @GestureState private var dragging = false
+    #endif
 
     let title: String
     @Binding var value: Double
     let scale: SliderScale
-    let palette: FoundationPalette
+    let palette: Palette
 
     var body: some View {
         GeometryReader { geometry in
@@ -82,7 +92,7 @@ private struct NovaSlider: View {
             let filledWidth = inset + CGFloat(scale.fraction(at: value)) * travel
             let thumbX = rightToLeft ? width - filledWidth : filledWidth
 
-            ZStack {
+            let track = ZStack {
                 Capsule().fill(palette.secondary)
                     .overlay(alignment: rightToLeft ? .trailing : .leading) {
                         Rectangle().fill(palette.primary).frame(width: filledWidth)
@@ -94,7 +104,7 @@ private struct NovaSlider: View {
                     .overlay(Circle().strokeBorder(palette.ring))
                     .frame(width: 12, height: 12)
                     .background {
-                        if isEnabled && (focused || dragging) {
+                        if isEnabled && (focused || isDragging) {
                             Circle().strokeBorder(palette.ring.opacity(0.5), lineWidth: 3)
                                 .frame(width: 18, height: 18)
                         }
@@ -105,17 +115,13 @@ private struct NovaSlider: View {
             .compositingGroup()
             .opacity(isEnabled ? 1 : 0.5)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .updating($dragging) { _, state, _ in state = true }
-                    .onChanged { event in
-                        guard isEnabled, travel > 0 else { return }
-                        if !focused { focused = true }
-                        let x = rightToLeft ? width - event.location.x : event.location.x
-                        value = scale.value(at: Double((x - inset) / travel))
-                    },
-                including: isEnabled ? .all : .none
-            )
+
+            pointerInput(track) { location in
+                guard isEnabled, travel > 0 else { return }
+                if !focused { focused = true }
+                let x = rightToLeft ? width - location : location
+                value = scale.value(at: Double((x - inset) / travel))
+            }
         }
         .frame(height: 44)
         .focusable(isEnabled)
@@ -143,4 +149,93 @@ private struct NovaSlider: View {
     private func adjust(increasing: Bool) {
         value = scale.keyboardValue(from: value, increasing: increasing)
     }
+
+    private var isDragging: Bool {
+        #if os(iOS)
+        panActive || dragIsHorizontal == true
+        #else
+        dragging
+        #endif
+    }
+
+    @ViewBuilder
+    private func pointerInput<Content: View>(_ content: Content, update: @escaping (CGFloat) -> Void) -> some View {
+        let mask: GestureMask = isEnabled ? .all : .none
+        #if os(iOS)
+        let tap = SpatialTapGesture().onEnded { update($0.location.x) }
+        if #available(iOS 18, *) {
+            content
+                .gesture(NovaSliderPan(
+                    isEnabled: isEnabled,
+                    changed: { location in
+                        panActive = true
+                        update(location)
+                    },
+                    finished: { panActive = false }
+                ))
+                .simultaneousGesture(tap, including: mask)
+        } else {
+            // SwiftUI's older gesture can observe the pan alongside a parent ScrollView.
+            // Lock to the first direction once movement exceeds the tap tolerance.
+            let drag = DragGesture(minimumDistance: 10)
+                .updating($dragIsHorizontal) { event, horizontal, _ in
+                    if horizontal == nil { horizontal = abs(event.translation.width) > abs(event.translation.height) }
+                }
+                .onChanged { event in
+                    let horizontal = dragIsHorizontal ?? (abs(event.translation.width) > abs(event.translation.height))
+                    if horizontal { update(event.location.x) }
+                }
+            content.simultaneousGesture(drag, including: mask).simultaneousGesture(tap, including: mask)
+        }
+        #else
+        content.gesture(
+            DragGesture(minimumDistance: 0)
+                .updating($dragging) { _, state, _ in state = true }
+                .onChanged { update($0.location.x) },
+            including: mask
+        )
+        #endif
+    }
 }
+
+#if os(iOS)
+@available(iOS 18, *)
+private struct NovaSliderPan: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
+    let changed: (CGFloat) -> Void
+    let finished: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        pan.maximumNumberOfTouches = 1
+        pan.isEnabled = isEnabled
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+        pan.isEnabled = isEnabled
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        switch pan.state {
+        case .began, .changed: changed(context.converter.localLocation.x)
+        case .ended:
+            changed(context.converter.localLocation.x)
+            finished()
+        case .cancelled, .failed: finished()
+        default: break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let velocity = pan.velocity(in: pan.view)
+            return abs(velocity.x) > abs(velocity.y)
+        }
+    }
+}
+#endif

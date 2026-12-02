@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationDrawer<Panel: View>: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Drawer<Panel: View>: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -139,7 +139,7 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
             .accessibilityHidden(true)
     }
 
-    private func presented<Body: View>(_ body: Body, palette: FoundationPalette) -> some View {
+    private func presented<Body: View>(_ body: Body, palette: Palette) -> some View {
         body
             .foregroundColor(palette.foreground)
             .offset(y: drag)
@@ -155,14 +155,14 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     }
 
     @ViewBuilder
-    private func styledPanel(_ config: Styled, palette: FoundationPalette, rhea: Bool) -> some View {
+    private func styledPanel(_ config: Styled, palette: Palette, rhea: Bool) -> some View {
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
             .accessibilityAddTraits(.isHeader)
         let closeButton = Button(action: close) {
             Text(config.closeTitle).frame(maxWidth: .infinity)
         }
-        .buttonStyle(FoundationButtonStyle(config.actions == nil ? .primary : .outline))
+        .buttonStyle(Shadcn.ButtonStyle(config.actions == nil ? .primary : .outline))
         .keyboardShortcut(.cancelAction)
         let border = rhea && colorScheme == .light ? palette.card : palette.border
 
@@ -187,7 +187,7 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     }
 
     private func surface<Layout: View, Outline: InsettableShape>(
-        _ layout: Layout, shape: Outline, palette: FoundationPalette, border: Color
+        _ layout: Layout, shape: Outline, palette: Palette, border: Color
     ) -> some View {
         layout.background(shape.fill(palette.card))
             .clipShape(shape)
@@ -195,7 +195,7 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     }
 
     private func regions<Heading: View, Close: View>(
-        _ config: Styled, heading: Heading, close: Close, palette: FoundationPalette, rhea: Bool
+        _ config: Styled, heading: Heading, close: Close, palette: Palette, rhea: Bool
     ) -> some View {
         VStack(spacing: 0) {
             handle(width: rhea ? 100 : 96, height: rhea ? 6 : 4, color: palette.muted,

@@ -39,23 +39,23 @@ private struct PresentationProbe: View {
     @ViewBuilder var body: some View {
         switch kind {
         case .drawer:
-            trigger.modifier(FoundationDrawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
+            trigger.modifier(Drawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
                 content
             })
         case .drawerNova, .drawerRhea:
-            trigger.modifier(FoundationDrawer(
+            trigger.modifier(Drawer(
                 isPresented: $state.presented, title: "Audit drawer", description: "A footer-close layout",
                 closeTitle: "Cancel", onDismiss: dismissed
             ) {
                 content
             })
-            .foundationTheme(FoundationTheme(preset: kind == .drawerNova ? .nova : .rhea))
+            .shadcnTheme(Theme(preset: kind == .drawerNova ? .nova : .rhea))
         case .dialog:
-            trigger.modifier(FoundationDialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
+            trigger.modifier(Dialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
                 content
             })
         case .dialogCentered:
-            trigger.modifier(FoundationDialog(
+            trigger.modifier(Dialog(
                 isPresented: $state.presented, title: "Audit dialog", description: "A centered layout",
                 presentation: .centered, onDismiss: dismissed
             ) {
@@ -64,7 +64,7 @@ private struct PresentationProbe: View {
                     .frame(height: 44)
             })
         case .sheetTrailing, .sheetLeading, .sheetTop, .sheetBottom:
-            trigger.modifier(FoundationSheet(
+            trigger.modifier(Sheet(
                 isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
                 side: kind.sheetEdge, onDismiss: dismissed
             ) {
@@ -73,7 +73,7 @@ private struct PresentationProbe: View {
                     .frame(height: 44)
             })
         case .sheet:
-            trigger.modifier(FoundationSheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
+            trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
             })
         }
