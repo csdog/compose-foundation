@@ -19,7 +19,7 @@ private struct CollapsibleProbe: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            FoundationCollapsibleTrigger(
+            CollapsibleTrigger(
                 isExpanded: Binding(get: { result.expanded }, set: { result.update($0) })
             ) { expanded in
                 Text(expanded ? "Hide details" : "Show details")
@@ -30,7 +30,7 @@ private struct CollapsibleProbe: View {
 
             Text("Order status").frame(height: 44)
 
-            FoundationCollapsibleContent(isExpanded: result.expanded) {
+            CollapsibleContent(isExpanded: result.expanded) {
                 Button { result.panelActions += 1 } label: {
                     Text("Panel action").frame(width: 120, height: 44).contentShape(Rectangle())
                 }

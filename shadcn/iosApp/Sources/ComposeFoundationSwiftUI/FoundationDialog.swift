@@ -1,11 +1,11 @@
 import SwiftUI
 
-public struct FoundationDialog<DialogContent: View>: ViewModifier {
+public struct Dialog<DialogContent: View>: ViewModifier {
     public enum Presentation: Sendable {
         case sheet, centered
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -142,7 +142,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
     }
 
     @ViewBuilder
-    private func centeredOverlay(_ palette: FoundationPalette) -> some View {
+    private func centeredOverlay(_ palette: Palette) -> some View {
         if usesNovaDialogMotion {
             // Keep both transitions on the rendered siblings in a persistent stack.
             GeometryReader { geometry in
@@ -237,7 +237,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
         .accessibilityLabel(Text("Close"))
     }
 
-    private func centeredPanel(_ palette: FoundationPalette, availableWidth: CGFloat) -> some View {
+    private func centeredPanel(_ palette: Palette, availableWidth: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: theme.popoverCornerRadius + 2)
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
@@ -259,7 +259,6 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
             }
         }
         .foregroundColor(palette.foreground)
-        .environment(\.foundationSurface, .card)
         .background(shape.fill(palette.card))
         .clipShape(shape)
         .overlay(shape.strokeBorder(palette.foreground.opacity(0.10)).allowsHitTesting(false))
@@ -269,7 +268,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
         .padding(.vertical, 16)
     }
 
-    private func regions<Heading: View, Close: View>(heading: Heading, close: Close, palette: FoundationPalette) -> some View {
+    private func regions<Heading: View, Close: View>(heading: Heading, close: Close, palette: Palette) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 heading.padding(.trailing, 32)
@@ -301,8 +300,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
                     Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
                     footer.frame(maxWidth: .infinity, alignment: .trailing).padding(16)
                 }
-                .background(palette.novaCardFooterFill(for: colorScheme))
-                .environment(\.foundationSurface, .cardFooter)
+                .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
                 .layoutPriority(1)
             }
         }

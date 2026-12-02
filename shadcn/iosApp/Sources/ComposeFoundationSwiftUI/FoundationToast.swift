@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationToast: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Toast: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding private var isPresented: Bool
     @State private var dismissal: Task<Void, Never>?
@@ -40,7 +40,7 @@ public struct FoundationToast: ViewModifier {
     }
 }
 
-public enum FoundationToastVariant: Sendable {
+public enum ToastVariant: Sendable {
     case success, error, warning, info, loading
 
     fileprivate var icon: String {
@@ -54,7 +54,7 @@ public enum FoundationToastVariant: Sendable {
     }
 }
 
-public struct FoundationToastAction {
+public struct ToastAction {
     public let title: String
     fileprivate let handler: @MainActor () -> Void
 
@@ -65,13 +65,13 @@ public struct FoundationToastAction {
 }
 
 /// Own one state object per notification viewport.
-@MainActor public final class FoundationToastState: ObservableObject {
+@MainActor public final class ToastState: ObservableObject {
     public struct Message: Identifiable {
         public let id: UUID
         public let title: String
         public let message: String?
-        public let variant: FoundationToastVariant?
-        fileprivate let action: FoundationToastAction?
+        public let variant: ToastVariant?
+        fileprivate let action: ToastAction?
     }
 
     @Published public private(set) var messages: [Message] = []
@@ -83,11 +83,12 @@ public struct FoundationToastAction {
         for task in dismissals.values { task.cancel() }
     }
 
+    /// Pass an empty title with a message for a description-only toast.
     /// Set durationMilliseconds to zero for a toast that stays until dismissed.
     @discardableResult
     public func show(
-        _ title: String, message: String? = nil, variant: FoundationToastVariant? = nil,
-        durationMilliseconds: UInt64 = 5_000, action: FoundationToastAction? = nil
+        _ title: String, message: String? = nil, variant: ToastVariant? = nil,
+        durationMilliseconds: UInt64 = 5_000, action: ToastAction? = nil
     ) -> UUID {
         let id = UUID()
         messages.append(Message(id: id, title: title, message: message, variant: variant, action: action))
@@ -129,16 +130,16 @@ public struct FoundationToastAction {
 }
 
 /// Attach this modifier to the root of the area that displays notifications.
-public struct FoundationToaster: ViewModifier {
-    @ObservedObject private var state: FoundationToastState
-    @Environment(\.foundationTheme) private var theme
+public struct Toaster: ViewModifier {
+    @ObservedObject private var state: ToastState
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let visibleToasts: Int
     private let alignment: Alignment
 
     public init(
-        state: FoundationToastState, visibleToasts: Int = 3, alignment: Alignment = .bottomTrailing
+        state: ToastState, visibleToasts: Int = 3, alignment: Alignment = .bottomTrailing
     ) {
         self.state = state
         self.visibleToasts = visibleToasts
@@ -150,10 +151,11 @@ public struct FoundationToaster: ViewModifier {
         content.overlay(
             VStack(spacing: 8) {
                 ForEach(messages) { toast in
+                    let label = toast.title.isEmpty ? toast.message : toast.title
                     FoundationToastCard(
                         title: toast.title, message: toast.message, variant: toast.variant,
                         actionTitle: toast.action?.title,
-                        closeLabel: Text("Dismiss \(toast.title)"),
+                        closeLabel: label.map { Text("Dismiss \($0)") } ?? Text("Dismiss"),
                         performAction: { state.performAction(for: toast.id) }
                     ) {
                         state.dismiss(toast.id)
@@ -173,14 +175,14 @@ public struct FoundationToaster: ViewModifier {
 }
 
 private struct FoundationToastCard: View {
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var inheritedFont
     @ScaledMetric(relativeTo: .subheadline) private var novaTextSize: CGFloat = 14
 
     let title: String
     let message: String?
-    var variant: FoundationToastVariant? = nil
+    var variant: ToastVariant? = nil
     var actionTitle: String? = nil
     var closeLabel = Text("Dismiss")
     var performAction: () -> Void = {}
@@ -189,6 +191,7 @@ private struct FoundationToastCard: View {
     var body: some View {
         let palette = theme.palette(for: colorScheme)
         let nova = theme.preset == .nova
+        let hasTitle = !title.isEmpty
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius + (nova ? 6 : 0))
         HStack(spacing: nova ? 8 : 12) {
             if let variant {
@@ -199,10 +202,12 @@ private struct FoundationToastCard: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: nova ? 4 : 3) {
-                Text(title)
-                    .font(nova ? .system(size: novaTextSize, weight: variant == nil ? .medium : .regular)
-                          : theme.font(.subheadline, weight: .semibold))
-                    .foregroundColor(nova && variant != nil && message == nil ? palette.mutedForeground : palette.foreground)
+                if hasTitle {
+                    Text(title)
+                        .font(nova ? .system(size: novaTextSize, weight: .medium)
+                              : theme.font(.subheadline, weight: .semibold))
+                        .foregroundColor(palette.foreground)
+                }
                 if let message {
                     Text(message)
                         .font(nova ? .system(size: novaTextSize) : theme.font(.caption))
@@ -212,8 +217,7 @@ private struct FoundationToastCard: View {
             Spacer(minLength: 0)
             if let actionTitle {
                 Button(actionTitle, action: performAction)
-                    .buttonStyle(nova ? FoundationButtonStyle(.outline, size: .small) : FoundationButtonStyle(.outline))
-                    .environment(\.foundationSurface, .card)
+                    .buttonStyle(nova ? Shadcn.ButtonStyle(.outline, size: .small) : Shadcn.ButtonStyle(.outline))
             }
             Button(action: dismiss) {
                 if nova {
@@ -232,7 +236,7 @@ private struct FoundationToastCard: View {
         .foregroundColor(palette.foreground)
         .padding(.leading, nova ? 16 : 12)
         .padding(.trailing, nova ? 9 : 12)
-        .padding(.vertical, nova ? (message == nil ? 9 : 17) : 12)
+        .padding(.vertical, nova ? (hasTitle && message != nil ? 17 : 9) : 12)
         .background(shape.fill(palette.card).shadow(color: nova ? .black.opacity(0.12) : .clear, radius: 6, y: 4))
         .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
         .shadow(color: nova ? .clear : .black.opacity(0.12), radius: 6, y: 2)
