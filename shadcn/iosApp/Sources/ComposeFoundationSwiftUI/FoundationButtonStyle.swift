@@ -62,6 +62,7 @@ public struct FoundationButtonStyle: ButtonStyle {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.foundationInputGroupDimsDisabledControls) private var groupDimsDisabledControls
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.textCase) private var textCase
     @Environment(\.foundationButtonGroupPosition) private var groupPosition
@@ -145,7 +146,7 @@ public struct FoundationButtonStyle: ButtonStyle {
                     stroke
                 }
             })
-            .opacity(isEnabled ? 1 : 0.5)
+            .opacity(isEnabled || groupDimsDisabledControls ? 1 : 0.5)
             .offset(y: pressed && position == nil ? 1 : 0)
             .animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.15), value: pressed)
             .frame(minWidth: iconOnly ? 44 : nil, minHeight: 44)
