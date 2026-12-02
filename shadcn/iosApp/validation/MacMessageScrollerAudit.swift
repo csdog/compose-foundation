@@ -65,6 +65,28 @@ private struct MessageScrollerAuditFixture: View {
     }
 }
 
+@MainActor
+private final class MessageScrollerLiveScrollTrace: NSObject {
+    private weak var scroll: NSScrollView?
+    private let messageCount: () -> Int
+    private(set) var deliveries = 0
+
+    init(scroll: NSScrollView, messageCount: @escaping () -> Int) {
+        self.scroll = scroll
+        self.messageCount = messageCount
+        super.init()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(didScroll(_:)), name: NSScrollView.didLiveScrollNotification, object: scroll
+        )
+    }
+
+    @objc private func didScroll(_ notification: Notification) {
+        guard let scroll, (notification.object as? NSScrollView) === scroll else { return }
+        deliveries += 1
+        print("TRACE AppKit didLiveScroll count=\(messageCount()) sender=\(ObjectIdentifier(scroll)) visible=\(scroll.documentVisibleRect)")
+    }
+}
+
 @main @MainActor
 enum MacMessageScrollerAudit {
     static func main() {
@@ -146,20 +168,26 @@ enum MacMessageScrollerAudit {
     }
 
     private static func verifyStreaming(_ state: MessageScrollerAuditState, in scroll: NSScrollView) async {
+        let trace = MessageScrollerLiveScrollTrace(scroll: scroll) { state.count }
+        print("TRACE AppKit tested scroll=\(ObjectIdentifier(scroll)), viewport=\(position(of: scroll))")
         for _ in 0..<4 {
             state.count += 1
             await wait("An append without input did not follow the latest message") {
                 state.followsLatest && state.visibleTail
             }
         }
+        guard trace.deliveries == 0 else { fail("Programmatic tail follow emitted a live scroll notification") }
         let initial = position(of: scroll)
         let initialCount = state.count
         // Run wheel delivery in the same MainActor turn as the revision mutation.
         for _ in 0..<8 {
             state.count += 1
+            let before = position(of: scroll)
             scrollWheel(in: scroll, dy: 24)
+            print("TRACE AppKit wheel count=\(state.count) viewport=\(before) → \(position(of: scroll)) live=\(trace.deliveries)")
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
+        print("TRACE AppKit wheel deliveries=\(trace.deliveries)")
         await wait("Incoming revisions prevented the native wheel from pausing follow", onTimeout: {
             print("TRACE streaming count=\(state.count), viewport=\(position(of: scroll)), followsLatest=\(state.followsLatest)")
         }) {
