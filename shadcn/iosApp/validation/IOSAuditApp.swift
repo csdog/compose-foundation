@@ -271,9 +271,10 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             ],
         ]
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
-        let useVariantFixtures = !names.isDisjoint(with: variantFixtures.keys)
-            && Bundle.main.url(forResource: "geist_medium", withExtension: "ttf") != nil
-        if useVariantFixtures || !popoverCases.isEmpty {
+        let hasParityResources = Bundle.main.url(forResource: "parity-plan", withExtension: "json") != nil
+            || Bundle.main.url(forResource: "geist_medium", withExtension: "ttf") != nil
+        let useVariantFixtures = hasParityResources && !names.isDisjoint(with: variantFixtures.keys)
+        if useVariantFixtures || (hasParityResources && names.contains("label")) || !popoverCases.isEmpty {
             try registerParityFonts()
         }
         let viewports = useVariantFixtures ? try loadComparisonViewports() : [:]
