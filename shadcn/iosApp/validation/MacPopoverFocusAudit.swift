@@ -23,7 +23,7 @@ private struct PopoverProbe: View {
                 state.presented = true
                 return .handled
             }
-            .modifier(FoundationPopover(isPresented: $state.presented, onDismiss: {
+            .modifier(Popover(isPresented: $state.presented, onDismiss: {
                 state.dismissals += 1
                 focused = true
             }) {

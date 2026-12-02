@@ -12,11 +12,11 @@ private struct LabelProbe: View {
 
     var body: some View {
         Toggle(isOn: $result.accepted) {
-            FoundationLabel("Accept terms and conditions")
+            Shadcn.Label("Accept terms and conditions")
         }
-        .toggleStyle(FoundationCheckbox())
+        .toggleStyle(CheckboxStyle())
         .disabled(!result.isEnabled)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .padding(.leading, 24)
         .frame(width: 320, height: 100, alignment: .leading)
     }
@@ -61,9 +61,9 @@ enum MacLabelInteractionAudit {
     }
 
     private static func renderFieldTitle(_ title: String, ancestor: Font? = nil) -> Data {
-        let field = FoundationField(title) { EmptyView() }
+        let field = Field(title) { EmptyView() }
             .font(ancestor)
-            .foundationTheme(FoundationTheme(preset: .nova))
+            .shadcnTheme(Theme(preset: .nova))
             .environment(\.colorScheme, .light)
             .frame(width: 220, height: 60, alignment: .topLeading)
         let renderer = ImageRenderer(content: field)
