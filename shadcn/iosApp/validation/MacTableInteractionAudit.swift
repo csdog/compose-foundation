@@ -14,10 +14,10 @@ private struct TableProbe: View {
     }
 
     var body: some View {
-        var palette = FoundationPalette.neutralLight
+        var palette = Palette.neutralLight
         palette.muted = .blue
         palette.secondary = .red
-        return FoundationTable(
+        return Shadcn.Table(
             columns: [
                 .init(id: "name", title: "Name", width: 100, order: { $0.id < $1.id }, value: { $0.id }),
                 .init(id: "action", title: "Action", width: 52, value: { _ in "" }) { entry in
@@ -31,7 +31,7 @@ private struct TableProbe: View {
             caption: "Two rows",
             footer: Entry(id: "Total", detail: "2")
         )
-        .foundationTheme(FoundationTheme(preset: .nova, light: palette))
+        .shadcnTheme(Theme(preset: .nova, light: palette))
         .environment(\.colorScheme, .light)
         .frame(width: 160, height: 200)
         .background(Color.white)

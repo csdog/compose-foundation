@@ -1,9 +1,10 @@
 import SwiftUI
 
-public struct FoundationInput: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Input: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.foundationInputGroupDimsDisabledControls) private var groupDimsDisabledControls
     @Environment(\.font) private var font
     @ScaledMetric(relativeTo: .subheadline) private var novaFieldHeight: CGFloat = 32
     @ScaledMetric(relativeTo: .body) private var novaFontSize: CGFloat = 16
@@ -69,7 +70,7 @@ public struct FoundationInput: View {
                 .allowsHitTesting(false),
                 alignment: .bottom
             )
-            .opacity(isEnabled ? 1 : 0.5)
+            .opacity(isEnabled || groupDimsDisabledControls ? 1 : 0.5)
     }
 
     @ViewBuilder

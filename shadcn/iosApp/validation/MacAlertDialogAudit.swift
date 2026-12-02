@@ -16,7 +16,7 @@ private struct AlertDialogAuditFixture: View {
     @FocusState private var triggerFocused: Bool
 
     var body: some View {
-        var palette = FoundationPalette.neutralLight
+        var palette = Palette.neutralLight
         palette.muted = .blue
         palette.secondary = .red
         return ZStack(alignment: .topLeading) {
@@ -36,7 +36,7 @@ private struct AlertDialogAuditFixture: View {
         }
         .frame(width: 720, height: 400, alignment: .topLeading)
         .background(Color.white)
-        .modifier(FoundationAlertDialog(
+        .modifier(AlertDialog(
             isPresented: $state.visible, title: "Are you absolutely sure?",
             message: "This action cannot be undone. This will permanently delete your account from our servers.",
             size: .regular, onCancel: { state.cancelled += 1 }, onConfirm: { state.confirmed += 1 }
@@ -44,24 +44,24 @@ private struct AlertDialogAuditFixture: View {
             state.dismissals += 1
             triggerFocused = true
         })
-        .foundationTheme(FoundationTheme(preset: .nova, light: palette))
+        .shadcnTheme(Theme(preset: .nova, light: palette))
         .environment(\.colorScheme, .light)
     }
 }
 
 private struct AlertDialogMediaFixture: View {
-    let preset: FoundationStylePreset
+    let preset: StylePreset
 
     var body: some View {
-        var palette = FoundationPalette.neutralLight
+        var palette = Palette.neutralLight
         palette.muted = Color(red: 0, green: 0, blue: 1)
         palette.secondary = Color(red: 1, green: 0, blue: 0)
         return Color.white.frame(width: 720, height: 400)
-            .modifier(FoundationAlertDialog(
+            .modifier(AlertDialog(
                 isPresented: .constant(true), title: "Media", message: "Media badge example",
                 size: .small, onConfirm: {}
             ) { Image(systemName: "star.fill") })
-            .foundationTheme(FoundationTheme(preset: preset, light: palette))
+            .shadcnTheme(Theme(preset: preset, light: palette))
             .environment(\.colorScheme, .light)
     }
 }
@@ -124,7 +124,7 @@ enum MacAlertDialogAudit {
             require(state.dismissals == 5 && state.triggerFocused && state.cancelled == 2 && state.confirmed == 1,
                     "The final programmatic closure reports exactly one additional dismissal")
             if !rightToLeft {
-                for preset in [FoundationStylePreset.nova, .vega] {
+                for preset in [StylePreset.nova, .vega] {
                     let media = NSHostingView(rootView: AlertDialogMediaFixture(preset: preset))
                     window.contentView = media
                     try? await Task.sleep(for: .milliseconds(250))

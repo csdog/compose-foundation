@@ -22,7 +22,7 @@ private struct TooltipKeyboardFixture: View {
                 .focusable(interactions: [.edit, .activate])
                 .focused($focused)
             if usesTooltip {
-                trigger.modifier(FoundationTooltip("Add to library", isPresented: $state.visible, side: .bottom))
+                trigger.modifier(Tooltip("Add to library", isPresented: $state.visible, side: .bottom))
             } else {
                 trigger
             }
@@ -33,7 +33,7 @@ private struct TooltipKeyboardFixture: View {
         }
         .onChange(of: focused) { _, isFocused in state.triggerFocused = isFocused }
         .task { focused = true }
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .frame(width: 200, height: 150)
     }
 }
@@ -46,12 +46,12 @@ private struct TooltipAuditFixture: View {
         Button("Hover") {}
             .frame(width: 64, height: 32)
             .background(TooltipPointerProbe(state: state).accessibilityHidden(true))
-            .modifier(FoundationTooltip("Add to library", presentation: $state.visible, side: .bottom,
+            .modifier(Tooltip("Add to library", presentation: $state.visible, side: .bottom,
                                         delay: 0.12, interaction: interaction))
             .disabled(!state.enabled)
             .position(x: 100, y: 56)
             .environment(\.colorScheme, .light)
-            .foundationTheme(FoundationTheme(preset: .nova))
+            .shadcnTheme(Theme(preset: .nova))
             .frame(width: 200, height: 150)
             .background(Color.white)
     }
@@ -104,14 +104,14 @@ private struct TooltipArrowFixture: View {
     var width: CGFloat = 200
 
     var body: some View {
-        var palette = FoundationPalette.neutralLight
+        var palette = Palette.neutralLight
         palette.foreground = Color(red: 1, green: 0, blue: 1)
         return Color.clear.frame(width: 64, height: 32)
-            .modifier(FoundationTooltip(title, isPresented: .constant(true), side: side))
+            .modifier(Tooltip(title, isPresented: .constant(true), side: side))
             .position(x: width / 2, y: 75)
             .frame(width: width, height: 150)
             .background(Color.white)
-            .foundationTheme(FoundationTheme(preset: .nova, light: palette))
+            .shadcnTheme(Theme(preset: .nova, light: palette))
             .environment(\.colorScheme, .light)
             .environment(\.layoutDirection, direction)
     }
