@@ -81,8 +81,12 @@ enum MacMessageScrollerAudit {
                 atEnd(of: scroll) && state.followsLatest
             }
             let resumed = position(of: scroll)
+            print("TRACE resumed at \(resumed), followsLatest=\(state.followsLatest)")
             state.count += 4
-            await wait("Following did not keep the viewport at the new end") {
+            await wait("Following did not keep the viewport at the new end", onTimeout: {
+                let final = position(of: scroll)
+                print("TRACE follow append expected end greater than \(resumed.end), final=\(final), followsLatest=\(state.followsLatest)")
+            }) {
                 atEnd(of: scroll) && position(of: scroll).end > resumed.end && state.followsLatest
             }
             print("PASS: The native viewport holds the reading position while history is open and follows again at the end")
@@ -118,10 +122,15 @@ enum MacMessageScrollerAudit {
         scroll.scrollWheel(with: event)
     }
 
-    private static func wait(_ message: String, until condition: () -> Bool) async {
+    private static func wait(
+        _ message: String, onTimeout: (() -> Void)? = nil, until condition: () -> Bool
+    ) async {
         let deadline = ProcessInfo.processInfo.systemUptime + 3
         while !condition() {
-            guard ProcessInfo.processInfo.systemUptime < deadline else { fail(message) }
+            guard ProcessInfo.processInfo.systemUptime < deadline else {
+                onTimeout?()
+                fail(message)
+            }
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
     }
