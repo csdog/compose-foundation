@@ -23,6 +23,17 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "stepper": {
+      "title": "Stepper",
+      "variant": "orientations",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": null,
+      "visual": "review the original layout and connected horizontal and vertical steps",
+      "behavior": "verify selectable steps activate once and disabled steps do not activate",
+      "accessibility": "verify step order, names, current, completed, upcoming and unavailable states",
+      "motion": "static"
+    },
     "chip": {
       "title": "Chip",
       "variant": "variants",
