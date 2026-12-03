@@ -17,7 +17,7 @@ public struct AlertDialog: ViewModifier {
     @State private var presentationID = UUID()
     @State private var releaseNovaOverlay: Task<Void, Never>?
     #if os(macOS)
-    @State private var dismissalFocusHost = AlertDialogDismissalFocusHost()
+    @State private var focusHost = AlertDialogFocusHost()
     #endif
 
     private let styledDuration = 0.10
@@ -94,7 +94,7 @@ public struct AlertDialog: ViewModifier {
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
                 .overlay(styledOverlay(size)))
                 .overlay(novaExitShield)
-                .background(dismissalFocusAnchor)
+                .background(focusAnchor)
                 .onAppear { retainsNovaOverlay = theme.preset == .nova && isPresented }
                 .onChange(of: isPresented, perform: updatePresentation)
                 .onChange(of: theme.preset) { preset in
@@ -107,7 +107,7 @@ public struct AlertDialog: ViewModifier {
                     DispatchQueue.main.async {
                         guard presentationID == dismissed, !isPresented, !retainsNovaOverlay else { return }
                         #if os(macOS)
-                        dismissalFocusHost.restoreContentResponderIfNeeded()
+                        focusHost.restoreContentResponderIfNeeded()
                         #endif
                         panelDismissal()
                     }
@@ -133,10 +133,10 @@ public struct AlertDialog: ViewModifier {
     }
 
     @ViewBuilder
-    private var dismissalFocusAnchor: some View {
+    private var focusAnchor: some View {
         #if os(macOS)
-        if panelDismissal != nil {
-            AlertDialogDismissalFocusAnchor(host: dismissalFocusHost)
+        if usesNativePanelFocus || panelDismissal != nil {
+            AlertDialogFocusAnchor(host: focusHost)
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -145,6 +145,13 @@ public struct AlertDialog: ViewModifier {
         EmptyView()
         #endif
     }
+
+    #if os(macOS)
+    private var usesNativePanelFocus: Bool {
+        if #available(macOS 14, *) { return theme.preset == .nova }
+        return false
+    }
+    #endif
 
     private var styledAnimation: Animation? {
         guard !reduceMotion else { return nil }
@@ -214,6 +221,12 @@ public struct AlertDialog: ViewModifier {
     private func updatePresentation(_ presented: Bool) {
         releaseNovaOverlay?.cancel()
         if presented {
+            #if os(macOS)
+            if usesNativePanelFocus && retainsNovaOverlay {
+                // An interrupted exit retains the panel. Recover its host before the Cancel focus task resumes.
+                focusHost.restoreContentResponderIfNeeded()
+            }
+            #endif
             presentationID = UUID()
             retainsNovaOverlay = theme.preset == .nova
             return
@@ -368,7 +381,7 @@ public struct AlertDialog: ViewModifier {
 }
 
 #if os(macOS)
-private final class AlertDialogDismissalFocusHost {
+private final class AlertDialogFocusHost {
     weak var view: NSView?
 
     @MainActor
@@ -381,8 +394,8 @@ private final class AlertDialogDismissalFocusHost {
     }
 }
 
-private struct AlertDialogDismissalFocusAnchor: NSViewRepresentable {
-    let host: AlertDialogDismissalFocusHost
+private struct AlertDialogFocusAnchor: NSViewRepresentable {
+    let host: AlertDialogFocusHost
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
