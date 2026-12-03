@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+private func calendarAuditWidth(monthCount: Int) -> CGFloat {
+    monthCount == 2 ? 672 : 324
+}
+
 @MainActor
 private final class CalendarAuditState: ObservableObject {
     @Published var selection: Date? = CalendarAuditState.date(11, 27)
@@ -24,11 +28,14 @@ private struct CalendarAuditFixture: View {
     @FocusState private var afterFocused: Bool
     let rightToLeft: Bool
     let keyboard: Bool
+    let monthCount: Int
 
     var body: some View {
         VStack(spacing: 0) {
-            Shadcn.Calendar(selection: $state.selection, in: CalendarAuditState.date(11, 4)...CalendarAuditState.date(12, 15))
-                .frame(width: 324)
+            Shadcn.Calendar(selection: $state.selection,
+                            in: CalendarAuditState.date(11, 4)...CalendarAuditState.date(12, 15),
+                            numberOfMonths: monthCount)
+                .frame(width: calendarAuditWidth(monthCount: monthCount))
                 .disabled(!state.enabled)
             if keyboard {
                 Text("After calendar")
@@ -38,7 +45,7 @@ private struct CalendarAuditFixture: View {
             }
             Spacer(minLength: 0)
         }
-        .frame(width: 360, height: 390)
+        .frame(width: calendarAuditWidth(monthCount: monthCount) + 36, height: 390)
         .environment(\.calendar, CalendarAuditState.calendar)
         .environment(\.locale, Locale(identifier: rightToLeft ? "ar_SA" : "en_US"))
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
@@ -53,12 +60,15 @@ enum MacCalendarAudit {
         let state = CalendarAuditState()
         let rightToLeft = CommandLine.arguments.contains("--rtl")
         let keyboard = CommandLine.arguments.contains("--keyboard")
+        let monthCount = CommandLine.arguments.contains("--two-months") ? 2 : 1
+        require(keyboard || monthCount == 1, "The two-month audit requires --keyboard")
         if keyboard { state.selection = CalendarAuditState.date(11, 30) }
         app.setActivationPolicy(.regular)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 390),
+        let windowWidth = calendarAuditWidth(monthCount: monthCount) + 36
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: windowWidth, height: 390),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: CalendarAuditFixture(state: state, rightToLeft: rightToLeft,
-                                                                         keyboard: keyboard))
+                                                                         keyboard: keyboard, monthCount: monthCount))
         window.center()
         window.makeKeyAndOrderFront(nil)
 
@@ -71,6 +81,9 @@ enum MacCalendarAudit {
 
             if keyboard {
                 await verifyKeyboard(state: state, window: window, rightToLeft: rightToLeft)
+                if monthCount == 2 {
+                    print("PASS: \(rightToLeft ? "RTL" : "LTR") two-month Calendar keyboard crosses between dates without changing selection until activation")
+                }
                 exit(0)
             }
 
