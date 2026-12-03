@@ -51,9 +51,9 @@ style names and rename the theme modifier when migrating.
 | `FoundationSheet` | `Sheet` |
 | `FoundationInputOtp` | `InputOTP` |
 | `FoundationCalendar` | `Shadcn.Calendar` |
-| `Shadcn.ButtonStyle` | `Shadcn.ButtonStyle` |
+| `FoundationButtonStyle` | `Shadcn.ButtonStyle` |
 | `FoundationCheckbox` | `CheckboxStyle` |
-| `.shadcnTheme(Theme(...))` | `.shadcnTheme(Theme(...))` |
+| `.foundationTheme(FoundationTheme(...))` | `.shadcnTheme(Theme(...))` |
 
 ```swift
 struct EditProfile: View {

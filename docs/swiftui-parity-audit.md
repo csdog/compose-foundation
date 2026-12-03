@@ -565,7 +565,7 @@ macOS 另用禁用动画的事务复验居中 Dialog。Return、Escape 和点遮
 | breadcrumb | 支持水平路径、链接、当前页、自定义分隔符以及静态与菜单式省略项。自定义页面 slot 和其余示例待对齐。 |
 | bubble | 支持 incoming、outgoing、muted 内容气泡。缺少气泡组及定位在气泡边缘的 reactions。 |
 | button | 六种颜色变体、文字和仅图标 `Size`、禁用、按压反馈和内容 slot。Compose 另有图标位置、焦点环和多种按压动画。 |
-| button-group | 支持纵向和横向布局。iOS 18、macOS 15 起，Nova 的 FoundationButtonStyle 子项合并相邻圆角和边框。分隔符、文本项及子项焦点层级仍待对齐。 |
+| button-group | 支持纵向和横向布局。iOS 18、macOS 15 起，Nova 的 `Shadcn.ButtonStyle` 子项合并相邻圆角和边框。分隔符、文本项及子项焦点层级仍待对齐。 |
 | calendar | 支持本地化单月和连续多月、单选、区间、多选及月份年份菜单。Nova 已验收单月、双月区间、RTL 截图，以及 iPhone 上菜单当前值、选中项和触控切换。macOS 的跨月焦点时序、实际 VoiceOver 待验收。 |
 | card | 支持主题背景、边框、常规与紧凑尺寸，以及独立的底部操作区。头部、图片与关联操作可通过内容构建器组合。边缘贴图和 RTL 尚待对照。 |
 | carousel | 当前页和相邻页随横向拖动移动，松手后吸附。支持 RTL、底部或侧边翻页、页码无障碍调节和减少动态效果。Nova 已接入默认与 RTL 初始态截图。纵向、部分页宽及分页圆点待对齐。 |
