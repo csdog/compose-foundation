@@ -16,6 +16,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     #endif
 
     private let transitionDuration: TimeInterval = 0.20
+    private let closeTargetSize: CGFloat = 44
     private let title: String
     private let description: String?
     private let edge: Edge?
@@ -82,7 +83,8 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         self.sheetContent = content
     }
 
-    /// Caps an edge presentation's height. Its body scrolls when content exceeds the available space.
+    /// Caps an edge presentation's height, allowing room for the 44-point Close control when the container can fit it.
+    /// The body scrolls independently while the header and footer fit. Otherwise all sections can scroll.
     public func maximumPanelHeight(_ height: CGFloat) -> Self {
         var sheet = self
         sheet.panelHeightLimit = height.isFinite && height > 0 ? height : nil
@@ -269,8 +271,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         let edgeWidth = size.width * 0.75
         let width = horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width
 
-        let height = min(size.height, panelHeightLimit ?? size.height)
-        return styledPanel(palette, fullHeight: horizontal)
+        let cappedHeight = panelHeightLimit.map { min(size.height, max(closeTargetSize, $0)) }
+        let height = cappedHeight ?? size.height
+        return styledPanel(palette, fullHeight: horizontal, cappedHeight: cappedHeight)
             .frame(width: max(1, width), height: horizontal ? height : nil)
             .frame(maxHeight: horizontal ? nil : height)
             .background(palette.card)
@@ -307,14 +310,14 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
     }
 
-    private func styledPanel(_ palette: Palette, fullHeight: Bool) -> some View {
+    private func styledPanel(_ palette: Palette, fullHeight: Bool, cappedHeight: CGFloat?) -> some View {
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
             .accessibilityAddTraits(.isHeader)
         let closeControl = Button(action: close) {
             Image(systemName: "xmark")
                 .font(.system(size: 12))
-                .frame(width: 44, height: 44)
+                .frame(width: closeTargetSize, height: closeTargetSize)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
@@ -325,10 +328,12 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         return Group {
             if #available(iOS 17, macOS 14, *) {
                 FoundationPresentationFocus(heading: heading, close: closeControl, onActivate: close) { heading, close in
-                    regions(heading: heading, close: close, palette: palette, fullHeight: fullHeight)
+                    regions(heading: heading, close: close, palette: palette,
+                            fullHeight: fullHeight, cappedHeight: cappedHeight)
                 }
             } else {
-                regions(heading: heading, close: closeControl, palette: palette, fullHeight: fullHeight)
+                regions(heading: heading, close: closeControl, palette: palette,
+                        fullHeight: fullHeight, cappedHeight: cappedHeight)
             }
         }
         .foregroundColor(palette.foreground)
@@ -337,42 +342,55 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         .accessibilityAction(.escape) { close() }
     }
 
+    @ViewBuilder
     private func regions<Heading: View, Close: View>(
-        heading: Heading, close: Close, palette: Palette, fullHeight: Bool
+        heading: Heading, close: Close, palette: Palette, fullHeight: Bool, cappedHeight: CGFloat?
     ) -> some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                heading.padding(.trailing, 28)
-                if let description {
-                    Text(description)
-                        .font(.system(size: descriptionSize))
-                        .foregroundColor(palette.mutedForeground)
-                }
+        let header = VStack(alignment: .leading, spacing: 2) {
+            heading.padding(.trailing, 28)
+            if let description {
+                Text(description)
+                    .font(.system(size: descriptionSize))
+                    .foregroundColor(palette.mutedForeground)
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+
+        let content = sheetContent()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .overlay(close, alignment: .topTrailing)
-            .layoutPriority(1)
+        let footer = footer?
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
 
-            let content = sheetContent()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-            if fullHeight {
-                ScrollView { content }
-            } else if #available(iOS 16, macOS 13, *) {
-                ViewThatFits(in: .vertical) {
-                    content.fixedSize(horizontal: false, vertical: true)
+        if let cappedHeight {
+            // Very short panels cannot scroll an action below the pinned Close target.
+            // Reserve its trailing strip in both layouts so the measurements use the same width.
+            CappedSheetRegions(
+                header: header,
+                content: content,
+                footer: footer,
+                availableHeight: cappedHeight,
+                closeGutter: cappedHeight < 2 * closeTargetSize ? closeTargetSize : 0,
+                fillsHeight: fullHeight
+            )
+            .frame(minHeight: min(closeTargetSize, cappedHeight), alignment: .top)
+            .overlay(close, alignment: .topTrailing)
+        } else {
+            VStack(spacing: 0) {
+                header.overlay(close, alignment: .topTrailing).layoutPriority(1)
+                if fullHeight {
+                    ScrollView { content }
+                } else if #available(iOS 16, macOS 13, *) {
+                    ViewThatFits(in: .vertical) {
+                        content.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { content }
+                    }
+                } else {
                     ScrollView { content }
                 }
-            } else {
-                ScrollView { content }
-            }
-
-            if let footer {
-                footer
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .layoutPriority(1)
+                footer.layoutPriority(1)
             }
         }
     }
@@ -402,6 +420,65 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     private func close() {
         isPresented = false
+    }
+}
+
+private struct CappedSheetRegions<Header: View, Content: View, Footer: View>: View {
+    let header: Header
+    let content: Content
+    let footer: Footer
+    let availableHeight: CGFloat
+    let closeGutter: CGFloat
+    let fillsHeight: Bool
+    @State private var headerHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
+
+    var body: some View {
+        let header = measured(header, height: $headerHeight)
+        let footer = measured(footer, height: $footerHeight)
+        let bodyRoom = availableHeight - headerHeight - footerHeight
+
+        Group {
+            if bodyRoom < 1 {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        header
+                        content.fixedSize(horizontal: false, vertical: true)
+                        footer
+                    }
+                }
+                .frame(height: availableHeight)
+            } else {
+                VStack(spacing: 0) {
+                    header
+                    if fillsHeight {
+                        ScrollView { content }
+                    } else if #available(iOS 16, macOS 13, *) {
+                        ViewThatFits(in: .vertical) {
+                            content.fixedSize(horizontal: false, vertical: true)
+                            ScrollView { content }
+                        }
+                    } else {
+                        ScrollView { content }
+                    }
+                    footer
+                }
+                .frame(maxHeight: availableHeight)
+            }
+        }
+        .padding(.trailing, closeGutter)
+        // The first layout pass also stays within the cap before section measurements arrive.
+        .clipped()
+        .contentShape(Rectangle())
+    }
+
+    private func measured<Section: View>(_ section: Section, height: Binding<CGFloat>) -> some View {
+        section.fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { geometry in
+                Color.clear
+                    .onAppear { height.wrappedValue = geometry.size.height }
+                    .onChange(of: geometry.size.height) { height.wrappedValue = $0 }
+            })
     }
 }
 

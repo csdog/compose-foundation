@@ -9,6 +9,7 @@ private final class PresentationResult: ObservableObject {
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    var sheetFooterActivations = 0
     var underlyingActivations = 0
     var gapStarted: TimeInterval?
     var gapDismissedAt: TimeInterval?
@@ -154,9 +155,20 @@ private struct PresentationProbe: View {
                 description: "Review your notification and privacy preferences.",
                 side: kind.sheetEdge, onDismiss: dismissed
             ) {
-                Button("Save preferences") {}
-                    .frame(width: 160, height: 96)
-                    .background(Color(red: 1, green: 0, blue: 1))
+                Button {
+                    state.sheetFooterActivations += 1
+                } label: {
+                    Text("Save preferences")
+                        .frame(width: 160, height: 96)
+                        .background(Color(red: 1, green: 0, blue: 1))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .overlay {
+                    SheetPanelMotionWitness(state: state)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             } content: {
                 content
             }.maximumPanelHeight(constrainedSheetHeight))
@@ -567,7 +579,53 @@ struct MacPresentationFocusAudit {
         guard state.dismissals == 3, footerPixels == 0 else {
             fail("The constrained Sheet repeated its callback or rendered the marked footer outside its cap", state)
         }
+        await verifyConstrainedSheetFooter(window: window, state: state, app: app)
         print("PASS: \(kind.rawValue) confines footer drawing and preserves Close hit testing and focus")
+    }
+
+    @MainActor
+    private static func verifyConstrainedSheetFooter(
+        window: NSWindow, state: PresentationResult, app: NSApplication
+    ) async {
+        press(2, "d", app: app)
+        guard await waitUntil({ state.presented }) else {
+            fail("Could not reopen the Sheet for the footer wheel probe", state)
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        guard await waitUntil({
+            state.panelMotionProbe?.window === window && state.panelMotionProbe?.enclosingScrollView != nil
+        }), let footer = state.panelMotionProbe, let scrollView = footer.enclosingScrollView else {
+            fail("The oversized footer must live in the native Sheet scroll view", state)
+        }
+        let visibleBefore = scrollView.documentVisibleRect
+        guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                  wheel1: -480, wheel2: 0, wheel3: 0),
+              let event = NSEvent(cgEvent: wheel) else {
+            fail("Could not synthesize the native Sheet wheel event", state)
+        }
+        scrollView.scrollWheel(with: event)
+        guard await waitUntil({ abs(scrollView.documentVisibleRect.minY - visibleBefore.minY) > 20 }) else {
+            fail("The native wheel did not scroll the Sheet to the footer", state)
+        }
+        let clip = scrollView.contentView
+        func visibleFooter() -> NSRect {
+            footer.convert(footer.bounds, to: nil).intersection(clip.convert(clip.bounds, to: nil))
+        }
+        guard await waitUntil({ visibleFooter().height > 20 }) else {
+            fail("No usable footer action appeared in the scrolled viewport", state)
+        }
+
+        let target = visibleFooter()
+        click(NSPoint(x: target.midX, y: target.midY), app: app)
+        guard await waitUntil({ state.sheetFooterActivations == 1 }),
+              state.presented, state.dismissals == 3 else {
+            fail("The pointer did not activate the footer exactly once without dismissing the Sheet", state)
+        }
+        press(53, "\u{001b}", app: app)
+        guard await waitUntil({ !state.presented && state.triggerFocused && state.dismissals == 4 }) else {
+            fail("Escape did not restore focus after the scrolled footer action", state)
+        }
+        print("Native Sheet wheel exposed the footer; mouse activated it once and Escape restored focus")
     }
 
     @MainActor
