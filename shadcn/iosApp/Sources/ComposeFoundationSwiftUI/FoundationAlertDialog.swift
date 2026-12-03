@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct FoundationAlertDialog: ViewModifier {
     public enum Size: Sendable {
@@ -13,6 +16,9 @@ public struct FoundationAlertDialog: ViewModifier {
     @State private var retainsNovaOverlay = false
     @State private var presentationID = UUID()
     @State private var releaseNovaOverlay: Task<Void, Never>?
+    #if os(macOS)
+    @State private var focusHost = AlertDialogFocusHost()
+    #endif
 
     private let styledDuration = 0.10
     private let title: String
@@ -109,6 +115,7 @@ public struct FoundationAlertDialog: ViewModifier {
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
                 .overlay(styledOverlay(size)))
                 .overlay(novaExitShield)
+                .background(focusAnchor)
                 .onAppear { retainsNovaOverlay = theme.preset == .nova && isPresented }
                 .onChange(of: isPresented, perform: updatePresentation)
                 .onChange(of: theme.preset) { preset in
@@ -120,6 +127,9 @@ public struct FoundationAlertDialog: ViewModifier {
                     let dismissed = presentationID
                     DispatchQueue.main.async {
                         guard presentationID == dismissed, !isPresented, !retainsNovaOverlay else { return }
+                        #if os(macOS)
+                        focusHost.restoreContentResponderIfNeeded()
+                        #endif
                         panelDismissal()
                     }
                 }
@@ -142,6 +152,27 @@ public struct FoundationAlertDialog: ViewModifier {
             }
         }
     }
+
+    @ViewBuilder
+    private var focusAnchor: some View {
+        #if os(macOS)
+        if usesNativePanelFocus || panelDismissal != nil {
+            AlertDialogFocusAnchor(host: focusHost)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        #else
+        EmptyView()
+        #endif
+    }
+
+    #if os(macOS)
+    private var usesNativePanelFocus: Bool {
+        if #available(macOS 14, *) { return theme.preset == .nova }
+        return false
+    }
+    #endif
 
     private var styledAnimation: Animation? {
         guard !reduceMotion else { return nil }
@@ -184,7 +215,7 @@ public struct FoundationAlertDialog: ViewModifier {
                             .opacity(isPresented ? 1 : 0)
                             .transition(.asymmetric(insertion: .opacity, removal: .identity))
                             .zIndex(1)
-                        positionedPanel(size, availableWidth: geometry.size.width)
+                        positionedPanel(size, availableSize: geometry.size)
                             .scaleEffect(isPresented ? 1 : 0.95)
                             .opacity(isPresented ? 1 : 0)
                             .allowsHitTesting(isPresented)
@@ -200,7 +231,7 @@ public struct FoundationAlertDialog: ViewModifier {
             GeometryReader { geometry in
                 ZStack {
                     backdrop
-                    positionedPanel(size, availableWidth: geometry.size.width)
+                    positionedPanel(size, availableSize: geometry.size)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -211,6 +242,12 @@ public struct FoundationAlertDialog: ViewModifier {
     private func updatePresentation(_ presented: Bool) {
         releaseNovaOverlay?.cancel()
         if presented {
+            #if os(macOS)
+            if usesNativePanelFocus && retainsNovaOverlay {
+                // An interrupted exit retains the panel. Recover its host before the Cancel focus task resumes.
+                focusHost.restoreContentResponderIfNeeded()
+            }
+            #endif
             presentationID = UUID()
             retainsNovaOverlay = theme.preset == .nova
             return
@@ -247,14 +284,15 @@ public struct FoundationAlertDialog: ViewModifier {
         Color.black.opacity(0.10).accessibilityHidden(true)
     }
 
-    private func positionedPanel(_ size: Size, availableWidth: CGFloat) -> some View {
-        let wide = size == .regular && availableWidth >= 640
-        return panel(wide: wide, equalActions: size == .small)
-            .frame(width: min(wide ? 384 : 320, max(1, availableWidth - 32)))
-            .padding(.vertical, 16)
+    private func positionedPanel(_ size: Size, availableSize: CGSize) -> some View {
+        let wide = size == .regular && availableSize.width >= 640
+        let padding: CGFloat = 16
+        return panel(wide: wide, equalActions: size == .small, availableHeight: max(1, availableSize.height - 2 * padding))
+            .frame(width: min(wide ? 384 : 320, max(1, availableSize.width - 32)))
+            .padding(.vertical, padding)
     }
 
-    private func panel(wide: Bool, equalActions: Bool) -> some View {
+    private func panel(wide: Bool, equalActions: Bool, availableHeight: CGFloat) -> some View {
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.popoverCornerRadius + 2)
         let heading = Text(title)
@@ -275,12 +313,12 @@ public struct FoundationAlertDialog: ViewModifier {
                 ) { heading, cancel in
                     sections(heading: heading, actions: footer(cancel: cancel, confirm: confirm,
                                                                 wide: wide, equalActions: equalActions),
-                             palette: palette, wide: wide)
+                             palette: palette, wide: wide, availableHeight: availableHeight)
                 }
             } else {
                 sections(heading: heading, actions: footer(cancel: cancel, confirm: confirm,
                                                             wide: wide, equalActions: equalActions),
-                         palette: palette, wide: wide)
+                         palette: palette, wide: wide, availableHeight: availableHeight)
             }
         }
         .foregroundColor(palette.foreground)
@@ -291,55 +329,57 @@ public struct FoundationAlertDialog: ViewModifier {
         .accessibilityAction(.escape) { finish(with: onCancel) }
     }
 
+    @ViewBuilder
     private func sections<Heading: View, Actions: View>(
-        heading: Heading, actions: Actions, palette: FoundationPalette, wide: Bool
+        heading: Heading, actions: Actions, palette: FoundationPalette, wide: Bool, availableHeight: CGFloat
     ) -> some View {
-        VStack(spacing: 0) {
-            let copy = VStack(alignment: wide ? .leading : .center, spacing: 6) {
-                heading
-                Text(message)
-                    .font(theme.font(.subheadline))
-                    .foregroundColor(palette.mutedForeground)
-                    .multilineTextAlignment(wide ? .leading : .center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            let header = Group {
-                if let media {
-                    let badge = media
-                        .frame(width: 40, height: 40)
-                        .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.secondary))
-                    if wide {
-                        HStack(alignment: .top, spacing: 16) {
-                            badge
-                            copy
-                        }
-                    } else {
-                        VStack(spacing: 12) {
-                            badge
-                            copy
-                        }
+        let copy = VStack(alignment: wide ? .leading : .center, spacing: 6) {
+            heading
+            Text(message)
+                .font(theme.font(.subheadline))
+                .foregroundColor(palette.mutedForeground)
+                .multilineTextAlignment(wide ? .leading : .center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        let header = Group {
+            if let media {
+                let badge = media
+                    .frame(width: 40, height: 40)
+                    .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.secondary))
+                if wide {
+                    HStack(alignment: .top, spacing: 16) {
+                        badge
+                        copy
                     }
                 } else {
-                    copy
+                    VStack(spacing: 12) {
+                        badge
+                        copy
+                    }
                 }
+            } else {
+                copy
             }
-            .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
-            .padding(16)
-            if #available(iOS 16, macOS 13, *) {
+        }
+        .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
+        .padding(16)
+        let footer = VStack(spacing: 0) {
+            Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
+            actions.padding(16)
+        }
+        .background(palette.novaCardFooterFill(for: colorScheme))
+        .environment(\.foundationSurface, .cardFooter)
+
+        if #available(iOS 16, macOS 13, *) {
+            VStack(spacing: 0) {
                 ViewThatFits(in: .vertical) {
                     header
                     ScrollView { header }
                 }
-            } else {
-                header
+                footer
             }
-
-            VStack(spacing: 0) {
-                Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
-                actions.padding(16)
-            }
-            .background(palette.novaCardFooterFill(for: colorScheme))
-            .environment(\.foundationSurface, .cardFooter)
+        } else {
+            LegacyAlertDialogSections(header: header, footer: footer, availableHeight: availableHeight)
         }
     }
 
@@ -384,6 +424,80 @@ public struct FoundationAlertDialog: ViewModifier {
         action()
     }
 }
+
+private struct LegacyAlertDialogSections<Header: View, Footer: View>: View {
+    let header: Header
+    let footer: Footer
+    let availableHeight: CGFloat
+    @State private var headerHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
+
+    @ViewBuilder
+    var body: some View {
+        let header = measured(header, height: $headerHeight)
+        let footer = measured(footer, height: $footerHeight)
+        let headerRoom = availableHeight - footerHeight
+
+        if headerRoom < 1 {
+            // The actions alone may exceed a very short window. They must remain reachable.
+            ScrollView {
+                VStack(spacing: 0) {
+                    header
+                    footer
+                }
+            }
+            .frame(height: availableHeight)
+        } else {
+            VStack(spacing: 0) {
+                if headerHeight > headerRoom {
+                    ScrollView { header }
+                        .frame(height: headerRoom)
+                } else {
+                    header
+                }
+                footer
+            }
+        }
+    }
+
+    private func measured<SectionView: View>(_ view: SectionView, height: Binding<CGFloat>) -> some View {
+        view.fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { geometry in
+                Color.clear
+                    .onAppear { height.wrappedValue = geometry.size.height }
+                    .onChange(of: geometry.size.height) { height.wrappedValue = $0 }
+            })
+    }
+}
+
+#if os(macOS)
+private final class AlertDialogFocusHost {
+    weak var view: NSView?
+
+    @MainActor
+    func restoreContentResponderIfNeeded() {
+        // When the panel's focused view disappears, AppKit can leave the window itself as first responder.
+        // Reconnect SwiftUI's responder chain before the caller requests focus.
+        guard let window = view?.window, window.isKeyWindow, window.firstResponder === window,
+              let content = window.contentView, content.window === window else { return }
+        window.makeFirstResponder(content)
+    }
+}
+
+private struct AlertDialogFocusAnchor: NSViewRepresentable {
+    let host: AlertDialogFocusHost
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        host.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        host.view = view
+    }
+}
+#endif
 
 @available(iOS 17, macOS 14, *)
 private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: View>: View {
