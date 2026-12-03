@@ -6,8 +6,6 @@ jobs:
   sheet-acceptance:
     runs-on: macos-15
     timeout-minutes: 35
-    env:
-      SHEET_AUDIT_APP: ${{ runner.temp }}/ComposeFoundationAudit.app
     steps:
       - uses: actions/checkout@v5
         with:
@@ -15,11 +13,14 @@ jobs:
       - name: Capture the compatible Sheet body on iPad
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          SHEET_AUDIT_APP="$RUNNER_TEMP/ComposeFoundationAudit.app" \
           bash shadcn/iosApp/validation/probe_sheet_ipad.sh "$RUNNER_TEMP/sheet-ipad"
       - name: Verify stock edge Sheet focus on iPad
         env:
           FKA_COMPONENT: sheet-edge
-        run: bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad
+        run: |
+          SHEET_AUDIT_APP="$RUNNER_TEMP/ComposeFoundationAudit.app" \
+            bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad
       - name: Keep the visual and keyboard evidence
         if: always()
         uses: actions/upload-artifact@v7
