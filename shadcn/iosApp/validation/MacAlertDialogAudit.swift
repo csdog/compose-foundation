@@ -92,9 +92,98 @@ enum MacAlertDialogAudit {
             require(state.cancelled == 2 && state.confirmed == 1,
                     "Programmatic closure does not report cancellation or confirmation")
             print("PASS: Alert Dialog blocks outside clicks and restores focus after Return, Escape, confirmation and programmatic closure")
+            await verifySurfaces(in: window)
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifySurfaces(in window: NSWindow) async {
+        for scheme in [ColorScheme.light, .dark] {
+            let neutral = scheme == .dark ? FoundationPalette.neutralDark : .neutralLight
+            var custom = neutral
+            custom.card = Color(red: 0.18, green: 0.18, blue: 0.18)
+            custom.muted = .red
+            custom.secondary = .blue
+
+            for (label, palette) in [("neutral", neutral), ("custom", custom)] {
+                // Paint each reference outside the panel in the same AppKit render.
+                let fixture = Color.white.frame(width: 720, height: 400)
+                    .modifier(FoundationAlertDialog(
+                        isPresented: .constant(true), title: "Surface roles",
+                        message: "The body uses the card surface.", size: .regular, onConfirm: {}
+                    ))
+                    .overlay(alignment: .leading) {
+                        HStack(spacing: 4) {
+                            palette.card.frame(width: 20, height: 20)
+                            palette.card.overlay(palette.muted.opacity(0.5)).frame(width: 20, height: 20)
+                            palette.card.overlay(palette.secondary.opacity(0.5)).frame(width: 20, height: 20)
+                        }
+                        .padding(.leading, 12)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                    .foundationTheme(FoundationTheme(preset: .nova, light: palette, dark: palette))
+                    .environment(\.colorScheme, scheme)
+                let host = NSHostingView(rootView: fixture)
+                window.contentView = host
+                try? await Task.sleep(for: .milliseconds(240))
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                    require(false, "Could not render the Nova Alert Dialog window")
+                    return
+                }
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+
+                func color(x: Int, y: Int) -> NSColor? {
+                    bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+                }
+
+                func near(_ actual: NSColor?, _ expected: NSColor) -> Bool {
+                    guard let actual else { return false }
+                    let tolerance: CGFloat = 2.0 / 255.0
+                    return abs(actual.redComponent - expected.redComponent) <= tolerance
+                        && abs(actual.greenComponent - expected.greenComponent) <= tolerance
+                        && abs(actual.blueComponent - expected.blueComponent) <= tolerance
+                }
+
+                let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+                let middle = bitmap.pixelsHigh / 2
+                guard let card = color(x: Int(22 * scale), y: middle),
+                      let footer = color(x: Int(46 * scale), y: middle),
+                      let secondary = color(x: Int(70 * scale), y: middle) else {
+                    require(false, "Could not sample the independent Nova palette swatches")
+                    return
+                }
+                require(!near(card, footer), "\(label) \(scheme) must distinguish the body and footer swatches")
+                if label == "custom" {
+                    require(!near(footer, secondary), "Custom muted and secondary swatches must differ")
+                }
+
+                // The 384-point panel is centered in 720 points. Its edge strips avoid text and actions.
+                let left = Int(180 * scale)
+                let right = Int(540 * scale)
+                func longestBand(matching expected: NSColor) -> Int {
+                    var longest = 0
+                    var consecutive = 0
+                    for y in 0..<bitmap.pixelsHigh {
+                        if near(color(x: left, y: y), expected), near(color(x: right, y: y), expected) {
+                            consecutive += 1
+                            longest = max(longest, consecutive)
+                        } else { consecutive = 0 }
+                    }
+                    return longest
+                }
+
+                let bodyBand = longestBand(matching: card)
+                let footerBand = longestBand(matching: footer)
+                print("TRACE Nova \(label) \(scheme) body=\(card), footer=\(footer), secondary=\(secondary), bands=\(bodyBand)/\(footerBand) pixels")
+                require(bodyBand >= Int(12 * scale) && footerBand >= Int(12 * scale),
+                        "The rendered Nova \(label) \(scheme) panel must contain the card body and muted footer")
+            }
+        }
+        print("PASS: Nova Alert Dialog body and footer match the current palette in light and dark")
     }
 
     private static func waitForDismissal(_ count: Int, after action: String, state: AlertDialogAuditState) async {

@@ -1,0 +1,83 @@
+name: SwiftUI Alert Dialog native focus audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Use alert-dialog-native-focus-audit
+        type: string
+        required: true
+      platform:
+        type: string
+        default: swiftui-ios
+      update:
+        type: string
+        default: "no"
+
+permissions:
+  contents: read
+
+jobs:
+  alert-dialog-native-focus:
+    name: Verify Alert Dialog dismissal and reopen on macOS
+    if: inputs.component == 'alert-dialog-native-focus-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Select Xcode and record the audit inputs
+        id: xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          {
+            git rev-parse HEAD
+            git ls-tree HEAD -- shadcn/iosApp/Sources/ComposeFoundationSwiftUI/Foundation{Theme,ButtonStyle,AlertDialog}.swift
+            git ls-tree HEAD -- shadcn/iosApp/validation/{MacAlertDialogAudit.swift,MacAlertDialogExitAudit.swift,verify_alert_dialog_exit_macos.sh}
+            xcodebuild -version
+            sw_vers
+          } | tee "$RUNNER_TEMP/alert-dialog-inputs.txt"
+
+      - name: Verify Alert Dialog dismissal, focus and Nova surfaces on macOS
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/AlertDialogAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string AlertDialogAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.alert-dialog-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationButtonStyle.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAlertDialog.swift" \
+            "$swiftui/validation/MacAlertDialogAudit.swift" \
+            -o "$app/Contents/MacOS/AlertDialogAudit"
+          log="$RUNNER_TEMP/alert-dialog.log"
+          status=0
+          open -n -W --stdout "$log" --stderr "$log" "$app" || status=1
+          cat "$log"
+          grep -Fxq 'PASS: Alert Dialog blocks outside clicks and restores focus after Return, Escape, confirmation and programmatic closure' "$log" || status=1
+          grep -Fxq 'PASS: Nova Alert Dialog body and footer match the current palette in light and dark' "$log" || status=1
+          if grep -q '^FAIL:' "$log"; then status=1; fi
+          exit "$status"
+
+      - name: Verify interrupted reopening and exit on macOS
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        timeout-minutes: 3
+        run: bash shadcn/iosApp/validation/verify_alert_dialog_exit_macos.sh "$RUNNER_TEMP/alert-dialog-exit" hosted-modes
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: swiftui-alert-dialog-native-focus
+          path: |
+            ${{ runner.temp }}/alert-dialog-inputs.txt
+            ${{ runner.temp }}/alert-dialog.log
+            ${{ runner.temp }}/alert-dialog-exit/
+          if-no-files-found: warn
+          retention-days: 7
