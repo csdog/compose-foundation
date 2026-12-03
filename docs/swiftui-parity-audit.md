@@ -329,7 +329,7 @@ macOS 实际窗口验证初始 Return 执行取消、Escape 关闭、确认以�
 
 iPad mini（A17 Pro，iOS 26.2）以 720 × 520 画布拍摄开合的四张深浅色图，复拍逐字节一致。Rhea 面板纵向边界为 y=88–511 pt，与参考一致。浅色遮罩取样相同，深色每通道相差 1。原生页脚保留 44 pt 操作区，第三行的说明需要滚动后完整显示。[截图与差异报告](https://github.com/csdog/compose-foundation/actions/runs/46073531801/artifacts/15233608259)
 
-macOS 实际窗口复跑原版 Drawer、Nova Drawer、Rhea Drawer、Dialog 和 Sheet。五种面板均通过初始 Return、Escape、单次回调和触发器焦点归还。Drawer 回调在关闭及背景更新后执行，触发器可再次从键盘打开面板。新版布局的触控拖动和 VoiceOver 待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46073531801/job/140755923260)
+macOS 实际窗口复跑原版 Drawer、Nova Drawer、Rhea Drawer、Dialog 和 Sheet。五种面板均通过初始 Return、Escape、单次回调和触发器焦点归还。Drawer 回调在关闭及背景更新后执行，触发器可再次从键盘打开面板。当前命名版也通过了原版、Nova 和 Rhea 的 Return、Escape、触发器归焦和键盘复开。新版布局的触控拖动和 VoiceOver 仍待单独验收。 [早期 macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/46073531801/job/140755923260) · [命名版回归](https://github.com/csdog/compose-foundation/actions/runs/47172314185/job/144488931169)
 
 ### Dialog 居中面板、表单与固定页脚
 
@@ -337,7 +337,7 @@ macOS 实际窗口复跑原版 Drawer、Nova Drawer、Rhea Drawer、Dialog 和 S
 
 iPad mini（A17 Pro，iOS 26.2）以 720 × 520 画布拍摄开合的四张深浅色图，复拍逐字节一致。两种主题的面板和页脚填色取样与参考一致。SwiftUI 的两个输入框和页脚按钮保留 44 pt 操作区，面板比参考高约 37–39 pt。Web 展开图显示 Name 输入框焦点环，SwiftUI 初始焦点放在关闭按钮。[截图与差异报告](https://github.com/csdog/compose-foundation/actions/runs/46075322227/artifacts/15235260515)
 
-macOS 实际窗口验证原生表单输入、遮罩关闭、Return 和 Escape，并检查每次关闭后触发器恢复焦点。关闭回调在面板退出和输入控件释放焦点后执行。原系统 Dialog、三种 Drawer、Sheet 和 Tabs 的回归通过。iOS 触控、键盘焦点归还及 VoiceOver 待独立验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46075322227/job/140762633510)
+macOS 实际窗口验证原生表单输入、遮罩关闭、Return 和 Escape，并检查每次关闭后触发器恢复焦点。关闭回调在面板退出和输入控件释放焦点后执行。原系统 Dialog、三种 Drawer、Sheet 和 Tabs 的回归通过。当前命名版还通过了编辑后程序关闭并恢复触发器焦点。早期 iPhone 居中 Dialog 已用触控验证遮罩和 Close；当前命名版的 iOS 触控、键盘归焦与 VoiceOver 待复验。 [早期 macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/46075322227/job/140762633510) · [命名版 macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/47172314185/job/144488931169) · [早期 iPhone 触控](https://github.com/csdog/compose-foundation/actions/runs/46806420157/job/143205491900)
 
 ### Sheet 方位、表单与固定页脚
 
@@ -357,7 +357,7 @@ macOS 实际窗口验证四个逻辑边的初始关闭焦点、Return、Escape�
 
 iPad mini（A17 Pro，iOS 26.2）以 720 × 520 画布采集 16 张深浅色图，复拍逐字节一致。四张默认参考用例也与上一轮逐字节一致。上、下示例面板高度取样为 259–260 pt，与对应 shadcn 图一致。RTL 的面板和字段标签镜像，英文输入值保持原生靠左对齐，Web 参考靠右。用待审核参考图重生成全部 16 项 shadcn 差异。[iOS 截图附件](https://github.com/csdog/compose-foundation/actions/runs/46080011895/artifacts/15236292196)
 
-macOS 实际窗口验证 RTL 与四个逻辑边的 Return、Escape、单次关闭和焦点归还。右侧 Sheet 与居中 Dialog 在输入文字后点击遮罩，均释放了 macOS 原生字段编辑器并归还焦点。原版 Sheet、Drawer 和 Tabs 的回归通过。iOS 实际触控和 VoiceOver 待验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46080011895/job/140776652762)
+macOS 实际窗口验证 RTL 与四个逻辑边的 Return、Escape、单次关闭和焦点归还。右侧 Sheet 与居中 Dialog 在输入文字后点击遮罩，均释放了 macOS 原生字段编辑器并归还焦点。原版 Sheet、Drawer 和 Tabs 的回归通过。早期 iPhone 实拍通过 `SheetTrigger` 触控和完全键盘控制下的键盘复开。命名版 iPad 侧边 Sheet 在布局时退出，当前 iOS 触控、滚动、RTL 交互与 VoiceOver 待验收。 [早期 iPhone 回归](https://github.com/csdog/compose-foundation/actions/runs/46615153006) · [命名版 iPad 诊断](https://github.com/csdog/compose-foundation/actions/runs/47182171003)[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46080011895/job/140776652762)
 
 完整回归复现了右侧与 RTL Sheet 在编辑后点遮罩关闭时的焦点丢失。macOS 14 起用退场动画的实际完成事件执行点遮罩后的关闭回调。重新打开时取消尚未执行的回调。复验从原触发器发键重新打开，再按 Escape 关闭。完整 macOS 回归通过，覆盖四个逻辑边、RTL、居中 Dialog 和 Drawer。iPad 上 16 张深浅色截图复拍逐字节一致，也与修复前逐字节一致。[失败日志](https://github.com/csdog/compose-foundation/actions/runs/46101050028/job/140843386330) · [完整 macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/46101896143/job/140846025466) · [iOS 截图回归](https://github.com/csdog/compose-foundation/actions/runs/46101725059/artifacts/15245871546)
 
@@ -393,7 +393,7 @@ iPhone 17 Pro（iOS 26.2）的 XCUITest 验证了触发器名称及当前值、�
 
 RTL 用例使用阿拉伯语标题和星期名，保留参考图中的西文日期数字。SwiftUI 由布局方向控制月份按钮和星期列的排列。macOS 实际窗口在 LTR 和 RTL 下验证了禁用日期、选择、跨月翻页与月份上限，区间端点与周边界状态测试也已通过。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46084778506/job/140792048023)
 
-当前命名版的 macOS 键盘审计发现跨月后可能先把 Return 交给旧日期。同一构建的双月 LTR、RTL 均已跑通过普通键盘路径，另一次对照也复现了双月中的交接时序问题。外部切月后的焦点与快速 Return、Space 仍按各自用例验收。 [单月与双月日志](https://github.com/csdog/compose-foundation/actions/runs/47154401948/job/144424349273) · [键盘时序](https://github.com/csdog/compose-foundation/actions/runs/47160972749/job/144448024169) · [快速按键复验](https://github.com/csdog/compose-foundation/actions/runs/47163349102)
+早期 macOS 键盘审计曾复现跨月后的 Return 交给旧日期。当前命名版的 18 组单月、双月、LTR 和 RTL 用例已经通过。验收覆盖跨月移动焦点且保持选择、快速 Return 和 Space、外部切月保留日历外焦点、Tab 取消未完成的焦点交接，以及绑定拒绝更新后继续接受外部切月。 [早期键盘时序](https://github.com/csdog/compose-foundation/actions/runs/47160972749/job/144448024169) · [当前 macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/47176969804/job/144505394139)
 
 iPad mini（A17 Pro，iOS 26.2）的 10 张深浅色候选图复拍逐字节一致。原有三种单月用例的 6 张图与上一轮像素一致。双月图使用 720 × 680 画布，容纳两个完整月份和 44 pt 日期触控行。shadcn 双月参考为 720 × 532。SwiftUI 的前后箭头分布于首末月份标题，区间色带的换行边缘为直角。[iOS 截图和对照报告](https://github.com/csdog/compose-foundation/actions/runs/46084778506/artifacts/15239270143)
 
@@ -570,7 +570,7 @@ macOS 另用禁用动画的事务复验居中 Dialog。Return、Escape 和点遮
 | bubble | 支持 incoming、outgoing、muted 内容气泡。缺少气泡组及定位在气泡边缘的 reactions。 |
 | button | 六种颜色变体、文字和仅图标 `Size`、禁用、按压反馈和内容 slot。Compose 另有图标位置、焦点环和多种按压动画。 |
 | button-group | 支持纵向和横向布局。iOS 18、macOS 15 起，Nova 的 `Shadcn.ButtonStyle` 子项合并相邻圆角和边框。分隔符、文本项及子项焦点层级仍待对齐。 |
-| calendar | 支持本地化单月和连续多月、单选、区间、多选及月份年份菜单。Nova 已验收单月、双月区间、RTL 截图，以及 iPhone 上菜单当前值、选中项和触控切换。macOS 的跨月焦点时序、实际 VoiceOver 待验收。 |
+| calendar | 支持本地化单月和连续多月、单选、区间、多选及月份年份菜单。Nova 已验收单月、双月区间、RTL 截图。早期 iPhone 通过菜单当前值、选中项和触控切换。当前命名版 macOS 的 18 组跨月键盘和焦点用例通过，当前 iOS 硬件键盘和 VoiceOver 待验收。 [macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/47176969804/job/144505394139) |
 | card | 支持主题背景、边框、常规与紧凑尺寸，以及独立的底部操作区。头部、图片与关联操作可通过内容构建器组合。边缘贴图和 RTL 尚待对照。 |
 | carousel | 当前页和相邻页随横向拖动移动，松手后吸附。支持 RTL、底部或侧边翻页、页码无障碍调节和减少动态效果。Nova 已接入默认与 RTL 初始态截图。纵向、部分页宽及分页圆点待对齐。 |
 | chart | SwiftUI 的 `BarChart` 和 `LineChart` 沿用 Compose 的组件名，同时保留 `Shadcn.Chart` 原有 API 和面积图。支持多序列和选点摘要。可选横向网格线和格式化 X 轴，标签会在窄宽度自动抽样。可选底部图例显示与图形一致的颜色和完整系列名称，并通过图表无障碍摘要公开系列名称。轴标签、图例与提示牌的深浅色有历史集成截图。可选的图内提示牌复用系列颜色和数值格式。触控提交选择，指针悬停只预览，移出后恢复已选值。历史 iPhone XCTest 通过触控选点和无障碍标签检查。当前候选使用主题 `muted`、`background` 与 `border/50`，阴影使用 SwiftUI 默认颜色。当前候选的 Apple 原生、实际 VoiceOver 和 RTL 待验。[固定 Chart 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L277-L280) · [Chart 专项](https://github.com/csdog/compose-foundation/actions/runs/46136797811) |
@@ -581,8 +581,8 @@ macOS 另用禁用动画的事务复验居中 Dialog。Return、Escape 和点遮
 | combobox | 支持搜索、空态、禁用、分组、单选和可移除的多选 chips。当前命名版已验收 iPhone 触控、自动聚焦、方向键／Return／Escape，以及完全键盘控制下的 Tab／Space 打开。macOS 分组键盘通过。实际 VoiceOver 和展开定位待验。 |
 | command | 支持 Nova 搜索、分组、空态、禁用项、方向键高亮、加载状态、固定页脚和原生逐项快捷键。Command Dialog 支持绑定呈现和搜索焦点，macOS 已验证关闭后归还焦点。实际 VoiceOver 仍待验收。 |
 | context-menu | Nova 可选虚线触发区，iOS 原生长按和 macOS 右键已验。普通项、禁用项、子菜单及外点关闭已有实测，macOS 已验证方向键跳过禁用项。展开样式、iOS 键盘及 VoiceOver 待对齐或验收。 |
-| dialog | 支持系统 sheet 及带遮罩的可选居中面板、滚动内容和固定页脚。默认编辑资料示例覆盖深浅色。其他变体、iOS 居中版触控、键盘焦点和 VoiceOver 待验收。 |
-| drawer | 支持原有底部面板，以及 Nova、Rhea 的说明文字、可滚动内容和固定页脚。原布局已验收关闭焦点、Return、Escape、向下拖动和焦点归还。侧边面板、吸附点、嵌套面板和无模态示例待对齐。 |
+| dialog | 支持系统 sheet 及带遮罩的可选居中面板、滚动内容和固定页脚。默认编辑资料示例覆盖深浅色。当前命名版 macOS 通过 Return、Escape、编辑后点遮罩或程序关闭、触发器归焦和复开。早期 iPhone 已通过居中版触控，当前命名版 iOS 触控复验、键盘焦点和 VoiceOver 待验收。 [macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/47172314185/job/144488931169) |
+| drawer | 支持原有底部面板，以及 Nova、Rhea 的说明文字、可滚动内容和固定页脚。原布局已验收关闭焦点、Return、Escape、向下拖动和焦点归还。当前命名版 macOS 的原布局、Nova 和 Rhea 均通过 Return、Escape 和焦点归还。新布局触控拖动、侧边面板、吸附点、嵌套面板和无模态示例待验收。 [macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/47172314185/job/144488931169) |
 | dropdown-menu | Nova 触发器覆盖默认与阿拉伯语 RTL 收起态。iOS 已验证分组、禁用项、子菜单、外点关闭、方向键选择和 Escape 关闭。展开面板保留系统样式，键盘焦点归还和 VoiceOver 待验收。 |
 | emoji-text | Apple 系统彩色 emoji，可保留 ZWJ 等 Unicode 序列。Compose 使用自己的 emoji 图形与替换逻辑。 |
 | empty | 支持符号、标题、说明和操作 slot，以及标准和虚线边框样式。Nova 对齐基本排版。自定义头像等媒体及其余示例布局待对照。 |
@@ -601,7 +601,7 @@ macOS 另用禁用动画的事务复验居中 Dialog。Return、Escape 和点遮
 | message-scroller | 内容更新时跟随末尾、触摸拖动暂停、恢复跟随和到达顶部回调。缺少 Compose 的任意锚点寻址、可见 ID，以及对桌面滚轮的完整跟随判定。 |
 | navigation-menu | 支持横向内容 slot、分组触发器、独立链接和关联弹层。iPad 和 macOS 已通过 LTR、RTL 混排链接的键盘回归。Nova 初始态覆盖默认和阿拉伯语 RTL。展开面板对照、共享 viewport 和 indicator 待补齐。 |
 | pagination | 支持前后页图标或文字、纯页码布局、标准和紧凑窗口、省略及当前页绑定。独立的首末按钮和自定义内容 slots 待对齐。 |
-| popover | iOS 和 macOS 使用锚定的无箭头圆角面板，默认居中显示在触发器下方，间距 4 pt，并根据可用空间翻转或调整位置。`arrowEdge` 指定首选方向，`onDismiss` 在窗口关闭后调用。iOS 模拟器已验证面板内键盘焦点、Return、Escape、触控关闭和跨窗口还原触发器焦点。 |
+| popover | iOS 和 macOS 使用锚定的无箭头圆角面板，默认居中显示在触发器下方，间距 4 pt，并根据可用空间翻转或调整位置。`arrowEdge` 指定首选方向，`onDismiss` 在窗口关闭后调用。早期 iPhone 模拟器已验证面板内键盘焦点、Return、Escape、触控关闭和跨窗口还原触发器焦点。当前命名版 macOS 已验证 Escape 后焦点归还，并用键盘直接复开。实际 VoiceOver 待验收。 [macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/47150113853/job/144409091621) |
 | progress | 支持范围归一化、动画、减少动态效果与百分比无障碍语义。Compose 可插入 label、value、track 和 indicator。 |
 | questionnaire | 单选、多选、文本题、验证、回退、跳过及提交可用。缺少 Compose 的快捷键、题定义 slots、重置与部分进度状态 API。 |
 | radio-group | 支持纵向单选和禁用。Nova 使用 16 pt 圆形控件、8 pt 选中圆点和深色未选中底色。iOS 每项至少保留 44 × 44 pt 点按区域。macOS 与 iPad 已验收 LTR、RTL 的方向键，macOS 已验收组内单一 Tab 停靠点，iPad 已验收触控。横向布局与实际 VoiceOver 仍待验收。 |
@@ -610,7 +610,7 @@ macOS 另用禁用动画的事务复验居中 Dialog。Return、Escape 和点遮
 | scroll-fade | 按所选边缘和固定距离加渐变遮罩。和 Compose 的静态 overload 对应，缺少按可滚动方向和偏移量驱动的 overload。 |
 | select | 原生 Menu 支持单选、占位、选中图标、禁用项和分区标题。macOS 原生复验通过分组绑定、长文本单行、回退和禁用态。Nova 已接入默认、分组、禁用及阿拉伯语 RTL 初始态。展开样式、尺寸和面板位置待对齐。 [macOS 复验](https://github.com/csdog/compose-foundation/actions/runs/47176969804/job/144505394139) |
 | separator | 横纵向装饰性分隔线可用。边缘颜色和屏幕像素由 SwiftUI/theme 决定。 |
-| sheet | 支持系统 sheet 及四个逻辑边的面板。可设最大高度，正文可滚动，页脚固定。macOS 原生验收通过嵌套 `SheetClose` 归焦、普通动效退场的鼠标拦截，以及减少动态效果下关闭后恢复点击。iOS 的相关触控、滚动及 VoiceOver 仍需逐项验收。 [退场复验](https://github.com/csdog/compose-foundation/actions/runs/47179000884/job/144512689136) |
+| sheet | 支持系统 sheet 及四个逻辑边的面板。可设最大高度，正文可滚动，页脚固定。macOS 原生验收通过嵌套 `SheetClose` 归焦、RTL 编辑后点遮罩和键盘复开、普通动效退场的鼠标拦截，以及减少动态效果下关闭后恢复点击。当前命名版 iPad 布局退出仍在定位，iOS 互动复验和 VoiceOver 待验收。 [RTL 原生回归](https://github.com/csdog/compose-foundation/actions/runs/47170071384/job/144480682244) · [iPad 对照](https://github.com/csdog/compose-foundation/actions/runs/47182171003) [退场复验](https://github.com/csdog/compose-foundation/actions/runs/47179000884/job/144512689136) |
 | shimmer | Nova 光带使用两秒循环并按视图边界裁剪。系统开启减少动态效果或调用端禁用时移除光带，保留内容。扫动沿逻辑方向，RTL 由 SwiftUI 镜像。字形蒙版待对齐，实际 VoiceOver 待验。 [固定版排版动效](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/content/docs/utils/shimmer.mdx#L25-L53) · [#95 原生 RTL 与减少动态效果](https://github.com/csdog/compose-foundation/actions/runs/47093062778) |
 | sidebar | 可开关侧栏，宽容器并排、窄容器遮罩。Compose 另有侧栏方位、collapsible/rail 策略、菜单 slots 和键盘快捷键。 |
 | skeleton | Nova 默认两秒脉冲。macOS 原生验证首次显示、重新显示、隐藏和系统减少动态效果。减少动态效果及禁用动画时保持静态占位。 [macOS 复验](https://github.com/csdog/compose-foundation/actions/runs/47174261251/job/144495711779) |
