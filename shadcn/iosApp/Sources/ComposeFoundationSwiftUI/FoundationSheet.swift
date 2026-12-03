@@ -373,7 +373,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 footer: footer,
                 availableHeight: cappedHeight,
                 closeGutter: cappedHeight < 2 * closeTargetSize ? closeTargetSize : 0,
-                fillsHeight: fullHeight
+                fillsHeight: fullHeight,
+                hasFooter: footer != nil,
+                fill: palette.card
             )
             .frame(minHeight: min(closeTargetSize, cappedHeight), alignment: .top)
             .overlay(close, alignment: .topTrailing)
@@ -430,49 +432,40 @@ private struct CappedSheetRegions<Header: View, Content: View, Footer: View>: Vi
     let availableHeight: CGFloat
     let closeGutter: CGFloat
     let fillsHeight: Bool
-    @State private var headerHeight: CGFloat = 0
-    @State private var footerHeight: CGFloat = 0
+    let hasFooter: Bool
+    let fill: Color
+    @State private var headerHeight: CGFloat?
+    @State private var contentHeight: CGFloat?
+    @State private var footerHeight: CGFloat?
 
     var body: some View {
-        let header = measured(header, height: $headerHeight)
-        let footer = measured(footer, height: $footerHeight)
-        let bodyRoom = availableHeight - headerHeight - footerHeight
+        let room = availableHeight - (headerHeight ?? 0) - (footerHeight ?? 0)
+        let pins: PinnedScrollableViews = room >= 1 ? [.sectionHeaders, .sectionFooters] : []
 
-        Group {
-            if bodyRoom < 1 {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        header
-                        content.fixedSize(horizontal: false, vertical: true)
-                        footer
-                    }
+        ScrollView {
+            LazyVStack(spacing: 0, pinnedViews: pins) {
+                Section(
+                    header: measured(header, height: $headerHeight).background(fill),
+                    footer: measured(footer, height: $footerHeight).background(fill)
+                ) {
+                    measured(content, height: $contentHeight)
                 }
-                .frame(height: availableHeight)
-            } else {
-                VStack(spacing: 0) {
-                    header
-                    if fillsHeight {
-                        ScrollView { content }
-                    } else if #available(iOS 16, macOS 13, *) {
-                        ViewThatFits(in: .vertical) {
-                            content.fixedSize(horizontal: false, vertical: true)
-                            ScrollView { content }
-                        }
-                    } else {
-                        ScrollView { content }
-                    }
-                    footer
-                }
-                .frame(maxHeight: availableHeight)
             }
         }
+        .frame(height: viewportHeight)
         .padding(.trailing, closeGutter)
-        // The first layout pass also stays within the cap before section measurements arrive.
         .clipped()
         .contentShape(Rectangle())
     }
 
-    private func measured<Section: View>(_ section: Section, height: Binding<CGFloat>) -> some View {
+    private var viewportHeight: CGFloat {
+        guard !fillsHeight, let headerHeight, let contentHeight, !hasFooter || footerHeight != nil else {
+            return availableHeight
+        }
+        return min(availableHeight, headerHeight + contentHeight + (footerHeight ?? 0))
+    }
+
+    private func measured<Section: View>(_ section: Section, height: Binding<CGFloat?>) -> some View {
         section.fixedSize(horizontal: false, vertical: true)
             .background(GeometryReader { geometry in
                 Color.clear

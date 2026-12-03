@@ -6,6 +6,10 @@ import SwiftUI
 private final class PresentationResult: ObservableObject {
     @Published var presented = false
     @Published var name = "Pedro"
+    @Published var sheetCap = constrainedSheetHeight
+    var sheetDraft = ""
+    var sheetDraftMounts = 0
+    weak var sheetDraftProbe: NSView?
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
@@ -170,8 +174,8 @@ private struct PresentationProbe: View {
                         .accessibilityHidden(true)
                 }
             } content: {
-                content
-            }.maximumPanelHeight(constrainedSheetHeight))
+                ConstrainedSheetDraft(state: state)
+            }.maximumPanelHeight(state.sheetCap))
         case .sheet:
             trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
@@ -222,18 +226,46 @@ private struct PresentationProbe: View {
     }
 }
 
+private struct ConstrainedSheetDraft: View {
+    let state: PresentationResult
+    @State private var draft = ""
+
+    var body: some View {
+        VStack {
+            TextField("Draft", text: $draft)
+                .textFieldStyle(.plain)
+                .frame(height: 36)
+                .onChange(of: draft) { _, text in state.sheetDraft = text }
+                .onAppear { state.sheetDraftMounts += 1 }
+                .overlay {
+                    SheetPanelMotionWitness(state: state, tracksDraft: true)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            Text("Scrollable payload").frame(height: 180)
+        }
+    }
+}
+
 private struct SheetPanelMotionWitness: NSViewRepresentable {
     let state: PresentationResult
+    var tracksDraft = false
 
     func makeNSView(context: Context) -> NSView {
         // The transparent overlay borrows the field's size and never takes part in layout or hit testing.
         let witness = NoninteractiveSheetPanelWitness()
         witness.wantsLayer = true
-        state.panelMotionProbe = witness
+        updateNSView(witness, context: context)
         return witness
     }
 
-    func updateNSView(_ view: NSView, context: Context) { state.panelMotionProbe = view }
+    func updateNSView(_ view: NSView, context: Context) {
+        if tracksDraft {
+            state.sheetDraftProbe = view
+        } else {
+            state.panelMotionProbe = view
+        }
+    }
 }
 
 private final class NoninteractiveSheetPanelWitness: NSView {
@@ -580,6 +612,7 @@ struct MacPresentationFocusAudit {
             fail("The constrained Sheet repeated its callback or rendered the marked footer outside its cap", state)
         }
         await verifyConstrainedSheetFooter(window: window, state: state, app: app)
+        await verifyPinnedSheetResize(kind, window: window, host: host, state: state, app: app)
         print("PASS: \(kind.rawValue) confines footer drawing and preserves Close hit testing and focus")
     }
 
@@ -626,6 +659,68 @@ struct MacPresentationFocusAudit {
             fail("Escape did not restore focus after the scrolled footer action", state)
         }
         print("Native Sheet wheel exposed the footer; mouse activated it once and Escape restored focus")
+    }
+
+    @MainActor
+    private static func verifyPinnedSheetResize(
+        _ kind: PresentationKind, window: NSWindow, host: NSView, state: PresentationResult, app: NSApplication
+    ) async {
+        let expandedCap: CGFloat = 270
+        state.sheetCap = expandedCap
+        press(2, "d", app: app)
+        guard await waitUntil({ state.presented }) else { fail("Could not open the expanded Sheet", state) }
+        try? await Task.sleep(for: .milliseconds(300))
+        func visibleFooterHeight(in scroll: NSScrollView) -> CGFloat {
+            guard let footer = state.panelMotionProbe, footer.window === window else { return 0 }
+            return footer.convert(footer.bounds, to: nil)
+                .intersection(scroll.contentView.convert(scroll.contentView.bounds, to: nil)).height
+        }
+        guard let scroll = state.panelMotionProbe?.enclosingScrollView,
+              scroll.documentVisibleRect.height < (scroll.documentView?.bounds.height ?? 0),
+              visibleFooterHeight(in: scroll) >= 80 else {
+            fail("The footer was not already pinned while the expanded Sheet body overflowed", state)
+        }
+        let viewportBefore = scroll.documentVisibleRect
+        let panelTop = kind.sheetEdge == .top ? host.bounds.maxY : host.bounds.minY + expandedCap
+        guard let draft = state.sheetDraftProbe, draft.window === window else {
+            fail("Could not locate the expanded Sheet draft", state)
+        }
+        let field = draft.convert(draft.bounds, to: nil)
+        click(NSPoint(x: field.midX, y: field.midY), app: app)
+        guard await waitUntil({ (window.firstResponder as? NSTextView)?.isFieldEditor == true }),
+              let editor = window.firstResponder as? NSTextView else {
+            fail("The expanded Sheet draft did not become the native field editor", state)
+        }
+        press(0, "a", app: app)
+        guard await waitUntil({ state.sheetDraft == "a" }) else { fail("The draft did not accept a", state) }
+        let mounts = state.sheetDraftMounts
+
+        state.sheetCap = constrainedSheetHeight
+        guard await waitUntil({ scroll.documentVisibleRect.height < viewportBefore.height - 80 }),
+              window.firstResponder === editor, state.sheetDraftMounts == mounts else {
+            fail("Shrinking the Sheet replaced the draft or lost its native field editor", state)
+        }
+        press(11, "b", app: app)
+        guard await waitUntil({ state.sheetDraft == "ab" }) else {
+            fail("The draft did not keep its local text across the shrink", state)
+        }
+
+        state.sheetCap = expandedCap
+        guard await waitUntil({
+            abs(scroll.documentVisibleRect.height - viewportBefore.height) < 2 && visibleFooterHeight(in: scroll) >= 80
+        }), window.firstResponder === editor, state.sheetDraftMounts == mounts else {
+            fail("Expanding the Sheet replaced the draft or lost its native field editor", state)
+        }
+        press(8, "c", app: app)
+        guard await waitUntil({ state.sheetDraft == "abc" }) else {
+            fail("The draft did not keep its local text as the footer repinned", state)
+        }
+        let close = host.convert(NSPoint(x: host.bounds.maxX - 22, y: panelTop - 38), to: nil)
+        click(close, app: app)
+        guard await waitUntil({ !state.presented && state.triggerFocused && state.dismissals == 5 }) else {
+            fail("The resized Sheet did not close once and restore focus", state)
+        }
+        print("Sheet pins the footer before scrolling and retains the live draft and native editor through resize")
     }
 
     @MainActor
