@@ -224,3 +224,4 @@
 | #37 当前 SwiftUI iOS 动画 | `1b72cda7` 测试合并树 `f2cad99` 通过共用 Sheet 开场全部 7 帧，496 ms 稳定。 [iPhone 动画日志](https://github.com/csdog/compose-foundation/actions/runs/47057145386/job/144083314533) | 静态截图仍在采集，独立动画的共享 CMP Android 另有失败。 |
 | 分组控件、Toast、Carousel 与 Theme 命名堆叠 | 本地 `7f13585b`、`f42690a6` 分别吸收命名后的 Navigation Menu，均无合并冲突。前者包含 #48 已有的 Select 分组和 Toast 状态，捕获计划列出 Combobox、Select、Toast。后一候选保留已实现的 Carousel 源码，捕获计划另含 Carousel 和 Theme。 | 组件及现有 Mac 分组、Carousel 拖动、Theme 预设夹具通过 iOS 14／macOS 11 目标语法，未重新导出 Foundation 公共类型。候选仍在本地，需原生组合回归。 |
 | Toast 命名候选队列检查 | 从 `7f13585b` 提取实际 `ToastState`，以 Swift 6 编译运行，验证最近三条可见、关闭后补位、空窗口、操作仅回调一次、自动到期及清空后新通知保留。 | Linux 用最小替代类型编译状态逻辑。SwiftUI 原生视图、交互和无障碍仍需用组合提交复验。 |
+| #87 Nova Drawer 动效同步预演 | 从当前 `d5fcdc77` 预演吸收 #38 的 `38a1c255`，本地 `22754883` 无合并冲突。Drawer 源码逐字节一致，仅同步 Alert Dialog 间距、macOS 媒体 sRGB 与 RTL 夹具及审计。 | 受影响 Swift 文件通过 iOS 14／macOS 11 目标语法。候选保存在本地，原生结果仍待验证。 [PR #87](https://github.com/csdog/compose-foundation/pull/87) |
