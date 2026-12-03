@@ -54,6 +54,7 @@ private final class ContrastState: ObservableObject {
     var rejectClose = false
     @Published var hostMarker = "initial parent value"
     var isOpen = false
+    var renderedPresentations: [Bool] = []
     var opening: SidebarOpening?
     var setPresented: ((Bool) -> Void)?
     @Published var railFirst = ""
@@ -138,7 +139,13 @@ private struct BackgroundFixture: View {
             let opening = transaction[SidebarOpeningKey.self]
             state.opening = presented && opening?.owner == ObjectIdentifier(state) ? opening : nil
         }
-        .onChange(of: presented) { _, value in state.isOpen = value }
+        .onChange(of: presented) { _, value in
+            state.isOpen = value
+            state.renderedPresentations.append(value)
+            // A closed presentation owns no shortcut, even when its subtree's transaction
+            // transform is skipped. The transaction marker is only needed for attribution.
+            if !value { state.opening = nil }
+        }
         .onChange(of: focused) { _, target in state.backgroundFocused = target }
         .onChange(of: draft) { _, value in state.backgroundDraft = value }
         .onChange(of: enabled) { _, value in state.backgroundEnabled = value }
@@ -366,8 +373,11 @@ enum MacSidebarScopedShortcutContrast {
               "A vetoed dismissal must preserve the native rail editor")
         state.rejectClose = false
         await key(53, "\u{1b}", window: panel)
-        check(!state.isOpen && state.opening == nil && state.accepted == ["default:true", "escape:false"],
-              "Accepted Escape must close exactly once and clear its shortcut: \(state.accepted)")
+        check(state.requested == ["default:true", "default:false", "escape:false", "escape:false"] &&
+              state.accepted == ["default:true", "escape:false"],
+              "Accepted Escape must reach the original presentation setter exactly once: " +
+              "requested=\(state.requested), accepted=\(state.accepted)")
+        await assertClosed(state, from: "Escape", rendered: [true, false])
 
         detach(panel, from: parent)
         await settle(200)
@@ -390,8 +400,11 @@ enum MacSidebarScopedShortcutContrast {
         await click(CGPoint(x: railOnLeft ? 36 : resized.width - 36, y: y), window: panel)
         check(state.isOpen && state.requested.count == 5, "Clicking the rail reached its backdrop")
         await click(CGPoint(x: railOnLeft ? resized.width - 36 : 36, y: y), window: panel)
-        check(!state.isOpen && state.opening == nil && state.accepted.last == "backdrop:false",
-              "Clicking the logical backdrop did not use its presentation setter")
+        check(state.requested.count == 6 && state.requested.last == "backdrop:false" &&
+              state.accepted == ["default:true", "escape:false", "default:true", "backdrop:false"],
+              "Clicking the logical backdrop must reach the presentation setter exactly once: " +
+              "requested=\(state.requested), accepted=\(state.accepted)")
+        await assertClosed(state, from: "Backdrop", rendered: [true, false, true, false])
         detach(panel, from: parent)
         await settle(230)
         check(parent.isKeyWindow && state.originalTriggerFocused,
@@ -409,9 +422,12 @@ enum MacSidebarScopedShortcutContrast {
         await key(11, "b", modifiers: .command, window: panel)
         check(state.isOpen && state.requested.count == requestCount, "The last default shortcut leaked into a new opening")
         await key(38, "j", modifiers: .command, window: panel)
-        check(!state.isOpen && state.opening == nil && state.requested.last == "custom:false" &&
-              state.requested.count == requestCount + 1,
-              "The custom shortcut did not use its original setter exactly once")
+        check(state.requested.last == "custom:false" && state.requested.count == requestCount + 1 &&
+              state.accepted == ["default:true", "escape:false", "default:true", "backdrop:false",
+                                 "custom:true", "custom:false"],
+              "The custom shortcut must use its original setter exactly once: " +
+              "requested=\(state.requested), accepted=\(state.accepted)")
+        await assertClosed(state, from: "Custom shortcut", rendered: [true, false, true, false, true, false])
         detach(panel, from: parent)
         await settle(200)
 
@@ -426,6 +442,20 @@ enum MacSidebarScopedShortcutContrast {
         check(state.backgroundFocused == "second" && state.backgroundDraft.contains("y"),
               "Background Tab and edits must resume after the rail closes")
         print("PASS: scoped real trigger, original setter, backdrop/Escape, compact resize, RTL=\(rtl), start=\(start)")
+    }
+
+    private static func assertClosed(_ state: ContrastState, from source: String, rendered expected: [Bool]) async {
+        // The AppKit action can finish before the parent SwiftUI graph observes its update.
+        for _ in 0..<15 {
+            guard state.isOpen else { break }
+            await settle(50)
+        }
+        check(!state.isOpen && state.renderedPresentations == expected,
+              "\(source) setter was accepted, but the parent did not render one close: " +
+              "isOpen=\(state.isOpen), rendered=\(state.renderedPresentations), " +
+              "presentationBinding=\(state.setPresented != nil), keyWindow=\(String(describing: NSApp.keyWindow))")
+        check(state.opening == nil, "\(source) rendered a close, but the shortcut marker remained")
+        print("CLOSED: \(source), rendered=\(state.renderedPresentations), shortcut captured=\(state.opening != nil)")
     }
 
     private static func detach(_ panel: NSPanel, from parent: NSWindow) {
