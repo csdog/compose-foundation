@@ -13,7 +13,7 @@ case "$scenario" in
     choice-groups) fixtures=(choice-groups) ;;
     select-keyboard) fixtures=(select-keyboard) ;;
     toast-carousel) fixtures=(toast carousel carousel-rtl) ;;
-    choice-toast-carousel) fixtures=(choice-groups toast carousel carousel-rtl) ;;
+    choice-toast-carousel) fixtures=(choice-groups toast carousel carousel-rtl select-keyboard) ;;
     *) echo "Unknown simulator HID scenario: $scenario" >&2; exit 2 ;;
 esac
 mkdir -p "$output"
