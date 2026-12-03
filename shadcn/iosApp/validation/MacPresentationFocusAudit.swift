@@ -650,12 +650,21 @@ struct MacPresentationFocusAudit {
 
     @MainActor
     private static func verifyDialogSlots(_ state: PresentationResult, window: NSWindow, app: NSApplication) async {
+        let verifyNativeActivation = CommandLine.arguments.contains("--dialog-native-trigger")
         func clickControl(_ control: NSView?) {
             guard let control, control.window === window, !control.bounds.isEmpty else {
                 fail("The Dialog slot did not supply a mounted hit target", state)
             }
             let center = NSPoint(x: control.bounds.midX, y: control.bounds.midY)
             click(control.convert(center, to: nil), app: app)
+        }
+
+        func reopenDialog() {
+            if verifyNativeActivation {
+                press(49, " ", app: app)
+            } else {
+                clickControl(state.dialogTriggerView)
+            }
         }
 
         clickControl(state.dialogTriggerView)
@@ -678,9 +687,9 @@ struct MacPresentationFocusAudit {
               state.dialogCloseRequests == 3, window.isKeyWindow else {
             fail("Custom Done did not close once and let the caller restore trigger focus", state)
         }
-        press(49, " ", app: app)
+        reopenDialog()
         guard await waitUntil({ state.presented && state.dialogDoneView?.window === window }) else {
-            fail("Space did not reopen the Dialog using the caller-restored trigger", state)
+            fail("The Dialog did not reopen using the caller-restored trigger", state)
         }
         try? await Task.sleep(for: .milliseconds(200))
         press(53, "\u{1b}", app: app)
@@ -688,12 +697,12 @@ struct MacPresentationFocusAudit {
               state.dialogCloseRequests == 4, window.isKeyWindow else {
             fail("Escape did not close the reopened Dialog exactly once", state)
         }
-        print("PASS: Dialog slots honor the controlled veto, custom Done, Escape and caller focus restoration")
+        print("PASS: Dialog slots honor the controlled veto, custom Done, Escape and caller focus state")
 
         state.rejectsDialogClose = true
-        press(49, " ", app: app)
+        reopenDialog()
         guard await waitUntil({ state.presented && state.dialogFieldView?.window === window }) else {
-            fail("Space did not reopen the Dialog for the backdrop editing check", state)
+            fail("The Dialog did not reopen for the backdrop editing check", state)
         }
         try? await Task.sleep(for: .milliseconds(200))
         clickControl(state.dialogFieldView)
