@@ -314,3 +314,16 @@ xcrun swiftc -parse-as-library -target arm64-apple-macos11.0 -swift-version 6 \
   shadcn/iosApp/validation/SelectionAudit.swift -o /tmp/compose-foundation-selection-audit
 /tmp/compose-foundation-selection-audit
 ```
+
+### Message Scroller 的 iPhone 触控
+
+在 Apple Silicon macOS 上选定已启动、已安装 iOS 审计应用的模拟器。在模拟器的辅助功能设置中关闭减少动态效果，以便覆盖动画跳转。HID 驱动会重启审计应用并打开 Message Scroller 测试页。
+
+```sh
+bash shadcn/iosApp/validation/with_simulator_hid.sh "$simulator_udid" \
+  build/shadcn-audit/message-scroller-touch \
+  shadcn/iosApp/validation/verify_message_scroller_touch.py \
+  com.toutiaoyan.compose.foundation.audit
+```
+
+脚本先验证滑向旧消息后暂停跟随、追加时保留可见行的位置，以及滑回底部后恢复跟随。随后在持续追加时暂停，停止后测试长记录中的“跳到最新”。末条消息必须完整出现在视口内并保持可见。日志保存在 `verification.log`，设备驱动诊断保存在 `companion.log`。
