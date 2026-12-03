@@ -1,0 +1,267 @@
+"""Record the existing gray Shimmer strip and retained-tab interaction on iPhone."""
+
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import time
+
+from PIL import Image
+
+
+SCALE = 3
+STRIP_WIDTH = 180 * SCALE
+MAX_FRAME_GAP_MS = 100
+SAMPLE_WINDOW_MS = 2100
+
+
+def run(*args, timeout=30):
+    return subprocess.check_output(args, text=True, timeout=timeout).strip()
+
+
+def wait_until(predicate, message, timeout=20):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.1)
+    raise AssertionError(message)
+
+
+@contextmanager
+def recording(device, destination):
+    destination.mkdir(parents=True, exist_ok=True)
+    log = destination / "recording.log"
+    with log.open("w") as stream:
+        recorder = subprocess.Popen(
+            ["xcrun", "simctl", "io", device, "recordVideo", "--codec=h264", str(destination / "recording.mov")],
+            stdout=stream, stderr=subprocess.STDOUT,
+        )
+        try:
+            wait_until(lambda: "Recording started" in log.read_text() or recorder.poll() is not None,
+                       "The iPhone recorder did not start")
+            if recorder.poll() is not None:
+                raise AssertionError("The iPhone recorder exited before the capture")
+            time.sleep(0.5)
+            yield
+        finally:
+            if recorder.poll() is None:
+                recorder.send_signal(signal.SIGINT)
+                try:
+                    recorder.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    recorder.kill()
+                    recorder.wait()
+                    raise
+            if recorder.returncode not in (0, 130, -signal.SIGINT):
+                raise AssertionError(f"The iPhone recorder failed with {recorder.returncode}")
+
+
+def is_cyan(rgb):
+    r, g, b = rgb
+    return r < 65 and min(g, b) > 185
+
+
+def is_green(rgb):
+    r, g, b = rgb
+    return g > 185 and max(r, b) < 80
+
+
+def crop_origin(path):
+    with Image.open(path) as source:
+        if source.size != (1206, 2622):
+            raise AssertionError("The Shimmer fixture expects an iPhone 17 Pro at native scale")
+        image = source.convert("RGB")
+    center = image.width // 2
+    y = next((y for y in range(image.height // 4, image.height * 3 // 4)
+              if is_cyan(image.getpixel((center, y)))), None)
+    if y is None:
+        raise AssertionError("The cyan Shimmer fixture ruler is absent")
+    right = next((x for x in range(center, image.width) if not is_cyan(image.getpixel((x, y + 4)))), None)
+    if right is None:
+        raise AssertionError("The Shimmer fixture ruler has no trailing edge")
+    return right - STRIP_WIDTH, y
+
+
+def frames_and_times(directory, x, ruler_y):
+    video = directory / "recording.mov"
+    metadata = run("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
+                   "-show_streams", "-show_entries", "frame=pts_time:stream=width,height", "-of", "json", str(video))
+    (directory / "pts.json").write_text(metadata + "\n")
+    metadata = json.loads(metadata)
+    stream = metadata["streams"][0]
+    if (stream["width"], stream["height"]) != (1206, 2622):
+        raise AssertionError("The iPhone recording did not retain the native pixel dimensions")
+    times = [float(frame["pts_time"]) * 1000 for frame in metadata["frames"]]
+    if len(times) < 2 or any(a >= b for a, b in zip(times, times[1:])):
+        raise AssertionError("Original Shimmer recording timestamps are not strictly increasing")
+    above, below = 24 * SCALE, 14 * SCALE
+    crop_height = above + below + 1
+    data = subprocess.check_output(
+        ["ffmpeg", "-nostdin", "-v", "error", "-i", str(video),
+         "-vf", f"format=rgb24,crop={STRIP_WIDTH}:{crop_height}:{x}:{ruler_y - above}",
+         "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+        timeout=40,
+    )
+    stride = STRIP_WIDTH * crop_height * 3
+    if len(data) != stride * len(times):
+        raise AssertionError("Original Shimmer timestamps do not align with decoded pixels")
+    for index, timestamp in enumerate(times):
+        offset = index * stride
+        ruler = offset + (above + 4) * STRIP_WIDTH * 3
+        flag = ruler + 18 * 3
+        center = ruler + STRIP_WIDTH // 2 * 3
+        if not is_green(data[flag:flag + 3]) or not is_cyan(data[center:center + 3]):
+            yield (timestamp, False, None, None)
+            continue
+        gray = offset + (crop_height - 1) * STRIP_WIDTH * 3
+        # Compare the measured strip with a plain gray patch drawn in the same
+        # frame using the same source color. Ignore the outer 6 px on each side.
+        contrast = [
+            (sum(data[gray + i:gray + i + 3]) - sum(data[offset + i:offset + i + 3])) / 3
+            for i in range(18, (STRIP_WIDTH - 6) * 3, 9)
+        ]
+        peak = max(contrast)
+        used = [(2 + i, value) for i, value in enumerate(contrast) if value >= max(5, peak * 0.65)]
+        center_pt = (sum(x * value for x, value in used) / sum(value for _, value in used)
+                     if len(used) >= 6 else None)
+        yield (timestamp, True, center_pt, max(map(abs, contrast)))
+
+
+def direction_evidence(points, sign):
+    advances, span = 0, 0.0
+    largest = (0, 0.0)
+    for (time_a, _, a, _), (time_b, _, b, _) in zip(points, points[1:]):
+        if a is None or b is None or time_b - time_a > MAX_FRAME_GAP_MS or abs(b - a) > 36:
+            advances, span = 0, 0.0
+            continue
+        delta = sign * (b - a)
+        if delta < -1.5:
+            advances, span = 0, 0.0
+        elif delta > 1.5:
+            advances += 1
+            span += delta
+            if advances >= 3 and span > largest[1]:
+                largest = advances, span
+    return largest
+
+
+def verify(directory, x, y, direction, reduced):
+    samples = list(frames_and_times(directory, x, y))
+    start = next((i for i, sample in enumerate(samples) if sample[1]), None)
+    if start is None:
+        raise AssertionError("No active Shimmer marker in the recording")
+    first = samples[start][0]
+    end = next((i for i in range(start + 1, len(samples)) if samples[i][0] - first >= SAMPLE_WINDOW_MS), None)
+    if end is None:
+        raise AssertionError("Recording did not retain the active Shimmer page for a full cycle")
+    observed = samples[start:end + 1]
+    gaps = [b[0] - a[0] for a, b in zip(observed, observed[1:])]
+    summary = {
+        "max_gap_ms": round(max(gaps), 3),
+        "frames": [{"ms": round(t - first, 3), "center_pt": center, "contrast": contrast}
+                   for t, _, center, contrast in observed],
+    }
+    sign = 1 if direction == "ltr" else -1
+    count, span = direction_evidence(observed, sign)
+    reverse_count, reverse_span = direction_evidence(observed, -sign)
+    summary.update({"direction_steps": count, "direction_span_pt": span,
+                    "reverse_steps": reverse_count, "reverse_span_pt": reverse_span})
+    (directory / "motion.json").write_text(json.dumps(summary, indent=2) + "\n")
+    if not all(item[1] for item in observed) or max(gaps) > MAX_FRAME_GAP_MS:
+        raise AssertionError("Shimmer marker or cadence was lost during the measurement window")
+    if reduced:
+        if any(center is not None or abs(contrast) > 3 for _, _, center, contrast in observed):
+            raise AssertionError("Reduced-motion Shimmer did not match the simultaneous unmodified gray control")
+    elif span < 24 or reverse_span >= 24:
+        raise AssertionError(f"Expected consecutive {direction} motion, measured {span:.1f} pt "
+                             f"with {reverse_span:.1f} pt in the wrong direction")
+    print(f"PASS {directory.name}: direction={direction}, reduced={reduced}, "
+          f"movement={span:.1f} pt over {count} steps, max gap={max(gaps):.1f} ms", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for argument in ("device", "bundle", "idb", "companion"):
+        parser.add_argument(f"--{argument}", required=True)
+    args = parser.parse_args()
+    output = Path(os.environ["SHIMMER_MOTION_OUTPUT"])
+    sim = ["xcrun", "simctl"]
+    client = [args.idb, "--companion", args.companion, "ui"]
+
+    def launch(direction, reduced):
+        documents = Path(run(*sim, "get_app_container", args.device, args.bundle, "data")) / "Documents"
+        documents.mkdir(exist_ok=True)
+        settings = documents / "shimmer-settings.json"
+        command = documents / "start-shimmer"
+        settings.unlink(missing_ok=True)
+        command.unlink(missing_ok=True)
+        run(*sim, "launch", "--terminate-running-process", args.device, args.bundle, f"--shimmer-{direction}")
+        wait_until(settings.is_file, "The SwiftUI/UIKit motion snapshot was not written")
+        value = json.loads(settings.read_text())
+        expected = {"layout": direction, "swiftUIReduceMotion": reduced, "uiKitReduceMotion": reduced}
+        if value != expected:
+            raise AssertionError(f"Unexpected system motion state: {value}, expected: {expected}")
+        return command, value
+
+    def wait_label(label):
+        def has_label():
+            query = subprocess.run([*client, "describe-all", "--api", "ax"],
+                                   capture_output=True, text=True, timeout=15)
+            if query.returncode:
+                if "accessibility service named no frontmost application" in query.stderr:
+                    return False
+                raise RuntimeError(query.stderr)
+            return any(item.get("AXLabel") == label for item in json.loads(query.stdout))
+        wait_until(has_label, f"The active tab did not present {label}")
+
+    def record_case(directory, trigger, *, settings=None):
+        directory.mkdir(parents=True, exist_ok=True)
+        if settings is not None:
+            (directory / "settings.json").write_text(json.dumps(settings) + "\n")
+            run(*sim, "io", args.device, "screenshot", str(directory / "inactive.png"))
+        with recording(args.device, directory):
+            trigger()
+            time.sleep(3.25)
+
+    recordings = []
+    for direction in ("ltr", "rtl"):
+        command, settings = launch(direction, False)
+        first = output / f"{direction}-first"
+        record_case(first, command.touch, settings=settings)
+        recordings.append((first, first, direction, False))
+        wait_label("Shimmer active")
+        run(*client, "tap", "244", "836")
+        wait_label("Other page")
+        returned = output / f"{direction}-returned"
+        record_case(returned, lambda: run(*client, "tap", "158", "836"))
+        wait_label("Shimmer active")
+        recordings.append((returned, first, direction, False))
+
+    run(*sim, "spawn", args.device, "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "YES")
+    run(*sim, "shutdown", args.device)
+    run(*sim, "boot", args.device)
+    run(*sim, "bootstatus", args.device, "-b", timeout=120)
+    run(*sim, "ui", args.device, "appearance", "light")
+    command, settings = launch("rtl", True)
+    reduced = output / "rtl-reduced"
+    record_case(reduced, command.touch, settings=settings)
+    recordings.append((reduced, reduced, "rtl", True))
+
+    failures = []
+    for case, origin, direction, is_reduced in recordings:
+        try:
+            verify(case, *crop_origin(origin / "inactive.png"), direction, is_reduced)
+        except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
+            failures.append(case.name)
+            (case / "failure.txt").write_text(f"{error}\n")
+            print(f"FAIL {case.name}: {error}", flush=True)
+    if failures:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
