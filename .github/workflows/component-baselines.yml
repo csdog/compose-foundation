@@ -9,7 +9,7 @@ permissions:
 jobs:
   mac-controls:
     name: SwiftUI Carousel and Toast on main
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
