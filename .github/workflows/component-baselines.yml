@@ -1011,9 +1011,11 @@ jobs:
             "$swiftui/validation/MacAlertDialogAudit.swift" \
             -o "$app/Contents/MacOS/AlertDialogAudit"
           log="$RUNNER_TEMP/alert-dialog.log"
-          open -n -W --stdout "$log" --stderr "$log" "$app"
+          status=0
+          open -n -W --stdout "$log" --stderr "$log" "$app" || status=$?
           cat "$log"
-          grep -q '^PASS:' "$log"
+          test "$status" -eq 0
+          test "$(grep -c '^PASS:' "$log")" -eq 3
 
       - name: Verify SwiftUI Button, Tabs, and Badge typography
         run: |
