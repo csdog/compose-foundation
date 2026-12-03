@@ -11,6 +11,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     #if os(macOS)
     @State private var pendingDismissal: Task<Void, Never>?
     @State private var pendingBackdropClose: UUID?
+    @State private var backdropDismissal: UUID?
     #endif
 
     private let transitionDuration: TimeInterval = 0.20
@@ -116,10 +117,14 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
                 #if os(macOS)
                 .onChange(of: isPresented) { presented in
                     pendingBackdropClose = nil
-                    if presented { pendingDismissal?.cancel() }
+                    if presented {
+                        backdropDismissal = nil
+                        pendingDismissal?.cancel()
+                    }
                 }
                 .onDisappear {
                     pendingBackdropClose = nil
+                    backdropDismissal = nil
                     pendingDismissal?.cancel()
                 }
                 #endif
@@ -265,6 +270,18 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
             pendingBackdropClose = nil
             guard isPresented else { return }
             foundationEndEditingBeforeBackdropDismissal()
+            if #available(macOS 14, *) {
+                backdropDismissal = request
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: transitionDuration), completionCriteria: .removed) {
+                    close()
+                } completion: {
+                    DispatchQueue.main.async {
+                        guard !isPresented, backdropDismissal == request else { return }
+                        onDismiss()
+                    }
+                }
+                return
+            }
             close()
         }
         #else
@@ -276,6 +293,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     private func notifyAfterDismissal() {
         guard !isPresented else { return }
         #if os(macOS)
+        guard backdropDismissal == nil else { return }
         // A departing AppKit field editor can clear focus while the edge transition is still running.
         pendingDismissal?.cancel()
         let delay = reduceMotion ? 0 : UInt64(transitionDuration * 1_000_000_000)
