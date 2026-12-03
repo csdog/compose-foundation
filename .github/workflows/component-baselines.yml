@@ -2,6 +2,14 @@ name: Component baselines
 
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: iPhone native interaction suite
+        type: choice
+        options:
+          - components
+          - overlays
+        default: components
 
 permissions:
   contents: read
@@ -15,10 +23,12 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Verify Carousel, Theme, Calendar and grouped choices
+      - name: Verify the selected iPhone interactions
+        env:
+          INTERACTION_SUITE: ${{ inputs.suite }}
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/iphone-components" components iphone
+          bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/iphone-components" "$INTERACTION_SUITE" iphone
       - name: Save native interaction evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
