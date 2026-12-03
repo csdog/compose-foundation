@@ -3,7 +3,6 @@ import SwiftUI
 public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.foundationSurface) private var surface
 
     private let axis: Axis
     private let isFocused: Bool
@@ -46,7 +45,7 @@ public struct FoundationInputGroup<Leading: View, Content: View, Trailing: View>
         let inset: CGFloat = nova && axis == .horizontal ? 6 : 0
         let border = isInvalid ? palette.destructive : isFocused ? palette.ring : palette.input
         let ring = isInvalid ? palette.destructive.opacity(0.2) : isFocused ? palette.ring.opacity(0.5) : .clear
-        let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill(in: surface) : .clear) : palette.card
+        let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill : .clear) : palette.card
 
         Group {
             if axis == .vertical {

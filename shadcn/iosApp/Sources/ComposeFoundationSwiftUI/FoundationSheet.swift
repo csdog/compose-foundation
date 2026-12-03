@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct FoundationSheet<SheetContent: View>: ViewModifier {
     @Environment(\.foundationTheme) private var theme
@@ -207,7 +210,6 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
             }
         }
         .foregroundColor(palette.foreground)
-        .environment(\.foundationSurface, .card)
         .accentColor(palette.primary)
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { close() }
@@ -259,16 +261,19 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         guard pendingBackdropClose == nil else { return }
         let request = UUID()
         pendingBackdropClose = request
-        // Let the AppKit mouse event finish routing focus before removing the editing field.
-        DispatchQueue.main.async {
+        let clickWindow = NSApplication.shared.currentEvent.flatMap { event -> NSWindow? in
+            guard event.type == .leftMouseDown || event.type == .leftMouseUp else { return nil }
+            return event.window
+        }
+        // Let AppKit finish routing the click. Only the originating window may end editing.
+        DispatchQueue.main.async { [weak clickWindow] in
             guard pendingBackdropClose == request else { return }
             pendingBackdropClose = nil
             guard isPresented else { return }
-            foundationEndEditingBeforeBackdropDismissal()
+            foundationEndEditingBeforeBackdropDismissal(in: clickWindow)
             close()
         }
         #else
-        foundationEndEditingBeforeBackdropDismissal()
         close()
         #endif
     }
