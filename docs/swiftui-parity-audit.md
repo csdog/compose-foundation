@@ -421,7 +421,9 @@ iPad mini（A17 Pro，iOS 26.2）的 4 张 720 × 520 候选图复拍逐字节�
 
 macOS 实际窗口的 Nova 分组用例通过了点击展开、方向键跨空组并跳过禁用项、Return 更新绑定、Escape 保留已选值，以及重新打开后用上键跳到最后一项。[macOS 交互日志](https://github.com/csdog/compose-foundation/actions/runs/46089020495/job/140805392257)
 
-当前命名版的 iPhone 触控已验证分组、禁用项、查询过滤和多选移除。键盘诊断确认两次 Down 到达 UIKit，XCTest 所报的 Return 未出现在窗口事件或提交回调。直接模拟器 HID 和当前版的实际 VoiceOver 待验收。 [iPhone 触控](https://github.com/csdog/compose-foundation/actions/runs/47148559183/job/144403339815) · [UIKit 诊断](https://github.com/csdog/compose-foundation/actions/runs/47155902166/job/144429724882) · [直接 HID](https://github.com/csdog/compose-foundation/actions/runs/47163004815)
+当前命名版的 iPhone 触控已验证分组、禁用项、查询过滤和多选移除。iPhone 17 Pro 模拟器（iOS 26.2）在点按打开并确认搜索框进入编辑后，直接投递两次 Down 和 Return，跳过禁用的 Apricot、跨组选中 Carrot 并关闭。重开后 Up、Escape 关闭弹层并保留 Carrot。UIKit 日志确认全部按键到达窗口。键盘打开、打开后自动归焦、实际 VoiceOver 和展开定位待单独验收。 [iPhone 触控](https://github.com/csdog/compose-foundation/actions/runs/47148559183/job/144403339815) · [直接 HID](https://github.com/csdog/compose-foundation/actions/runs/47169300218/job/144477935199)
+
+在有 Xcode 26.2、iPhone 模拟器和 XcodeGen 的 Apple Silicon Mac 上，从仓库根目录运行 `bash shadcn/iosApp/validation/probe_choice_groups_xctest.sh <输出目录> --direct-hid`。日志保存在输出目录。
 
 iPad mini（A17 Pro，iOS 26.2）在默认、分组和禁用初始态采集 6 张深浅色图，复拍逐字节一致。触发器在 720 × 520 画布中的宽度为 672 pt。禁用态中心底色与参考一致，浅色为 `#F8F8F8`，深色为 `#181818`。默认和分组图与调整禁用色前的候选图像素一致。审计应用以 iOS 14 模拟器部署目标编译。[iOS 截图与 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/46089020495/artifacts/15239799106)
 
@@ -574,7 +576,7 @@ macOS 另用禁用动画的事务复验居中 Dialog。Return、Escape 和点遮
 | chip | 可切换选中状态，支持内容标签和选中语义。缺少 Compose 的独立 chip 样式变体。 |
 | code-block | 支持横向滚动、语言标签和行号。缺少复制按钮、行状态、页脚和操作栏。 |
 | collapsible | 保留原生 DisclosureGroup，支持可单独摆放的按钮和内容 slots、共享展开状态和自定义标签。展开动画由调用方决定。 |
-| combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。默认、分组及禁用初始态有截图对照。当前命名版已验收 iPhone 触控和 macOS 分组键盘。iPhone 硬件 Return、Escape、实际 VoiceOver 和展开定位待复验。 |
+| combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。默认、分组及禁用初始态有截图对照。当前命名版已验收 iPhone 触控、点按打开后的模拟器方向键／Return／Escape，以及 macOS 分组键盘。iPhone 键盘打开、自动归焦、实际 VoiceOver 和展开定位待验。 |
 | command | 支持 Nova 搜索、分组、空态、禁用项、方向键高亮、加载状态、固定页脚和原生逐项快捷键。Command Dialog 支持绑定呈现和搜索焦点，macOS 已验证关闭后归还焦点。实际 VoiceOver 仍待验收。 |
 | context-menu | Nova 可选虚线触发区，iOS 原生长按和 macOS 右键已验。普通项、禁用项、子菜单及外点关闭已有实测，macOS 已验证方向键跳过禁用项。展开样式、iOS 键盘及 VoiceOver 待对齐或验收。 |
 | dialog | 支持系统 sheet 及带遮罩的可选居中面板、滚动内容和固定页脚。默认编辑资料示例覆盖深浅色。其他变体、iOS 居中版触控、键盘焦点和 VoiceOver 待验收。 |
