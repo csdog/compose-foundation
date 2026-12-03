@@ -30,6 +30,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     private let footer: AnyView?
     private let sheetContent: () -> SheetContent
     private var panelHeightLimit: CGFloat?
+    private var usesPanelHeightLayout = false
     private var showsCloseButton = true
 
     public init(
@@ -93,6 +94,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     /// Caps an edge presentation's height. The header and footer pin when the body has room to scroll.
     public func maximumPanelHeight(_ height: CGFloat) -> Self {
         var sheet = self
+        sheet.usesPanelHeightLayout = true
         sheet.panelHeightLimit = height.isFinite && height > 0 ? height : nil
         return sheet
     }
@@ -304,12 +306,13 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     private func panelSurface(edge: Edge, size: CGSize, palette: Palette) -> some View {
         let horizontal = edge == .leading || edge == .trailing
         let edgeWidth = size.width * 0.75
-        let width = horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width
+        let width = max(1, horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width)
 
-        let cappedHeight = panelHeightLimit.map { min(size.height, $0) }
-        let height = cappedHeight ?? size.height
-        return styledPanel(palette, fullHeight: horizontal, cappedHeight: cappedHeight)
-            .frame(width: max(1, width), height: horizontal ? height : nil)
+        let height = min(size.height, panelHeightLimit ?? size.height)
+        // Keep the measured scroll tree mounted when a dynamic limit is set or cleared.
+        let layoutHeight = usesPanelHeightLayout ? height : nil
+        return styledPanel(palette, fullHeight: horizontal, layoutHeight: layoutHeight, width: width)
+            .frame(width: width, height: horizontal ? height : nil)
             .frame(maxHeight: horizontal ? nil : height)
             .background(palette.card)
             .overlay(
@@ -345,15 +348,19 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
     }
 
-    private func styledPanel(_ palette: Palette, fullHeight: Bool, cappedHeight: CGFloat?) -> some View {
+    private func styledPanel(_ palette: Palette, fullHeight: Bool, layoutHeight: CGFloat?, width: CGFloat) -> some View {
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
             .accessibilityAddTraits(.isHeader)
-        let closeHeight = min(closeTargetSize, cappedHeight ?? closeTargetSize)
+        let closeHeight = min(closeTargetSize, layoutHeight ?? closeTargetSize)
+        let closeWidth = layoutHeight == nil ? closeTargetSize : min(closeTargetSize, width)
+        let needsCloseGutter = showsCloseButton && (layoutHeight ?? .infinity) < 2 * closeTargetSize
+        let closeGutter = needsCloseGutter ? closeWidth : 0
         let closeControl = Button(action: close) {
             Image(systemName: "xmark")
                 .font(.system(size: 12))
-                .frame(width: closeTargetSize, height: closeHeight)
+                .frame(width: closeWidth, height: closeHeight)
+                .clipped()
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
@@ -364,7 +371,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         return Group {
             if !showsCloseButton {
                 regions(heading: dismissibleHeading(heading), close: EmptyView(),
-                        palette: palette, fullHeight: fullHeight, cappedHeight: cappedHeight)
+                        palette: palette, fullHeight: fullHeight, layoutHeight: layoutHeight, closeGutter: closeGutter)
                     .background(
                         Button("Close") {
                             if isPresented { close() }
@@ -379,11 +386,11 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             } else if #available(iOS 17, macOS 14, *) {
                 FoundationPresentationFocus(heading: heading, close: closeControl, onActivate: close) { heading, close in
                     regions(heading: heading, close: close, palette: palette,
-                            fullHeight: fullHeight, cappedHeight: cappedHeight)
+                            fullHeight: fullHeight, layoutHeight: layoutHeight, closeGutter: closeGutter)
                 }
             } else {
                 regions(heading: heading, close: closeControl, palette: palette,
-                        fullHeight: fullHeight, cappedHeight: cappedHeight)
+                        fullHeight: fullHeight, layoutHeight: layoutHeight, closeGutter: closeGutter)
             }
         }
         .foregroundColor(palette.foreground)
@@ -404,10 +411,10 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     @ViewBuilder
     private func regions<Heading: View, Close: View>(
-        heading: Heading, close: Close, palette: Palette, fullHeight: Bool, cappedHeight: CGFloat?
+        heading: Heading, close: Close, palette: Palette, fullHeight: Bool, layoutHeight: CGFloat?, closeGutter: CGFloat
     ) -> some View {
         let header = VStack(alignment: .leading, spacing: 2) {
-            heading.padding(.trailing, showsCloseButton ? 28 : 0)
+            heading.padding(.trailing, showsCloseButton && closeGutter == 0 ? 28 : 0)
             if let description {
                 Text(description)
                     .font(.system(size: descriptionSize))
@@ -424,21 +431,19 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
 
-        if let cappedHeight {
-            // Keep content clear of the built-in Close control in short capped panels.
-            let needsCloseGutter = showsCloseButton && cappedHeight < 2 * closeTargetSize
+        if let layoutHeight {
             CappedSheetRegions(
                 header: header,
                 content: content,
                 footer: footer,
-                availableHeight: cappedHeight,
-                closeGutter: needsCloseGutter ? closeTargetSize : 0,
+                availableHeight: layoutHeight,
+                closeGutter: closeGutter,
                 fillsHeight: fullHeight,
                 hasFooter: footer != nil,
                 minimumBodyTarget: closeTargetSize,
                 fill: palette.card
             )
-            .frame(minHeight: showsCloseButton ? min(closeTargetSize, cappedHeight) : 0, alignment: .top)
+            .frame(minHeight: showsCloseButton ? min(closeTargetSize, layoutHeight) : 0, alignment: .top)
             .overlay(close, alignment: .topTrailing)
         } else {
             VStack(spacing: 0) {
