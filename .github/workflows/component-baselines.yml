@@ -571,7 +571,7 @@ jobs:
     needs: baseline
     if: github.event_name != 'pull_request_target' && contains(needs.baseline.outputs.matrix, '"platform":"swiftui-ios"')
     name: SwiftUI Tabs navigation logic
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5

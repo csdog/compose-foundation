@@ -10,7 +10,7 @@ RUNNERS = {
     "cmp-ios": "macos-15",
     "cmp-desktop": "ubuntu-24.04",
     "jetpack-compose": "ubuntu-24.04",
-    "swiftui-ios": "macos-15",
+    "swiftui-ios": "macos-26",
 }
 ANIMATION_LABELS = {
     "publish:sheet": "all",
