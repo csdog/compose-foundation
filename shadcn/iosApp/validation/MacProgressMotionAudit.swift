@@ -99,7 +99,7 @@ private final class ProgressWindowCapture {
         configuration.colorSpaceName = CGColorSpace.sRGB
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: 60)
         configuration.ignoreShadowsSingleWindow = true
-        let stream = SCStream(contentFilter: SCContentFilter(desktopIndependentWindow: ownWindow),
+        let stream = SCStream(filter: SCContentFilter(desktopIndependentWindow: ownWindow),
                               configuration: configuration, delegate: nil)
         let output = ProgressStreamOutput { [weak self] frame in
             Task { @MainActor in self?.frames.append(frame) }
