@@ -7,7 +7,6 @@ public struct FoundationCombobox<Value: Hashable>: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var inheritedFont
-    @Environment(\.foundationSurface) private var surface
     @Environment(\.isEnabled) private var isEnabled
     @ScaledMetric(relativeTo: .subheadline) private var novaFieldHeight: CGFloat = 32
     @ScaledMetric(relativeTo: .body) private var novaFontSize: CGFloat = 16
@@ -58,8 +57,13 @@ public struct FoundationCombobox<Value: Hashable>: View {
                 isPresented = true
             } label: {
                 HStack {
-                    Text(selectedTitle ?? title)
+                    let label = Text(selectedTitle ?? title)
                         .foregroundColor(isNova && selectedTitle == nil ? palette.mutedForeground : palette.foreground)
+                    if isNova {
+                        label.lineLimit(1)
+                    } else {
+                        label
+                    }
                     Spacer(minLength: 0)
                     Image(systemName: isNova ? "chevron.down" : "chevron.up.chevron.down")
                         .font(isNova ? .system(size: 10, weight: .medium) : .caption)
@@ -114,7 +118,7 @@ public struct FoundationCombobox<Value: Hashable>: View {
         if !isEnabled {
             return colorScheme == .dark ? palette.secondary : palette.input.opacity(0.55)
         }
-        if colorScheme == .dark { return palette.novaDarkOutlineFill(in: surface) }
+        if colorScheme == .dark { return palette.novaDarkOutlineFill }
         return .clear
     }
 

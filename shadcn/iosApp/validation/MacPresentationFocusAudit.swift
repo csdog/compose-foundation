@@ -5,9 +5,54 @@ import SwiftUI
 private final class PresentationResult: ObservableObject {
     @Published var presented = false
     @Published var name = "Pedro"
+    @Published var pendingTriggerFocus = false
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    var restoresFocusOnLiveTrigger = false
+    private let start = ProcessInfo.processInfo.systemUptime
+    private var focusTrace: [String] = []
+
+    func recordFocus(_ event: String) {
+        let responder = NSApp.keyWindow?.firstResponder
+        let responderName = responder.map { String(describing: type(of: $0)) } ?? "none"
+        let fieldEditor = (responder as? NSTextView)?.isFieldEditor ?? false
+        let elapsed = String(format: "%.3f", ProcessInfo.processInfo.systemUptime - start)
+        focusTrace.append("\(elapsed)s \(event), firstResponder=\(responderName), fieldEditor=\(fieldEditor)")
+    }
+
+    func printFocusTrace() {
+        for entry in focusTrace { print("FOCUS \(entry)") }
+    }
+}
+
+@available(macOS 14, *)
+@MainActor
+private struct TriggerFocusProbe: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    @ObservedObject var state: PresentationResult
+    let restoreFocus: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                state.recordFocus("trigger appeared, enabled=\(isEnabled)")
+                restoreIfReady()
+            }
+            .onDisappear { state.recordFocus("trigger disappeared") }
+            .onChange(of: isEnabled) { _, value in
+                state.recordFocus("trigger enabled changed to \(value)")
+                restoreIfReady()
+            }
+            .onChange(of: state.pendingTriggerFocus) { _, _ in restoreIfReady() }
+    }
+
+    private func restoreIfReady() {
+        guard isEnabled, state.pendingTriggerFocus else { return }
+        state.recordFocus("enabled trigger sets focus from live view")
+        state.pendingTriggerFocus = false
+        restoreFocus()
+    }
 }
 
 private enum PresentationKind: String {
@@ -63,6 +108,7 @@ private struct PresentationProbe: View {
                 TextField("Name", text: $state.name)
                     .textFieldStyle(.plain)
                     .frame(height: 44)
+                    .onDisappear { state.recordFocus("dialog field disappeared") }
             })
         case .sheetTrailing, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
             trigger.modifier(FoundationSheet(
@@ -91,11 +137,15 @@ private struct PresentationProbe: View {
             Button("Open \(kind.rawValue)") { state.presented = true }
                 .focusable(interactions: [.edit, .activate])
                 .focused($focused)
-                .onChange(of: focused) { _, value in state.triggerFocused = value }
+                .onChange(of: focused) { _, value in
+                    state.triggerFocused = value
+                    state.recordFocus("triggerFocus changed to \(value)")
+                }
                 .onKeyPress(keys: ["d"], phases: .down) { _ in
                     state.presented = true
                     return .handled
                 }
+                .modifier(TriggerFocusProbe(state: state) { focused = true })
             Button("Background action") { state.backgroundActivations += 1 }
             Spacer()
         }
@@ -108,7 +158,14 @@ private struct PresentationProbe: View {
 
     private func dismissed() {
         state.dismissals += 1
+        if state.restoresFocusOnLiveTrigger && state.dismissals == 3 {
+            state.recordFocus("onDismiss #3 requests focus from live trigger")
+            state.pendingTriggerFocus = true
+            return
+        }
+        state.recordFocus("onDismiss #\(state.dismissals) before setting triggerFocus (\(focused))")
         focused = true
+        state.recordFocus("onDismiss #\(state.dismissals) after setting triggerFocus (\(focused))")
     }
 }
 
@@ -121,12 +178,19 @@ struct MacPresentationFocusAudit {
         app.setActivationPolicy(.regular)
         let state = PresentationResult()
         let kind = CommandLine.arguments.dropFirst().first.flatMap(PresentationKind.init(rawValue:)) ?? .drawer
+        state.restoresFocusOnLiveTrigger = CommandLine.arguments.contains("--restore-on-live-trigger")
+        let dismissesProgrammatically = CommandLine.arguments.contains("--dismiss-after-editing")
+        let tracesFocus = CommandLine.arguments.contains("--trace-focus")
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
-        window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind))
+        let disablesAnimations = CommandLine.arguments.contains("--no-animation")
+        window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind)
+            .transaction { transaction in
+                if disablesAnimations { transaction.disablesAnimations = true }
+            })
         window.center()
         app.activate()
         window.makeKeyAndOrderFront(nil)
@@ -179,9 +243,26 @@ struct MacPresentationFocusAudit {
                 }) else {
                     fail("The form did not accept typed text at the expected cursor position", state)
                 }
-                click(NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10), app: app)
+                if dismissesProgrammatically {
+                    state.recordFocus("programmatically dismissing after editing")
+                    foundationEndEditingBeforeBackdropDismissal()
+                    state.presented = false
+                } else {
+                    state.recordFocus("posting backdrop click after editing")
+                    let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
+                    click(backdrop, app: app)
+                    if kind == .sheetTrailing {
+                        click(backdrop, app: app)
+                    }
+                }
                 guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
-                    fail("The backdrop did not dismiss and restore the trigger", state)
+                    fail("Dismissal after editing did not restore the trigger", state)
+                }
+                if kind == .sheetTrailing {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard state.dismissals == 3 && state.backgroundActivations == 0 else {
+                        fail("Repeated backdrop taps must dismiss once without activating the background", state)
+                    }
                 }
                 press(2, "d", app: app)
                 guard await waitUntil({ state.presented }) else {
@@ -192,8 +273,13 @@ struct MacPresentationFocusAudit {
                 guard await waitUntil({ !state.presented && state.dismissals == 4 && state.triggerFocused }) else {
                     fail("The presentation did not restore focus after reopening and pressing Escape", state)
                 }
-                print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
+                guard state.backgroundActivations == 0 else {
+                    fail("The dismissal or reopening activated background content", state)
+                }
+                let dismissal = dismissesProgrammatically ? "programmatic dismissal" : "backdrop dismissal"
+                print("PASS: \(kind.rawValue) accepts form input and \(dismissal)")
             }
+            if tracesFocus { state.printFocusTrace() }
             exit(0)
         }
         app.run()
@@ -218,6 +304,7 @@ struct MacPresentationFocusAudit {
 
     @MainActor
     private static func fail(_ message: String, _ state: PresentationResult) -> Never {
+        state.printFocusTrace()
         print("FAIL \(message): presented=\(state.presented), triggerFocused=\(state.triggerFocused), dismissals=\(state.dismissals), firstResponder=\(String(describing: NSApp.keyWindow?.firstResponder))")
         exit(1)
     }

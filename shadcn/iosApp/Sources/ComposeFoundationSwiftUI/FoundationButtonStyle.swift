@@ -64,7 +64,6 @@ public struct FoundationButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.textCase) private var textCase
-    @Environment(\.font) private var labelFont
     @Environment(\.foundationButtonGroupPosition) private var groupPosition
     @Environment(\.foundationSurface) private var surface
     @ScaledMetric(relativeTo: .subheadline) private var horizontalPadding: CGFloat = 12
@@ -114,7 +113,10 @@ public struct FoundationButtonStyle: ButtonStyle {
         let novaOutline = theme.preset == .nova && variant == .outline
         let darkNovaOutline = novaOutline && colorScheme == .dark
         let outlineBackground = novaOutline && surface != .page ? palette.background : colors.background
-        let font = labelFont ?? size.map { Font.system(size: $0.textSize, weight: .medium) }
+        let subheadlineScale = horizontalPadding / 12
+        let font = size.map { size in
+            Font.system(size: size.textSize * (size.iconOnly ? 1 : subheadlineScale), weight: .medium)
+        }
             ?? theme.font(editorial ? .caption : .subheadline, weight: editorial ? .semibold : .medium)
         let padding = size?.horizontalPadding ?? metrics?.buttonPadding ?? 12
         let iconOnly = size?.iconOnly == true
@@ -123,14 +125,14 @@ public struct FoundationButtonStyle: ButtonStyle {
             .font(font)
             .textCase(editorial ? .uppercase : textCase)
             .foregroundColor(colors.foreground)
-            .padding(.horizontal, horizontalPadding * padding / 12 + (novaOutline && !iconOnly ? 1 : 0))
+            .padding(.horizontal, padding * subheadlineScale + (novaOutline && !iconOnly ? 1 : 0))
             .padding(.vertical, size == nil ? 6 : 2)
             .frame(minHeight: position?.axis == .vertical ? max(44, height) : height)
             .frame(width: iconOnly ? (position == nil ? height : max(44, height)) : nil)
             .frame(minWidth: position == nil ? nil : 44)
             .background(Group {
                 if darkNovaOutline {
-                    shape.inset(by: position == nil ? 1 : 0).fill(palette.novaDarkOutlineFill(in: surface))
+                    shape.inset(by: position == nil ? 1 : 0).fill(palette.novaDarkOutlineFill)
                 } else {
                     shape.fill(outlineBackground)
                 }
