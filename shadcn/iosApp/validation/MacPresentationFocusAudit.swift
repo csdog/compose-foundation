@@ -1,4 +1,5 @@
 import AppKit
+import QuartzCore
 import SwiftUI
 
 @MainActor
@@ -8,6 +9,23 @@ private final class PresentationResult: ObservableObject {
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    @Published var standardSheetEdge = Edge.top
+    var reduceMotion: Bool?
+    weak var sheetWitness: NSView?
+
+    func sheetCenterY(in window: NSWindow) -> CGFloat? {
+        guard let witness = sheetWitness, witness.window === window,
+              let layer = witness.layer?.presentation(), layer.superlayer != nil,
+              !layer.bounds.isEmpty else { return nil }
+        var ancestor: CALayer? = layer
+        while let current = ancestor {
+            guard !current.isHidden, current.opacity > 0 else { return nil }
+            ancestor = current.superlayer
+        }
+        let center = CGPoint(x: layer.bounds.midX, y: layer.bounds.midY)
+        let y = layer.convert(center, to: nil).y
+        return y.isFinite ? y : nil
+    }
 }
 
 private enum PresentationKind: String {
@@ -36,9 +54,28 @@ private struct PresentationProbe: View {
     @ObservedObject var state: PresentationResult
     let kind: PresentationKind
     let useNova: Bool
+    let measureStandardSheet: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
 
     @ViewBuilder var body: some View {
+        if measureStandardSheet {
+            trigger.modifier(Sheet(
+                isPresented: $state.presented, title: "Audit sheet", side: state.standardSheetEdge,
+                onDismiss: dismissed
+            ) {
+                Text("Short standard panel")
+                    .frame(height: 30)
+                    .overlay(StandardSheetMotionWitness(state: state).allowsHitTesting(false).accessibilityHidden(true))
+            })
+            .shadcnTheme(Theme(preset: .vega))
+            .onAppear { state.reduceMotion = reduceMotion }
+        } else {
+            focusPresentation
+        }
+    }
+
+    @ViewBuilder private var focusPresentation: some View {
         switch kind {
         case .drawer:
             trigger.modifier(Drawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
@@ -95,7 +132,7 @@ private struct PresentationProbe: View {
             Button("Background action") { state.backgroundActivations += 1 }
             Spacer()
         }
-        .frame(width: 420, height: 330)
+        .frame(width: 420, height: measureStandardSheet ? 520 : 330)
     }
 
     private var content: some View {
@@ -108,6 +145,24 @@ private struct PresentationProbe: View {
     }
 }
 
+private struct StandardSheetMotionWitness: NSViewRepresentable {
+    let state: PresentationResult
+
+    func makeNSView(context: Context) -> NSView {
+        let view = WitnessView()
+        view.wantsLayer = true
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        state.sheetWitness = view
+    }
+
+    private final class WitnessView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
 @available(macOS 14, *)
 @main
 struct MacPresentationFocusAudit {
@@ -117,14 +172,17 @@ struct MacPresentationFocusAudit {
         app.setActivationPolicy(.regular)
         let state = PresentationResult()
         let kind = CommandLine.arguments.dropFirst().first.flatMap(PresentationKind.init(rawValue:)) ?? .drawer
+        let measureStandardSheet = CommandLine.arguments.contains("--check-standard-sheet-distance")
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: measureStandardSheet ? 520 : 330),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
         let disablesAnimations = CommandLine.arguments.contains("--no-animation")
         let useNova = CommandLine.arguments.contains("--nova")
-        window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind, useNova: useNova)
+        window.contentView = NSHostingView(rootView: PresentationProbe(
+            state: state, kind: kind, useNova: useNova, measureStandardSheet: measureStandardSheet
+        )
             .transaction { transaction in
                 if disablesAnimations { transaction.disablesAnimations = true }
             })
@@ -138,6 +196,11 @@ struct MacPresentationFocusAudit {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
             window.makeKeyAndOrderFront(nil)
             guard await waitUntil({ window.isKeyWindow }) else { fail("Parent window did not become key", state) }
+
+            if measureStandardSheet {
+                await verifyStandardSheetDistance(state, in: window, app: app, disablesAnimations: disablesAnimations)
+                exit(0)
+            }
 
             state.presented = true
             try? await Task.sleep(for: .milliseconds(350))
@@ -203,6 +266,97 @@ struct MacPresentationFocusAudit {
             fail("The reopened centered dialog did not dismiss once and restore its trigger", state)
         }
         print("PASS: Centered Dialog accepts form input, dismisses once on the backdrop and reopens by keyboard")
+    }
+
+    private struct SheetSample {
+        let milliseconds: Double
+        let centerY: CGFloat
+    }
+
+    private struct SheetTrace {
+        let edge: Edge
+        let settledY: CGFloat
+        let opening: [SheetSample]
+        let closing: [SheetSample]
+    }
+
+    @MainActor
+    private static func verifyStandardSheetDistance(
+        _ state: PresentationResult, in window: NSWindow, app: NSApplication, disablesAnimations: Bool
+    ) async {
+        guard state.reduceMotion == false, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              !disablesAnimations, let viewportHeight = window.contentView?.bounds.height else {
+            fail("The standard Sheet distance probe requires native animations", state)
+        }
+        var traces: [SheetTrace] = []
+        for edge in [Edge.top, .bottom] {
+            state.standardSheetEdge = edge
+            let priorDismissals = state.dismissals
+            let openStart = ProcessInfo.processInfo.systemUptime
+            state.presented = true
+            let opening = await sampleStandardSheet(state, in: window, since: openStart)
+            guard let settled = opening.last, settled.milliseconds >= 280,
+                  opening.suffix(3).allSatisfy({ abs($0.centerY - settled.centerY) < 1 }) else {
+                fail("The standard Sheet witness did not reach a stable dock", state)
+            }
+            let closeStart = ProcessInfo.processInfo.systemUptime
+            press(53, "\u{1b}", app: app)
+            let closing = await sampleStandardSheet(state, in: window, since: closeStart)
+            guard !state.presented, state.dismissals == priorDismissals + 1, state.triggerFocused,
+                  state.sheetCenterY(in: window) == nil, state.backgroundActivations == 0 else {
+                fail("The standard Sheet Escape did not finish one dismissal and restore focus", state)
+            }
+            traces.append(SheetTrace(edge: edge, settledY: settled.centerY, opening: opening, closing: closing))
+        }
+
+        // The same witness has an identical position within both panels. Only the docking edge changes.
+        let topToBottom = traces[0].settledY - traces[1].settledY
+        let panelHeight = viewportHeight - abs(topToBottom)
+        print("Standard Sheet Vega viewport=\(viewportHeight) pt panel=\(panelHeight) pt docks=\(traces.map(\.settledY))")
+        guard panelHeight >= 60, panelHeight < viewportHeight / 3 else {
+            fail("The witness did not measure two opposite short-panel docks", state)
+        }
+        // Derive outward polarity from the docks because AppKit layer hierarchies can flip their Y axis.
+        let towardsTop: CGFloat = topToBottom > 0 ? 1 : -1
+        var failures: [String] = []
+        for trace in traces {
+            let outward = trace.edge == .top ? towardsTop : -towardsTop
+            for (phase, samples) in [("opening", trace.opening), ("closing", trace.closing)] {
+                let offsets = samples.map { outward * ($0.centerY - trace.settledY) }
+                let peak = offsets.max() ?? 0
+                print("Standard Sheet \(trace.edge) \(phase) peak=\(peak) pt")
+                for (sample, offset) in zip(samples, offsets) {
+                    print("Standard Sheet \(trace.edge) \(phase) t=\(sample.milliseconds) ms offset=\(offset) pt")
+                }
+                guard samples.count >= 3, let first = samples.first, first.milliseconds <= 65,
+                      offsets.contains(where: { $0 > panelHeight * 0.1 && $0 < panelHeight * 0.6 }) else {
+                    failures.append("\(trace.edge) \(phase) did not observe the moving part")
+                    continue
+                }
+                guard (offsets.min() ?? 0) >= -3, peak >= panelHeight * 0.6, peak <= panelHeight + 8 else {
+                    failures.append("\(trace.edge) \(phase) moved \(peak) pt instead of \(panelHeight) pt toward its edge")
+                    continue
+                }
+            }
+        }
+        guard failures.isEmpty else { fail(failures.joined(separator: ", "), state) }
+        print("PASS: Standard Sheet top and bottom travel follows the panel height")
+    }
+
+    @MainActor
+    private static func sampleStandardSheet(
+        _ state: PresentationResult, in window: NSWindow, since start: TimeInterval
+    ) async -> [SheetSample] {
+        var samples: [SheetSample] = []
+        let deadline = start + 0.34
+        repeat {
+            if let y = state.sheetCenterY(in: window) {
+                let milliseconds = (ProcessInfo.processInfo.systemUptime - start) * 1_000
+                samples.append(SheetSample(milliseconds: milliseconds, centerY: y))
+            }
+            try? await Task.sleep(for: .milliseconds(8))
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        return samples
     }
 
     @MainActor
