@@ -116,7 +116,7 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
+        .contentShape(SeparatorHitShape(axis: axis, narrowTrack: theme.preset == .nova))
         .gesture(
             DragGesture(coordinateSpace: .global)
                 .updating($displacement) { event, value, _ in
@@ -139,6 +139,7 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
             }
         }
         return keyboardResize(surface, available: available)
+            .allowsHitTesting(isEnabled && available > 0)
     }
 
     @ViewBuilder
@@ -181,5 +182,26 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
 
     private func clamped(_ value: CGFloat) -> CGFloat {
         min(max(value.isFinite ? value : 0.5, limits.lowerBound), limits.upperBound)
+    }
+}
+
+private struct SeparatorHitShape: Shape {
+    let axis: Axis
+    let narrowTrack: Bool
+
+    func path(in rect: CGRect) -> Path {
+        guard narrowTrack else { return Path(rect) }
+
+        // Keep the grip easy to drag without covering the full edges of both panels.
+        let targetWidth = min(44, rect.width)
+        let targetHeight = min(44, rect.height)
+        let grip = CGRect(x: rect.midX - targetWidth / 2, y: rect.midY - targetHeight / 2,
+                          width: targetWidth, height: targetHeight)
+        let track = axis == .horizontal
+            ? rect.insetBy(dx: max(0, (rect.width - 4) / 2), dy: 0)
+            : rect.insetBy(dx: 0, dy: max(0, (rect.height - 4) / 2))
+        var hitArea = Path(track)
+        hitArea.addRect(grip)
+        return hitArea
     }
 }
