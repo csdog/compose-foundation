@@ -91,7 +91,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
                 .overlay(
                     GeometryReader { geometry in
-                        ZStack {
+                        ZStack(alignment: panelAlignment(for: edge)) {
                             if isPresented {
                                 Color.black.opacity(0.10)
                                     .onTapGesture(perform: closeFromBackdrop)
@@ -100,7 +100,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                                     .zIndex(1)
                             }
                             if isPresented {
-                                positionedPanel(edge: edge, size: geometry.size, palette: palette)
+                                panelSurface(edge: edge, size: geometry.size, palette: palette)
                                     .transition(.move(edge: edge))
                                     .zIndex(2)
                                     .onDisappear(perform: finishLegacyEdgePresentation)
@@ -182,7 +182,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
     }
 
-    private func positionedPanel(edge: Edge, size: CGSize, palette: Palette) -> some View {
+    private func panelSurface(edge: Edge, size: CGSize, palette: Palette) -> some View {
         let horizontal = edge == .leading || edge == .trailing
         let edgeWidth = size.width * 0.75
         let width = horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width
@@ -199,7 +199,6 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             )
             .compositingGroup()
             .shadow(color: .black.opacity(0.12), radius: 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panelAlignment(for: edge))
     }
 
     private func panelAlignment(for edge: Edge) -> Alignment {
