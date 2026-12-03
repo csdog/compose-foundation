@@ -305,6 +305,8 @@ def main():
         snapshot(f"{mode}-launch")
 
     def key(code, name):
+        if args.edge_sheet:
+            print(f"SENDING HID: epoch={time.time():.3f} usage={code} stage={name}", flush=True)
         subprocess.run([*client, "key", str(code), "--duration", "0.14"], check=True, timeout=10)
         time.sleep(0.45)
         return snapshot(name)

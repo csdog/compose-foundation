@@ -792,5 +792,10 @@ private struct SheetRestoringTrigger<Control: View>: View {
                 }
             }
             .onDisappear { target.restore = nil }
+            #if SHEET_TRIGGER_FOCUS_TRACE
+            .onChange(of: focused) { _, current in
+                sheetFocusTrace("FocusState committed target=\(ObjectIdentifier(target)) focused=\(current)")
+            }
+            #endif
     }
 }

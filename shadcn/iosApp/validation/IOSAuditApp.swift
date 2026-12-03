@@ -5,13 +5,57 @@ import UIKit
 @main
 final class IOSAuditApp: NSObject, UIApplicationDelegate {}
 
-#if CHOICE_KEY_TRACE
-private final class ChoiceKeyAuditWindow: UIWindow {
+#if CHOICE_KEY_TRACE || SHEET_TRIGGER_FOCUS_TRACE
+private final class KeyboardAuditWindow: UIWindow {
+    #if SHEET_TRIGGER_FOCUS_TRACE
+    private var tracesSheetFocus = false
+
+    func traceSheetFocus() {
+        tracesSheetFocus = true
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(sheetFocusDidUpdate(_:)),
+                           name: UIFocusSystem.didUpdateNotification, object: nil)
+        center.addObserver(self, selector: #selector(sheetFocusMovementFailed(_:)),
+                           name: UIFocusSystem.movementDidFailNotification, object: nil)
+    }
+
+    @objc private func sheetFocusDidUpdate(_ notification: Notification) {
+        let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
+        logSheetRoute("focus update heading=\(context?.focusHeading.rawValue ?? 0) " +
+                      "previous=\(focusDescription(context?.previouslyFocusedItem)) " +
+                      "next=\(focusDescription(context?.nextFocusedItem))")
+    }
+
+    @objc private func sheetFocusMovementFailed(_ notification: Notification) {
+        logSheetRoute("focus movement failed current=\(focusDescription(UIFocusSystem.focusSystem(for: self)?.focusedItem))")
+    }
+
+    private func focusDescription(_ item: (any UIFocusItem)?) -> String {
+        guard let item else { return "none" }
+        return "\(type(of: item)) \(ObjectIdentifier(item))"
+    }
+
+    private func logSheetRoute(_ details: String) {
+        let event = "SHEET_KEY_ROUTE \(ProcessInfo.processInfo.systemUptime) " +
+            "epoch=\(Date().timeIntervalSince1970) \(details)\n"
+        FileHandle.standardError.write(Data(event.utf8))
+    }
+    #endif
+
     override func sendEvent(_ event: UIEvent) {
         if let event = event as? UIPressesEvent {
             for press in event.allPresses {
                 if let key = press.key {
+                    #if CHOICE_KEY_TRACE
                     ChoiceKeyTrace.record("window press phase=\(press.phase.rawValue) usage=\(key.keyCode.rawValue)")
+                    #endif
+                    #if SHEET_TRIGGER_FOCUS_TRACE
+                    if tracesSheetFocus {
+                        let item = UIFocusSystem.focusSystem(for: self)?.focusedItem
+                        logSheetRoute("window press usage=\(key.keyCode.rawValue) phase=\(press.phase.rawValue) " +
+                                      "keyWindow=\(isKeyWindow) focused=\(focusDescription(item))")
+                    }
+                    #endif
                 }
             }
         }
@@ -27,11 +71,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
-        #if CHOICE_KEY_TRACE
-        let window = ChoiceKeyAuditWindow(windowScene: windowScene)
-        ChoiceKeyTrace.record("audit scene connected")
+        #if CHOICE_KEY_TRACE || SHEET_TRIGGER_FOCUS_TRACE
+        let window = KeyboardAuditWindow(windowScene: windowScene)
         #else
         let window = UIWindow(windowScene: windowScene)
+        #endif
+        #if CHOICE_KEY_TRACE
+        ChoiceKeyTrace.record("audit scene connected")
+        #endif
+        #if SHEET_TRIGGER_FOCUS_TRACE
+        if ProcessInfo.processInfo.arguments.contains("--sheet-trigger-fka") { window.traceSheetFocus() }
         #endif
         self.window = window
 
