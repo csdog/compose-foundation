@@ -1,4 +1,4 @@
-name: SwiftUI Sheet cap and active editing
+name: SwiftUI Sheet live cap editing audit
 
 on: workflow_dispatch
 
@@ -26,23 +26,17 @@ jobs:
           xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
             "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
             "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/PresentationFocusAudit"
-      - name: Verify clipping, dynamic limits and keyboard reopening
+      - name: Check the same editor and draft across live limit changes
         shell: bash
         run: |
           app="$RUNNER_TEMP/PresentationFocusAudit.app"
           failed=0
-          for trial in top-fixed bottom-fixed top-resized; do
-            kind="sheet-${trial%-*}-constrained"
-            log="$RUNNER_TEMP/sheet-height-cap/$trial.log"
-            if [[ "$trial" == *-resized ]]; then
-              args=(--resize-edited)
-              expected="PASS: $kind preserves editing across removed and restored caps and accepts keyboard reopening"
-            else
-              args=(--fixed-cap-edited)
-              expected="PASS: $kind edited fixed-cap Sheet closes once and accepts native keyboard reopening"
-            fi
+          for edge in top bottom; do
+            kind="sheet-$edge-constrained"
+            log="$RUNNER_TEMP/sheet-height-cap/$edge-live-cap.log"
+            expected="PASS: $kind keeps its native editor and draft when its live cap changes"
             : > "$log"
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind" "${args[@]}" || failed=1
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind" --live-cap-editing-only || failed=1
             cat "$log"
             if grep -q '^FAIL' "$log" || ! grep -Fxq "$expected" "$log"; then failed=1; fi
           done

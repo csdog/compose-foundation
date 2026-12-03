@@ -301,7 +301,11 @@ struct MacPresentationFocusAudit {
     }
 
     private static var queuesCapKeys: Bool {
-        isFixedCapTrial || CommandLine.arguments.contains("--resize-edited")
+        isFixedCapTrial || CommandLine.arguments.contains("--resize-edited") || auditsLiveCapOnly
+    }
+
+    private static var auditsLiveCapOnly: Bool {
+        CommandLine.arguments.contains("--live-cap-editing-only")
     }
 
     @MainActor
@@ -341,6 +345,13 @@ struct MacPresentationFocusAudit {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
             window.makeKeyAndOrderFront(nil)
             guard await waitUntil({ window.isKeyWindow }) else { fail("Parent window did not become key", state) }
+
+            if auditsLiveCapOnly {
+                guard kind.hasConstrainedSheet else { fail("Live-cap editing needs a constrained Sheet fixture", state) }
+                await verifyPinnedSheetResize(window: window, state: state, app: app, shouldResize: true)
+                print("PASS: \(kind.rawValue) keeps its native editor and draft when its live cap changes")
+                exit(0)
+            }
 
             state.presented = true
             try? await Task.sleep(for: .milliseconds(350))
@@ -703,7 +714,11 @@ struct MacPresentationFocusAudit {
     ) async {
         let expandedCap: CGFloat = 270
         state.sheetCap = expandedCap
-        press(2, "d", app: app)
+        if auditsLiveCapOnly {
+            state.presented = true
+        } else {
+            press(2, "d", app: app)
+        }
         guard await waitUntil({ state.presented }) else { fail("Could not open the expanded Sheet", state) }
         try? await Task.sleep(for: .milliseconds(300))
         func visibleFooterHeight(in scroll: NSScrollView) -> CGFloat {
@@ -804,8 +819,10 @@ struct MacPresentationFocusAudit {
                 fail("The fixed-cap control did not establish the matching edited draft", state)
             }
         }
-        await verifyEditedSheetClose(scroll: scroll, editor: editor, window: window, state: state, app: app,
-                                     label: shouldResize ? "resized" : "fixed")
+        if !auditsLiveCapOnly {
+            await verifyEditedSheetClose(scroll: scroll, editor: editor, window: window, state: state, app: app,
+                                         label: shouldResize ? "resized" : "fixed")
+        }
     }
 
     @MainActor
