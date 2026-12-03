@@ -233,3 +233,4 @@
 | #38 静态共享作业限流 | `38a1c255` 的 CMP Android 与 Jetpack Compose 静态作业均在 Gradle 解析依赖时收到 HTTP 429。SwiftUI iPhone 静态与动画继续运行，macOS 排队。 | 整轮结束后可仅重跑失败作业。 [CMP Android 日志](https://github.com/csdog/compose-foundation/actions/runs/47060185608/job/144093590020) · [Jetpack 日志](https://github.com/csdog/compose-foundation/actions/runs/47060185608/job/144093589978) |
 | 最终命名候选 registry 复查 | 用 `9c5db9a6` 自己的 registry 生成器与 Swift 源码生成 69 个独立安装条目，与逐项审计一一对应。注册条目均通过 Swift 6 的 iOS 14／macOS 11 目标语法检查，没有旧 Foundation 公共类型。 | 组合候选的 Apple SDK 构建、原生交互和发布仍按对应 PR 追踪。 |
 | #38 动画 Jetpack 诊断 | Jetpack 动画采集在等待 Sheet 测试窗口成为前台时超时，尚未进入关键帧比对。 | 与静态构建的 HTTP 429 分别记录。SwiftUI iPhone 动画继续采集。 [Jetpack 动画日志](https://github.com/csdog/compose-foundation/actions/runs/47060185589/job/144093514671) |
+| Menubar／Navigation Menu 命名候选按键补验 | 从 `aaf63f0f` 提取实际导航函数和菜单项定义，在 Swift 6 验证 432 个 LTR／RTL 方向键、Home／End、首尾循环用例，并核对禁用菜单组、禁用链接、禁用操作及按键修饰符。 | Linux 验证按键目标和菜单数据过滤，UIKit／AppKit 的事件分派与归焦仍需组合提交原生复验。 |
