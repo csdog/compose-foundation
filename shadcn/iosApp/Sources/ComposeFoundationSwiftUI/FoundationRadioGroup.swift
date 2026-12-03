@@ -27,7 +27,7 @@ public struct RadioGroup<Value: Hashable>: View {
                     selection = choice.value
                 } label: {
                     HStack(spacing: nova ? 12 : 8) {
-                        indicator(selected: selected, nova: nova, palette: palette)
+                        indicator(selected: selected, disabled: !isEnabled || !choice.isEnabled, nova: nova, palette: palette)
                         Text(choice.title).font(labelFont)
                     }
                     .foregroundColor(palette.foreground)
@@ -43,16 +43,23 @@ public struct RadioGroup<Value: Hashable>: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func indicator(selected: Bool, nova: Bool, palette: Palette) -> some View {
+    private func indicator(selected: Bool, disabled: Bool, nova: Bool, palette: Palette) -> some View {
         let ring = selected ? palette.primary : palette.input
         let background = nova && colorScheme == .dark ? palette.novaDarkOutlineFill : Color.clear
         let fill = nova && selected ? palette.primary : background
         let dot = nova ? palette.primaryForeground : palette.primary
 
-        return Circle().fill(fill)
+        let indicator = Circle().fill(fill)
             .overlay(Circle().strokeBorder(ring))
             .overlay(Circle().fill(selected ? dot : Color.clear).frame(width: 8, height: 8))
-            .frame(width: 16, height: 16)
-            .accessibilityHidden(true)
+        return Group {
+            if nova && disabled {
+                indicator.compositingGroup()
+            } else {
+                indicator
+            }
+        }
+        .frame(width: 16, height: 16)
+        .accessibilityHidden(true)
     }
 }
