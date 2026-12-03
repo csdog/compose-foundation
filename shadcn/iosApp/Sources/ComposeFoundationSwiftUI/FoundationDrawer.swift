@@ -79,18 +79,20 @@ public struct Drawer<Panel: View>: ViewModifier {
             background
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? (rhea ? 8 : 4) : 0)
-                .overlay(Group {
-                    if isPresented {
-                        GeometryReader { geometry in
-                            ZStack(alignment: .bottom) {
+                .overlay(
+                    GeometryReader { geometry in
+                        ZStack(alignment: .bottom) {
+                            if isPresented {
                                 backdrop(opacity: rhea ? 0.30 : 0.10)
+                                    .transition(.opacity)
                                 presented(styledPanel(styled, palette: palette, rhea: rhea), palette: palette)
                                     .frame(maxHeight: max(1, geometry.size.height - 96), alignment: .bottom)
                                     .padding(inset)
+                                    .zIndex(1)
                             }
                         }
                     }
-                })
+                )
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isPresented)
         } else {
             ZStack(alignment: .bottom) {
@@ -226,7 +228,9 @@ public struct Drawer<Panel: View>: ViewModifier {
             }
 
             VStack(spacing: 8) {
-                config.actions
+                if let actions = config.actions {
+                    actions
+                }
                 close
             }
             .padding(.horizontal, 16)
