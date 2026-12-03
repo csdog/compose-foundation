@@ -1,0 +1,74 @@
+name: Component baselines
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sheet-transition:
+    name: Compare RTL Sheet transition completion in the full focus sequence
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+
+      - name: Run the regular focus fixture with both Sheet implementations
+        shell: bash
+        env:
+          OLD_REVISION: 6c7e51452e5b152e7e03ac0d1f59ac16c3a5ae0d
+        run: |
+          set -euo pipefail
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          fixture="$swiftui/validation/MacPresentationFocusAudit.swift"
+          app="$RUNNER_TEMP/PresentationFocusAudit.app"
+          output="$RUNNER_TEMP/sheet-transition-ab"
+          mkdir -p "$app/Contents/MacOS" "$output"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string PresentationFocusAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.presentation-focus-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          sw_vers
+          xcodebuild -version
+          git diff --exit-code "$OLD_REVISION" HEAD -- "$fixture" "$sources"/Foundation{Theme,Input,ButtonStyle,PresentationHeader,Drawer,Dialog}.swift
+          git show "$OLD_REVISION:$sources/FoundationSheet.swift" > "$RUNNER_TEMP/OldSheet.swift"
+
+          for variant in old current; do
+            source="$sources/FoundationSheet.swift"
+            if [[ "$variant" == old ]]; then source="$RUNNER_TEMP/OldSheet.swift"; fi
+            xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+              "$sources"/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog}.swift \
+              "$source" "$fixture" -o "$app/Contents/MacOS/PresentationFocusAudit"
+            for kind in drawer drawer-nova drawer-rhea dialog dialog-centered sheet sheet-trailing sheet-leading sheet-top sheet-bottom sheet-rtl sheet-rtl; do
+              log="$output/$variant-$kind.log"
+              if [[ -e "$log" ]]; then log="$output/$variant-$kind-second.log"; fi
+              open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind" || true
+              cat "$log"
+              expected=2
+              if [[ "$kind" == dialog-centered || "$kind" == sheet-trailing || "$kind" == sheet-rtl ]]; then expected=3; fi
+              if [[ "$(grep -c '^PASS:' "$log" || true)" -eq "$expected" ]] && ! grep -q '^FAIL ' "$log"; then
+                printf 'RESULT %s %s pass\n' "$variant" "$kind"
+              elif [[ "$variant" == old && "$kind" == sheet-rtl ]] &&
+                   grep -q '^FAIL The backdrop did not dismiss and restore the trigger.*triggerFocused=false, dismissals=3' "$log"; then
+                printf 'RESULT %s %s blur\n' "$variant" "$kind"
+              else
+                printf 'Unexpected result for %s %s\n' "$variant" "$kind" >&2
+                exit 1
+              fi
+            done
+          done
+
+      - name: Upload the official fixture logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-sheet-transition-ab
+          path: ${{ runner.temp }}/sheet-transition-ab/
+          if-no-files-found: error
+          retention-days: 7
