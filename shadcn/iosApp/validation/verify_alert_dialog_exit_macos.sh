@@ -2,17 +2,18 @@
 set -euo pipefail
 
 output_dir=${1:?Pass a directory for native Alert Dialog logs}
-mode=${2:?Pass normal, reduced, or hosted-modes}
+mode=${2:?Pass normal, reduced, hosted-modes, or hosted-transaction}
 case "$mode" in
   normal|reduced) modes=("$mode") ;;
-  hosted-modes)
+  hosted-modes|hosted-transaction)
     if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
       echo 'Use normal or reduced with the matching system setting on a local Mac.' >&2
       exit 2
     fi
-    modes=(normal reduced)
+    modes=(normal)
+    if [[ "$mode" == hosted-modes ]]; then modes+=(reduced); fi
     ;;
-  *) echo 'Use normal, reduced, or hosted-modes.' >&2; exit 2 ;;
+  *) echo 'Use normal, reduced, hosted-modes, or hosted-transaction.' >&2; exit 2 ;;
 esac
 
 mkdir -p "$output_dir"
@@ -56,7 +57,7 @@ xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos
   sw_vers
 } > "$output_dir/environment.txt"
 
-if [[ "$mode" == hosted-modes ]] && previous=$(defaults read "$domain" "$key" 2>/dev/null); then
+if [[ "$mode" == hosted-* ]] && previous=$(defaults read "$domain" "$key" 2>/dev/null); then
   if [[ "$(defaults read-type "$domain" "$key")" != 'Type is boolean' ]]; then
     echo 'The runner has an unexpected Reduce Motion preference type.' >&2
     exit 1
@@ -82,13 +83,15 @@ run_case() {
 }
 
 for motion in "${modes[@]}"; do
-  if [[ "$mode" == hosted-modes ]]; then
+  if [[ "$mode" == hosted-* ]]; then
     reduced=false
     if [[ "$motion" == reduced ]]; then reduced=true; fi
     defaults write "$domain" "$key" -bool "$reduced"
     changed=true
   fi
-  if [[ "$motion" == normal ]]; then
+  if [[ "$mode" == hosted-transaction ]]; then
+    run_case caller-disabled-animations-sync --disable-animations --synchronous-pointer
+  elif [[ "$motion" == normal ]]; then
     run_case exit-pointer --exit-pointer
     run_case preset-change --preset
     run_case reopen-focus --reopen-focus

@@ -66,12 +66,22 @@ private struct AlertExitFixture: View {
     }
 }
 
+@MainActor
+private final class AlertExitAuditWindow: NSWindow {
+    var observePointerReceipt: ((NSEvent) -> Void)?
+
+    override func sendEvent(_ event: NSEvent) {
+        observePointerReceipt?(event)
+        super.sendEvent(event)
+    }
+}
+
 @main @MainActor
 enum MacAlertDialogExitAudit {
     static func main() {
         let app = NSApplication.shared
         let state = AlertExitState()
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 340),
+        let window = AlertExitAuditWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 340),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         let disableAnimations = CommandLine.arguments.contains("--disable-animations")
         window.contentView = NSHostingView(rootView: AlertExitFixture(state: state, disableAnimations: disableAnimations))
@@ -91,7 +101,9 @@ enum MacAlertDialogExitAudit {
             if reduced {
                 await verifyImmediateClose(state, window: window)
             } else if disableAnimations {
-                await verifyCallerAnimationOverride(state, window: window)
+                await verifyCallerAnimationOverride(
+                    state, window: window, synchronous: CommandLine.arguments.contains("--synchronous-pointer")
+                )
             } else if CommandLine.arguments.contains("--preset") {
                 await verifyPresetChange(state)
             } else if CommandLine.arguments.contains("--reopen-focus") {
@@ -212,9 +224,11 @@ enum MacAlertDialogExitAudit {
         print("PASS: Alert Dialog removes the panel and restores input with Reduce Motion (\(elapsed))")
     }
 
-    private static func verifyCallerAnimationOverride(_ state: AlertExitState, window: NSWindow) async {
+    private static func verifyCallerAnimationOverride(
+        _ state: AlertExitState, window: AlertExitAuditWindow, synchronous: Bool
+    ) async {
         let point = NSPoint(x: 80, y: 298)
-        click(point, in: window)
+        click(point, in: window, synchronousEventNumber: synchronous ? 701 : nil)
         try? await Task.sleep(for: .milliseconds(120))
         require(state.backgroundActions == 1, "Background input must work before presentation")
         state.isPresented = true
@@ -223,19 +237,37 @@ enum MacAlertDialogExitAudit {
 
         let clock = ContinuousClock()
         let started = clock.now
-        var deliveries: [(phase: NSEvent.EventType, time: Duration)] = []
-        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
-            if event.windowNumber == window.windowNumber && event.locationInWindow == point {
-                deliveries.append((event.type, started.duration(to: clock.now)))
+        let eventNumber = 702
+        var deliveries: [(phase: NSEvent.EventType, time: Duration, mounted: Bool)] = []
+        func record(_ event: NSEvent) {
+            if event.windowNumber == window.windowNumber && event.locationInWindow == point &&
+                (event.type == .leftMouseDown || event.type == .leftMouseUp) &&
+                (!synchronous || event.eventNumber == eventNumber) {
+                deliveries.append((event.type, started.duration(to: clock.now), state.mediaMounted))
             }
-            return event
+        }
+
+        let monitor: Any?
+        if synchronous {
+            // Witness actual NSWindow delivery before AppKit's ordinary hit testing handles it.
+            window.observePointerReceipt = record
+            monitor = nil
+        } else {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+                record(event)
+                return event
+            }
         }
         state.isPresented = false
         try? await clock.sleep(until: started + .milliseconds(32))
-        click(point, in: window)
+        click(point, in: window, synchronousEventNumber: synchronous ? eventNumber : nil)
         try? await clock.sleep(until: started + .milliseconds(190))
+        window.observePointerReceipt = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
-        print("Alert Dialog transaction override pointer deliveries: \(deliveries)")
+        let phases = deliveries.map { "\($0.phase.rawValue) at \($0.time), panel mounted=\($0.mounted)" }
+        let removal = state.mediaRemovedAt.map { started.duration(to: $0).description } ?? "not observed"
+        print("Alert Dialog transaction override \(synchronous ? "window receipts" : "pointer deliveries"): \(phases)")
+        print("Alert Dialog after transaction override: media removal=\(removal), dismissals=\(state.dismissals), background actions=\(state.backgroundActions)")
         require(deliveries.map(\.phase) == [.leftMouseDown, .leftMouseUp] &&
                 deliveries.allSatisfy { (.milliseconds(20)...(.milliseconds(85))).contains($0.time) },
                 "Both pointer phases must be delivered before the usual animation finishes")
@@ -255,14 +287,21 @@ enum MacAlertDialogExitAudit {
         }
     }
 
-    private static func click(_ point: NSPoint, in window: NSWindow) {
+    private static func click(_ point: NSPoint, in window: NSWindow, synchronousEventNumber: Int? = nil) {
         for phase in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(
                 with: phase, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-                pressure: phase == .leftMouseUp ? 0 : 1
-            ) else { continue }
-            NSApplication.shared.postEvent(event, atStart: false)
+                windowNumber: window.windowNumber, context: nil, eventNumber: synchronousEventNumber ?? 0,
+                clickCount: 1, pressure: phase == .leftMouseUp ? 0 : 1
+            ) else {
+                require(synchronousEventNumber == nil, "Could not create the synchronous AppKit event")
+                continue
+            }
+            if synchronousEventNumber != nil {
+                NSApplication.shared.sendEvent(event)
+            } else {
+                NSApplication.shared.postEvent(event, atStart: false)
+            }
         }
     }
 
