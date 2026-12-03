@@ -200,6 +200,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let outputDirectory = try prepareOutputDirectory()
         let comparisonFixtures: [String: () -> AnyView] = [
             "tabs": { AnyView(TabsInitialScreenshotFixture()) },
+            "label": { AnyView(LabelFieldScreenshotFixture(example: .label)) },
             "button": { AnyView(ButtonInitialScreenshotFixture()) },
             "badge": { AnyView(BadgeInitialScreenshotFixture()) },
             "separator": { AnyView(SeparatorInitialScreenshotFixture()) },
@@ -210,6 +211,10 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         ]
         typealias Capture = (filename: String, content: (() -> AnyView)?)
         let variantFixtures: [String: [Capture]] = [
+            "field": [
+                ("field-input-initial", { AnyView(LabelFieldScreenshotFixture(example: .input)) }),
+                ("field-textarea-initial", { AnyView(LabelFieldScreenshotFixture(example: .textarea)) }),
+            ],
             "button-group": [
                 ("button-group-size-initial", { AnyView(ButtonGroupScreenshotFixture(vertical: false)) }),
                 ("button-group-orientation-initial", { AnyView(ButtonGroupScreenshotFixture(vertical: true)) }),
@@ -247,9 +252,10 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             ],
         ]
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
-        let useVariantFixtures = !names.isDisjoint(with: variantFixtures.keys)
-            && Bundle.main.url(forResource: "geist_medium", withExtension: "ttf") != nil
-        if useVariantFixtures || !popoverCases.isEmpty {
+        let hasParityResources = Bundle.main.url(forResource: "parity-plan", withExtension: "json") != nil
+            || Bundle.main.url(forResource: "geist_medium", withExtension: "ttf") != nil
+        let useVariantFixtures = hasParityResources && !names.isDisjoint(with: variantFixtures.keys)
+        if useVariantFixtures || (hasParityResources && names.contains("label")) || !popoverCases.isEmpty {
             try registerParityFonts()
         }
         let viewports = useVariantFixtures ? try loadComparisonViewports() : [:]
@@ -950,6 +956,64 @@ private struct SeparatorInitialScreenshotFixture: View {
         .background(palette.background)
         .ignoresSafeArea()
     }
+}
+
+private struct LabelFieldScreenshotFixture: View {
+    enum Example { case label, input, textarea }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+    @State private var accepted = false
+    @State private var username = ""
+    @State private var password = ""
+    @State private var feedback = ""
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        let theme = Theme(preset: .nova, light: light)
+
+        return Group {
+            switch example {
+            case .label:
+                Toggle(isOn: $accepted) {
+                    Shadcn.Label("Accept terms and conditions")
+                }
+                .toggleStyle(CheckboxStyle())
+                .font(.custom("Geist-Medium", size: 14))
+            case .input:
+                VStack(alignment: .leading, spacing: 20) {
+                    Field("Username", description: "Choose a unique username for your account.") {
+                        Input("Username", text: $username, placeholder: "Max Leiter")
+                            .font(editorFont)
+                    }
+                    Field("Password", description: "Must be at least 8 characters long.",
+                                    descriptionPlacement: .beforeContent) {
+                        Input("Password", text: $password, placeholder: "••••••••", secure: true)
+                            .font(editorFont)
+                    }
+                }
+                .font(.custom("Geist-Regular", size: 14))
+                .frame(width: 320)
+            case .textarea:
+                Field("Feedback", description: "Share your thoughts about our service.") {
+                    Textarea("Feedback", text: $feedback, placeholder: "Your feedback helps us improve...")
+                        .font(editorFont)
+                        .frame(height: 64)
+                }
+                .font(.custom("Geist-Regular", size: 14))
+                .frame(width: 320)
+            }
+        }
+        .shadcnTheme(theme)
+        .padding(.leading, 24)
+        .padding(.top, example == .label ? 10 : 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+
+    private var editorFont: Font { .custom("Geist-Regular", size: 16) }
 }
 
 private struct ButtonGroupScreenshotFixture: View {
