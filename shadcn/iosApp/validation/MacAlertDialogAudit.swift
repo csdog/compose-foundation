@@ -1,15 +1,59 @@
 import AppKit
 import SwiftUI
 
+private enum FirstRestoreMode: String {
+    case direct, mounted
+}
+
 @MainActor
 private final class AlertDialogAuditState: ObservableObject {
     @Published var visible = false
+    @Published var requestsFirstRestore = false
+    let firstRestoreMode: FirstRestoreMode?
     var cancelled = 0
     var confirmed = 0
     var backgroundClicks = 0
     var dismissals = 0
     var triggerFocused = false
     var reduceMotion: Bool?
+
+    init(firstRestoreMode: FirstRestoreMode?) {
+        self.firstRestoreMode = firstRestoreMode
+    }
+
+    func traceFocus(_ message: String) {
+        guard firstRestoreMode != nil else { return }
+        let window = NSApp.keyWindow
+        let responder = window?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+        print("FOCUS \(ProcessInfo.processInfo.systemUptime) \(message), keyWindow=\(window != nil), responder=\(responder)")
+    }
+}
+
+@MainActor
+private struct MountedTriggerRestore: ViewModifier {
+    @ObservedObject var state: AlertDialogAuditState
+    @Environment(\.isEnabled) private var enabled
+    let restore: @MainActor () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                state.traceFocus("trigger mounted, enabled=\(enabled)")
+                restoreWhenReady()
+            }
+            .onChange(of: enabled) { _, value in
+                state.traceFocus("trigger enabled=\(value)")
+                restoreWhenReady()
+            }
+            .onChange(of: state.requestsFirstRestore) { _, _ in restoreWhenReady() }
+    }
+
+    private func restoreWhenReady() {
+        guard enabled && state.requestsFirstRestore else { return }
+        state.requestsFirstRestore = false
+        state.traceFocus("enabled mounted trigger requests focus")
+        restore()
+    }
 }
 
 private struct AlertDialogAuditFixture: View {
@@ -22,19 +66,7 @@ private struct AlertDialogAuditFixture: View {
         palette.muted = .blue
         palette.secondary = .red
         return ZStack(alignment: .topLeading) {
-            Button("Open") {
-                state.backgroundClicks += 1
-                state.visible = true
-            }
-            .focusable(interactions: [.edit, .activate])
-            .focused($triggerFocused)
-            .onChange(of: triggerFocused) { _, focused in state.triggerFocused = focused }
-            .onKeyPress(keys: ["d"], phases: .down) { _ in
-                state.visible = true
-                return .handled
-            }
-            .frame(width: 100, height: 44)
-            .padding(20)
+            observedTrigger
         }
         .frame(width: 720, height: 400, alignment: .topLeading)
         .background(Color.white)
@@ -44,11 +76,51 @@ private struct AlertDialogAuditFixture: View {
             size: .regular, onCancel: { state.cancelled += 1 }, onConfirm: { state.confirmed += 1 }
         ).onDismiss {
             state.dismissals += 1
-            triggerFocused = true
+            if state.dismissals == 1 && state.firstRestoreMode == .mounted {
+                state.traceFocus("onDismiss #1 queues a request for the mounted trigger")
+                state.requestsFirstRestore = true
+            } else {
+                restoreTriggerFocus()
+            }
         })
         .shadcnTheme(Theme(preset: .nova, light: palette))
         .environment(\.colorScheme, .light)
         .onAppear { state.reduceMotion = reduceMotion }
+    }
+
+    @ViewBuilder
+    private var observedTrigger: some View {
+        if state.firstRestoreMode != nil {
+            trigger.modifier(MountedTriggerRestore(state: state, restore: restoreTriggerFocus))
+        } else {
+            trigger
+        }
+    }
+
+    private var trigger: some View {
+        Button("Open") {
+            state.backgroundClicks += 1
+            state.visible = true
+        }
+        .focusable(interactions: [.edit, .activate])
+        .focused($triggerFocused)
+        .onChange(of: triggerFocused) { _, focused in
+            state.triggerFocused = focused
+            state.traceFocus("trigger focus changed to \(focused)")
+        }
+        .onKeyPress(keys: ["d"], phases: .down) { _ in
+            state.traceFocus("trigger received d")
+            state.visible = true
+            return .handled
+        }
+        .frame(width: 100, height: 44)
+        .padding(20)
+    }
+
+    private func restoreTriggerFocus() {
+        state.traceFocus("dismissal #\(state.dismissals) sets trigger focus (before=\(triggerFocused))")
+        triggerFocused = true
+        state.traceFocus("dismissal #\(state.dismissals) set trigger focus (after=\(triggerFocused))")
     }
 }
 
@@ -57,7 +129,8 @@ enum MacAlertDialogAudit {
     static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
-        let state = AlertDialogAuditState()
+        let firstRestoreMode = CommandLine.arguments.dropFirst().compactMap(FirstRestoreMode.init(rawValue:)).first
+        let state = AlertDialogAuditState(firstRestoreMode: firstRestoreMode)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 400),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: AlertDialogAuditFixture(state: state))
@@ -71,6 +144,12 @@ enum MacAlertDialogAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(420))
             require(window.isKeyWindow, "The audit window needs focus")
+            if let firstRestoreMode {
+                let nativeReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                state.traceFocus("mode=\(firstRestoreMode.rawValue), SwiftUI Reduce Motion=\(String(describing: state.reduceMotion)), AppKit Reduce Motion=\(nativeReduceMotion)")
+                require(state.reduceMotion == false && !nativeReduceMotion,
+                        "Both focus comparison modes require the normal system motion setting")
+            }
 
             await click(x: 70, y: 358, in: window)
             require(state.visible && state.backgroundClicks == 1, "The trigger opens the modal")
@@ -81,9 +160,13 @@ enum MacAlertDialogAudit {
             await press("\r", code: 36, in: window)
             require(!state.visible && state.cancelled == 1 && state.confirmed == 0, "Initial Return activates Cancel")
 
-            await waitForDismissal(1, after: "Return", state: state)
-            await press("d", code: 2, in: window)
-            require(state.visible, "The restored trigger receives the keyboard event and reopens the dialog")
+            if let firstRestoreMode {
+                await verifyFirstRestore(firstRestoreMode, state: state, in: window)
+            } else {
+                await waitForDismissal(1, after: "Return", state: state)
+                await press("d", code: 2, in: window)
+                require(state.visible, "The restored trigger receives the keyboard event and reopens the dialog")
+            }
             await press("\u{1b}", code: 53, in: window)
             require(!state.visible && state.cancelled == 2 && state.confirmed == 0, "Escape cancels exactly once")
 
@@ -105,6 +188,18 @@ enum MacAlertDialogAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyFirstRestore(_ mode: FirstRestoreMode, state: AlertDialogAuditState, in window: NSWindow) async {
+        try? await Task.sleep(for: .milliseconds(250))
+        require(!state.visible && state.dismissals == 1 && window.isKeyWindow,
+                "The first Return must close exactly once and leave the audit window key before d")
+        let mirrored = state.triggerFocused
+        state.traceFocus("sending d with triggerFocused=\(mirrored)")
+        await press("d", code: 2, in: window)
+        print("FOCUS_RESULT mode=\(mode.rawValue) mirrored=\(mirrored) reopened=\(state.visible) dismissals=\(state.dismissals)")
+        require(mirrored && state.visible && state.dismissals == 1 && window.isKeyWindow,
+                "The first dismissal must restore both FocusState and functional keyboard focus")
     }
 
     private static func verifyAnimatedExit(_ state: AlertDialogAuditState, in window: NSWindow) async {

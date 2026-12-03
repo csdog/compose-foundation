@@ -995,6 +995,8 @@ jobs:
       - name: Verify Alert Dialog keyboard and pointer dismissal on macOS
         if: contains(needs.baseline.outputs.matrix, '"alert-dialog"')
         timeout-minutes: 2
+        env:
+          COMPARE_ALERT_DIALOG_FOCUS: ${{ github.event_name == 'workflow_dispatch' && inputs.component == 'alert-dialog' && inputs.platform == 'swiftui-ios' && inputs.update == 'no' }}
         run: |
           swiftui=shadcn/iosApp
           app="$RUNNER_TEMP/AlertDialogAudit.app"
@@ -1010,12 +1012,21 @@ jobs:
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAlertDialog.swift" \
             "$swiftui/validation/MacAlertDialogAudit.swift" \
             -o "$app/Contents/MacOS/AlertDialogAudit"
-          log="$RUNNER_TEMP/alert-dialog.log"
-          status=0
-          open -n -W --stdout "$log" --stderr "$log" "$app" || status=$?
-          cat "$log"
-          test "$status" -eq 0
-          test "$(grep -c '^PASS:' "$log")" -eq 3
+          modes=(default)
+          if [[ "$COMPARE_ALERT_DIALOG_FOCUS" == true ]]; then modes=(direct mounted); fi
+          failed=0
+          for mode in "${modes[@]}"; do
+            log="$RUNNER_TEMP/alert-dialog-$mode.log"
+            args=()
+            if [[ "$mode" != default ]]; then args+=(--args "$mode"); fi
+            open -n -W --stdout "$log" --stderr "$log" "$app" "${args[@]}" || failed=1
+            cat "$log" || failed=1
+            test "$(grep -c '^PASS:' "$log")" -eq 3 || failed=1
+            if [[ "$mode" != default ]]; then
+              grep -Fxq "FOCUS_RESULT mode=$mode mirrored=true reopened=true dismissals=1" "$log" || failed=1
+            fi
+          done
+          exit "$failed"
 
       - name: Verify SwiftUI Button, Tabs, and Badge typography
         run: |
