@@ -110,6 +110,17 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--sheet-keyboard-capture") {
+            do {
+                try registerParityFonts()
+                window.rootViewController = UIHostingController(rootView: SheetScreenshotFixture(isOpen: false))
+            } catch {
+                window.rootViewController = UIHostingController(rootView: Text("Sheet keyboard capture fonts unavailable"))
+            }
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--overlay-focus") {
             window.rootViewController = UIHostingController(rootView: OverlayFocusInteractionFixture())
             window.makeKeyAndVisible()
