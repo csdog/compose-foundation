@@ -5,7 +5,7 @@ permissions:
 jobs:
   menu-mac-ab:
     name: Compare macOS menu hosting and keyboard preferences
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
@@ -48,6 +48,7 @@ jobs:
           current="$RUNNER_TEMP/CurrentMenuAudit.app"
           reference="$RUNNER_TEMP/ReferenceMenuAudit.app"
           failed=0
+          uname -m
           defaults read NSGlobalDomain AppleKeyboardUIMode || true
           if build_audit "$current" "$sources/FoundationPopover.swift"; then
             run_paths main-default "$current" || failed=1
