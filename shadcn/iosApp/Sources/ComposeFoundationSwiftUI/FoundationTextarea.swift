@@ -4,7 +4,10 @@ public struct FoundationTextarea: View {
     @Environment(\.foundationTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var font
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.layoutDirection) private var layoutDirection
     @ScaledMetric(relativeTo: .body) private var novaFontSize: CGFloat = 16
+    @State private var isFocused = false
     @Binding private var text: String
 
     private let title: String
@@ -26,10 +29,12 @@ public struct FoundationTextarea: View {
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
         let nova = theme.preset == .nova
-        let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill : .clear) : palette.card
+        let fill = nova ? novaFill(palette) : palette.card
+        let border = nova ? novaBorder(palette) : (invalid ? palette.destructive : palette.input)
+        let ring = nova ? novaRing(palette) : Color.clear
         let editorFont = nova ? (font ?? .system(size: novaFontSize)) : theme.font(.body)
 
-        editor(hideBackground: nova)
+        focusTrackedEditor(nova: nova)
             .font(editorFont)
             .foregroundColor(palette.foreground)
             .frame(minHeight: nova ? 64 : 80)
@@ -49,9 +54,51 @@ public struct FoundationTextarea: View {
                 },
                 alignment: .topLeading
             )
-            .overlay(shape.strokeBorder(invalid ? palette.destructive : palette.input).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(border).allowsHitTesting(false))
             .clipShape(shape)
+            .overlay(RoundedRectangle(cornerRadius: theme.cornerRadius + 3)
+                .strokeBorder(ring, lineWidth: 3)
+                .padding(-3)
+                .allowsHitTesting(false))
+            .opacity(nova && !isEnabled ? 0.5 : 1)
             .accessibilityLabel(Text(title))
+    }
+
+    private func novaFill(_ palette: FoundationPalette) -> Color {
+        if !isEnabled { return palette.input.opacity(colorScheme == .dark ? 0.8 : 0.5) }
+        return colorScheme == .dark ? palette.input.opacity(0.3) : .clear
+    }
+
+    private func novaBorder(_ palette: FoundationPalette) -> Color {
+        if invalid { return palette.destructive.opacity(colorScheme == .dark ? 0.5 : 1) }
+        return isEnabled && isFocused ? palette.ring : palette.input
+    }
+
+    private func novaRing(_ palette: FoundationPalette) -> Color {
+        if invalid { return palette.destructive.opacity(colorScheme == .dark ? 0.4 : 0.2) }
+        return isEnabled && isFocused ? palette.ring.opacity(0.5) : .clear
+    }
+
+    @ViewBuilder
+    private func focusTrackedEditor(nova: Bool) -> some View {
+        if nova, #available(iOS 15, macOS 12, *) {
+            FocusedTextareaEditor(editor: alignedEditor(nova: nova), isFocused: $isFocused)
+        } else {
+            alignedEditor(nova: nova)
+        }
+    }
+
+    @ViewBuilder
+    private func alignedEditor(nova: Bool) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, macOS 26, *), nova && layoutDirection == .rightToLeft {
+            editor(hideBackground: nova).multilineTextAlignment(strategy: .layoutBased)
+        } else {
+            editor(hideBackground: nova)
+        }
+        #else
+        editor(hideBackground: nova)
+        #endif
     }
 
     @ViewBuilder
@@ -61,5 +108,17 @@ public struct FoundationTextarea: View {
         } else {
             TextEditor(text: $text)
         }
+    }
+}
+
+@available(iOS 15, macOS 12, *)
+private struct FocusedTextareaEditor<Editor: View>: View {
+    let editor: Editor
+    @Binding var isFocused: Bool
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        editor.focused($focused)
+            .foundationOnChange(of: focused) { isFocused = $0 }
     }
 }
