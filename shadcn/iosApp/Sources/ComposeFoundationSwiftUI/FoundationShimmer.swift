@@ -38,7 +38,7 @@ private struct ShimmerBand: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
         .onAppear {
-            withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) {
+            withAnimation(.linear(duration: 2).repeatForever(autoreverses: false)) {
                 traversing = true
             }
         }
