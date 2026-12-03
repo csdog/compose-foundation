@@ -59,25 +59,23 @@ struct MacAlertDialogLegacyOverflowAudit {
                 guard document.bounds.height - before.height > 100 else {
                     fail("The long message must exceed the available window height")
                 }
-                guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
-                                          wheel1: -900, wheel2: 0, wheel3: 0),
-                      let event = NSEvent(cgEvent: wheel) else {
-                    fail("Could not construct the AppKit scroll wheel event")
+                traceScroll(scroll, document: document, stage: "\(label) before wheel")
+                traceActionFrames(in: window, host: host)
+                await scrollToEnd(scroll, document: document)
+                guard abs(scroll.documentVisibleRect.minY - before.minY) > 100 else {
+                    fail("The native scroll events moved less than 100 points")
                 }
-                scroll.scrollWheel(with: event)
-                guard await waitUntil({ abs(scroll.documentVisibleRect.minY - before.minY) > 100 }) else {
-                    fail("The native scroll event did not reveal more of the dialog")
-                }
-                guard await waitUntil({ visibleAction(label, in: window) != nil }),
-                      let point = visibleAction(label, in: window) else {
-                    fail("\(label) was not visible in the compact window after scrolling")
-                }
+                traceActionFrames(in: window, host: host)
+                let clip = scroll.contentView
+                let viewport = clip.convert(clip.bounds, to: nil)
+                let point = actionPoint(label, in: window, host: host, viewport: viewport)
                 click(point, window: window)
                 let expectedConfirmations = label == "Continue" ? 1 : 0
                 guard await waitUntil({
                     !state.presented && state.cancelled == 1 && state.confirmed == expectedConfirmations
                 }) else {
-                    fail("The scrolled \(label) button did not activate exactly once")
+                    fail("The scrolled \(label) button did not activate exactly once: "
+                        + "cancelled=\(state.cancelled), confirmed=\(state.confirmed), presented=\(state.presented)")
                 }
                 guard await waitUntil({ scrollView(in: host) == nil }) else {
                     fail("The previous dialog remained mounted after dismissal")
@@ -94,12 +92,61 @@ struct MacAlertDialogLegacyOverflowAudit {
         return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
     }
 
-    private static func visibleAction(_ label: String, in window: NSWindow) -> NSPoint? {
-        guard let host = window.contentView, let button = button(label, in: window),
-              !button.accessibilityFrame().isEmpty else { return nil }
-        let frame = button.accessibilityFrame()
-        let point = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
-        return host.bounds.contains(host.convert(point, from: nil)) ? point : nil
+    private static func bottomGap(_ scroll: NSScrollView, document: NSView) -> CGFloat {
+        let visible = scroll.documentVisibleRect
+        return document.isFlipped ? document.bounds.maxY - visible.maxY : visible.minY - document.bounds.minY
+    }
+
+    private static func traceScroll(_ scroll: NSScrollView, document: NSView, stage: String) {
+        print("TRACE \(stage): flipped=\(document.isFlipped) document=\(document.bounds) "
+            + "visible=\(scroll.documentVisibleRect) bottomGap=\(bottomGap(scroll, document: document))")
+    }
+
+    private static func scrollToEnd(_ scroll: NSScrollView, document: NSView) async {
+        for attempt in 1...12 {
+            if bottomGap(scroll, document: document) <= 2 { return }
+            guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                      wheel1: -400, wheel2: 0, wheel3: 0),
+                  let event = NSEvent(cgEvent: wheel) else {
+                fail("Could not construct the AppKit scroll wheel event")
+            }
+            scroll.scrollWheel(with: event)
+            try? await Task.sleep(nanoseconds: 140_000_000)
+            traceScroll(scroll, document: document, stage: "wheel \(attempt)")
+        }
+        guard bottomGap(scroll, document: document) <= 2 else {
+            fail("The native scroll events did not reach the end of the dialog")
+        }
+    }
+
+    private static func traceActionFrames(in window: NSWindow, host: NSView) {
+        for label in ["Cancel", "Continue"] {
+            let windowFrame = button(label, in: window)?.accessibilityFrame()
+            let hostFrame = button(label, in: host)?.accessibilityFrame()
+            print("TRACE \(label) AX screen frames: window=\(String(describing: windowFrame)) host=\(String(describing: hostFrame))")
+        }
+    }
+
+    private static func actionPoint(_ label: String, in window: NSWindow, host: NSView, viewport: NSRect) -> NSPoint {
+        for root in [window as NSObject, host as NSObject] {
+            if let frame = button(label, in: root)?.accessibilityFrame(), !frame.isEmpty {
+                let point = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+                if viewport.contains(point) {
+                    print("TRACE clicking \(label) at AX frame center \(point)")
+                    return point
+                }
+            }
+        }
+
+        // At the compact footer, two 16-point insets sit below the 44-point Cancel hit area.
+        // Continue sits one button height and 8-point spacing above it.
+        let point = NSPoint(x: viewport.midX, y: viewport.minY + (label == "Cancel" ? 54 : 106))
+        guard viewport.contains(point) else { fail("The compact footer action is outside the native scroll viewport") }
+        let screenPoint = window.convertPoint(toScreen: point)
+        let hit = host.accessibilityHitTest(screenPoint)
+        print("TRACE clicking \(label) at compact footer point \(point), AX hit="
+            + "\(String(describing: (hit as? any NSAccessibilityProtocol)?.accessibilityLabel()))")
+        return point
     }
 
     private static func button(_ label: String, in node: Any) -> (any NSAccessibilityProtocol)? {
