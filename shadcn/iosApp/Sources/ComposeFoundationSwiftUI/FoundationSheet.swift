@@ -108,9 +108,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         let palette = theme.palette(for: colorScheme)
         if let edge {
             animateEdge(content
-                .environment(\.sheetTriggerFocusContext, SheetTriggerFocusContext(
-                    presented: $isPresented, scope: triggerFocus, parent: enclosingTriggerFocus
-                ))
+                .environment(\.sheetTriggerFocusContext, sheetTriggerContextForCapture)
                 .disabled(isPresented)
                 .allowsHitTesting(!isPresented && (theme.preset != .nova || !novaHostShield))
                 .accessibilityHidden(isPresented)
@@ -157,6 +155,13 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
     }
 
+    private var sheetTriggerContextForCapture: SheetTriggerFocusContext? {
+        if ProcessInfo.processInfo.environment["SHEET_LAYOUT_PROBE"] == "no-context" { return nil }
+        return SheetTriggerFocusContext(
+            presented: $isPresented, scope: triggerFocus, parent: enclosingTriggerFocus
+        )
+    }
+
     private var edgeAnimation: Animation? {
         reduceMotion ? nil : .easeInOut(duration: transitionDuration)
     }
@@ -174,7 +179,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         let animated = content.animation(edgeAnimation, value: isPresented)
         if #available(iOS 17, macOS 14, *) {
             animated.transaction(value: isPresented) { transaction in
-                triggerFocus.observePresentation(isPresented, opening: transaction.sheetTriggerOpening)
+                if ProcessInfo.processInfo.environment["SHEET_LAYOUT_PROBE"] != "no-observer" {
+                    triggerFocus.observePresentation(isPresented, opening: transaction.sheetTriggerOpening)
+                }
                 guard !isPresented, let presentation = edgePresentation else { return }
                 #if os(macOS)
                 guard backdropDismissal?.presentation != presentation else { return }
