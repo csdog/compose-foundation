@@ -123,6 +123,61 @@
       "accessibility": "progress label and percentage value",
       "motion": "static settled frame"
     },
+    "radio-group": {
+      "title": "Radio Group",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "default", "status": "compact", "viewport": [402, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/radio-group-demo.tsx",
+      "visual": "compare all three radio rows and the selected indicator while retaining 44-point native touch targets",
+      "behavior": "select a single enabled item",
+      "accessibility": "selected and disabled states",
+      "motion": "static settled frames"
+    },
+    "checkbox": {
+      "title": "Checkbox",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520], "referenceOrigin": [12, 0]},
+          {"variant": "default", "status": "checked", "viewport": [402, 520], "referenceOrigin": [12, 0]},
+          {"variant": "basic", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]},
+          {"variant": "disabled", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/checkbox-demo.tsx",
+      "visual": "compare the full four-row demo plus standalone basic and disabled fields",
+      "behavior": "toggle the bound checked value and preserve the mixed state transition",
+      "accessibility": "check state, label and disabled state",
+      "motion": "static settled frames"
+    },
+    "switch": {
+      "title": "Switch",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "default", "status": "on", "viewport": [402, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/switch-demo.tsx",
+      "visual": "compare the complete labeled control in off, on, and disabled states",
+      "behavior": "activate the binding unless the switch is disabled",
+      "accessibility": "accessible name, on or off value, and enabled state",
+      "motion": "static settled frames"
+    },
     "popover": {
       "title": "Popover",
       "variant": "default",
