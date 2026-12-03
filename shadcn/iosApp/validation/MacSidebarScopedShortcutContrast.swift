@@ -24,19 +24,13 @@ private extension FocusedValues {
     }
 }
 
-// A test-only variant of Sheet's transaction marker. The host accepts the shortcut only
-// when its own binding actually presents in the same transaction as this trigger.
+// A test-only record for a trigger expressly wired to this presentation.
 @MainActor
 private struct SidebarOpening {
     let id = UUID()
-    let owner: ObjectIdentifier
     let trigger: String
     let shortcut: KeyboardShortcut
     let close: @MainActor () -> Void
-}
-
-private struct SidebarOpeningKey: TransactionKey {
-    static let defaultValue: SidebarOpening? = nil
 }
 
 @MainActor
@@ -54,11 +48,14 @@ private final class ContrastState: ObservableObject {
     var unrelatedActions = 0
     var accepted: [String] = []
     var requested: [String] = []
+    var rejectOpen = false
     var rejectClose = false
+    var deferNextOpen = false
+    private var deferredOpen: (() -> Void)?
     @Published var hostMarker = "initial parent value"
     var isOpen = false
     var renderedPresentations: [Bool] = []
-    var opening: SidebarOpening?
+    private(set) var opening: SidebarOpening?
     var openingDispatch: UUID?
     var setPresented: ((Bool) -> Void)?
     @Published var railFirst = ""
@@ -74,39 +71,67 @@ private final class ContrastState: ObservableObject {
         requested.append("\(source):false")
         guard !rejectClose else { return }
         accepted.append("\(source):false")
-        setPresented?(false)
+        presentWithoutOpener(false)
+    }
+
+    func presentWithoutOpener(_ value: Bool) {
+        opening = nil
+        setPresented?(value)
+    }
+
+    func didRenderPresentation(_ presented: Bool) {
+        isOpen = presented
+        renderedPresentations.append(presented)
+        if !presented { opening = nil }
+        traceOpening("observer", "presented=\(presented) stored=\(opening?.id.uuidString ?? "none")")
+    }
+
+    func takeOpening() -> SidebarOpening? {
+        defer { opening = nil }
+        return isOpen ? opening : nil
+    }
+
+    func completeDeferredOpen() {
+        let commit = deferredOpen
+        deferredOpen = nil
+        commit?()
     }
 
     func binding(
         for trigger: String, shortcut: KeyboardShortcut? = nil, presenting presented: Binding<Bool>
     ) -> Binding<Bool> {
         let original = Binding(get: { presented.wrappedValue }, set: { value, transaction in
-            self.requested.append("\(trigger):\(value)")
-            let incoming = transaction[SidebarOpeningKey.self]?.id.uuidString ?? "none"
-            self.traceOpening("original-setter", "trigger=\(trigger) value=\(value) incoming=\(incoming)")
-            guard value || !self.rejectClose else { return }
-            self.accepted.append("\(trigger):\(value)")
-            presented.transaction(transaction).wrappedValue = value
+            let action = "\(trigger):\(value)"
+            self.requested.append(action)
+            self.traceOpening("original-setter", action)
+            guard value ? !self.rejectOpen : !self.rejectClose else { return }
+            let commit = {
+                self.accepted.append(action)
+                presented.transaction(transaction).wrappedValue = value
+            }
+            if value && self.deferNextOpen {
+                self.deferNextOpen = false
+                self.deferredOpen = commit
+            } else {
+                commit()
+            }
         })
         return Binding(get: { original.wrappedValue }, set: { value, transaction in
-            if value, let shortcut {
-                let opening = SidebarOpening(owner: ObjectIdentifier(self), trigger: trigger, shortcut: shortcut) {
-                    original.wrappedValue = false
-                }
-                var transaction = transaction
-                transaction[SidebarOpeningKey.self] = opening
-                let event = NSApp.currentEvent
-                var eventDescription = event.map { "type=\($0.type.rawValue) window=\($0.windowNumber)" } ?? "none"
-                if let event, event.type == .keyDown || event.type == .keyUp {
-                    eventDescription += " key=\(event.keyCode) command=\(event.modifierFlags.contains(.command))"
-                }
-                self.traceOpening("binding", "trigger=\(trigger) created=\(opening.id) event=\(eventDescription)")
-                withTransaction(transaction) {
-                    original.transaction(transaction).wrappedValue = true
-                }
-            } else {
-                original.transaction(transaction).wrappedValue = value
-            }
+            let wasPresented = presented.wrappedValue
+            let acceptedCount = self.accepted.count
+            let action = "\(trigger):\(value)"
+            if value { self.opening = nil }
+            original.transaction(transaction).wrappedValue = value
+            guard let shortcut, value else { return }
+            let didPresent = presented.wrappedValue
+            self.traceOpening("binding", "trigger=\(trigger) before=\(wasPresented) after=\(didPresent) " +
+                              "acceptedWrites=\(self.accepted.count - acceptedCount)")
+            // Record only a synchronous false → true from this exact original setter.
+            guard !wasPresented, didPresent,
+                  self.accepted.count == acceptedCount + 1, self.accepted.last == action else { return }
+            let opening = SidebarOpening(trigger: trigger, shortcut: shortcut) { original.wrappedValue = false }
+            self.opening = opening
+            self.traceOpening("binding", "trigger=\(trigger) recorded=\(opening.id)")
         })
     }
 }
@@ -151,23 +176,15 @@ private struct BackgroundFixture: View {
             .focusedValue(\.focusedSidebarTrigger, "custom")
             Button("Unrelated action") { state.unrelatedActions += 1 }
                 .keyboardShortcut("l")
+            SidebarTrigger(isOpen: state.binding(for: "external", presenting: $presented),
+                           shortcut: KeyboardShortcut("k")) {
+                Text("External trigger")
+            }
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .transaction(value: presented) { transaction in
-            let opening = transaction[SidebarOpeningKey.self]
-            let previous = state.opening?.id.uuidString ?? "none"
-            state.opening = presented && opening?.owner == ObjectIdentifier(state) ? opening : nil
-            let incoming = opening?.id.uuidString ?? "none"
-            let stored = state.opening?.id.uuidString ?? "none"
-            state.traceOpening("observer", "presented=\(presented) incoming=\(incoming) previous=\(previous) stored=\(stored)")
-        }
         .onChange(of: presented) { _, value in
-            state.isOpen = value
-            state.renderedPresentations.append(value)
-            // A closed presentation owns no shortcut, even when its subtree's transaction
-            // transform is skipped. The transaction marker is only needed for attribution.
-            if !value { state.opening = nil }
+            state.didRenderPresentation(value)
         }
         .onChange(of: focused) { _, target in state.backgroundFocused = target }
         .onChange(of: draft) { _, value in state.backgroundDraft = value }
@@ -377,8 +394,9 @@ enum MacSidebarScopedShortcutContrast {
               "Resizing within compact width changed the key window, editing control, or mounted background")
 
         await key(38, "j", modifiers: .command, window: panel)
+        await key(40, "k", modifiers: .command, window: panel)
         check(state.isOpen && state.requested == ["default:true"],
-              "An unopened shortcut reached another parent trigger: \(state.requested)")
+              "A non-owning shortcut reached a parent trigger: \(state.requested)")
         state.rejectClose = true
         await key(11, "b", modifiers: .command, window: panel)
         check(state.isOpen && state.requested == ["default:true", "default:false"] && state.accepted == ["default:true"],
@@ -461,12 +479,54 @@ enum MacSidebarScopedShortcutContrast {
               "The parent shortcut did not close exactly once: requested=\(state.requested), accepted=\(state.accepted)")
         await assertClosed(state, from: "Parent shortcut", rendered: [true, false, true, false, true, false, true, false])
 
+        let acceptedBeforeVeto = state.accepted
+        let requestsBeforeVeto = state.requested.count
+        state.rejectOpen = true
+        await key(38, "j", modifiers: .command, window: parent)
+        state.rejectOpen = false
+        check(state.requested.count == requestsBeforeVeto + 1 &&
+              state.requested.last == "custom:true" && state.accepted == acceptedBeforeVeto &&
+              !state.isOpen && state.takeOpening() == nil,
+              "A vetoed original setter must not record an opener")
+
+        state.deferNextOpen = true
+        await key(38, "j", modifiers: .command, window: parent)
+        check(state.requested.count == requestsBeforeVeto + 2 &&
+              state.requested.last == "custom:true" && state.accepted == acceptedBeforeVeto &&
+              !state.isOpen && state.takeOpening() == nil,
+              "A deferred original setter must not record an opener")
+        state.completeDeferredOpen()
+        await settle(200)
+        check(state.accepted == acceptedBeforeVeto + ["custom:true"] && state.isOpen && state.takeOpening() == nil,
+              "A delayed presentation must not inherit the trigger's opener")
+        state.presentWithoutOpener(false)
+        await settle(200)
+        check(!state.isOpen, "The delayed presentation did not close")
+
+        let externalRequests = state.requested.count
+        let externalAccepts = state.accepted.count
+        await key(40, "k", modifiers: .command, window: parent)
+        check(state.requested.count == externalRequests + 1 && state.requested.last == "external:true" &&
+              state.accepted.count == externalAccepts + 1 && state.accepted.last == "external:true" &&
+              state.isOpen && state.takeOpening() == nil,
+              "An unowned native shortcut must still open through its original setter without an opener")
+        await key(40, "k", modifiers: .command, window: parent)
+        check(state.requested.count == externalRequests + 2 && state.requested.last == "external:false" &&
+              state.accepted.count == externalAccepts + 2 && state.accepted.last == "external:false" && !state.isOpen,
+              "An unowned native shortcut must still close through its original setter")
+
+        // Deliberately leave an owned opener unconsumed, then supersede it without waiting
+        // for the close to render. Neither programmatic write carries trigger ownership.
+        await key(38, "j", modifiers: .command, window: parent)
+        check(state.isOpen && state.opening?.trigger == "custom", "The stale-record control did not open")
         await traceDispatch("programmatic", state: state) {
-            state.setPresented?(true)
+            state.presentWithoutOpener(false)
+            check(state.opening == nil, "A programmatic close did not clear the unconsumed opener")
+            state.presentWithoutOpener(true)
             await settle(200)
         }
-        check(state.isOpen && state.opening == nil, "A programmatic open inherited an old trigger marker")
-        state.setPresented?(false)
+        check(state.isOpen && state.takeOpening() == nil, "A programmatic open inherited an old opener")
+        state.presentWithoutOpener(false)
         await settle(180)
         await click(CGPoint(x: resized.midX, y: resized.maxY - 43), window: parent)
         await key(48, "\t", window: parent)
@@ -497,12 +557,13 @@ enum MacSidebarScopedShortcutContrast {
               "The real \(trigger) trigger did not reach its setter: requested=\(state.requested), accepted=\(state.accepted)")
         check(state.isOpen,
               "The \(trigger) setter was accepted but did not render an open: rendered=\(state.renderedPresentations)")
-        guard let opening = state.opening else {
-            fail("The \(trigger) trigger presented without a scoped shortcut marker")
+        guard let opening = state.takeOpening() else {
+            fail("The \(trigger) trigger presented without a scoped opener")
         }
         check(opening.trigger == trigger && opening.id != previous?.id,
-              "The \(trigger) trigger presented with a stale or unrelated marker: captured=\(opening.trigger)")
-        print("OPENED: \(trigger), rendered=\(state.renderedPresentations), marker=\(opening.trigger)")
+              "The \(trigger) trigger presented with a stale or unrelated opener: captured=\(opening.trigger)")
+        check(state.takeOpening() == nil, "The \(trigger) opener was available after consumption")
+        print("OPENED: \(trigger), rendered=\(state.renderedPresentations), consumed=\(opening.trigger)")
         return opening
     }
 
