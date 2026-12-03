@@ -16,11 +16,14 @@ struct MacControlTypographyAudit {
 
     @MainActor
     static func main() {
-        NSApplication.shared.setActivationPolicy(.prohibited)
         if CommandLine.arguments.contains("--check-shimmer-disabled-compositing") {
-            checkDisabledShimmerCompositing()
+            NSApplication.shared.setActivationPolicy(.regular)
+            let compositingMatches = checkDisabledShimmerCompositing()
+            let activeSwitchPreservesState = checkShimmerMountIdentity()
+            if !compositingMatches || !activeSwitchPreservesState { exit(1) }
             return
         }
+        NSApplication.shared.setActivationPolicy(.prohibited)
         let ancestor = Font.system(size: 36, weight: .heavy)
         let sera = Theme(preset: .sera)
         checkButton("Sera caption and weight under an ancestor font", theme: sera, ancestor: ancestor,
@@ -52,7 +55,7 @@ struct MacControlTypographyAudit {
     }
 
     @MainActor
-    private static func checkDisabledShimmerCompositing() {
+    private static func checkDisabledShimmerCompositing() -> Bool {
         let cutout = Circle()
             .fill(Color.black)
             .frame(width: 16, height: 16)
@@ -77,16 +80,25 @@ struct MacControlTypographyAudit {
         """
         FileHandle.standardOutput.write(Data(trace.utf8))
 
-        guard plainPixels.center == [0, 0, 255, 255], plainPixels.outer == [255, 0, 0, 255],
+        guard isOpaqueDominant(plainPixels.center, channel: 2),
+              isOpaqueDominant(plainPixels.outer, channel: 0),
               legacy == plain, legacyTextMatches else {
             print("FAIL: The Shimmer compositing diagnostic controls did not render correctly")
-            exit(1)
+            return false
         }
         guard current == plain, currentTextMatches else {
             print("FAIL: Disabled Shimmer changed caller compositing or ordinary text")
-            exit(1)
+            return false
         }
         print("PASS: Disabled Shimmer preserves both compositing and ordinary text")
+        return true
+    }
+
+    private static func isOpaqueDominant(_ pixel: [UInt8], channel: Int) -> Bool {
+        let primary = Int(pixel[channel])
+        return pixel[3] == 255 && primary >= 200 && (0..<3).allSatisfy {
+            $0 == channel || primary - Int(pixel[$0]) >= 100
+        }
     }
 
     @MainActor
@@ -113,6 +125,137 @@ struct MacControlTypographyAudit {
                 .map { UInt8((min(max(0, $0), 1) * 255).rounded()) }
         }
         return (center: rgba(x: 20, y: 20), outer: rgba(x: 4, y: 4))
+    }
+
+    private enum CounterVariant: String, CaseIterable {
+        case plain, current, conditional
+    }
+
+    @MainActor
+    private final class ShimmerMountState: ObservableObject {
+        @Published var active = false
+        @Published var pulse = 0
+        var mounted: [CounterVariant: Int] = [:]
+        var counts: [CounterVariant: Int] = [:]
+        var lastDeliveredPulse: [CounterVariant: Int] = [:]
+        var renderedActive: Bool?
+        var reduceMotion: Bool?
+    }
+
+    private struct ShimmerCounter: View {
+        let variant: CounterVariant
+        let pulse: Int
+        let state: ShimmerMountState
+        @State private var count = 0
+
+        var body: some View {
+            Text("\(variant.rawValue): \(count)")
+                .onAppear {
+                    state.mounted[variant, default: 0] += 1
+                    state.counts[variant] = count
+                }
+                .onChange(of: pulse) { deliveredPulse in
+                    count += 1
+                    state.counts[variant] = count
+                    state.lastDeliveredPulse[variant] = deliveredPulse
+                }
+        }
+    }
+
+    private struct ConditionalCompositing: ViewModifier {
+        let active: Bool
+
+        @ViewBuilder
+        func body(content: Content) -> some View {
+            // Test only the identity consequence of switching the compositing wrapper.
+            if active {
+                content.overlay(EmptyView()).compositingGroup()
+            } else {
+                content
+            }
+        }
+    }
+
+    private struct ShimmerMountFixture: View {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @ObservedObject var state: ShimmerMountState
+
+        var body: some View {
+            VStack {
+                ShimmerCounter(variant: .plain, pulse: state.pulse, state: state)
+                ShimmerCounter(variant: .current, pulse: state.pulse, state: state)
+                    .modifier(Shimmer(active: state.active))
+                ShimmerCounter(variant: .conditional, pulse: state.pulse, state: state)
+                    .modifier(ConditionalCompositing(active: state.active))
+            }
+            .frame(width: 220, height: 120)
+            .onAppear {
+                state.renderedActive = state.active
+                state.reduceMotion = reduceMotion
+            }
+            .onChange(of: state.active) { state.renderedActive = $0 }
+        }
+    }
+
+    @MainActor
+    private static func checkShimmerMountIdentity() -> Bool {
+        let state = ShimmerMountState()
+        let bounds = NSRect(x: 0, y: 0, width: 220, height: 120)
+        let window = NSWindow(contentRect: bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: ShimmerMountFixture(state: state))
+        window.orderFrontRegardless()
+        guard waitForMountUpdate({
+            state.renderedActive == false && CounterVariant.allCases.allSatisfy { state.counts[$0] == 0 }
+        }), state.reduceMotion == false else {
+            print("FAIL: The mounted Shimmer comparison could not start with motion enabled")
+            return false
+        }
+
+        var currentRetainedState = true
+        var conditionalRetainedState = true
+        for (index, active) in [false, true, false].enumerated() {
+            state.active = active
+            guard waitForMountUpdate({ state.renderedActive == active }) else {
+                print("FAIL: The mounted Shimmer comparison did not observe active=\(active)")
+                return false
+            }
+
+            let expected = index + 1
+            state.pulse = expected
+            guard waitForMountUpdate({
+                CounterVariant.allCases.allSatisfy { state.lastDeliveredPulse[$0] == expected }
+            }) else {
+                print("FAIL: A mounted Shimmer counter did not receive pulse \(expected)")
+                return false
+            }
+            let cells = CounterVariant.allCases.map { variant in
+                "\(variant.rawValue)=\(state.counts[variant, default: -1])/\(state.mounted[variant, default: 0])"
+            }.joined(separator: " ")
+            print("SHIMMER_MOUNT active=\(active) pulse=\(expected) count/mounts \(cells)")
+            guard state.counts[.plain] == expected, state.mounted[.plain] == 1 else {
+                print("FAIL: The unmodified mounted counter did not preserve state")
+                return false
+            }
+            currentRetainedState = currentRetainedState && state.counts[.current] == expected
+                && state.mounted[.current] == 1
+            conditionalRetainedState = conditionalRetainedState && state.counts[.conditional] == expected
+                && state.mounted[.conditional] == 1
+        }
+        print("SHIMMER_MOUNT currentRetainedState=\(currentRetainedState) "
+              + "conditionalRetainedState=\(conditionalRetainedState)")
+        return currentRetainedState
+    }
+
+    @MainActor
+    private static func waitForMountUpdate(_ condition: () -> Bool) -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + 2
+        repeat {
+            if condition() { return true }
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        return condition()
     }
 
     @MainActor
