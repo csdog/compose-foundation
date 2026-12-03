@@ -27,7 +27,14 @@ private final class KeyboardAuditWindow: UIWindow {
     }
 
     @objc private func sheetFocusMovementFailed(_ notification: Notification) {
-        logSheetRoute("focus movement failed current=\(focusDescription(UIFocusSystem.focusSystem(for: self)?.focusedItem))")
+        logSheetRoute("focus movement failed current=\(focusDescription(currentSheetFocusItem()))")
+    }
+
+    private func currentSheetFocusItem() -> (any UIFocusItem)? {
+        if #available(iOS 15, *) {
+            return UIFocusSystem.focusSystem(for: self)?.focusedItem
+        }
+        return nil
     }
 
     private func focusDescription(_ item: (any UIFocusItem)?) -> String {
@@ -51,7 +58,7 @@ private final class KeyboardAuditWindow: UIWindow {
                     #endif
                     #if SHEET_TRIGGER_FOCUS_TRACE
                     if tracesSheetFocus {
-                        let item = UIFocusSystem.focusSystem(for: self)?.focusedItem
+                        let item = currentSheetFocusItem()
                         logSheetRoute("window press usage=\(key.keyCode.rawValue) phase=\(press.phase.rawValue) " +
                                       "keyWindow=\(isKeyWindow) focused=\(focusDescription(item))")
                     }
