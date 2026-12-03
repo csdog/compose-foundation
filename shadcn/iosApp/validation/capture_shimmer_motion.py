@@ -227,7 +227,14 @@ def main():
         command = documents / "start-shimmer"
         settings.unlink(missing_ok=True)
         command.unlink(missing_ok=True)
-        run(*sim, "launch", "--terminate-running-process", args.device, args.bundle, f"--shimmer-{direction}")
+        command_line = (*sim, "launch", "--terminate-running-process", args.device, args.bundle, f"--shimmer-{direction}")
+        try:
+            run(*command_line, timeout=60 if reduced else 30)
+        except subprocess.TimeoutExpired:
+            if not reduced:
+                raise
+            print("Retrying the app launch after the system Reduce Motion reboot", flush=True)
+            run(*command_line, timeout=60)
         wait_until(settings.is_file, "The SwiftUI/UIKit motion snapshot was not written")
         value = json.loads(settings.read_text())
         expected = {"layout": direction, "swiftUIReduceMotion": reduced, "uiKitReduceMotion": reduced}
@@ -247,13 +254,14 @@ def main():
     def wait_label(label):
         wait_until(lambda: label in visible_labels(), f"The active tab did not present {label}")
 
-    def record_case(directory, trigger, *, settings=None):
+    def record_case(directory, trigger=None, *, settings=None):
         directory.mkdir(parents=True, exist_ok=True)
         if settings is not None:
             (directory / "settings.json").write_text(json.dumps(settings) + "\n")
             run(*sim, "io", args.device, "screenshot", str(directory / "inactive.png"))
         with recording(args.device, directory):
-            trigger()
+            if trigger is not None:
+                trigger()
             time.sleep(3.25)
 
     failures = []
@@ -294,8 +302,9 @@ def main():
         wait_label("Shimmer active")
         run(*client, "tap", "244", "836")
         wait_label("Other page")
-        record_case(case, lambda: run(*client, "tap", "158", "836"))
+        run(*client, "tap", "158", "836")
         wait_label("Shimmer active")
+        record_case(case)
         return origins[direction]
 
     for direction in ("ltr", "rtl"):
