@@ -247,7 +247,23 @@ struct MacPresentationFocusAudit {
                         fail("Repeated backdrop taps must dismiss once without activating the background", state)
                     }
                 }
-                press(2, "d", app: app)
+                let queuedKey = CommandLine.arguments.contains("--queued-trigger-key")
+                let reopenCode: UInt16 = 2
+                var receivedKeyPhases: [NSEvent.EventType] = []
+                let keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+                    if event.keyCode == reopenCode, event.windowNumber == window.windowNumber {
+                        receivedKeyPhases.append(event.type)
+                        let phase = event.type == .keyDown ? "down" : "up"
+                        state.trace("reopen AppKit key=\(event.keyCode) phase=\(phase) keyWindow=\(window.isKeyWindow)")
+                    }
+                    return event
+                }
+                defer { if let keyMonitor { NSEvent.removeMonitor(keyMonitor) } }
+                press(reopenCode, "d", app: app, queuedTo: queuedKey ? window : nil)
+                let delivered = await waitUntil {
+                    receivedKeyPhases.contains(.keyDown) && receivedKeyPhases.contains(.keyUp)
+                }
+                guard delivered else { fail("The native reopen key did not reach the owner window in both phases", state) }
                 guard await waitUntil({ state.presented }) else {
                     fail("The trigger did not receive the keyboard after backdrop dismissal, focusObserved=\(focusObserved)", state)
                 }
@@ -303,15 +319,19 @@ struct MacPresentationFocusAudit {
     }
 
     @MainActor
-    private static func press(_ code: UInt16, _ characters: String, app: NSApplication) {
-        guard let window = app.keyWindow else { return }
+    private static func press(_ code: UInt16, _ characters: String, app: NSApplication, queuedTo owner: NSWindow? = nil) {
+        guard let window = owner ?? app.keyWindow else { return }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                 characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
             ) else { return }
-            app.sendEvent(event)
+            if owner == nil {
+                app.sendEvent(event)
+            } else {
+                app.postEvent(event, atStart: false)
+            }
         }
     }
 }
