@@ -9,11 +9,22 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
     @Namespace private var tail
     #if os(iOS)
     @State private var tailScrollRequest: UUID?
+    @State private var nativeUserScroll = false
+    @State private var hasDeferredTailScroll = false
+    @GestureState private var legacyUserScroll = false
     #endif
 
     private let revision: Revision
     private let onReachStart: (() -> Void)?
     private let content: Content
+
+    private var userIsScrolling: Bool {
+        #if os(iOS)
+        nativeUserScroll || legacyUserScroll
+        #else
+        false
+        #endif
+    }
 
     public init(
         revision: Revision,
@@ -32,7 +43,7 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
 
         ScrollViewReader { proxy in
             ZStack(alignment: .bottomTrailing) {
-                ScrollView {
+                observeUserScroll(ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         Color.clear.frame(height: 1).onAppear { onReachStart?() }.accessibilityHidden(true)
                         content
@@ -44,7 +55,7 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
                             value: [tail: .init(content: geometry.frame(in: .named(tail)), revision: revision)]
                         )
                     })
-                }
+                })
                 .background(GeometryReader { geometry in
                     Color.clear.preference(
                         key: MessageScrollerGeometryKey<Revision>.self,
@@ -54,28 +65,34 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
                 .coordinateSpace(name: tail)
                 .onPreferenceChange(MessageScrollerGeometryKey<Revision>.self) { measurements in
                     if let geometry = measurements[tail],
-                       let shouldFollow = viewportObserver.followChange(from: geometry, following: followsLatest) {
+                       let shouldFollow = viewportObserver.followChange(
+                           from: geometry, following: followsLatest, userIsScrolling: userIsScrolling
+                       ) {
                         followsLatest = shouldFollow
                     }
                 }
                 .onAppear {
-                    if followsLatest { proxy.scrollTo(tail, anchor: .bottom) }
+                    if followsLatest && !userIsScrolling { proxy.scrollTo(tail, anchor: .bottom) }
                 }
                 .foundationOnChange(of: revision) { _ in
-                    if followsLatest { proxy.scrollTo(tail, anchor: .bottom) }
+                    guard followsLatest else { return }
+                    #if os(iOS)
+                    if userIsScrolling {
+                        hasDeferredTailScroll = true
+                        return
+                    }
+                    #endif
+                    proxy.scrollTo(tail, anchor: .bottom)
                 }
                 .foundationOnChange(of: followsLatest) { shouldFollow in
                     if shouldFollow { revealTail(using: proxy) }
                 }
                 #if os(iOS)
-                // An append can replace the first geometry sample of a touch scroll.
-                // Observe the existing scroll gesture before later revisions pull it back to the tail.
-                .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { drag in
-                    if followsLatest && viewportObserver.canScrollTowardStart
-                        && drag.translation.height > abs(drag.translation.width) {
-                        followsLatest = false
-                    }
-                })
+                .foundationOnChange(of: userIsScrolling) { isScrolling in
+                    guard !isScrolling, hasDeferredTailScroll else { return }
+                    hasDeferredTailScroll = false
+                    if followsLatest { proxy.scrollTo(tail, anchor: .bottom) }
+                }
                 #endif
                 if !followsLatest {
                     Button {
@@ -94,6 +111,23 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
         }
     }
 
+    @ViewBuilder
+    private func observeUserScroll<ScrollContent: View>(_ scroll: ScrollContent) -> some View {
+        #if os(iOS)
+        if #available(iOS 18, *) {
+            scroll.onScrollPhaseChange { _, phase in
+                nativeUserScroll = phase == .interacting || phase == .decelerating || phase == .tracking
+            }
+        } else {
+            scroll.simultaneousGesture(DragGesture(minimumDistance: 12).updating($legacyUserScroll) { drag, active, _ in
+                active = active || abs(drag.translation.height) > abs(drag.translation.width)
+            })
+        }
+        #else
+        scroll
+        #endif
+    }
+
     private func revealTail(using proxy: ScrollViewProxy) {
         #if os(iOS)
         if #available(iOS 17, *), !reduceMotion {
@@ -102,7 +136,7 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
             withAnimation(.easeOut, completionCriteria: .removed) {
                 proxy.scrollTo(tail, anchor: .bottom)
             } completion: {
-                guard followsLatest, tailScrollRequest == request else { return }
+                guard followsLatest, !userIsScrolling, tailScrollRequest == request else { return }
                 // The lazy stack can refine its estimated height as the last rows appear.
                 var transaction = Transaction(animation: nil)
                 transaction.disablesAnimations = true
@@ -147,10 +181,8 @@ private final class MessageScrollerViewportObserver<Revision: Equatable>: Observ
     // Bounds move on every native scroll event. Only a follow-state change redraws the view.
     private var previous: Sample?
 
-    var canScrollTowardStart: Bool { (previous?.offset ?? 0) > 1 }
-
     @MainActor
-    func followChange(from geometry: MessageScrollerGeometry<Revision>, following: Bool) -> Bool? {
+    func followChange(from geometry: MessageScrollerGeometry<Revision>, following: Bool, userIsScrolling: Bool) -> Bool? {
         guard let content = geometry.content, let viewport = geometry.viewport,
               let revision = geometry.revision, viewport.height > 0 else { return nil }
         let next = Sample(
@@ -160,7 +192,8 @@ private final class MessageScrollerViewportObserver<Revision: Equatable>: Observ
             revision: revision
         )
         defer { previous = next }
-        guard let previous, previous.revision == next.revision, previous.viewportSize == next.viewportSize else {
+        guard let previous, previous.viewportSize == next.viewportSize,
+              userIsScrolling || previous.revision == next.revision else {
             return nil
         }
         // A lazy stack can revise its estimated end while the viewport remains still.
