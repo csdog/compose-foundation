@@ -1,4 +1,4 @@
-"""Record the existing gray Shimmer strip and retained-tab interaction on iPhone."""
+"""Record or replay the gray Shimmer strip and retained-tab interaction on iPhone."""
 
 import argparse
 from contextlib import contextmanager
@@ -129,11 +129,11 @@ def crop_origin(path):
     return right - STRIP_WIDTH, y
 
 
-def frames_and_times(directory, x, ruler_y, movie="recording.mov"):
+def frames_and_times(directory, x, ruler_y, movie="recording.mov", *, report_dir=None):
     video = directory / movie
     metadata = run("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
                    "-show_streams", "-show_entries", "frame=pts_time:stream=width,height", "-of", "json", str(video))
-    (directory / "pts.json").write_text(metadata + "\n")
+    ((report_dir or directory) / "pts.json").write_text(metadata + "\n")
     metadata = json.loads(metadata)
     stream = metadata["streams"][0]
     if (stream["width"], stream["height"]) != (1206, 2622):
@@ -192,8 +192,8 @@ def direction_evidence(points, sign):
     return largest
 
 
-def verify(directory, x, y, direction, reduced, movie="recording.mov"):
-    samples = list(frames_and_times(directory, x, y, movie))
+def verify(directory, x, y, direction, reduced, movie="recording.mov", *, report_dir=None):
+    samples = list(frames_and_times(directory, x, y, movie, report_dir=report_dir))
     start = next((i for i, sample in enumerate(samples) if sample[1]), None)
     if start is None:
         raise AssertionError("No active Shimmer marker in the recording")
@@ -213,7 +213,7 @@ def verify(directory, x, y, direction, reduced, movie="recording.mov"):
     reverse_count, reverse_span = direction_evidence(observed, -sign)
     summary.update({"direction_steps": count, "direction_span_pt": span,
                     "reverse_steps": reverse_count, "reverse_span_pt": reverse_span})
-    (directory / "motion.json").write_text(json.dumps(summary, indent=2) + "\n")
+    ((report_dir or directory) / "motion.json").write_text(json.dumps(summary, indent=2) + "\n")
     if max(gaps) > MAX_FRAME_GAP_MS:
         raise CaptureUnavailable(f"Shimmer cadence gap {max(gaps):.1f} ms exceeded {MAX_FRAME_GAP_MS} ms")
     if not all(item[1] for item in observed):
@@ -230,9 +230,37 @@ def verify(directory, x, y, direction, reduced, movie="recording.mov"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for argument in ("device", "bundle", "idb", "companion"):
-        parser.add_argument(f"--{argument}", required=True)
+    native_arguments = ("device", "bundle", "idb", "companion")
+    for argument in native_arguments:
+        parser.add_argument(f"--{argument}")
+    parser.add_argument("--replay", type=Path, help="Replay an existing returned .mp4 or .mov recording")
+    parser.add_argument("--replay-origin", type=Path,
+                        help="Directory with inactive.png and settings.json (default: beside the recording)")
+    parser.add_argument("--replay-output", type=Path, help="New directory for replay verification JSON")
     args = parser.parse_args()
+    if args.replay:
+        if any(getattr(args, argument) is not None for argument in native_arguments):
+            parser.error("--replay cannot be combined with the native capture arguments")
+        if args.replay_output is None or args.replay.suffix not in (".mp4", ".mov") or not args.replay.is_file():
+            parser.error("--replay requires an existing .mp4 or .mov and --replay-output")
+        origin = args.replay_origin or args.replay.parent
+        try:
+            settings = json.loads((origin / "settings.json").read_text())
+            direction = settings.get("layout") if isinstance(settings, dict) else None
+            if (direction not in ("ltr", "rtl") or settings.get("swiftUIReduceMotion") is not False
+                    or settings.get("uiKitReduceMotion") is not False):
+                raise AssertionError("Replay requires recorded LTR or RTL settings with system Reduce Motion off")
+            x, y = crop_origin(origin / "inactive.png")
+            args.replay_output.mkdir(parents=True)
+            verify(args.replay.parent, x, y, direction, False, args.replay.name, report_dir=args.replay_output)
+        except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
+            raise SystemExit(f"FAIL {args.replay.parent.name}: {error}") from error
+        return
+    if args.replay_origin or args.replay_output:
+        parser.error("--replay-origin and --replay-output require --replay")
+    missing = [f"--{argument}" for argument in native_arguments if getattr(args, argument) is None]
+    if missing:
+        parser.error("the following arguments are required: " + ", ".join(missing))
     output = Path(os.environ["SHIMMER_MOTION_OUTPUT"])
     sim = ["xcrun", "simctl"]
     companion = [args.idb, "--companion", args.companion]
