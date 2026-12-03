@@ -23,6 +23,39 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "text": {
+      "title": "Text",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": null,
+      "visual": "review title, headline, body, caption and muted font and color roles",
+      "behavior": "static native text",
+      "accessibility": "inspect native text content in reading order",
+      "motion": "static"
+    },
+    "icon": {
+      "title": "Icon",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": null,
+      "visual": "review labeled and decorative SF Symbols with the theme foreground",
+      "behavior": "static native images",
+      "accessibility": "inspect the Folder label and verify the decorative symbol is hidden",
+      "motion": "static"
+    },
+    "emoji-text": {
+      "title": "Emoji Text",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": null,
+      "visual": "review mixed text with native color emoji, including joined and skin-tone sequences",
+      "behavior": "static native text",
+      "accessibility": "inspect the complete native text for each sample",
+      "motion": "static"
+    },
     "theme": {
       "title": "Theme",
       "variant": "nova",
