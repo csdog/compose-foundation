@@ -183,15 +183,17 @@ enum MacCalendarAudit {
             await send((48, "\t"))
             require(state.afterFocused, "Tab must move focus outside the calendar")
 
-            state.selection = CalendarAuditState.date(12, 4)
+            let hiddenMonthDate = rapidExitOnly ? CalendarAuditState.date(11, 12) : CalendarAuditState.date(12, 4)
+            let revealedMonthDate = rapidExitOnly ? CalendarAuditState.date(12, 4) : CalendarAuditState.date(11, 12)
+            state.selection = hiddenMonthDate
             try? await Task.sleep(for: .milliseconds(180))
-            require(state.afterFocused, "Changing to December must preserve external focus")
-            state.selection = CalendarAuditState.date(11, 12)
+            require(state.afterFocused, "Hiding the requested month must preserve external focus")
+            state.selection = revealedMonthDate
             try? await Task.sleep(for: .milliseconds(180))
             require(state.afterFocused, "Making the previous cursor visible again must preserve external focus")
             await send(enter)
             require(state.afterActivations == 1, "Return must reach the outside focus target")
-            expect(11, 12, "Return outside the calendar must preserve the externally set date")
+            require(state.selection == revealedMonthDate, "Outside Return must preserve the externally set date")
             let result = rapidExitOnly ? "Tab cancels an uncompleted Calendar focus handoff"
                                        : "external Calendar month changes preserve outside keyboard focus"
             print("PASS: \(rightToLeft ? "RTL" : "LTR") \(result)")
