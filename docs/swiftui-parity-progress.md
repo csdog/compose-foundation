@@ -219,3 +219,4 @@
 | #43 日历与新 Sheet 堆叠预演 | 本地 `46d0bc92` 解决 Calendar 和 SelectionAudit 两处命名冲突，保留 Nova 补齐跨月日期、固定日期夹具、月份导航和公开 `Shadcn.Calendar` API。已合入 #41 的 RTL Input 内容仍在合并树。 | iOS 14 和 macOS 11 目标语法通过。在 Linux 以 Binding 替身运行实际 SelectionAudit，日期选择、跨月和 Checkbox 三态通过。候选保留本地，等待上游原生确认。 |
 | #37 当前 Mac 正式回归 | `1b72cda7` 对应合并树 `f2cad99` 通过。Toggle 禁用态淡化以及 Nova／Vega 媒体色角色通过，Alert Dialog 的 LTR 和 RTL 均在关闭后恢复焦点，并用真实键盘事件重新打开。 [Mac 日志](https://github.com/csdog/compose-foundation/actions/runs/47057145370/job/144083367886) | iPhone 截图和动画仍待结果。 |
 | #44 Calendar 区间与 RTL 命名同步预演 | 本地 `6159a6a6` 解决四处 Calendar 源码和夹具的命名冲突，保留区间和阿拉伯语 RTL 截图。Swift 6 的最低目标语法与实际 SelectionAudit 通过。 | 候选尚待 Apple 原生检查。 |
+| #45 Menubar 命名同步预演 | 本地 `ebbf0da9` 以既有公开名迁移结果解决 Menu Groups 和 Menubar 两处冲突，保留 Calendar 区间与 RTL 夹具以及 macOS 菜单按键断言。Swift 6 最低目标语法通过，树中未重新引入 Foundation 公共类型。 | #46 官方分支仍基于旧命名，直接并入有 14 处冲突。沿用已迁移的本地 Navigation Menu 候选预演后，余下 5 处需逐一保留菜单交互和弹层归焦逻辑。候选仍在本地。 |
