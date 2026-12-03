@@ -99,12 +99,13 @@ for edge in top bottom; do
   grep -q 'Recording started' "$destination/recording.log"
   sleep 1
   touch "$documents/open-sheet"
-  wait_for_marker 1 "$destination/opened.png"
+  # Capture the open marker and settled frames without a competing simctl screenshot.
+  # The video report checks the marker and original frame cadence.
   sleep 1
-  xcrun simctl io "$device" screenshot "$destination/opened.png"
   kill -INT "$recording"
   wait "$recording" || test "$?" -eq 130
   recording=
+  wait_for_marker 1 "$destination/opened.png"
 done
 
 python3 "$swiftui/validation/report_standard_sheet_opening.py" "$output"
