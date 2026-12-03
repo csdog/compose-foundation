@@ -48,7 +48,12 @@ enum MacProgressMotionAudit {
         window.makeKeyAndOrderFront(nil)
 
         Task { @MainActor in
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+            window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(160))
+            guard window.isKeyWindow else {
+                fail("The Progress audit window must be active before motion sampling")
+            }
             guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion == reduced,
                   state.reduceMotion == reduced else {
                 fail("AppKit and SwiftUI must both read the expected system Reduce Motion value")
@@ -129,6 +134,7 @@ enum MacProgressMotionAudit {
 
     private static func fill(_ host: NSView, direction: LayoutDirection) -> CGFloat {
         host.layoutSubtreeIfNeeded()
+        host.displayIfNeeded()
         guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
             fail("Could not capture the Progress host")
         }
