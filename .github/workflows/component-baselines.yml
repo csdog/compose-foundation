@@ -57,11 +57,61 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  alert-dialog-legacy-overflow:
+    name: Verify legacy Alert Dialog overflow on macOS
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-alert-dialog-legacy-overflow' && inputs.component == 'alert-dialog-legacy-overflow-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Compare native legacy layout before and after the fix
+        run: |
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          work="$RUNNER_TEMP/alert-dialog-legacy-overflow"
+          mkdir -p "$work"
+          git show 7fe2a52f69f50a23afbe6b7a1e198127ab8a756f:"$sources/FoundationAlertDialog.swift" > "$work/before.swift"
+          cp "$sources/FoundationAlertDialog.swift" "$work/after.swift"
+          for variant in before after; do
+            app="$work/LegacyOverflow-$variant.app"
+            mkdir -p "$app/Contents/MacOS"
+            plist="$app/Contents/Info.plist"
+            plutil -create xml1 "$plist"
+            plutil -insert CFBundleExecutable -string LegacyOverflowAudit "$plist"
+            plutil -insert CFBundleIdentifier -string "com.composefoundation.alert-dialog-legacy-overflow-$variant" "$plist"
+            plutil -insert CFBundlePackageType -string APPL "$plist"
+            # The hosted runtime is newer than the branch being tested. Select both legacy paths in the compiler input only.
+            sed -e 's/#available(iOS 16, macOS 13, \*)/#available(iOS 16, macOS 99, *)/g' \
+                -e 's/#available(iOS 17, macOS 14, \*)/#available(iOS 17, macOS 99, *)/g' \
+                "$work/$variant.swift" > "$work/$variant-legacy.swift"
+            xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos11.0" \
+              "$sources/FoundationTheme.swift" "$sources/FoundationButtonStyle.swift" \
+              "$work/$variant-legacy.swift" "$swiftui/validation/MacAlertDialogLegacyOverflowAudit.swift" \
+              -o "$app/Contents/MacOS/LegacyOverflowAudit"
+            for preset in nova rhea; do
+              log="$work/$variant-$preset.log"
+              args=(--forced-legacy-layout)
+              if [[ "$preset" == rhea ]]; then args+=(--rhea); fi
+              open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || true
+              cat "$log"
+              if [[ "$variant" == before ]]; then
+                grep -Fxq 'FAIL: Long styled content has no native scrolling viewport' "$log"
+              else
+                grep -Fxq "PASS: $preset legacy Alert Dialog scrolls long content to both operable actions" "$log"
+              fi
+            done
+          done
+
   baseline:
     if: >-
+      !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-alert-dialog-legacy-overflow' && inputs.component == 'alert-dialog-legacy-overflow-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no') && (
       github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
-       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
+       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
