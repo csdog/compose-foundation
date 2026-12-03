@@ -1,4 +1,4 @@
-name: SwiftUI PR 57 RTL Sheet keyboard routing comparison
+name: SwiftUI PR 57 RTL Sheet dismissal completion comparison
 
 on: workflow_dispatch
 
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 9
     steps:
       - uses: actions/checkout@v5
-      - name: Compare immediate and owner-window queued keys on the same product
+      - name: Compare dismissal callbacks with the same queued keyboard events
         shell: bash
         run: |
           set -euo pipefail
@@ -29,21 +29,51 @@ jobs:
             "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog,Sheet}.swift \
             "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/SheetCallerFocusAudit"
 
+          domain=com.apple.universalaccess
+          key=reduceMotion
+          previous=''
+          if previous=$(defaults read "$domain" "$key" 2>"$output/motion-read.log"); then
+            case "$previous" in
+              1|true|YES) previous=true ;;
+              0|false|NO) previous=false ;;
+              *) exit 2 ;;
+            esac
+          elif ! grep -Fq 'does not exist' "$output/motion-read.log"; then
+            cat "$output/motion-read.log" >&2
+            exit 2
+          fi
+          restore_motion() {
+            status=$?
+            trap - EXIT
+            if [[ -n "$previous" ]]; then
+              defaults write "$domain" "$key" -bool "$previous" || status=1
+            else
+              defaults delete "$domain" "$key" || status=1
+            fi
+            exit "$status"
+          }
+          trap restore_motion EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          defaults write "$domain" "$key" -bool false
+
           failed=0
-          for trial in ltr-control direct-1 queued-1 queued-2 direct-2 direct-3 queued-3; do
+          for trial in legacy-1 completion-1 completion-2 legacy-2 legacy-3 completion-3; do
             kind=sheet-rtl
-            if [[ "$trial" == ltr-control ]]; then kind=sheet-trailing; fi
-            args=("$kind")
-            if [[ "$trial" == queued-* ]]; then args+=(--queued-trigger-key); fi
+            args=("$kind" --queued-trigger-key)
+            if [[ "$trial" == completion-* ]]; then args+=(--sheet-backdrop-completion); fi
             log="$output/$trial.log"
             : > "$log"
             status=0
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || status=$?
             cat "$log"
-            if [[ "$status" -eq 0 ]] && grep -Fxq \
+            if ! grep -Fxq 'macOS Reduce Motion system=false, SwiftUI=Optional(false)' "$log"; then
+              result=unobserved-motion
+              failed=1
+            elif [[ "$status" -eq 0 ]] && grep -Fxq \
               "PASS: $kind accepts form input, dismisses by backdrop, reopens by keyboard, and closes again" "$log"; then
               result=pass
-            elif [[ "$trial" != ltr-control ]] &&
+            elif [[ "$trial" == legacy-* ]] &&
               grep -q 'backdrop AppKit phase=1 keyWindow=true' "$log" &&
               grep -q 'backdrop AppKit phase=2 keyWindow=true' "$log" &&
               grep -q 'caller onDismiss presented=false.*dismissals=3' "$log" &&

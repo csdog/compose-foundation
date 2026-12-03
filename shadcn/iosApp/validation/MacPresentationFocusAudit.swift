@@ -9,6 +9,7 @@ private final class PresentationResult: ObservableObject {
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    var swiftUIReduceMotion: Bool?
 
     func trace(_ event: String) {
         let responder = NSApp.keyWindow?.firstResponder
@@ -68,6 +69,7 @@ private enum PresentationKind: String {
 private struct PresentationProbe: View {
     @ObservedObject var state: PresentationResult
     let kind: PresentationKind
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
 
     @ViewBuilder var body: some View {
@@ -137,6 +139,7 @@ private struct PresentationProbe: View {
             Spacer()
         }
         .frame(width: 420, height: 330)
+        .onAppear { state.swiftUIReduceMotion = reduceMotion }
     }
 
     private var content: some View {
@@ -179,6 +182,11 @@ struct MacPresentationFocusAudit {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
             window.makeKeyAndOrderFront(nil)
             guard await waitUntil({ window.isKeyWindow }) else { fail("Parent window did not become key", state) }
+            let systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            print("macOS Reduce Motion system=\(systemReduceMotion), SwiftUI=\(String(describing: state.swiftUIReduceMotion))")
+            guard state.swiftUIReduceMotion == systemReduceMotion else {
+                fail("The AppKit and SwiftUI motion settings disagree", state)
+            }
 
             state.presented = true
             try? await Task.sleep(for: .milliseconds(350))
