@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct AlertDialog: ViewModifier {
     public enum Size: Sendable {
@@ -10,7 +13,14 @@ public struct AlertDialog: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Binding private var isPresented: Bool
+    @State private var retainsNovaOverlay = false
+    @State private var presentationID = UUID()
+    @State private var releaseNovaOverlay: Task<Void, Never>?
+    #if os(macOS)
+    @State private var dismissalFocusHost = AlertDialogDismissalFocusHost()
+    #endif
 
+    private let styledDuration = 0.10
     private let title: String
     private let message: String
     private let confirmTitle: String
@@ -98,40 +108,36 @@ public struct AlertDialog: ViewModifier {
     @ViewBuilder
     public func body(content: Content) -> some View {
         if let size {
-            content
-                .disabled(isPresented)
-                .allowsHitTesting(!isPresented)
-                .accessibilityHidden(isPresented)
+            animateStyled(content
+                .disabled(blocksBackground)
+                .allowsHitTesting(!blocksBackground)
+                .accessibilityHidden(blocksBackground)
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
-                .overlay(Group {
-                    if isPresented {
-                        GeometryReader { geometry in
-                            let wide = size == .regular && geometry.size.width >= 640
-                            let content = panel(wide: wide, equalActions: size == .small)
-                                .frame(width: min(wide ? 384 : 320, max(1, geometry.size.width - 32)))
-                                .padding(.vertical, 16)
-                            ZStack {
-                                Color.black.opacity(0.10).accessibilityHidden(true)
-                                if #available(iOS 16, macOS 13, *) {
-                                    content
-                                } else {
-                                    ScrollView(.vertical) {
-                                        content.frame(maxWidth: .infinity, minHeight: geometry.size.height)
-                                    }
-                                }
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        .transition(.opacity)
-                    }
-                })
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: isPresented)
-                .onChange(of: isPresented) { presented in
-                    guard !presented, let panelDismissal else { return }
+                .overlay(styledOverlay(size)))
+                .overlay(novaExitShield)
+                .background(dismissalFocusAnchor)
+                .onAppear { retainsNovaOverlay = theme.preset == .nova && isPresented }
+                .onChange(of: isPresented, perform: updatePresentation)
+                .onChange(of: theme.preset) { preset in
+                    releaseNovaOverlay?.cancel()
+                    retainsNovaOverlay = preset == .nova && isPresented
+                }
+                .onChange(of: blocksBackground) { blocked in
+                    guard !blocked, let panelDismissal else { return }
+                    let dismissed = presentationID
                     DispatchQueue.main.async {
-                        if !isPresented { panelDismissal() }
+                        guard presentationID == dismissed, !isPresented, !retainsNovaOverlay else { return }
+                        #if os(macOS)
+                        dismissalFocusHost.restoreContentResponderIfNeeded()
+                        #endif
+                        panelDismissal()
                     }
+                }
+                .onDisappear {
+                    releaseNovaOverlay?.cancel()
+                    retainsNovaOverlay = false
+                    presentationID = UUID()
                 }
         } else {
             content.alert(isPresented: $isPresented) {
@@ -146,6 +152,131 @@ public struct AlertDialog: ViewModifier {
                 )
             }
         }
+    }
+
+    @ViewBuilder
+    private var dismissalFocusAnchor: some View {
+        #if os(macOS)
+        if panelDismissal != nil {
+            AlertDialogDismissalFocusAnchor(host: dismissalFocusHost)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        #else
+        EmptyView()
+        #endif
+    }
+
+    private var styledAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return theme.preset == .nova
+            ? .timingCurve(0.25, 0.1, 0.25, 1, duration: styledDuration)
+            : .easeOut(duration: styledDuration)
+    }
+
+    private var blocksBackground: Bool {
+        isPresented || (theme.preset == .nova && retainsNovaOverlay)
+    }
+
+    @ViewBuilder
+    private func animateStyled<Panel: View>(_ panel: Panel) -> some View {
+        let animated = panel.animation(styledAnimation, value: isPresented)
+        if #available(iOS 17, macOS 14, *) {
+            animated.transaction(value: isPresented) { transaction in
+                guard theme.preset == .nova, !isPresented, retainsNovaOverlay else { return }
+                let dismissed = presentationID
+                transaction.addAnimationCompletion(criteria: .removed) {
+                    DispatchQueue.main.async {
+                        guard presentationID == dismissed, !isPresented else { return }
+                        retainsNovaOverlay = false
+                    }
+                }
+            }
+        } else {
+            animated
+        }
+    }
+
+    @ViewBuilder
+    private func styledOverlay(_ size: Size) -> some View {
+        if theme.preset == .nova {
+            GeometryReader { geometry in
+                // Keep the scrim and panel as separate transitions in a persistent stack.
+                ZStack {
+                    if isPresented || retainsNovaOverlay {
+                        backdrop
+                            .opacity(isPresented ? 1 : 0)
+                            .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                            .zIndex(1)
+                        positionedPanel(size, availableWidth: geometry.size.width)
+                            .scaleEffect(isPresented ? 1 : 0.95)
+                            .opacity(isPresented ? 1 : 0)
+                            .allowsHitTesting(isPresented)
+                            .accessibilityHidden(!isPresented)
+                            .transition(.asymmetric(insertion: .scale(scale: 0.95).combined(with: .opacity),
+                                                    removal: .identity))
+                            .zIndex(2)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else if isPresented {
+            GeometryReader { geometry in
+                ZStack {
+                    backdrop
+                    positionedPanel(size, availableWidth: geometry.size.width)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .transition(.opacity)
+        }
+    }
+
+    private func updatePresentation(_ presented: Bool) {
+        releaseNovaOverlay?.cancel()
+        if presented {
+            presentationID = UUID()
+            retainsNovaOverlay = theme.preset == .nova
+            return
+        }
+        guard theme.preset == .nova else { return }
+        if #available(iOS 17, macOS 14, *) { return }
+        if reduceMotion {
+            retainsNovaOverlay = false
+            return
+        }
+        // Older SwiftUI releases don't expose a transaction animation completion.
+        let dismissed = presentationID
+        releaseNovaOverlay = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: UInt64(styledDuration * 1_000_000_000)) }
+            catch { return }
+            guard !Task.isCancelled, presentationID == dismissed, !isPresented else { return }
+            retainsNovaOverlay = false
+        }
+    }
+
+    private var novaExitShield: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture {}
+            .allowsHitTesting(!isPresented && blocksBackground)
+            .accessibilityHidden(true)
+            .transaction { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+    }
+
+    private var backdrop: some View {
+        Color.black.opacity(0.10).accessibilityHidden(true)
+    }
+
+    private func positionedPanel(_ size: Size, availableWidth: CGFloat) -> some View {
+        let wide = size == .regular && availableWidth >= 640
+        return panel(wide: wide, equalActions: size == .small)
+            .frame(width: min(wide ? 384 : 320, max(1, availableWidth - 32)))
+            .padding(.vertical, 16)
     }
 
     private func panel(wide: Bool, equalActions: Bool) -> some View {
@@ -165,7 +296,7 @@ public struct AlertDialog: ViewModifier {
         return VStack(spacing: 0) {
             if #available(iOS 17, macOS 14, *) {
                 FoundationAlertDialogFocus(
-                    heading: heading, cancel: cancel, dismiss: { finish(with: onCancel) }
+                    heading: heading, cancel: cancel, isPresented: isPresented, dismiss: { finish(with: onCancel) }
                 ) { heading, cancel in
                     sections(heading: heading, actions: footer(cancel: cancel, confirm: confirm,
                                                                 wide: wide, equalActions: equalActions),
@@ -282,6 +413,35 @@ public struct AlertDialog: ViewModifier {
     }
 }
 
+#if os(macOS)
+private final class AlertDialogDismissalFocusHost {
+    weak var view: NSView?
+
+    @MainActor
+    func restoreContentResponderIfNeeded() {
+        // When the panel's focused view disappears, AppKit can leave the window itself as first responder.
+        // Reconnect SwiftUI's responder chain before the caller requests focus.
+        guard let window = view?.window, window.isKeyWindow, window.firstResponder === window,
+              let content = window.contentView, content.window === window else { return }
+        window.makeFirstResponder(content)
+    }
+}
+
+private struct AlertDialogDismissalFocusAnchor: NSViewRepresentable {
+    let host: AlertDialogDismissalFocusHost
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        host.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        host.view = view
+    }
+}
+#endif
+
 @available(iOS 17, macOS 14, *)
 private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: View>: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -290,6 +450,7 @@ private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: V
 
     let heading: Heading
     let cancel: Cancel
+    let isPresented: Bool
     let dismiss: () -> Void
     @ViewBuilder let layout: (AnyView, AnyView) -> Layout
 
@@ -302,18 +463,23 @@ private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: V
         layout(
             AnyView(heading.accessibilityFocused($headingFocused)),
             AnyView(cancel
-                .focusable(interactions: interactions)
+                .focusable(isPresented, interactions: interactions)
                 .focused($cancelFocused)
                 .onKeyPress(keys: [.return, .space, .escape], phases: .down) { press in
-                    guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
+                    guard isPresented, press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
                         return .ignored
                     }
                     dismiss()
                     return .handled
                 })
         )
-        .defaultFocus($cancelFocused, !voiceOverEnabled)
-        .task {
+        .defaultFocus($cancelFocused, isPresented && !voiceOverEnabled)
+        .task(id: isPresented) {
+            guard isPresented else {
+                cancelFocused = false
+                headingFocused = false
+                return
+            }
             await Task.yield()
             guard !Task.isCancelled else { return }
             if voiceOverEnabled {
