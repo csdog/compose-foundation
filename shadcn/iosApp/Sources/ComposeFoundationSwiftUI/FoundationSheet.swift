@@ -161,14 +161,14 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     private func standardEdgeOverlay(edge: Edge, palette: Palette) -> some View {
         GeometryReader { geometry in
-            ZStack {
+            ZStack(alignment: panelAlignment(for: edge)) {
                 if isPresented {
                     backdrop
                         .transition(.opacity)
                         .zIndex(1)
                 }
                 if isPresented {
-                    positionedPanel(panelSurface(edge: edge, size: geometry.size, palette: palette), edge: edge)
+                    panelSurface(edge: edge, size: geometry.size, palette: palette)
                         .transition(.move(edge: edge))
                         .zIndex(2)
                         .onDisappear(perform: finishLegacyEdgePresentation)
