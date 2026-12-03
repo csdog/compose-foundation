@@ -23,14 +23,7 @@ case "$platform" in
   swiftui-ios)
     app="$work/ComposeFoundationAudit.app"
     bundle=com.toutiaoyan.compose.foundation.audit
-    swiftui=shadcn/iosApp
-    sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
-    mkdir "$app"
-    cp "$swiftui/validation/IOSAuditInfo.plist" "$app/Info.plist"
-    xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
-      -target "$(uname -m)-apple-ios14.0-simulator" \
-      "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
-      "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
+    bash shadcn/iosApp/validation/build_ios_audit_app.sh "$app"
     ;;
   cmp-ios)
     xcodebuild -project app/iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug \

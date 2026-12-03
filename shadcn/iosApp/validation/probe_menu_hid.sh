@@ -40,13 +40,7 @@ bundle=com.toutiaoyan.compose.foundation.audit
 runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-2
 device="$(xcrun simctl create 'SwiftUI menu USB HID audit' "com.apple.CoreSimulator.SimDeviceType.$model" "$runtime")"
 xcrun simctl boot "$device"
-mkdir "$app"
-cp "$swiftui/validation/IOSAuditInfo.plist" "$app/Info.plist"
-sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
-xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
-    -target "$(uname -m)-apple-ios14.0-simulator" \
-    "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
-    "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
+bash "$swiftui/validation/build_ios_audit_app.sh" "$app"
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 

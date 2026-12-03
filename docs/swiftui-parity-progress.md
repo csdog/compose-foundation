@@ -4,6 +4,7 @@
 
 | 工作项 | 当前证据 | 待验收或交付 |
 | --- | --- | --- |
+| iOS 审计应用构建 | 截图、Sheet 录屏、菜单键盘和弹层焦点共用 `shadcn/iosApp/validation/build_ios_audit_app.sh`。模拟验证了 Swift 6 与 iOS 14 部署参数、plist、诊断编译开关及编译失败状态。Calendar 的两轮模拟采集只编译一次，保留两轮各十张图。 | 共用脚本的 Apple SDK 和真实模拟器验证待随下一轮采集执行。 |
 | 命名版逐项清单 | 从 `5862d41b` 重新生成 registry，69 个 SwiftUI 条目与逐项审计及 378 条 iOS 截图路径一一覆盖。独立安装的 162 份 Swift 源文件通过 iOS 14、macOS 11 目标语法检查。 | 最低版本实际运行及当前合批的 Apple SDK 类型检查另行记录。 [逐项审计](swiftui-parity-audit.md) |
 | 命名版 iPad Sheet 布局退出 | 同一台 iPad mini 和同一审计夹具，只替换 Sheet 文件。旧版通过 20 张独立图及 54 张合批图，新版在首张 Sheet 布局中退出。 | 正在单独隔离焦点环境和事务观察，并采集崩溃报告。 [原生对照](https://github.com/csdog/compose-foundation/actions/runs/47182171003) · [隔离跑次](https://github.com/csdog/compose-foundation/actions/runs/47184447613) |
 | Menubar 与 Navigation Menu 普通硬件键盘 | 当前命名源码及菜单驱动与 `b5154cfc` 一致，iPad 上的 LTR／RTL 混排、关闭归焦及外部文本框键盘路径已通过。 | `a098a666` 正在补验 iPhone 紧凑布局的关闭与键盘复开。完全键盘访问及旧系统原生 Menu 兼容路径另待验收。 [iPad 回归](https://github.com/csdog/compose-foundation/actions/runs/47130579745) · [iPhone 紧凑布局](https://github.com/csdog/compose-foundation/actions/runs/47185258030) |

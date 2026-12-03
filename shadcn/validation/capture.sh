@@ -72,9 +72,7 @@ esac
 if [[ "$platform" == swiftui-ios ]]; then
   app="$work/ComposeFoundationAudit.app"
   bundle=com.toutiaoyan.compose.foundation.audit
-  sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
   mkdir "$app"
-  cp "$swiftui/validation/IOSAuditInfo.plist" "$app/Info.plist"
   cp "$registry" "$app/registry.json"
   cp app/shared/src/commonMain/composeResources/font/geist_{medium,regular}.ttf "$app/"
   if [[ " ${components[*]} " == *" resizable "* ]]; then
@@ -84,10 +82,7 @@ if [[ "$platform" == swiftui-ios ]]; then
     cp app/shared/src/commonMain/composeResources/drawable/scroll_area_art_{0,1,2}.jpg "$app/"
   fi
   cp "$plan" "$app/parity-plan.json"
-  xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
-    -target "$(uname -m)-apple-ios14.0-simulator" \
-    "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
-    "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
+  bash "$swiftui/validation/build_ios_audit_app.sh" "$app"
 fi
 
 capture_status=0

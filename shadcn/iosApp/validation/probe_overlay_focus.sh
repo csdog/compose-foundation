@@ -55,13 +55,7 @@ bundle=com.toutiaoyan.compose.foundation.audit
 runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-2
 device="$(xcrun simctl create 'SwiftUI overlay focus audit' "com.apple.CoreSimulator.SimDeviceType.$model" "$runtime")"
 xcrun simctl boot "$device"
-mkdir "$app"
-cp "$swiftui/validation/IOSAuditInfo.plist" "$app/Info.plist"
-sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
-xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 -D CHOICE_KEY_TRACE \
-    -target "$(uname -m)-apple-ios14.0-simulator" \
-    "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
-    "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
+bash "$swiftui/validation/build_ios_audit_app.sh" "$app" -D CHOICE_KEY_TRACE
 xcrun simctl bootstatus "$device" -b
 if [[ "$mode" == fka ]]; then
     xcrun simctl ui "$device" appearance light
