@@ -74,9 +74,12 @@ build_case() {
 
 run_case() {
   local variant=$1 log_name=$2 app log
+  local args=("$fixture")
+  if [[ "$fixture" == sheet-trailing-nova ]]; then args+=(--sheet-hit-testing-only); fi
   app="$work/$variant/PresentationDismissalAudit.app"
   log="$output/$log_name.log"
-  open -n -W --stdout "$log" --stderr "$log" "$app" --args "$fixture" || true
+  : > "$log"
+  open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || true
   cat "$log"
 }
 
@@ -87,11 +90,15 @@ run_case after after
 
 before="$output/before.log"
 after="$output/after.log"
-if grep -Fqx 'macOS Reduce Motion system=true, SwiftUI=true' "$before" &&
-   grep -Fqx 'macOS Reduce Motion system=true, SwiftUI=true' "$after"; then
+reduced_failure=0
+if [[ "$fixture" == sheet-trailing-nova && "$check_hosted_modes" == --check-hosted-modes && "${GITHUB_ACTIONS:-}" == true ]] ||
+   { grep -Fqx 'macOS Reduce Motion system=true, SwiftUI=true' "$before" &&
+     grep -Fqx 'macOS Reduce Motion system=true, SwiftUI=true' "$after"; }; then
   for log in "$before" "$after"; do
-    grep -Fqx -- "$reduced_pass" "$log"
-    if grep -q '^FAIL' "$log"; then exit 1; fi
+    if ! grep -Fqx 'macOS Reduce Motion system=true, SwiftUI=true' "$log" ||
+       ! grep -Fqx -- "$reduced_pass" "$log" || grep -q '^FAIL' "$log"; then
+      reduced_failure=1
+    fi
   done
   if [[ "$check_hosted_modes" != --check-hosted-modes || "${GITHUB_ACTIONS:-}" != true ]]; then
     echo 'Animated presentation exit not measured. Run with system Reduce Motion off.' >&2
@@ -144,10 +151,11 @@ if [[ "$fixture" == sheet-trailing-nova ]]; then
     echo 'Sheet comparison inconclusive: the probe did not reach both targets during a measured exit.' >&2
     exit 2
   fi
-  exit 0
+  exit "$reduced_failure"
 fi
 
 for log in "$before" "$after"; do grep -q "^$delivered" "$log"; done
 grep -q "^$animated_pass" "$after"
 if grep -q '^FAIL' "$after"; then exit 1; fi
 grep -q "^$baseline_failure" "$before"
+exit "$reduced_failure"

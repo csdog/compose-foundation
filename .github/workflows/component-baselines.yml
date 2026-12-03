@@ -29,7 +29,7 @@ jobs:
           trap restore EXIT
           defaults write "$domain" "$key" -bool true
           bash shadcn/iosApp/validation/compare_nova_presentation_hit_testing.sh \
-            sheet HEAD^ "$RUNNER_TEMP/sheet-exit" --check-hosted-modes
+            sheet 4155382c "$RUNNER_TEMP/sheet-exit" --check-hosted-modes
       - uses: actions/upload-artifact@v7
         if: always()
         with:

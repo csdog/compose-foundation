@@ -244,6 +244,10 @@ struct MacPresentationFocusAudit {
             window.makeKeyAndOrderFront(nil)
             guard await waitUntil({ window.isKeyWindow }) else { fail("Parent window did not become key", state) }
 
+            if kind == .sheetTrailingNova, CommandLine.arguments.contains("--sheet-hit-testing-only") {
+                await verifyNovaDismissalHitTesting(state, in: window, app: app, opensReducedSheet: true)
+                exit(0)
+            }
             state.presented = true
             try? await Task.sleep(for: .milliseconds(350))
             press(36, "\r", app: app)
@@ -317,7 +321,7 @@ struct MacPresentationFocusAudit {
 
     @MainActor
     private static func verifyNovaDismissalHitTesting(
-        _ state: PresentationResult, in window: NSWindow, app: NSApplication
+        _ state: PresentationResult, in window: NSWindow, app: NSApplication, opensReducedSheet: Bool = false
     ) async {
         let background = NSPoint(x: 72, y: 34)
         let underlying = NSPoint(x: 72, y: 88)
@@ -331,10 +335,21 @@ struct MacPresentationFocusAudit {
             fail("System and SwiftUI Reduce Motion disagree before the Nova Sheet click probe", state)
         }
         if state.reduceMotion {
+            let expectedDismissals = opensReducedSheet ? 1 : 2
+            if opensReducedSheet {
+                state.presented = true
+                guard await waitUntil({ state.panelMotionProbe?.window === window }) else {
+                    fail("The reduced-motion Sheet did not open", state)
+                }
+                state.presented = false
+                guard await waitUntil({ state.dismissals == expectedDismissals }) else {
+                    fail("The reduced-motion Sheet did not dismiss", state)
+                }
+            }
             click(background, app: app)
             click(underlying, app: app)
             guard await waitUntil({ state.backgroundActivations == 1 && state.underlyingActivations == 1 }),
-                  state.dismissals == 2 else {
+                  state.dismissals == expectedDismissals else {
                 fail("Reduce Motion dismissal must restore background hit testing", state)
             }
             print("PASS: sheet-trailing-nova restores background hit testing after Reduce Motion dismissal")
