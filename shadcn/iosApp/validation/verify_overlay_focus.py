@@ -17,6 +17,7 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--slots", action="store_true", help="exercise the Dialog and Popover slot APIs")
+    parser.add_argument("--slot-case", choices=("dialog-system",), help="run only the named slot case")
     parser.add_argument("--compare-popover-roots", action="store_true", help="also mount the Popover without a Dialog modifier")
     parser.add_argument("--output", type=Path, help="keep simulator evidence for each slot scenario")
     args = parser.parse_args()
@@ -24,6 +25,8 @@ def main():
         parser.error("--slots requires --output")
     if args.compare_popover_roots and not args.slots:
         parser.error("--compare-popover-roots requires --slots")
+    if args.slot_case and (not args.slots or args.compare_popover_roots):
+        parser.error("--slot-case requires --slots and cannot be combined with --compare-popover-roots")
     client = [args.idb, "--companion", args.companion]
     process = None
 
@@ -146,7 +149,9 @@ def main():
             ("Centered Dialog slots veto a touch dismissal, then close and reopen", partial(dialog_slots, True), "dialog-centered"),
             ("PopoverTrigger opens, dismisses, and reopens by touch", popover_slots, "popover"),
         ]
-        if args.compare_popover_roots:
+        if args.slot_case:
+            cases = [case for case in cases if case[2] == args.slot_case]
+        elif args.compare_popover_roots:
             cases.append(("PopoverTrigger opens in a standalone root without mounting Dialog",
                           partial(popover_slots, True), "popover-standalone"))
     else:
