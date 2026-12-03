@@ -973,13 +973,15 @@
       "platformCases": {
         "swiftui-ios": [
           {"variant": "input", "status": "initial", "viewport": [402, 520]},
-          {"variant": "textarea", "status": "initial", "viewport": [402, 520]}
+          {"variant": "textarea", "status": "initial", "viewport": [402, 520]},
+          {"variant": "fieldset", "status": "initial", "viewport": [440, 520], "swiftuiDevice": "iPhone-17-Pro-Max"},
+          {"variant": "switch", "status": "initial", "viewport": [402, 520]}
         ]
       },
       "reference": "apps/v4/examples/base/field-input.tsx",
-      "visual": "compare both input fields and the complete feedback textarea",
-      "behavior": "support descriptions before and after content",
-      "accessibility": "named editors and readable descriptions",
+      "visual": "compare both input fields, feedback textarea, address fieldset and horizontal switch field",
+      "behavior": "support descriptions and preserve field state across responsive layouts",
+      "accessibility": "section legend heading, named editors and readable descriptions",
       "motion": "static settled frames"
     },
     "button-group": {
