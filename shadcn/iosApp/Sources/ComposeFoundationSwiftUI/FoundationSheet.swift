@@ -9,6 +9,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
     @State private var edgePresentation: UUID?
+    @State private var triggerFocus = SheetTriggerFocusScope()
     @State private var novaHostShield = false
     @State private var novaShieldRelease: Task<Void, Never>?
     #if os(macOS)
@@ -103,6 +104,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         let palette = theme.palette(for: colorScheme)
         if let edge {
             animateEdge(content
+                .environment(\.sheetTriggerFocusContext, SheetTriggerFocusContext(presented: $isPresented, scope: triggerFocus))
                 .disabled(isPresented)
                 .allowsHitTesting(!isPresented && (theme.preset != .nova || !novaHostShield))
                 .accessibilityHidden(isPresented)
@@ -124,11 +126,14 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     #endif
                     if presented { beginEdgePresentation() }
                 }
-                #if os(macOS)
-                .onDisappear { pendingBackdropClose = nil }
-                #endif
+                .onDisappear {
+                    triggerFocus.reset()
+                    #if os(macOS)
+                    pendingBackdropClose = nil
+                    #endif
+                }
         } else {
-            content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
+            content.environment(\.sheetTriggerFocusContext, nil).sheet(isPresented: $isPresented, onDismiss: onDismiss) {
                 VStack(alignment: .leading, spacing: 12) {
                     FoundationPresentationHeader(
                         title: title, description: nil, alignment: .center,
@@ -151,6 +156,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     private func beginEdgePresentation() {
         edgePresentation = UUID()
+        triggerFocus.beginPresentation()
         #if os(macOS)
         backdropDismissal = nil
         #endif
@@ -210,6 +216,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             #endif
             guard !isPresented else { return }
             edgePresentation = nil
+            triggerFocus.restoreTrigger()
             onDismiss()
         }
     }
@@ -502,6 +509,7 @@ private struct SheetHeadingFocus: ViewModifier {
 
 /// A button that toggles the same presentation binding used by a `Sheet`.
 public struct SheetTrigger<Label: View>: View {
+    @Environment(\.sheetTriggerFocusContext) private var focusContext
     @Binding private var isPresented: Bool
     private let label: Label
     private let usesDefaultStyle: Bool
@@ -516,8 +524,20 @@ public struct SheetTrigger<Label: View>: View {
         self.label = label
     }
 
+    @ViewBuilder
     public var body: some View {
-        let button = Button(action: { isPresented.toggle() }) { label }
+        if #available(iOS 15, macOS 12, *), let focusContext {
+            SheetRestoringTrigger(presented: $isPresented, context: focusContext) { action in
+                button(action: action)
+            }
+        } else {
+            button { isPresented.toggle() }
+        }
+    }
+
+    @ViewBuilder
+    private func button(action: @escaping () -> Void) -> some View {
+        let button = Button(action: action) { label }
             .accessibilityValue(isPresented ? Text("Expanded") : Text("Collapsed"))
         if usesDefaultStyle {
             button.buttonStyle(Shadcn.ButtonStyle())
@@ -530,5 +550,77 @@ public struct SheetTrigger<Label: View>: View {
 public extension SheetTrigger where Label == Text {
     init(_ title: String, isPresented: Binding<Bool>) {
         self.init(isPresented: isPresented, usesDefaultStyle: true, label: Text(title))
+    }
+}
+
+@MainActor
+private final class SheetTriggerFocusTarget {
+    var restore: (() -> Void)?
+}
+
+@MainActor
+private final class SheetTriggerFocusScope {
+    private weak var openingTrigger: SheetTriggerFocusTarget?
+    private weak var presentedTrigger: SheetTriggerFocusTarget?
+
+    func toggle(_ presented: Binding<Bool>, sheet: Binding<Bool>, from trigger: SheetTriggerFocusTarget) {
+        let isOpening = !presented.wrappedValue && !sheet.wrappedValue
+        if isOpening { openingTrigger = trigger }
+        presented.wrappedValue.toggle()
+        // An unrelated trigger or a binding that declined the update cannot own this Sheet.
+        if isOpening, !sheet.wrappedValue, openingTrigger === trigger { openingTrigger = nil }
+    }
+
+    func beginPresentation() {
+        presentedTrigger = openingTrigger
+        openingTrigger = nil
+    }
+
+    func restoreTrigger() {
+        let restore = presentedTrigger?.restore
+        presentedTrigger = nil
+        // Request focus before the caller's onDismiss so the caller can choose a different target.
+        restore?()
+    }
+
+    func reset() {
+        openingTrigger = nil
+        presentedTrigger = nil
+    }
+}
+
+@MainActor
+private struct SheetTriggerFocusContext {
+    let presented: Binding<Bool>
+    let scope: SheetTriggerFocusScope
+}
+
+private struct SheetTriggerFocusContextKey: EnvironmentKey {
+    static let defaultValue: SheetTriggerFocusContext? = nil
+}
+
+private extension EnvironmentValues {
+    var sheetTriggerFocusContext: SheetTriggerFocusContext? {
+        get { self[SheetTriggerFocusContextKey.self] }
+        set { self[SheetTriggerFocusContextKey.self] = newValue }
+    }
+}
+
+@available(iOS 15, macOS 12, *)
+private struct SheetRestoringTrigger<Control: View>: View {
+    let presented: Binding<Bool>
+    let context: SheetTriggerFocusContext
+    let control: (@escaping () -> Void) -> Control
+    @FocusState private var focused: Bool
+    @State private var target = SheetTriggerFocusTarget()
+
+    var body: some View {
+        control { context.scope.toggle(presented, sheet: context.presented, from: target) }
+            .focused($focused)
+            .onAppear {
+                let focus = $focused
+                target.restore = { focus.wrappedValue = true }
+            }
+            .onDisappear { target.restore = nil }
     }
 }

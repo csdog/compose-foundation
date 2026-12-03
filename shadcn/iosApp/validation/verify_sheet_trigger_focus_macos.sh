@@ -95,8 +95,15 @@ if [[ "$mode" == hosted-keyboard-navigation ]]; then
         tee -a "$keyboard_log"
 fi
 
+case "${3:-all}" in
+    originating) scenarios=(first second caller-override) ;;
+    programmatic) scenarios=(programmatic) ;;
+    all) scenarios=(first second caller-override programmatic) ;;
+    *) echo 'Use originating, programmatic, or all as the scenario group.' >&2; exit 2 ;;
+esac
+
 status=0
-for scenario in first second programmatic; do
+for scenario in "${scenarios[@]}"; do
     log="$output/$scenario.log"
     : > "$log"
     launch_status=0

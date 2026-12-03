@@ -97,8 +97,8 @@ jobs:
           persist-credentials: false
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Run the stock trigger and programmatic focus cases
-        run: bash shadcn/iosApp/validation/verify_sheet_trigger_focus_macos.sh "$RUNNER_TEMP/sheet-trigger-focus" hosted-keyboard-navigation
+      - name: Run the originating trigger and caller override focus cases
+        run: bash shadcn/iosApp/validation/verify_sheet_trigger_focus_macos.sh "$RUNNER_TEMP/sheet-trigger-focus" hosted-keyboard-navigation originating
       - name: Save stock SheetTrigger focus evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

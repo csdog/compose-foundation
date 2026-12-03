@@ -40,11 +40,12 @@ private final class SheetTriggerAuditState: ObservableObject {
 private struct StockSheetTriggerFixture: View {
     @ObservedObject var state: SheetTriggerAuditState
     @FocusedValue(\.sheetAuditControl) private var focusedControl
+    @FocusState private var callerFocus: Bool
+    let overridesTriggerFocus: Bool
 
     var body: some View {
         HStack(spacing: 20) {
-            Button("Keyboard control") { state.calibrationActions += 1 }
-                .focusedValue(\.sheetAuditControl, .calibration)
+            calibrationButton
             SheetTrigger("First trigger", isPresented: $state.presented)
                 .focusedValue(\.sheetAuditControl, .first)
             SheetTrigger("Second trigger", isPresented: $state.presented)
@@ -58,13 +59,27 @@ private struct StockSheetTriggerFixture: View {
         }
         .modifier(Sheet(
             isPresented: $state.presented, title: "Stock Sheet trigger audit",
-            side: .trailing, onDismiss: { state.dismissals += 1 }
+            side: .trailing, onDismiss: {
+                state.dismissals += 1
+                if overridesTriggerFocus { callerFocus = true }
+            }
         ) {
             Text("Sheet content")
                 .onAppear { state.panelMounted = true }
                 .onDisappear { state.panelMounted = false }
         })
         .shadcnTheme(Theme(preset: .nova))
+    }
+
+    @ViewBuilder
+    private var calibrationButton: some View {
+        let control = Button("Keyboard control") { state.calibrationActions += 1 }
+            .focusedValue(\.sheetAuditControl, .calibration)
+        if overridesTriggerFocus {
+            control.focused($callerFocus)
+        } else {
+            control
+        }
     }
 }
 
@@ -79,7 +94,9 @@ enum MacSheetTriggerFocusAudit {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 340),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "SwiftUI SheetTrigger focus audit"
-        window.contentView = NSHostingView(rootView: StockSheetTriggerFixture(state: state))
+        window.contentView = NSHostingView(rootView: StockSheetTriggerFixture(
+            state: state, overridesTriggerFocus: scenario == "caller-override"
+        ))
         window.center()
         window.makeKeyAndOrderFront(nil)
 
@@ -108,10 +125,12 @@ enum MacSheetTriggerFocusAudit {
                 await verifyTrigger(.first, app: app, window: window, state: state)
             case "second":
                 await verifyTrigger(.second, app: app, window: window, state: state)
+            case "caller-override":
+                await verifyTrigger(.first, app: app, window: window, state: state, callerOverride: true)
             case "programmatic":
                 await verifyProgrammatic(app: app, window: window, state: state)
             default:
-                fail("Specify first, second, or programmatic", state)
+                fail("Specify first, second, caller-override, or programmatic", state)
             }
             exit(0)
         }
@@ -119,7 +138,8 @@ enum MacSheetTriggerFocusAudit {
     }
 
     private static func verifyTrigger(
-        _ control: SheetAuditControl, app: NSApplication, window: NSWindow, state: SheetTriggerAuditState
+        _ control: SheetAuditControl, app: NSApplication, window: NSWindow,
+        state: SheetTriggerAuditState, callerOverride: Bool = false
     ) async {
         guard await tab(to: control, app: app, window: window, state: state) else {
             fail("Calibrated Tab did not reach the \(control.rawValue) stock SheetTrigger", state)
@@ -131,6 +151,10 @@ enum MacSheetTriggerFocusAudit {
             fail("Native Space did not open the Sheet from the \(control.rawValue) stock trigger", state)
         }
         await dismiss(expected: 1, app: app, window: window, state: state)
+        if callerOverride {
+            await verifyReturnToCalibration(state, window: window, app: app, label: "Caller onDismiss override")
+            return
+        }
 
         let observed = await waitUntil({ state.focusedControl == control })
         state.trace("Before native Space without Tab (same trigger observed=\(observed))")
@@ -160,19 +184,25 @@ enum MacSheetTriggerFocusAudit {
         }
         await dismiss(expected: 1, app: app, window: window, state: state)
 
+        await verifyReturnToCalibration(state, window: window, app: app, label: "Programmatic opening")
+    }
+
+    private static func verifyReturnToCalibration(
+        _ state: SheetTriggerAuditState, window: NSWindow, app: NSApplication, label: String
+    ) async {
         let observed = await waitUntil({ state.focusedControl == .calibration })
-        state.trace("After programmatic dismissal (independent control observed=\(observed))")
+        state.trace("\(label) after dismissal (independent control observed=\(observed))")
         press(49, " ", app: app, window: window)
         guard await waitUntil({ state.calibrationActions >= 2 || state.presented }),
               state.calibrationActions == 2, !state.presented, state.openings == 1, state.dismissals == 1 else {
-            fail("Native Space did not return to the prior independent control after programmatic opening", state)
+            fail("\(label) did not return native Space to the independent Button", state)
         }
-        guard observed else { fail("Prior control handled Space without observable focus identity", state) }
+        guard observed else { fail("\(label) handled Space without observable focus identity", state) }
         try? await Task.sleep(for: .milliseconds(250))
         guard !state.presented, state.dismissals == 1, state.calibrationActions == 2 else {
-            fail("Programmatic dismissal or prior-control activation repeated", state)
+            fail("\(label) dismissal or independent control activation repeated", state)
         }
-        print("PASS: programmatic opening returned native Space to the prior independently focused Button")
+        print("PASS: \(label) returned native Space to the independently focused Button")
     }
 
     private static func dismiss(
