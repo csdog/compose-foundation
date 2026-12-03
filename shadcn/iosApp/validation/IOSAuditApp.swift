@@ -25,6 +25,21 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
     private var animationMarker: UIWindow?
 
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        traceSystemDialogForeground("active")
+    }
+
+    func sceneWillResignActive(_ scene: UIScene) {
+        traceSystemDialogForeground("inactive")
+    }
+
+    private func traceSystemDialogForeground(_ state: String) {
+        if ProcessInfo.processInfo.arguments.contains("--trace-system-dialog-foreground") {
+            let pid = ProcessInfo.processInfo.processIdentifier
+            FileHandle.standardOutput.write(Data("SYSTEM_DIALOG_FOREGROUND: \(pid) \(state)\n".utf8))
+        }
+    }
+
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         #if CHOICE_KEY_TRACE

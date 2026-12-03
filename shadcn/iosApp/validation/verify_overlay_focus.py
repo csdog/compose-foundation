@@ -27,26 +27,55 @@ def main():
     client = [args.idb, "--companion", args.companion]
     process = None
 
-    def elements(timeout):
-        rows = json.loads(
-            subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=timeout)
-        )
-        return {row["AXLabel"]: row for row in rows if row.get("AXLabel")}
+    def system_dialog_is_foreground():
+        try:
+            lines = (process.output / "app-stdout.log").read_text(errors="replace").splitlines()
+        except FileNotFoundError:
+            return False
+        prefix = f"SYSTEM_DIALOG_FOREGROUND: {process.pid} "
+        return next((line == prefix + "active" for line in reversed(lines) if line.startswith(prefix)), False)
 
-    def expect(*wanted, absent=()):
-        deadline = time.monotonic() + 12
+    def expect(*wanted, absent=(), system_dialog_startup=False):
+        normal_deadline = time.monotonic() + 12
+        deadline = normal_deadline
+        extending_for_transport = False
         actual = {}
         while (remaining := deadline - time.monotonic()) > 0:
             if process is not None:
                 process.require_running()
             try:
-                actual = elements(timeout=min(5, remaining))
+                timeout = min(10 if extending_for_transport else 5, remaining)
+                rows = json.loads(subprocess.check_output(
+                    [*client, "ui", "describe-all", "--api", "ax"],
+                    stderr=subprocess.PIPE if system_dialog_startup else None, timeout=timeout,
+                ))
             except subprocess.TimeoutExpired:
-                continue
+                rows = []
+            except subprocess.CalledProcessError as error:
+                if not system_dialog_startup or b"CancellationError" not in (error.stderr or b""):
+                    if error.stderr:
+                        print(error.stderr.decode(errors="replace"), flush=True)
+                    raise
+                rows = []
             if process is not None:
                 process.require_running()
-            if set(wanted) <= actual.keys() and set(absent).isdisjoint(actual):
-                return actual
+            if rows:
+                actual = {row["AXLabel"]: row for row in rows if row.get("AXLabel")}
+                if set(wanted) <= actual.keys() and set(absent).isdisjoint(actual):
+                    return actual
+                # With a readable tree, evaluate the ordinary content deadline.
+                system_dialog_startup = False
+                extending_for_transport = False
+                deadline = normal_deadline
+            elif system_dialog_startup:
+                if system_dialog_is_foreground():
+                    if not extending_for_transport:
+                        print("System Dialog is foreground. Waiting for the initial accessibility response.", flush=True)
+                        extending_for_transport = True
+                        deadline = normal_deadline + 18
+                else:
+                    extending_for_transport = False
+                    deadline = normal_deadline
             time.sleep(0.25)
         raise AssertionError(f"Expected {wanted} and absent {absent}, got {tuple(actual)}")
 
@@ -73,10 +102,10 @@ def main():
         )
 
     def dialog_slots(centered):
-        switches = ["--centered-dialog-slots"] if centered else []
+        switches = ["--centered-dialog-slots" if centered else "--trace-system-dialog-foreground"]
         launch("--overlay-slots", *switches)
         trigger, title, done = "Open dialog slots", "Dialog slot content", "Done with dialog slots"
-        expect(trigger, "Dialog slot dismissals: 0")
+        expect(trigger, "Dialog slot dismissals: 0", system_dialog_startup=not centered)
         process.ready()
         tap(trigger)
         expect(title, done, "Dialog slot close requests: 0", absent=("Close", trigger))
