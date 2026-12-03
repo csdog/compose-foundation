@@ -731,6 +731,76 @@ struct ToastInteractionFixture: View {
     }
 }
 
+#if os(iOS)
+@available(iOS 17, *)
+struct SheetTriggerFKAFixture: View {
+    private enum Control: Hashable { case target, neighbor }
+
+    let usesSheetTrigger: Bool
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @FocusState private var focused: Control?
+    @State private var presented = false
+    @State private var targetActions = 0
+    @State private var neighborActions = 0
+    @State private var dismissals = 0
+
+    var body: some View {
+        if usesSheetTrigger {
+            controls.modifier(Sheet(isPresented: $presented, title: "Sheet focus audit", onDismiss: {
+                dismissals += 1
+            }) {
+                Text("Sheet audit content")
+            })
+        } else {
+            controls
+        }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            if usesSheetTrigger {
+                buttons
+                Text("Sheet dismissals: \(dismissals)")
+            } else {
+                buttons.defaultFocus($focused, Control.target, priority: .userInitiated)
+                Text("Target actions: \(targetActions)")
+            }
+            Text("Neighbor actions: \(neighborActions)")
+            Text(horizontalSizeClass == .compact ? "Layout: compact" : "Layout: unknown")
+            Spacer()
+        }
+        .padding()
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 16) {
+            if usesSheetTrigger {
+                SheetTrigger("Target", isPresented: $presented)
+            } else {
+                nativeButton("Target", control: .target) { targetActions += 1 }
+            }
+            nativeButton("Neighbor", control: .neighbor) { neighborActions += 1 }
+        }
+        .font(.subheadline.weight(.medium))
+        .padding(.horizontal, 8)
+        .frame(width: 320, height: 44, alignment: .leading)
+    }
+
+    private func nativeButton(_ title: String, control: Control, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .padding(.horizontal, 10)
+                .frame(width: 112, height: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+        .focusable()
+        .focused($focused, equals: control)
+    }
+}
+#endif
+
 @available(iOS 17, macOS 14, *)
 struct OverlayFocusInteractionFixture: View {
     private enum Trigger: Hashable { case dialog, sheet }
