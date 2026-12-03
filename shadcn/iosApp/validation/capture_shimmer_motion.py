@@ -31,6 +31,32 @@ def wait_until(predicate, message, timeout=20):
     raise AssertionError(message)
 
 
+class CaptureUnavailable(AssertionError):
+    """Recorder or source timing failure, rather than a failed Shimmer assertion."""
+
+
+def signal_recorder(recorder, sig):
+    try:
+        os.killpg(recorder.pid, sig)
+    except ProcessLookupError:
+        pass
+
+
+def finish_recording(recorder, log):
+    if recorder.poll() is None:
+        signal_recorder(recorder, signal.SIGINT)
+        try:
+            recorder.wait(timeout=20)
+        except subprocess.TimeoutExpired as error:
+            signal_recorder(recorder, signal.SIGKILL)
+            recorder.wait(timeout=5)
+            raise CaptureUnavailable("Recorder timed out while finalizing after SIGINT") from error
+    if recorder.returncode not in (0, 130, -signal.SIGINT):
+        raise CaptureUnavailable(f"The iPhone recorder failed with {recorder.returncode}")
+    if "Wrote video to:" not in log.read_text():
+        raise CaptureUnavailable("Recorder did not confirm the movie was written")
+
+
 @contextmanager
 def recording(device, destination):
     destination.mkdir(parents=True, exist_ok=True)
@@ -38,26 +64,26 @@ def recording(device, destination):
     with log.open("w") as stream:
         recorder = subprocess.Popen(
             ["xcrun", "simctl", "io", device, "recordVideo", "--codec=h264", str(destination / "recording.mov")],
-            stdout=stream, stderr=subprocess.STDOUT,
+            stdout=stream, stderr=subprocess.STDOUT, start_new_session=True,
         )
         try:
-            wait_until(lambda: "Recording started" in log.read_text() or recorder.poll() is not None,
-                       "The iPhone recorder did not start")
+            try:
+                wait_until(lambda: "Recording started" in log.read_text() or recorder.poll() is not None,
+                           "The iPhone recorder did not start")
+            except AssertionError as error:
+                raise CaptureUnavailable(str(error)) from error
             if recorder.poll() is not None:
-                raise AssertionError("The iPhone recorder exited before the capture")
+                raise CaptureUnavailable("The iPhone recorder exited before the capture")
             time.sleep(0.5)
             yield
-        finally:
-            if recorder.poll() is None:
-                recorder.send_signal(signal.SIGINT)
-                try:
-                    recorder.wait(timeout=20)
-                except subprocess.TimeoutExpired:
-                    recorder.kill()
-                    recorder.wait()
-                    raise
-            if recorder.returncode not in (0, 130, -signal.SIGINT):
-                raise AssertionError(f"The iPhone recorder failed with {recorder.returncode}")
+        except BaseException:
+            try:
+                finish_recording(recorder, log)
+            except CaptureUnavailable as error:
+                print(f"Recorder cleanup after the case failed: {error}", flush=True)
+            raise
+        else:
+            finish_recording(recorder, log)
 
 
 def is_cyan(rgb):
@@ -97,7 +123,7 @@ def frames_and_times(directory, x, ruler_y):
         raise AssertionError("The iPhone recording did not retain the native pixel dimensions")
     times = [float(frame["pts_time"]) * 1000 for frame in metadata["frames"]]
     if len(times) < 2 or any(a >= b for a, b in zip(times, times[1:])):
-        raise AssertionError("Original Shimmer recording timestamps are not strictly increasing")
+        raise CaptureUnavailable("Original Shimmer recording timestamps are not strictly increasing")
     above, below = 24 * SCALE, 14 * SCALE
     crop_height = above + below + 1
     data = subprocess.check_output(
@@ -108,7 +134,7 @@ def frames_and_times(directory, x, ruler_y):
     )
     stride = STRIP_WIDTH * crop_height * 3
     if len(data) != stride * len(times):
-        raise AssertionError("Original Shimmer timestamps do not align with decoded pixels")
+        raise CaptureUnavailable("Original Shimmer timestamps do not align with decoded pixels")
     for index, timestamp in enumerate(times):
         offset = index * stride
         ruler = offset + (above + 4) * STRIP_WIDTH * 3
@@ -171,8 +197,10 @@ def verify(directory, x, y, direction, reduced):
     summary.update({"direction_steps": count, "direction_span_pt": span,
                     "reverse_steps": reverse_count, "reverse_span_pt": reverse_span})
     (directory / "motion.json").write_text(json.dumps(summary, indent=2) + "\n")
-    if not all(item[1] for item in observed) or max(gaps) > MAX_FRAME_GAP_MS:
-        raise AssertionError("Shimmer marker or cadence was lost during the measurement window")
+    if max(gaps) > MAX_FRAME_GAP_MS:
+        raise CaptureUnavailable(f"Shimmer cadence gap {max(gaps):.1f} ms exceeded {MAX_FRAME_GAP_MS} ms")
+    if not all(item[1] for item in observed):
+        raise AssertionError("The active Shimmer marker was lost during the measurement window")
     if reduced:
         if any(center is not None or abs(contrast) > 3 for _, _, center, contrast in observed):
             raise AssertionError("Reduced-motion Shimmer did not match the simultaneous unmodified gray control")
@@ -207,16 +235,17 @@ def main():
             raise AssertionError(f"Unexpected system motion state: {value}, expected: {expected}")
         return command, value
 
+    def visible_labels():
+        query = subprocess.run([*client, "describe-all", "--api", "ax"],
+                               capture_output=True, text=True, timeout=15)
+        if query.returncode:
+            if "accessibility service named no frontmost application" in query.stderr:
+                return set()
+            raise RuntimeError(query.stderr)
+        return {item.get("AXLabel") for item in json.loads(query.stdout)}
+
     def wait_label(label):
-        def has_label():
-            query = subprocess.run([*client, "describe-all", "--api", "ax"],
-                                   capture_output=True, text=True, timeout=15)
-            if query.returncode:
-                if "accessibility service named no frontmost application" in query.stderr:
-                    return False
-                raise RuntimeError(query.stderr)
-            return any(item.get("AXLabel") == label for item in json.loads(query.stdout))
-        wait_until(has_label, f"The active tab did not present {label}")
+        wait_until(lambda: label in visible_labels(), f"The active tab did not present {label}")
 
     def record_case(directory, trigger, *, settings=None):
         directory.mkdir(parents=True, exist_ok=True)
@@ -227,40 +256,67 @@ def main():
             trigger()
             time.sleep(3.25)
 
-    recordings = []
-    for direction in ("ltr", "rtl"):
-        command, settings = launch(direction, False)
-        first = output / f"{direction}-first"
-        record_case(first, command.touch, settings=settings)
-        recordings.append((first, first, direction, False))
+    failures = []
+    origins = {}
+
+    def check_case(name, prepare, direction, reduced):
+        for attempt in (1, 2):
+            case = output / (name if attempt == 1 else f"{name}-retry")
+            case.mkdir(parents=True, exist_ok=True)
+            try:
+                origin = prepare(case)
+                verify(case, *crop_origin(origin / "inactive.png"), direction, reduced)
+                return
+            except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
+                (case / "failure.txt").write_text(f"{error}\n")
+                print(f"FAIL {case.name}: {error}", flush=True)
+                if not isinstance(error, CaptureUnavailable) or attempt == 2:
+                    failures.append(name)
+                    return
+                print(f"Retrying only {name} after a recorder or source timing failure", flush=True)
+
+    def record_first(case, direction, reduced):
+        command, settings = launch(direction, reduced)
+        try:
+            record_case(case, command.touch, settings=settings)
+        finally:
+            if (case / "inactive.png").is_file():
+                origins[direction] = case
+        return case
+
+    def record_return(case, direction):
+        if direction not in origins:
+            raise AssertionError("Missing the inactive reference from this direction's first launch")
+        # Ensure a previous recorder failure did not leave us on the Other tab.
+        # Both operations are real taps and the active flag must survive the page change.
+        if "Other page" in visible_labels():
+            run(*client, "tap", "158", "836")
         wait_label("Shimmer active")
         run(*client, "tap", "244", "836")
         wait_label("Other page")
-        returned = output / f"{direction}-returned"
-        record_case(returned, lambda: run(*client, "tap", "158", "836"))
+        record_case(case, lambda: run(*client, "tap", "158", "836"))
         wait_label("Shimmer active")
-        recordings.append((returned, first, direction, False))
+        return origins[direction]
 
-    run(*sim, "spawn", args.device, "defaults", "write", "com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "YES")
-    run(*sim, "shutdown", args.device)
-    run(*sim, "boot", args.device)
-    run(*sim, "bootstatus", args.device, "-b", timeout=120)
-    run(*sim, "ui", args.device, "appearance", "light")
-    command, settings = launch("rtl", True)
-    reduced = output / "rtl-reduced"
-    record_case(reduced, command.touch, settings=settings)
-    recordings.append((reduced, reduced, "rtl", True))
+    for direction in ("ltr", "rtl"):
+        check_case(f"{direction}-first", lambda case: record_first(case, direction, False), direction, False)
+        check_case(f"{direction}-returned", lambda case: record_return(case, direction), direction, False)
 
-    failures = []
-    for case, origin, direction, is_reduced in recordings:
-        try:
-            verify(case, *crop_origin(origin / "inactive.png"), direction, is_reduced)
-        except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
-            failures.append(case.name)
-            (case / "failure.txt").write_text(f"{error}\n")
-            print(f"FAIL {case.name}: {error}", flush=True)
+    try:
+        run(*sim, "spawn", args.device, "defaults", "write", "com.apple.Accessibility",
+            "ReduceMotionEnabled", "-bool", "YES")
+        run(*sim, "shutdown", args.device)
+        run(*sim, "boot", args.device)
+        run(*sim, "bootstatus", args.device, "-b", timeout=120)
+        run(*sim, "ui", args.device, "appearance", "light")
+    except (OSError, subprocess.SubprocessError) as error:
+        failures.append("rtl-reduced")
+        (output / "reduced-settings-failure.txt").write_text(f"{error}\n")
+        print(f"FAIL rtl-reduced system setting: {error}", flush=True)
+    else:
+        check_case("rtl-reduced", lambda case: record_first(case, "rtl", True), "rtl", True)
     if failures:
-        raise SystemExit(1)
+        raise SystemExit(f"Shimmer cases without verified evidence: {', '.join(failures)}")
 
 
 if __name__ == "__main__":
