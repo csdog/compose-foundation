@@ -142,6 +142,29 @@ public struct Popover<PopoverContent: View>: ViewModifier {
     }
 }
 
+/// Toggles a Popover's binding from a native button. Apply Popover to this
+/// trigger to anchor the panel to the button's frame.
+public struct PopoverTrigger<Label: View>: View {
+    @Binding private var isPresented: Bool
+    private let label: Label
+
+    public init(isPresented: Binding<Bool>, @ViewBuilder label: () -> Label) {
+        self._isPresented = isPresented
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button(action: { isPresented.toggle() }) { label }
+            .accessibilityValue(isPresented ? Text("Expanded") : Text("Collapsed"))
+    }
+}
+
+public extension PopoverTrigger where Label == Text {
+    init(_ title: String, isPresented: Binding<Bool>) {
+        self.init(isPresented: isPresented) { Text(title) }
+    }
+}
+
 private struct PopoverFullViewportKey: EnvironmentKey {
     static let defaultValue = false
 }
