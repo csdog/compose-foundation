@@ -62,11 +62,15 @@ def main():
     scope.add_argument("--edge-sheet", action="store_true")
     parser.add_argument("--compare-system-sheet", action="store_true",
                         help="Also verify a real system Sheet on the same iPad.")
+    parser.add_argument("--compare-uikit-edge", action="store_true",
+                        help="Also verify the diagnostic UIKit-hosted edge panel on the same iPad.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
     if args.compare_system_sheet and not args.edge_sheet:
         parser.error("--compare-system-sheet requires --edge-sheet")
+    if args.compare_uikit_edge and not args.compare_system_sheet:
+        parser.error("--compare-uikit-edge requires --compare-system-sheet")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     settings_bundle = "com.apple.Preferences"
@@ -281,19 +285,22 @@ def main():
         raise AssertionError(f"Full Keyboard Access switch did not turn On: {toggle}")
 
     def launch(mode, *labels):
-        edge = mode == "sheet-trigger" and args.edge_sheet
+        uikit = mode == "uikit-edge-sheet"
+        edge = uikit or (mode == "sheet-trigger" and args.edge_sheet)
         system = mode == "system-sheet"
         captured = edge or system
-        mode_args = ["--sheet-trigger"] if mode == "sheet-trigger" or system else []
+        mode_args = ["--sheet-trigger"] if mode == "sheet-trigger" or uikit or system else []
         launch_args = [*sim, "launch", "--terminate-running-process"]
         if edge:
             mode_args.append("--sheet-trigger-edge")
             print("LAUNCH: waiting for the edge Sheet audit to mount before sending keyboard input", flush=True)
+        if uikit:
+            mode_args.append("--sheet-trigger-uikit-owner")
         if system:
             mode_args.append("--sheet-trigger-system-control")
             print("LAUNCH: waiting for the system Sheet control before sending keyboard input", flush=True)
         if captured:
-            prefix = "edge" if edge else "system"
+            prefix = "uikit-edge" if uikit else "edge" if edge else "system"
             launch_args.append(f"--stderr={output.resolve() / f'{prefix}-app-stderr.log'}")
         started = subprocess.run(
             [*launch_args, args.device, args.bundle, "--sheet-trigger-fka", *mode_args, *language],
@@ -413,35 +420,39 @@ def main():
             snapshot("sheet-reopened")
             print("PASS: Space without Tab reopened from the same SheetTrigger after dismissal", flush=True)
 
-    def edge_sheet_trigger():
+    def edge_sheet_trigger(uikit=False):
+        prefix = "uikit-edge-sheet" if uikit else "edge-sheet"
         title = "Sheet focus audit"
         close = "Close"
         panel_content = "Sheet audit content"
         panel_layout = "Panel layout: regular"
         panel_labels = (title, close, panel_content, panel_layout)
-        launch("sheet-trigger", "Sheet dismissals: 0")
-        tab_to_target("edge-sheet-trigger")
+        launch(prefix if uikit else "sheet-trigger", "Sheet dismissals: 0")
+        tab_to_target(f"{prefix}-trigger")
         wait_for("Sheet dismissals: 0", "Neighbor actions: 0", absent=panel_labels)
 
         for opening in (1, 2):
-            label = "edge-sheet-space" if opening == 1 else "edge-sheet-reopen-space-without-tab"
+            label = f"{prefix}-space" if opening == 1 else f"{prefix}-reopen-space-without-tab"
+            background = ("Target", "Neighbor")
+            if uikit:
+                background += ("Layout: regular", f"Sheet dismissals: {opening - 1}", "Neighbor actions: 0")
             key(44, label)
             try:
-                wait_for(*panel_labels, absent=("Target", "Neighbor"))
+                wait_for(*panel_labels, absent=background)
             except AssertionError:
                 if opening == 2:
                     print("DIAGNOSTIC: measuring activation after reacquiring focus with Tab", flush=True)
                     try:
-                        tab_to_target("edge-sheet-reacquire")
-                        key(44, "edge-sheet-space-after-retab")
-                        wait_for(*panel_labels, absent=("Target", "Neighbor"))
+                        tab_to_target(f"{prefix}-reacquire")
+                        key(44, f"{prefix}-space-after-retab")
+                        wait_for(*panel_labels, absent=background)
                     except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
                         print(f"DIAGNOSTIC: Space still did not reopen after Tab: {error}", flush=True)
                     else:
-                        snapshot("edge-sheet-open-after-retab")
+                        snapshot(f"{prefix}-open-after-retab")
                         print("DIAGNOSTIC: Space reopened after Tab reacquired focus", flush=True)
                 raise
-            _, entries = snapshot(f"edge-sheet-open-{opening}")
+            _, entries = snapshot(f"{prefix}-open-{opening}")
             screen = next(row["frame"] for row in entries if row.get("type") == "Application")
             frames = {row.get("AXLabel"): row.get("frame") for row in entries}
             for name in panel_labels:
@@ -450,15 +461,21 @@ def main():
                     f"Expected {name!r} in the trailing Sheet on regular iPad: {frame}"
                 )
 
-            key(41, f"edge-sheet-escape-{opening}")
+            key(41, f"{prefix}-escape-{opening}")
             dismissal = f"Sheet dismissals: {opening}"
             wait_for("Target", "Neighbor", "Layout: regular", dismissal, "Neighbor actions: 0", absent=panel_labels)
-            capture = snapshot(f"edge-sheet-dismissed-{opening}")
+            capture = snapshot(f"{prefix}-dismissed-{opening}")
             counts = [row["AXLabel"] for row in capture[1] if (row.get("AXLabel") or "").startswith("Sheet dismissals:")]
             assert counts == [dismissal], f"Expected exactly {opening} dismissal callbacks, found {counts}"
-            print(f"FOCUS: iPad edge Sheet after Escape {opening}: {focus_in(capture) or 'no unique highlight'}", flush=True)
+            print(f"FOCUS: iPad {prefix} after Escape {opening}: {focus_in(capture) or 'no unique highlight'}", flush=True)
 
-        print("PASS: iPad Tab and Space opened the edge Sheet, Escape closed each presentation exactly once, "
+        if uikit:
+            trace = (output / "uikit-edge-app-stderr.log").read_text().splitlines()
+            events = [line for line in trace if line.startswith("UIKIT EDGE AUDIT: ")]
+            assert events == ["UIKIT EDGE AUDIT: presented", "UIKIT EDGE AUDIT: dismissed"] * 2, (
+                f"Expected two actual UIKit presentations and dismissals; got {events}"
+            )
+        print(f"PASS: iPad Tab and Space opened {prefix}, Escape closed each presentation exactly once, "
               "and Space without Tab reopened the same trigger", flush=True)
 
     def system_sheet_trigger():
@@ -500,7 +517,10 @@ def main():
 
     def compare_sheet_hosts():
         failures = []
-        for name, verify in (("edge Sheet", edge_sheet_trigger), ("system Sheet", system_sheet_trigger)):
+        hosts = [("edge Sheet", edge_sheet_trigger), ("system Sheet", system_sheet_trigger)]
+        if args.compare_uikit_edge:
+            hosts.append(("UIKit edge Sheet", lambda: edge_sheet_trigger(uikit=True)))
+        for name, verify in hosts:
             try:
                 verify()
             except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:

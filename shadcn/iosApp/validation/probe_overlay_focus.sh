@@ -61,6 +61,8 @@ if [[ "$mode" == fka ]]; then
         verification_args+=(--edge-sheet)
     elif [[ "$fka_component" == sheet-edge-system ]]; then
         verification_args+=(--edge-sheet --compare-system-sheet)
+    elif [[ "$fka_component" == sheet-edge-uikit ]]; then
+        verification_args+=(--edge-sheet --compare-system-sheet --compare-uikit-edge)
     fi
 fi
 swiftui=shadcn/iosApp
@@ -75,6 +77,9 @@ else
     trace_flags=(-D CHOICE_KEY_TRACE)
     if [[ "$fka_component" == sheet-edge* ]]; then
         trace_flags+=(-D SHEET_TRIGGER_FOCUS_TRACE)
+    fi
+    if [[ "$fka_component" == sheet-edge-uikit ]]; then
+        trace_flags+=(-D SHEET_NATIVE_OWNER_AUDIT)
     fi
     bash "$swiftui/validation/build_ios_audit_app.sh" "$app" "${trace_flags[@]}"
 fi

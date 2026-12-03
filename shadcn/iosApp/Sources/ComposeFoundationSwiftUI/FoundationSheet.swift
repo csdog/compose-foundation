@@ -2,6 +2,9 @@ import SwiftUI
 #if os(macOS)
 import AppKit
 #endif
+#if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
+import UIKit
+#endif
 
 public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.shadcnTheme) private var theme
@@ -9,6 +12,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
+    @Environment(\.horizontalSizeClass) private var nativeAuditWidth
+    #endif
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
@@ -104,8 +110,36 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        AnyView(sheetBody(content: content))
+        #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
+        if edge == .trailing, nativeAuditWidth == .regular, UIDevice.current.userInterfaceIdiom == .pad,
+           ProcessInfo.processInfo.arguments.contains("--sheet-trigger-uikit-owner") {
+            return AnyView(nativeAuditSheet(content: content))
+        }
+        #endif
+        return AnyView(sheetBody(content: content))
     }
+
+    #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
+    private func nativeAuditSheet(content: Content) -> some View {
+        let palette = theme.palette(for: colorScheme)
+        return content
+            .compositingGroup()
+            .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
+            .background(GeometryReader { geometry in
+                SheetNativeOwnerAudit(isPresented: isPresented, onDismiss: onDismiss) {
+                    // Keep the same source geometry and panel implementation as the inline control.
+                    ZStack {
+                        backdrop
+                        positionedPanel(
+                            panelSurface(edge: .trailing, size: geometry.size, palette: palette),
+                            edge: .trailing
+                        )
+                    }
+                    .environment(\.shadcnTheme, theme)
+                }
+            })
+    }
+    #endif
 
     @ViewBuilder
     private func sheetBody(content: Content) -> some View {
@@ -492,6 +526,97 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         isPresented = false
     }
 }
+
+#if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
+private struct SheetNativeOwnerAudit<Panel: View>: UIViewControllerRepresentable {
+    let isPresented: Bool
+    let onDismiss: () -> Void
+    @ViewBuilder let panel: () -> Panel
+
+    func makeUIViewController(context: Context) -> Attachment { Attachment() }
+
+    func updateUIViewController(_ controller: Attachment, context: Context) {
+        controller.update(isPresented: isPresented, panel: AnyView(panel()), onDismiss: onDismiss)
+    }
+
+    static func dismantleUIViewController(_ controller: Attachment, coordinator: ()) {
+        controller.detach()
+    }
+
+    final class Attachment: UIViewController {
+        private var desired = false
+        private var pendingPanel: AnyView?
+        private var onDismiss: (() -> Void)?
+        private var host: UIHostingController<AnyView>?
+        private var transitioning = false
+        private var detached = false
+
+        override func loadView() {
+            view = UIView()
+            view.isUserInteractionEnabled = false
+            view.accessibilityElementsHidden = true
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            reconcile()
+        }
+
+        func update(isPresented: Bool, panel: AnyView, onDismiss: @escaping () -> Void) {
+            desired = isPresented
+            pendingPanel = panel
+            self.onDismiss = onDismiss
+            // Present only after SwiftUI has finished this update and attached our view.
+            Task { @MainActor [weak self] in self?.reconcile() }
+        }
+
+        func detach() {
+            detached = true
+            desired = false
+            onDismiss = nil
+            reconcile()
+        }
+
+        private func reconcile() {
+            guard !transitioning else { return }
+            if let host {
+                guard !desired || detached else { return }
+                transitioning = true
+                host.dismiss(animated: false) { [weak self] in
+                    guard let self else { return }
+                    self.host = nil
+                    self.transitioning = false
+                    if !self.detached {
+                        self.record("dismissed")
+                        self.onDismiss?()
+                    }
+                    self.reconcile()
+                }
+                return
+            }
+            guard desired, !detached, let pendingPanel, let presenter = parent,
+                  viewIfLoaded?.window != nil, presenter.presentedViewController == nil else { return }
+            let controller = UIHostingController(rootView: pendingPanel)
+            controller.modalPresentationStyle = .overFullScreen
+            controller.isModalInPresentation = true
+            controller.view.backgroundColor = .clear
+            controller.view.accessibilityViewIsModal = true
+            host = controller
+            transitioning = true
+            presenter.present(controller, animated: false) { [weak self, weak controller] in
+                guard let self, controller?.presentingViewController != nil else { return }
+                self.transitioning = false
+                self.record("presented")
+                self.reconcile()
+            }
+        }
+
+        private func record(_ event: String) {
+            FileHandle.standardError.write(Data("UIKIT EDGE AUDIT: \(event)\n".utf8))
+        }
+    }
+}
+#endif
 
 @available(iOS 15, macOS 12, *)
 private struct SheetHeadingFocus: ViewModifier {
