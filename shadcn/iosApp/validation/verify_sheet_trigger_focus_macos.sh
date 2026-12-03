@@ -63,7 +63,10 @@ plutil -insert CFBundlePackageType -string APPL "$plist"
 
 swiftui=shadcn/iosApp
 sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+trace_flags=()
+if [[ "${SHEET_TRIGGER_FOCUS_TRACE:-0}" == 1 ]]; then trace_flags=(-D SHEET_TRIGGER_FOCUS_TRACE); fi
 xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+    ${trace_flags[@]+"${trace_flags[@]}"} \
     "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Sheet}.swift \
     "$swiftui/validation/MacSheetTriggerFocusAudit.swift" \
     -o "$app/Contents/MacOS/SheetTriggerFocusAudit"
