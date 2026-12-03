@@ -123,6 +123,13 @@ enum MacAlertDialogAudit {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     }
+                    .overlay(alignment: .topLeading) {
+                        Color(red: 0, green: 1, blue: 0)
+                            .frame(width: 20, height: 20)
+                            .padding(12)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                     .foundationTheme(FoundationTheme(preset: .nova, light: palette, dark: palette))
                     .environment(\.colorScheme, scheme)
                 let host = NSHostingView(rootView: fixture)
@@ -164,23 +171,37 @@ enum MacAlertDialogAudit {
                 // The 384-point panel is centered in 720 points. Its edge strips avoid text and actions.
                 let left = Int(180 * scale)
                 let right = Int(540 * scale)
-                func longestBand(matching expected: NSColor) -> Int {
-                    var longest = 0
-                    var consecutive = 0
+                func longestBand(matching expected: NSColor) -> Range<Int> {
+                    var longest = 0..<0
+                    var start = 0
                     for y in 0..<bitmap.pixelsHigh {
                         if near(color(x: left, y: y), expected), near(color(x: right, y: y), expected) {
-                            consecutive += 1
-                            longest = max(longest, consecutive)
-                        } else { consecutive = 0 }
+                            let band = start..<(y + 1)
+                            if band.count > longest.count { longest = band }
+                        } else { start = y + 1 }
                     }
                     return longest
                 }
 
+                // Read the top-edge marker so the check does not assume the bitmap's row origin.
+                func topMarker(at y: Int) -> Bool {
+                    guard let marker = color(x: Int(22 * scale), y: y) else { return false }
+                    return marker.redComponent < 0.1 && marker.greenComponent > 0.9 && marker.blueComponent < 0.1
+                }
+
+                let nearFirstEdge = topMarker(at: Int(22 * scale))
+                let nearLastEdge = topMarker(at: bitmap.pixelsHigh - 1 - Int(22 * scale))
+                require(nearFirstEdge != nearLastEdge, "Could not determine the bitmap's top edge")
+
                 let bodyBand = longestBand(matching: card)
                 let footerBand = longestBand(matching: footer)
-                print("TRACE Nova \(label) \(scheme) body=\(card), footer=\(footer), secondary=\(secondary), bands=\(bodyBand)/\(footerBand) pixels")
-                require(bodyBand >= Int(12 * scale) && footerBand >= Int(12 * scale),
+                print("TRACE Nova \(label) \(scheme) body=\(card), footer=\(footer), secondary=\(secondary), rows=\(bodyBand)/\(footerBand)")
+                require(bodyBand.count >= Int(12 * scale) && footerBand.count >= Int(12 * scale),
                         "The rendered Nova \(label) \(scheme) panel must contain the card body and muted footer")
+                let footerBelowBody = nearFirstEdge
+                    ? bodyBand.upperBound <= footerBand.lowerBound
+                    : footerBand.upperBound <= bodyBand.lowerBound
+                require(footerBelowBody, "The muted \(label) \(scheme) surface must be below the card body")
             }
         }
         print("PASS: Nova Alert Dialog body and footer match the current palette in light and dark")
