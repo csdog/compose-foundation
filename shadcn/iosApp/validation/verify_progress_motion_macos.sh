@@ -10,7 +10,7 @@ case "$mode" in
       echo 'Use normal or reduced with the matching system setting on a local Mac.' >&2
       exit 2
     fi
-    modes=(normal reduced)
+    modes=(control normal reduced)
     ;;
   *) echo 'Use normal, reduced, or hosted-modes.' >&2; exit 2 ;;
 esac
@@ -84,7 +84,11 @@ for motion in "${modes[@]}"; do
     result=1
     continue
   fi
-  if ! grep -Fxq "PASS: Nova Progress width, LTR and RTL anchoring, and $motion motion" "$log" ||
+  expected="PASS: Nova Progress width, LTR and RTL anchoring, and $motion motion"
+  if [[ "$motion" == control ]]; then
+    expected='PASS: AppKit observed the plain SwiftUI width animation'
+  fi
+  if ! grep -Fxq "$expected" "$log" ||
      grep -q '^FAIL:' "$log"; then
     result=1
   fi

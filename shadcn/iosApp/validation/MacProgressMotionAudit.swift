@@ -1,11 +1,5 @@
 import AppKit
-import ScreenCaptureKit
 import SwiftUI
-
-private final class ProgressAuditWindow: NSWindow {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
-}
 
 @MainActor
 private final class ProgressMotionState: ObservableObject {
@@ -17,6 +11,7 @@ private final class ProgressMotionState: ObservableObject {
 private struct ProgressMotionFixture: View {
     @ObservedObject var state: ProgressMotionState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let control: Bool
 
     var body: some View {
         var palette = Theme(preset: .nova).light
@@ -24,30 +19,44 @@ private struct ProgressMotionFixture: View {
         palette.secondary = .red
         palette.muted = Color(red: 1, green: 0.75, blue: 0.25)
 
-        return Shadcn.Progress(value: state.value)
-            .frame(width: 200)
-            .shadcnTheme(Theme(preset: .nova, light: palette))
-            .environment(\.layoutDirection, state.direction)
-            .environment(\.colorScheme, .light)
-            .frame(width: 200, height: 48)
-            .background(Color.white)
-            .onAppear { state.reduceMotion = reduceMotion }
+        return Group {
+            if control {
+                ZStack(alignment: .leading) {
+                    Capsule().fill(palette.muted)
+                    Rectangle().fill(palette.primary)
+                        .frame(width: 200 * state.value)
+                }
+                .frame(height: 4)
+                .clipShape(Capsule())
+                .animation(.linear(duration: 0.5), value: state.value)
+            } else {
+                Shadcn.Progress(value: state.value)
+                    .shadcnTheme(Theme(preset: .nova, light: palette))
+            }
+        }
+        .frame(width: 200)
+        .environment(\.layoutDirection, state.direction)
+        .environment(\.colorScheme, .light)
+        .frame(width: 200, height: 48)
+        .background(Color.white)
+        .onAppear { state.reduceMotion = reduceMotion }
     }
 }
 
 @main @MainActor
 enum MacProgressMotionAudit {
     static func main() {
-        guard CommandLine.arguments.count == 2, ["normal", "reduced"].contains(CommandLine.arguments[1]) else {
-            fail("Pass the expected system mode: normal or reduced")
+        guard CommandLine.arguments.count == 2, ["normal", "reduced", "control"].contains(CommandLine.arguments[1]) else {
+            fail("Pass normal, reduced or control")
         }
         let reduced = CommandLine.arguments[1] == "reduced"
+        let control = CommandLine.arguments[1] == "control"
         let state = ProgressMotionState()
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
-        let host = NSHostingView(rootView: ProgressMotionFixture(state: state))
-        let window = ProgressAuditWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 48),
-                                         styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: ProgressMotionFixture(state: state, control: control))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 48),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.contentView = host
         window.center()
         app.activate()
@@ -64,15 +73,28 @@ enum MacProgressMotionAudit {
                   state.reduceMotion == reduced else {
                 fail("AppKit and SwiftUI must both read the expected system Reduce Motion value")
             }
-            let content = await windowCapture(window, host: host)
+            if control {
+                let initial = fill(host, direction: .leftToRight)
+                let start = ContinuousClock.now
+                state.value = 0.75
+                let samples = await sampleWidths(host, direction: .leftToRight, since: start, through: 640)
+                print("Control width samples: \(samples)")
+                let intermediate = Set(samples.map(\.width).filter { (60...140).contains($0) })
+                guard abs(initial - 50) < 4, let final = samples.last, abs(final.width - 150) < 4,
+                      intermediate.count >= 4 else {
+                    fail("AppKit did not observe intermediate widths in the plain SwiftUI animation")
+                }
+                print("PASS: AppKit observed the plain SwiftUI width animation")
+                exit(0)
+            }
             for direction in [LayoutDirection.leftToRight, .rightToLeft] {
                 state.direction = direction
                 state.value = 0.25
                 try? await Task.sleep(for: .milliseconds(220))
-                let initial = await fill(content, direction: direction)
+                let initial = fill(host, direction: direction)
                 let increasingAt = ContinuousClock.now
                 state.value = 0.75
-                let increase = await sampleWidths(content, direction: direction, since: increasingAt)
+                let increase = await sampleWidths(host, direction: direction, since: increasingAt)
                 print("Progress increase \(direction): \(increase)")
                 let increaseWidths = increase.map { $0.width }
                 guard abs(initial - 50) < 4, let final = increaseWidths.last, abs(final - 150) < 4 else {
@@ -96,7 +118,7 @@ enum MacProgressMotionAudit {
                     let risingAgainAt = ContinuousClock.now
                     state.value = 0.75
                     let interruptionSamples = await sampleWidths(
-                        content, direction: direction, since: risingAgainAt, through: interruptionTimeout,
+                        host, direction: direction, since: risingAgainAt, through: interruptionTimeout,
                         stopWhen: { interruptible.contains($0) }
                     )
                     let reversingAt = ContinuousClock.now
@@ -106,7 +128,7 @@ enum MacProgressMotionAudit {
                     }
                     let before = interruption.width
                     state.value = 0.25
-                    let reversal = await sampleWidths(content, direction: direction, since: reversingAt)
+                    let reversal = await sampleWidths(host, direction: direction, since: reversingAt)
                     print("Progress reversal \(direction) at width \(before) after \(interruption.elapsed): \(reversal)")
                     let reversalWidths = reversal.map { $0.width }
                     guard let first = reversalWidths.first, abs(first - before) < 30,
@@ -124,54 +146,28 @@ enum MacProgressMotionAudit {
     }
 
     private static func sampleWidths(
-        _ capture: WindowCapture, direction: LayoutDirection, since start: ContinuousClock.Instant,
+        _ host: NSView, direction: LayoutDirection, since start: ContinuousClock.Instant,
         through duration: Int = 240, stopWhen: (CGFloat) -> Bool = { _ in false }
     ) async -> [(elapsed: Duration, width: CGFloat)] {
         var samples: [(elapsed: Duration, width: CGFloat)] = []
         let clock = ContinuousClock()
         for millisecond in stride(from: 16, through: duration, by: 16) {
             try? await clock.sleep(until: start.advanced(by: .milliseconds(millisecond)))
-            let width = await fill(capture, direction: direction)
-            samples.append((start.duration(to: clock.now), width))
+            let elapsed = start.duration(to: clock.now)
+            let width = fill(host, direction: direction)
+            samples.append((elapsed, width))
             if stopWhen(width) { break }
         }
         return samples
     }
 
-    private struct WindowCapture {
-        let filter: SCContentFilter
-        let configuration: SCStreamConfiguration
-        let width: CGFloat
-    }
-
-    private static func windowCapture(_ window: NSWindow, host: NSView) async -> WindowCapture {
+    private static func fill(_ host: NSView, direction: LayoutDirection) -> CGFloat {
         host.layoutSubtreeIfNeeded()
-        do {
-            let available = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            guard let ownWindow = available.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }),
-                  ownWindow.frame.size == host.bounds.size, window.frame.size == host.bounds.size else {
-                fail("Progress capture must cover the hosted content exactly")
-            }
-            let configuration = SCStreamConfiguration()
-            configuration.width = Int(ownWindow.frame.width)
-            configuration.height = Int(ownWindow.frame.height)
-            configuration.ignoreShadowsSingleWindow = true
-            return WindowCapture(filter: SCContentFilter(desktopIndependentWindow: ownWindow),
-                                 configuration: configuration, width: host.bounds.width)
-        } catch {
-            fail("Progress window selection failed: \(error)")
+        host.displayIfNeeded()
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            fail("Could not capture the Progress host")
         }
-    }
-
-    private static func fill(_ capture: WindowCapture, direction: LayoutDirection) async -> CGFloat {
-        let bitmap: NSBitmapImageRep
-        do {
-            let image = try await SCScreenshotManager.captureImage(contentFilter: capture.filter,
-                                                                   configuration: capture.configuration)
-            bitmap = NSBitmapImageRep(cgImage: image)
-        } catch {
-            fail("Progress window capture failed: \(error)")
-        }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
         let y = bitmap.pixelsHigh / 2
         let trailingOffset = bitmap.pixelsWide / 8
         let trailingSample = direction == .leftToRight ? bitmap.pixelsWide - 1 - trailingOffset : trailingOffset
@@ -186,7 +182,7 @@ enum MacProgressMotionAudit {
             return color.redComponent < 0.3
         }
         guard let first = covered.first, let last = covered.last else { fail("No Progress fill was drawn") }
-        let scale = CGFloat(bitmap.pixelsWide) / capture.width
+        let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
         let leadingInset = direction == .leftToRight ? first : bitmap.pixelsWide - 1 - last
         guard CGFloat(leadingInset) / scale < 4 else { fail("Progress is not pinned to the leading edge") }
         return CGFloat(last - first + 1) / scale
