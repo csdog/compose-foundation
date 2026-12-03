@@ -28,6 +28,7 @@ private final class SheetTriggerAuditState: ObservableObject {
     var innerNativeMounted = false
     var innerNativeDismissals = 0
     var focusedControl: SheetAuditControl?
+    var focusedPanelClose: UUID?
     var calibrationActions = 0
     var openings = 0
     var dismissals = 0
@@ -44,6 +45,9 @@ private final class SheetTriggerAuditState: ObservableObject {
 private struct StockSheetTriggerFixture: View {
     @ObservedObject var state: SheetTriggerAuditState
     @FocusedValue(\.sheetAuditControl) private var focusedControl
+    #if SHEET_TRIGGER_FOCUS_TRACE
+    @FocusedValue(\.sheetAuditPanelCloseID) private var focusedPanelClose
+    #endif
     @FocusState private var callerFocus: Bool
     let overridesTriggerFocus: Bool
     let verifiesNestedHost: Bool
@@ -101,6 +105,12 @@ private struct StockSheetTriggerFixture: View {
             state.focusedControl = value
             state.trace("Focused value changed")
         }
+        #if SHEET_TRIGGER_FOCUS_TRACE
+        .onChange(of: focusedPanelClose, initial: true) { _, identifier in
+            state.focusedPanelClose = identifier
+            state.trace("Passive panel Close focus changed: \(String(describing: identifier))")
+        }
+        #endif
     }
 
     @ViewBuilder
@@ -180,12 +190,13 @@ enum MacSheetTriggerFocusAudit {
             fail("Calibrated Tab did not reach the \(control.rawValue) stock SheetTrigger", state)
         }
         state.trace("Before first native Space on \(control.rawValue)")
+        let previousClose = state.focusedPanelClose
         press(49, " ", app: app, window: window)
         guard await waitUntil({ state.presented && state.panelMounted }),
               state.openings == 1, state.dismissals == 0, state.calibrationActions == 1 else {
             fail("Native Space did not open the Sheet from the \(control.rawValue) stock trigger", state)
         }
-        await dismiss(expected: 1, app: app, window: window, state: state)
+        await dismiss(expected: 1, previousClose: previousClose, app: app, window: window, state: state)
         if callerOverride {
             await verifyReturnToCalibration(state, window: window, app: app, label: "Caller onDismiss override")
             return
@@ -193,6 +204,7 @@ enum MacSheetTriggerFocusAudit {
 
         let observed = await waitUntil({ state.focusedControl == control })
         state.trace("Before native Space without Tab (same trigger observed=\(observed))")
+        let previousReopenClose = state.focusedPanelClose
         press(49, " ", app: app, window: window)
         guard await waitUntil({ state.presented && state.panelMounted }),
               state.openings == 2, state.dismissals == 1, state.calibrationActions == 1 else {
@@ -201,7 +213,7 @@ enum MacSheetTriggerFocusAudit {
         guard observed else {
             fail("Space reopened, but focus did not identify the same \(control.rawValue) trigger", state)
         }
-        await dismiss(expected: 2, app: app, window: window, state: state)
+        await dismiss(expected: 2, previousClose: previousReopenClose, app: app, window: window, state: state)
         try? await Task.sleep(for: .milliseconds(250))
         guard !state.presented, state.dismissals == 2 else {
             fail("The final dismissal must remain at exactly two callbacks", state)
@@ -264,8 +276,32 @@ enum MacSheetTriggerFocusAudit {
     }
 
     private static func dismiss(
-        expected: Int, app: NSApplication, window: NSWindow, state: SheetTriggerAuditState
+        expected: Int, previousClose: UUID? = nil, app: NSApplication,
+        window: NSWindow, state: SheetTriggerAuditState
     ) async {
+        var monitor: Any? = nil
+        if CommandLine.arguments.contains("--require-edge-close-focus") {
+            let ready = await waitUntil {
+                state.presented && state.panelMounted && app.keyWindow === window &&
+                    state.focusedPanelClose != nil && state.focusedPanelClose != previousClose
+            }
+            let responder = app.keyWindow?.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+            state.trace("Close readiness: observed=\(String(describing: state.focusedPanelClose)) " +
+                        "previous=\(String(describing: previousClose)) owner=\(window.windowNumber) " +
+                        "key=\(app.keyWindow.map { String($0.windowNumber) } ?? "none") responder=\(responder)")
+            guard ready else {
+                fail(app.keyWindow === window ? "No fresh focused Close in the mounted edge panel before Escape"
+                                              : "The edge panel owner did not remain the key window before Escape", state)
+            }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+                if event.keyCode == 53 {
+                    state.trace("AppKit Escape receipt: phase=\(event.type.rawValue) eventWindow=\(event.windowNumber) " +
+                                "owner=\(window.windowNumber) Close=\(String(describing: state.focusedPanelClose))")
+                }
+                return event
+            }
+        }
+        defer { if let monitor { NSEvent.removeMonitor(monitor) } }
         press(53, "\u{001b}", app: app, window: window)
         guard await waitUntil({ !state.presented && !state.panelMounted && state.dismissals >= expected }),
               state.dismissals == expected, window.isKeyWindow else {

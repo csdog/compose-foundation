@@ -98,11 +98,20 @@ if [[ "$mode" == hosted-keyboard-navigation ]]; then
         tee -a "$keyboard_log"
 fi
 
+audit_args=()
 case "${3:-all}" in
     originating) scenarios=(first second caller-override nested-host) ;;
+    nested-focus)
+        if [[ "${SHEET_TRIGGER_FOCUS_TRACE:-0}" != 1 ]]; then
+            echo 'Use SHEET_TRIGGER_FOCUS_${SHEET_TRIGGER_FOCUS_TRACE:-0}=1 with the nested-focus scenario.' >&2
+            exit 2
+        fi
+        scenarios=(nested-host)
+        audit_args+=(--require-edge-close-focus)
+        ;;
     programmatic) scenarios=(programmatic) ;;
     all) scenarios=(first second caller-override nested-host programmatic) ;;
-    *) echo 'Use originating, programmatic, or all as the scenario group.' >&2; exit 2 ;;
+    *) echo 'Use originating, nested-focus, programmatic, or all as the scenario group.' >&2; exit 2 ;;
 esac
 
 status=0
@@ -110,7 +119,7 @@ for scenario in "${scenarios[@]}"; do
     log="$output/$scenario.log"
     : > "$log"
     launch_status=0
-    open -n -W --stdout "$log" --stderr "$log" "$app" --args "$scenario" || launch_status=$?
+    open -n -W --stdout "$log" --stderr "$log" "$app" --args "$scenario" ${audit_args[@]+"${audit_args[@]}"} || launch_status=$?
     cat "$log"
     if grep -q '^FAIL:' "$log"; then
         status=1

@@ -56,6 +56,9 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @FocusState private var closeFocused: Bool
     @AccessibilityFocusState(for: .voiceOver) private var headingFocused: Bool
+    #if os(macOS) && SHEET_TRIGGER_FOCUS_TRACE
+    @State private var auditCloseID = UUID()
+    #endif
 
     let heading: Heading
     let close: Close
@@ -73,6 +76,11 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
 
     var body: some View {
         content
+            #if os(macOS) && SHEET_TRIGGER_FOCUS_TRACE
+            .onChange(of: closeFocused) { focused in
+                print("SHEET_PANEL_FOCUS \(ProcessInfo.processInfo.systemUptime) Close \(auditCloseID) FocusState=\(focused)")
+            }
+            #endif
             .task {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
@@ -88,8 +96,12 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
     private var content: some View {
         let focusedHeading = AnyView(heading.accessibilityFocused($headingFocused))
         if #available(iOS 17, macOS 14, *) {
-            layout(focusedHeading, AnyView(close.focusable(interactions: closeFocusInteractions)
+            let focusTarget = close.focusable(interactions: closeFocusInteractions)
                 .focused($closeFocused)
+                #if os(macOS) && SHEET_TRIGGER_FOCUS_TRACE
+                .focusedValue(\.sheetAuditPanelCloseID, auditCloseID)
+                #endif
+            layout(focusedHeading, AnyView(focusTarget
                 .onKeyPress(keys: [.return, .space], phases: .down) { press in
                     guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
                         return .ignored
@@ -103,6 +115,19 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
         }
     }
 }
+
+#if os(macOS) && SHEET_TRIGGER_FOCUS_TRACE
+private struct SheetAuditPanelCloseKey: FocusedValueKey {
+    typealias Value = UUID
+}
+
+extension FocusedValues {
+    var sheetAuditPanelCloseID: UUID? {
+        get { self[SheetAuditPanelCloseKey.self] }
+        set { self[SheetAuditPanelCloseKey.self] = newValue }
+    }
+}
+#endif
 
 private struct FoundationPresentationHeaderRow<Heading: View, Close: View>: View {
     let heading: Heading

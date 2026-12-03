@@ -97,10 +97,10 @@ jobs:
           persist-credentials: false
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Trace the originating trigger and caller override focus cases
+      - name: Verify focused Close before nested Sheet Escape
         env:
           SHEET_TRIGGER_FOCUS_TRACE: "1"
-        run: bash shadcn/iosApp/validation/verify_sheet_trigger_focus_macos.sh "$RUNNER_TEMP/sheet-trigger-focus" hosted-keyboard-navigation originating
+        run: bash shadcn/iosApp/validation/verify_sheet_trigger_focus_macos.sh "$RUNNER_TEMP/sheet-trigger-focus" hosted-keyboard-navigation nested-focus
       - name: Save stock SheetTrigger focus evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
