@@ -296,6 +296,10 @@ private final class NoninteractiveSheetPanelWitness: NSView {
 @available(macOS 14, *)
 @main
 struct MacPresentationFocusAudit {
+    private static var queuesFixedCapKeys: Bool {
+        CommandLine.arguments.contains("--fixed-cap-edited")
+    }
+
     @MainActor
     static func main() {
         let app = NSApplication.shared
@@ -357,7 +361,7 @@ struct MacPresentationFocusAudit {
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
             if kind.hasConstrainedSheet {
                 await verifyConstrainedSheet(kind, window: window, state: state, app: app,
-                                             shouldResize: !CommandLine.arguments.contains("--fixed-cap-edited"))
+                                             shouldResize: !queuesFixedCapKeys)
             }
             if kind == .sheetTrailingNova {
                 await verifyNovaDismissalHitTesting(state, in: window, app: app)
@@ -800,7 +804,9 @@ struct MacPresentationFocusAudit {
             let location = event.locationInWindow
             if event.window === window, abs(location.x - close.x) < 1, abs(location.y - close.y) < 1 {
                 delivered.append(event.type)
-                state.recordEditedClose("close click phase=\(event.type.rawValue), editingOriginal=\(window.firstResponder === editor)")
+                state.recordEditedClose("close click phase=\(event.type.rawValue), eventWindow=\(event.windowNumber), " +
+                                        "currentPhase=\(String(describing: app.currentEvent?.type.rawValue)), " +
+                                        "editingOriginal=\(window.firstResponder === editor)")
             }
             return event
         }
@@ -821,8 +827,8 @@ struct MacPresentationFocusAudit {
         let mirrorBeforeKey = await waitUntil({ state.triggerFocused })
         guard window.isKeyWindow else { fail("The \(label) Sheet owner stopped being key", state) }
         state.recordEditedClose("before native d: mirrorObserved=\(mirrorBeforeKey)")
-        press(2, "d", app: app)
-        state.recordEditedClose("after native d")
+        await pressEditedCloseKey(2, "d", name: "d reopen", window: window, state: state, app: app)
+        state.recordEditedClose("after native d delivery")
         guard await waitUntil({ state.presented && state.sheetDraftProbe?.window === window }),
               state.dismissals == dismissals + 1 else {
             fail("Native d did not reopen the \(label) Sheet after edited Close (mirrorObserved=\(mirrorBeforeKey))", state)
@@ -831,9 +837,43 @@ struct MacPresentationFocusAudit {
         state.editedCloseStarted = nil
         // Wait for the fresh panel and its default focus to settle before sending Escape.
         try? await Task.sleep(for: .milliseconds(300))
-        press(53, "\u{001b}", app: app)
+        await pressEditedCloseKey(53, "\u{001b}", name: "Escape after reopen", window: window, state: state, app: app)
         guard await waitUntil({ !state.presented && state.dismissals == dismissals + 2 }) else {
             fail("Escape did not close the keyboard-reopened \(label) Sheet exactly once", state)
+        }
+    }
+
+    @MainActor
+    private static func pressEditedCloseKey(
+        _ code: UInt16, _ characters: String, name: String, window: NSWindow,
+        state: PresentationResult, app: NSApplication
+    ) async {
+        guard queuesFixedCapKeys else {
+            press(code, characters, app: app)
+            return
+        }
+        guard window.isKeyWindow else { fail("The owner window is not key before \(name)", state) }
+        let enqueuedAfter = ProcessInfo.processInfo.systemUptime
+        var delivered: [NSEvent.EventType] = []
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+            guard event.keyCode == code, event.timestamp >= enqueuedAfter else { return event }
+            let current = app.currentEvent
+            let currentKey: UInt16? = current.flatMap {
+                $0.type == .keyDown || $0.type == .keyUp ? $0.keyCode : nil
+            }
+            let elapsed = (ProcessInfo.processInfo.systemUptime - enqueuedAfter) * 1_000
+            print("Sheet native key \(name) +\(elapsed)ms phase=\(event.type.rawValue) keyCode=\(event.keyCode), " +
+                  "eventWindow=\(event.windowNumber), ownerWindow=\(window.windowNumber), ownerIsKey=\(window.isKeyWindow), " +
+                  "currentPhase=\(String(describing: current?.type.rawValue)), " +
+                  "currentKey=\(String(describing: currentKey)), currentWindow=\(String(describing: current?.windowNumber))")
+            if event.window === window { delivered.append(event.type) }
+            return event
+        }
+        guard let monitor else { fail("Could not observe queued native \(name) phases", state) }
+        defer { NSEvent.removeMonitor(monitor) }
+        press(code, characters, app: app)
+        guard await waitUntil({ delivered.count >= 2 }), delivered == [.keyDown, .keyUp] else {
+            fail("Queued native \(name) did not deliver one down/up pair to the owner window", state)
         }
     }
 
@@ -918,7 +958,11 @@ struct MacPresentationFocusAudit {
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                 characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
             ) else { return }
-            app.sendEvent(event)
+            if queuesFixedCapKeys {
+                app.postEvent(event, atStart: false)
+            } else {
+                app.sendEvent(event)
+            }
         }
     }
 }
