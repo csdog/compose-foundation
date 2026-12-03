@@ -252,6 +252,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
         let outputDirectory = try prepareOutputDirectory()
         let comparisonFixtures: [String: () -> AnyView] = [
+            "bubble": { AnyView(RheaConversationFixture(.bubbles)) },
+            "message": { AnyView(RheaConversationFixture(.messages)) },
             "tabs": { AnyView(TabsInitialScreenshotFixture()) },
             "label": { AnyView(LabelFieldScreenshotFixture(example: .label)) },
             "button": { AnyView(ButtonInitialScreenshotFixture()) },

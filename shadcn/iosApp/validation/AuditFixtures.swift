@@ -35,7 +35,7 @@ enum SwiftUIAuditFixtures {
             "breadcrumb": { AnyView(Breadcrumb([
                 .init(id: "home", title: "Home") {}, .init(id: "docs", title: "Docs")
             ])) },
-            "bubble": { AnyView(Bubble(.outgoing) { Text("Sent") }) },
+            "bubble": { AnyView(RheaConversationFixture(.bubbles)) },
             "button": { AnyView(VStack {
                 Button("Primary") {}.buttonStyle(Shadcn.ButtonStyle())
                 Button("Secondary") {}.buttonStyle(Shadcn.ButtonStyle(.secondary))
@@ -102,7 +102,7 @@ enum SwiftUIAuditFixtures {
             "label": { AnyView(Shadcn.Label("Name")) },
             "marker": { AnyView(Shadcn.Marker("Today", variant: .separator)) },
             "menubar": { AnyView(Menubar { Menu("File") { Button("New") {} } }) },
-            "message": { AnyView(Message(alignment: .outgoing, author: "Ada", timestamp: date) { Text("Sent") }) },
+            "message": { AnyView(RheaConversationFixture(.messages)) },
             "message-scroller": { AnyView(MessageScroller(revision: 1, followsLatest: .constant(false)) {
                 ForEach(0..<6) { Text("Message \($0 + 1)") }
             }.frame(height: 160)) },
@@ -668,5 +668,72 @@ struct TabsInteractionFixture: View {
             \.layoutDirection,
             ProcessInfo.processInfo.arguments.contains("--tabs-rtl") ? .rightToLeft : .leftToRight
         )
+    }
+}
+
+struct RheaConversationFixture: View {
+    enum Sample { case bubbles, messages }
+
+    @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .caption) private var avatarWidth: CGFloat = 32
+    private let sample: Sample
+
+    init(_ sample: Sample) {
+        self.sample = sample
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .rhea)
+        Group {
+            switch sample {
+            case .bubbles: bubbles
+            case .messages: messages
+            }
+        }
+        .frame(maxWidth: 384, alignment: .leading)
+        // The reference is left-aligned; its 24 pt inset becomes 12 pt after a 12 pt crop.
+        .padding(.leading, 12)
+        .padding(.top, 72)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .shadcnTheme(theme)
+        .ignoresSafeArea()
+    }
+
+    private var bubbles: some View {
+        VStack(alignment: .leading, spacing: 32) {
+            Bubble(.muted) { Text("Can you tell me what's the issue?") }
+            BubbleGroup(alignment: .trailing) {
+                Bubble(.outgoing) { Text("You tell me!") }
+                Bubble(.outgoing) { Text("It worked yesterday. You broke it!") }
+                Bubble(.outgoing) { Text("Find the bug and fix it.") }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            Bubble(.muted) {
+                Text("Want me to diff yesterday's you against today's you? It's a bit embarrassing.")
+            }
+            .frame(maxWidth: 307, alignment: .leading)
+        }
+    }
+
+    private var messages: some View {
+        MessageGroup {
+            message("I checked the registry addresses.", showsAvatar: false)
+            message("The component and example JSON now live under the UI registry.", showsAvatar: true)
+        }
+    }
+
+    private func message(_ text: String, showsAvatar: Bool) -> some View {
+        Message {
+            HStack(alignment: .bottom, spacing: 8) {
+                Group {
+                    if showsAvatar { Avatar("C N") }
+                    else { Color.clear.frame(width: avatarWidth, height: 0) }
+                }
+                .accessibilityHidden(true)
+                Bubble(.muted) { Text(text) }
+                    .frame(maxWidth: 275, alignment: .leading)
+            }
+        }
     }
 }

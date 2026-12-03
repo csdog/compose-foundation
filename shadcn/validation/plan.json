@@ -23,6 +23,56 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "bubble": {
+      "title": "Bubble",
+      "variant": "group-demo",
+      "status": "initial",
+      "platforms": [
+        "swiftui-ios"
+      ],
+      "reference": "apps/v4/examples/base/bubble-group-demo.tsx",
+      "shadcnComparisonViewport": {
+        "swiftui-ios": [
+          402,
+          520
+        ]
+      },
+      "shadcnComparisonOrigin": {
+        "swiftui-ios": [
+          12,
+          0
+        ]
+      },
+      "visual": "compare the Rhea grouped conversation and logical alignment; SwiftUI has no pinned reaction badge here",
+      "behavior": "verify grouped content remains in conversation order in LTR and RTL",
+      "accessibility": "verify that grouped text remains separately reachable in order",
+      "motion": "static"
+    },
+    "message": {
+      "title": "Message",
+      "variant": "group",
+      "status": "initial",
+      "platforms": [
+        "swiftui-ios"
+      ],
+      "reference": "apps/v4/examples/base/message-group.tsx",
+      "shadcnComparisonViewport": {
+        "swiftui-ios": [
+          402,
+          520
+        ]
+      },
+      "shadcnComparisonOrigin": {
+        "swiftui-ios": [
+          12,
+          0
+        ]
+      },
+      "visual": "compare the Rhea message text and logical group alignment; SwiftUI uses a native initials avatar",
+      "behavior": "verify authored message order and trailing alignment in LTR and RTL",
+      "accessibility": "verify message text and metadata stay in order and decorative avatar slots are hidden",
+      "motion": "static"
+    },
     "text": {
       "title": "Text",
       "variant": "default",
