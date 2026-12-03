@@ -15,6 +15,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
         self.window = window
 
+        if ProcessInfo.processInfo.arguments.contains("--progress-motion") {
+            window.rootViewController = UIHostingController(rootView: IOSProgressMotionFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--progress-accessibility") {
             window.rootViewController = UIHostingController(rootView: ProgressAccessibilityFixture())
             window.makeKeyAndVisible()
@@ -342,6 +348,73 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
         }
         try data.write(to: outputDirectory.appendingPathComponent(name + ".png"))
+    }
+}
+
+@MainActor
+private struct IOSProgressMotionFixture: View {
+    @State private var value = 0.25
+    @State private var marker = Color.red
+    @State private var pulse = false
+
+    var body: some View {
+        var palette = Palette.neutralLight
+        palette.primary = .black
+        palette.muted = Color(red: 1, green: 0.75, blue: 0.25)
+        return ZStack {
+            Color.white
+            VStack(spacing: 30) {
+                marker.frame(width: 20, height: 20)
+                Shadcn.Progress(value: value).environment(\.layoutDirection, .leftToRight)
+                Shadcn.Progress(value: value).environment(\.layoutDirection, .rightToLeft)
+            }
+            .frame(width: 200)
+            .shadcnTheme(Theme(preset: .nova, light: palette))
+        }
+        .overlay(Color.gray.frame(width: 16, height: 16).opacity(pulse ? 0.2 : 1), alignment: .bottomTrailing)
+        .ignoresSafeArea()
+        .preferredColorScheme(.light)
+        .onAppear {
+            withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: true)) { pulse = true }
+            waitForRecording()
+        }
+    }
+
+    private func waitForRecording() {
+        guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let start = directory.appendingPathComponent("progress-start")
+        if FileManager.default.fileExists(atPath: start.path) {
+            transition(to: 0.75, marker: Color(red: 0, green: 1, blue: 0))
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(600)) {
+                recordReversal(delays: [52, 76, 100][...])
+            }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(40)) {
+                waitForRecording()
+            }
+        }
+    }
+
+    private func recordReversal(delays: ArraySlice<Int>) {
+        guard let delay = delays.first else {
+            marker = .red
+            return
+        }
+        transition(to: 0.25, marker: .blue)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(450)) {
+            transition(to: 0.75, marker: .yellow)
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) {
+                transition(to: 0.25, marker: Color(red: 1, green: 0, blue: 1))
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(450)) {
+                    recordReversal(delays: delays.dropFirst())
+                }
+            }
+        }
+    }
+
+    private func transition(to value: Double, marker: Color) {
+        self.marker = marker
+        self.value = value
     }
 }
 
