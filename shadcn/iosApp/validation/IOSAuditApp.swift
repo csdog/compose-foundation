@@ -771,14 +771,13 @@ private struct TabsInitialScreenshotFixture: View {
     @State private var selection = "home"
 
     var body: some View {
-        let theme = novaTheme
+        let theme = FoundationTheme(preset: .nova)
         FoundationTabs([
             FoundationChoice("Home", value: "home"),
             FoundationChoice("Disabled", value: "settings", isEnabled: false),
         ], selection: $selection) { _ in
             EmptyView()
         }
-        .environment(\.font, .custom("Geist-Medium", size: 14))
         .foundationTheme(theme)
         .padding(.horizontal, 24)
         // The 32-point rail is centered inside its 44-point touch targets.
@@ -787,21 +786,13 @@ private struct TabsInitialScreenshotFixture: View {
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
-
-    private var novaTheme: FoundationTheme {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        return FoundationTheme(preset: .nova, light: light)
-    }
 }
 
 private struct ButtonInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = FoundationTheme(preset: .nova)
         return HStack(spacing: 2) {
             Button("Button") {}
                 .buttonStyle(FoundationButtonStyle(.outline))
@@ -819,7 +810,6 @@ private struct ButtonInitialScreenshotFixture: View {
             .buttonStyle(FoundationButtonStyle(.outline, size: .icon))
             .accessibilityLabel("Arrow up")
         }
-        .environment(\.font, .custom("Geist-Medium", size: 14))
         .foundationTheme(theme)
         .padding(.horizontal, 24)
         .padding(.top, 18)
