@@ -9,15 +9,14 @@ jobs:
   native-voiceover-control:
     runs-on: macos-26
     timeout-minutes: 6
-    env:
-      AUDIT_OUTPUT: ${{ runner.temp }}/voiceover-stock
     steps:
       - uses: actions/checkout@v5
       - name: Observe speech from two standard SwiftUI buttons
         run: |
           set -euo pipefail
+          output="$RUNNER_TEMP/voiceover-stock"
           app="$RUNNER_TEMP/VoiceOverStockAudit.app"
-          mkdir -p "$app/Contents/MacOS" "$AUDIT_OUTPUT"
+          mkdir -p "$app/Contents/MacOS" "$output"
           plist="$app/Contents/Info.plist"
           plutil -create xml1 "$plist"
           plutil -insert CFBundleExecutable -string VoiceOverStockAudit "$plist"
@@ -25,17 +24,17 @@ jobs:
           plutil -insert CFBundlePackageType -string APPL "$plist"
           xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
             shadcn/iosApp/validation/MacVoiceOverStockAudit.swift -o "$app/Contents/MacOS/VoiceOverStockAudit"
-          log="$AUDIT_OUTPUT/voiceover-speech.log"
+          log="$output/voiceover-speech.log"
           : > "$log"
           status=0
           open -n -W --stdout "$log" --stderr "$log" "$app" || status=$?
           cat "$log"
           test "$status" -eq 0
-          ! grep -q '^INCONCLUSIVE:' "$log"
+          if grep -q '^INCONCLUSIVE:' "$log"; then exit 1; fi
           grep -Fxq 'PASS: System VoiceOver spoke Amber, Cobalt, Amber and activated Amber once.' "$log"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: macos-voiceover-stock-control
-          path: ${{ env.AUDIT_OUTPUT }}
+          path: ${{ runner.temp }}/voiceover-stock
           retention-days: 7
