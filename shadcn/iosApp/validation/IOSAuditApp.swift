@@ -254,6 +254,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let comparisonFixtures: [String: () -> AnyView] = [
             "bubble": { AnyView(RheaConversationFixture(.bubbles)) },
             "message": { AnyView(RheaConversationFixture(.messages)) },
+            "marker": { AnyView(SwiftUIAuditFixtures.RheaMarkerSeparatorFixture()) },
             "tabs": { AnyView(TabsInitialScreenshotFixture()) },
             "label": { AnyView(LabelFieldScreenshotFixture(example: .label)) },
             "button": { AnyView(ButtonInitialScreenshotFixture()) },

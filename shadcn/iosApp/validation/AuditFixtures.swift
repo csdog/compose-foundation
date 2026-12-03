@@ -14,6 +14,85 @@ enum SwiftUIAuditFixtures {
     ]
     private static let date = Date(timeIntervalSince1970: 1_750_000_000)
 
+    private struct StepperFixture: View {
+        let options: [Choice<String>]
+        @State private var current = "advanced"
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Horizontal").font(.headline)
+                    Shadcn.Stepper(options, current: current, orientation: .horizontal) { current = $0 }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Vertical").font(.headline)
+                    Shadcn.Stepper(options, current: current, orientation: .vertical)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Default layout").font(.headline)
+                    Shadcn.Stepper(options, current: current)
+                }
+            }
+            .shadcnTheme(Theme(preset: .nova))
+        }
+    }
+
+    static let questionnaireQuestions: [Questionnaire.Question] = [
+        .init(
+            id: "direction", title: "What should the agent build next?",
+            description: "Choose a direction or describe another task.",
+            choices: [
+                Choice("Tool call timeline", value: "tool-calls"),
+                Choice("Approval checkpoints", value: "approvals"),
+                Choice("Sub-agent handoffs", value: "handoffs"),
+            ],
+            alternativeInputLabel: "Another agent feature",
+            alternativeInputPlaceholder: "Describe another feature…"
+        ),
+        .init(
+            id: "signals", title: "What should every progress update include?",
+            description: "Select all that apply, or skip this question.",
+            kind: .multiple([
+                Choice("Progress", value: "progress"), Choice("Decisions", value: "decisions"),
+                Choice("Risks", value: "risks"), Choice("Next step", value: "next-step"),
+            ]),
+            isRequired: false
+        ),
+        .init(
+            id: "timing", title: "When should work begin?",
+            description: "Choose when the agent should begin the work.",
+            kind: .single([
+                Choice("Start now", value: "now"), Choice("Next development cycle", value: "next-cycle"),
+                Choice("Add it to the backlog", value: "backlog"),
+            ])
+        ),
+    ]
+
+    struct RheaMarkerSeparatorFixture: View {
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            let theme = Theme(preset: .rhea)
+            VStack(spacing: 32) {
+                Shadcn.Marker("Today", variant: .separator)
+                Shadcn.Marker.content(variant: .separator) {
+                    MarkerContent("Worked for 42s")
+                }
+                Shadcn.Marker.content(variant: .separator) {
+                    MarkerLabel { Text("Conversation compacted") }
+                }
+            }
+            .frame(maxWidth: 384)
+            // The 402-point iPhone viewport corresponds to the reference cropped at x=6.
+            .padding(.leading, 18)
+            .padding(.top, 72)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .shadcnTheme(theme)
+            .ignoresSafeArea()
+        }
+    }
+
     static var cases: [String: () -> AnyView] {
         [
             "accordion": { AnyView(Accordion(options, expanded: .constant(["general"])) { Text($0) }) },
@@ -64,7 +143,19 @@ enum SwiftUIAuditFixtures {
                     .disabled(true)
             }) },
             "chip": { AnyView(Chip("Selected", isSelected: .constant(true))) },
-            "code-block": { AnyView(CodeBlock("let value = 1\nprint(value)", language: "swift", showLineNumbers: true)) },
+            "code-block": {
+                AnyView(CodeBlock("""
+                    {
+                      "name": "chat",
+                      "private": true,
+                      "scripts": {
+                        "dev": "next dev",
+                        "build": "next build"
+                      }
+                    }
+                    """, showLineNumbers: true)
+                    .shadcnTheme(Theme(preset: .rhea)))
+            },
             "collapsible": { AnyView(Collapsible("Details", isExpanded: .constant(true)) { Text("Expanded") }) },
             "combobox": { AnyView(Combobox("Choose a section", choices: options, selection: .constant("advanced"))) },
             "command": { AnyView(Command(sections: [.init(id: "settings", title: "Settings", actions: options)]) { _ in }) },
@@ -100,7 +191,7 @@ enum SwiftUIAuditFixtures {
                 actions: { Button("Open") {} }) },
             "kbd": { AnyView(Kbd("⌘K")) },
             "label": { AnyView(Shadcn.Label("Name")) },
-            "marker": { AnyView(Shadcn.Marker("Today", variant: .separator)) },
+            "marker": { AnyView(RheaMarkerSeparatorFixture()) },
             "menubar": { AnyView(Menubar { Menu("File") { Button("New") {} } }) },
             "message": { AnyView(RheaConversationFixture(.messages)) },
             "message-scroller": { AnyView(MessageScroller(revision: 1, followsLatest: .constant(false)) {
@@ -115,9 +206,9 @@ enum SwiftUIAuditFixtures {
                 Text("Popover body")
             })) },
             "progress": { AnyView(Shadcn.Progress(value: 0.45)) },
-            "questionnaire": { AnyView(Questionnaire([
-                .init(id: "q1", title: "Choose an option", kind: .single(options))
-            ], index: .constant(0), answers: .constant(["q1": .single("general")])) { _ in }) },
+            "questionnaire": { AnyView(Questionnaire(
+                questionnaireQuestions, index: .constant(0), answers: .constant([:])
+            ) { _ in }.shadcnTheme(Theme(preset: .nova))) },
             "radio-group": { AnyView(RadioGroup(options, selection: .constant("general"))) },
             "resizable": { AnyView(ResizablePanelGroup(fraction: .constant(0.4)) { Text("First") }
                 second: { Text("Second") }.frame(height: 150)) },
@@ -134,7 +225,7 @@ enum SwiftUIAuditFixtures {
             "skeleton": { AnyView(Skeleton().frame(height: 28)) },
             "slider": { AnyView(Shadcn.Slider("Level", value: .constant(25), in: 0...100)) },
             "spinner": { AnyView(Spinner()) },
-            "stepper": { AnyView(Shadcn.Stepper(options, current: "advanced")) },
+            "stepper": { AnyView(StepperFixture(options: options)) },
             "switch": { AnyView(Toggle("Preferences", isOn: .constant(true)).toggleStyle(SwitchStyle())) },
             "table": { AnyView(Shadcn.Table(columns: [.init(id: "name", title: "Name", value: \.name)],
                 rows: [Row(id: 1, name: "Ada")])) },

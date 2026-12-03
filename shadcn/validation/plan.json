@@ -23,6 +23,68 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "code-block": {
+      "title": "Code Block",
+      "variant": "line-numbers",
+      "status": "initial",
+      "platforms": [
+        "swiftui-ios"
+      ],
+      "reference": "apps/v4/examples/base/code-block-line-numbers.tsx",
+      "visual": "compare initial line numbers and JSON text with the Base Rhea example",
+      "behavior": "verify horizontal scrolling and code line order",
+      "accessibility": "verify the spoken code excludes decorative line numbers",
+      "motion": "static initial screenshot"
+    },
+    "marker": {
+      "title": "Marker",
+      "variant": "separator",
+      "status": "initial",
+      "platforms": [
+        "swiftui-ios"
+      ],
+      "reference": "apps/v4/examples/base/marker-separator.tsx",
+      "shadcnComparisonViewport": {
+        "swiftui-ios": [
+          402,
+          520
+        ]
+      },
+      "shadcnComparisonOrigin": {
+        "swiftui-ios": [
+          6,
+          0
+        ]
+      },
+      "visual": "compare the three Base Rhea separator labels and border-token lines in the shared viewport",
+      "behavior": "static separators; separately verify interactive custom content remains usable",
+      "accessibility": "verify labels are exposed and decorative icons and rules are hidden",
+      "motion": "static"
+    },
+    "questionnaire": {
+      "title": "Questionnaire",
+      "variant": "default",
+      "status": "initial",
+      "platforms": [
+        "swiftui-ios"
+      ],
+      "reference": "apps/v4/examples/base/questionnaire-demo.tsx",
+      "visual": "compare the initial named choices and freeform input; SwiftUI omits per-choice descriptions and shortcuts",
+      "behavior": "replace a choice with freeform text or vice versa, retain draft on Back, validate spaces, and submit",
+      "accessibility": "verify input name, selected option, required error, and question order",
+      "motion": "static initial screenshot"
+    },
+    "stepper": {
+      "title": "Stepper",
+      "variant": "orientations",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": null,
+      "visual": "review the original layout and connected horizontal and vertical steps",
+      "behavior": "verify selectable steps activate once and disabled steps do not activate",
+      "accessibility": "verify step order, names, current, completed, upcoming and unavailable states",
+      "motion": "static"
+    },
     "bubble": {
       "title": "Bubble",
       "variant": "group-demo",
