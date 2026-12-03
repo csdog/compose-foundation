@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       component:
-        description: One component slug or a comma-separated list. Leave empty for the full pilot. Use sheet alone with publish for animation only.
+        description: One component slug or a comma-separated list. Leave empty for the full pilot. Use sheet alone with publish for animation only. Use sheet-height-cap-macos with platform=swiftui-ios and update=no for the native Sheet height audit.
         type: string
       platform:
         description: Platform to capture. Select all for every supported platform.
@@ -53,15 +53,73 @@ env:
   SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
+  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || (github.event_name == 'workflow_dispatch' && inputs.component == 'sheet-height-cap-macos' && inputs.platform == 'swiftui-ios' && inputs.update == 'no') && inputs.component || 'check' }}
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  sheet-height-cap-macos:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.component == 'sheet-height-cap-macos' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify constrained SwiftUI Sheet on macOS
+    runs-on: macos-15
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - name: Build the Sheet audit once
+        shell: bash
+        run: |
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          app="$RUNNER_TEMP/PresentationFocusAudit.app"
+          logs="$RUNNER_TEMP/sheet-height-cap"
+          mkdir -p "$app/Contents/MacOS" "$logs"
+          {
+            sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+            plist="$app/Contents/Info.plist"
+            plutil -create xml1 "$plist"
+            plutil -insert CFBundleExecutable -string PresentationFocusAudit "$plist"
+            plutil -insert CFBundleIdentifier -string com.composefoundation.presentation-focus-audit "$plist"
+            plutil -insert CFBundlePackageType -string APPL "$plist"
+            xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+              "$sources"/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog,Sheet}.swift \
+              "$swiftui/validation/MacPresentationFocusAudit.swift" \
+              -o "$app/Contents/MacOS/PresentationFocusAudit"
+          } 2>&1 | tee "$logs/build.log"
+      - name: Check top and bottom caps in fresh AppKit processes
+        shell: bash
+        run: |
+          app="$RUNNER_TEMP/PresentationFocusAudit.app"
+          failed=0
+          for kind in sheet-top-constrained sheet-bottom-constrained; do
+            log="$RUNNER_TEMP/sheet-height-cap/$kind.log"
+            : > "$log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind" || failed=1
+            cat "$log"
+            passes="$(grep -c '^PASS:' "$log" || true)"
+            if [[ "$passes" -ne 3 ]] || grep -q '^FAIL ' "$log" ||
+               ! grep -Fxq "PASS: $kind confines footer drawing and preserves Close hit testing and focus" "$log"; then
+              echo "::error::$kind reported $passes of 3 expected passes or did not complete the cap witness."
+              failed=1
+            fi
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sheet-height-cap-macos
+          path: ${{ runner.temp }}/sheet-height-cap/
+          retention-days: 7
+          if-no-files-found: ignore
+
   baseline:
     if: >-
-      github.event_name != 'pull_request_target' ||
-      (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
-       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
+      !(github.event_name == 'workflow_dispatch' && inputs.component == 'sheet-height-cap-macos' && inputs.platform == 'swiftui-ios' && inputs.update == 'no') &&
+      (github.event_name != 'pull_request_target' ||
+       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
+        github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
