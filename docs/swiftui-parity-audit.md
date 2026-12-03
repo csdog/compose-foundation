@@ -286,6 +286,8 @@ macOS 实际窗口中点击 RTL Sheet 的 `FoundationInput`，从 `Pedro` 末尾
 
 2026-12-03，在同一 macOS 15.8.2 runner 上对照复验 RTL Sheet。输入文字后点击遮罩，旧版两次都只调用一次关闭回调，但触发器未恢复焦点，按 `D` 无法重开。将关闭延后到当前 AppKit 鼠标事件处理完毕后，两个 RTL 用例均恢复焦点并可按 `D` 重开。右侧 Sheet 在重复点击遮罩时仍只关闭一次，背景按钮未触发，键盘可重开。常规 macOS 回归现在也检查 RTL 触发器的实际按键结果。[同机对照日志](https://github.com/csdog/compose-foundation/actions/runs/47008902079/job/143921323184)
 
+随后在 macOS 26 实际 AppKit 窗口做双窗对照。窗口 A 的 Sheet 遮罩接到鼠标事件后，窗口 B 在回调前取得键盘焦点并开始编辑。旧实现结束了窗口 B 的字段编辑，按鼠标来源窗口限定编辑清理的候选保留了窗口 B 的编辑和后续键入。同一构建的两组单窗 RTL 均通过编辑后遮罩关闭、按 D 复开、面板获焦后按 Escape 及最终焦点归还。此运行使用命名版候选，#46 的旧公开命名分支沿用同一窗口范围修复，仍需在该提交复验。 [原生 A/B 日志](https://github.com/csdog/compose-foundation/actions/runs/47112687656/job/144275332448)
+
 ### Calendar Nova 单月、当天和月份年份标题
 
 对照 shadcn Base UI / Nova 的 `calendar-demo.tsx`、`calendar-basic.tsx` 和 `calendar-caption.tsx`。截图固定为参考中的 2026 年 11 月 27 日。Nova 使用日历边框、英文短星期名、选中日填色和当天标记，显示首尾周的相邻月份日期。邻月补位只用于提示当前网格的日期排列。现有选区绑定、月份年份原生菜单和翻页边界继续使用原有逻辑。
