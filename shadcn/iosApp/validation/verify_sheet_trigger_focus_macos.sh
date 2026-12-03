@@ -110,7 +110,7 @@ case "${3:-all}" in
         audit_args+=(--require-edge-close-focus)
         ;;
     programmatic) scenarios=(programmatic) ;;
-    close-slot) scenarios=(close-slot) ;;
+    close-slot) scenarios=(close-slot close-slot-only) ;;
     all) scenarios=(first second caller-override nested-host programmatic) ;;
     *) echo 'Use originating, nested-focus, programmatic, close-slot, or all as the scenario group.' >&2; exit 2 ;;
 esac

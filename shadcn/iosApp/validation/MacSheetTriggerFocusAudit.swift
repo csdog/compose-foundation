@@ -54,6 +54,7 @@ private struct StockSheetTriggerFixture: View {
     let overridesTriggerFocus: Bool
     let verifiesNestedHost: Bool
     let verifiesCloseSlot: Bool
+    let showsBuiltInClose: Bool
 
     var body: some View {
         hostContent
@@ -78,7 +79,7 @@ private struct StockSheetTriggerFixture: View {
                 }
                 .onAppear { state.panelMounted = true }
                 .onDisappear { state.panelMounted = false }
-            })
+            }.showCloseButton(showsBuiltInClose))
             .shadcnTheme(Theme(preset: .nova))
     }
 
@@ -153,7 +154,8 @@ enum MacSheetTriggerFocusAudit {
         window.title = "SwiftUI SheetTrigger focus audit"
         window.contentView = NSHostingView(rootView: StockSheetTriggerFixture(
             state: state, overridesTriggerFocus: scenario == "caller-override", verifiesNestedHost: scenario == "nested-host",
-            verifiesCloseSlot: scenario == "close-slot"
+            verifiesCloseSlot: scenario == "close-slot" || scenario == "close-slot-only",
+            showsBuiltInClose: scenario != "close-slot-only"
         ))
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -187,12 +189,12 @@ enum MacSheetTriggerFocusAudit {
                 await verifyTrigger(.first, app: app, window: window, state: state, callerOverride: true)
             case "nested-host":
                 await verifyNestedHost(app: app, window: window, state: state)
-            case "close-slot":
+            case "close-slot", "close-slot-only":
                 await verifyTrigger(.first, app: app, window: window, state: state, viaCloseSlot: true)
             case "programmatic":
                 await verifyProgrammatic(app: app, window: window, state: state)
             default:
-                fail("Specify first, second, caller-override, nested-host, close-slot, or programmatic", state)
+                fail("Specify first, second, caller-override, nested-host, close-slot, close-slot-only, or programmatic", state)
             }
             print("COMPLETE: \(scenario ?? "unknown")")
             exit(0)
