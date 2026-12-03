@@ -499,3 +499,4 @@
 | Questionnaire／Stepper iPhone 行为专项 | `37863b51` 一次构建验收同实例的自由输入、校验和答卷重置，以及 LTR／RTL Stepper 滚动到末项、选择和禁用项不激活。 | 替身验证确认实际断言会在上述错误行为时失败，Apple 原生结果仍待确认。 [行为专项](https://github.com/csdog/compose-foundation/actions/runs/47129645942) |
 | 注册触发器的首次产品候选未归焦 | `ff6c6064` 在 macOS 15 原生编译并通过真实键盘校准。调用方 `onDismiss` 可以把 Space 路由回独立按钮，但两个 stock 触发器和嵌套外层用例仍在 Escape 后丢焦，继续按 Space 不重开。 | 候选保持诊断分支。下轮先记录触发器登记、归焦请求及 SwiftUI 焦点是否接收，再验证修复。 [原生结果](https://github.com/csdog/compose-foundation/actions/runs/47128362914/job/144330916362) |
 | 命名菜单 iPad 作业改用另一 Apple 镜像 | 原 iPad 作业未获 macOS 26 arm64 runner。诊断分支 `b5154cfc` 仅把 runner 改为已包含同版 Xcode 和 iOS 26.2 模拟器的 macOS 15。 | 已派发同一组 Menubar／Navigation Menu 用例，产品和夹具未改。 [iPad 定向重跑](https://github.com/csdog/compose-foundation/actions/runs/47130579745) |
+| Resizable 与 Sidebar 加入本地 iOS 计划 | `5742c13c` 保留既有初始化器，新增 Resizable 与 Sidebar 共五个采集用例、十张浅深色图。计划覆盖达 63 项。两个 registry 独立导出和最低目标语法通过。 | 独立复核将 Resizable 分隔条邻近点击／嵌套交点和紧凑 Sidebar 背景的键盘 Tab 列为待实测，未派发截图。 |
