@@ -9,6 +9,10 @@ private final class PresentationResult: ObservableObject {
     @Published var pendingTriggerFocus = false
     var triggerFocused = false
     var dismissals = 0
+    var dialogCloseRequests = 0
+    var rejectsDialogClose = true
+    weak var dialogTriggerView: NSView?
+    weak var dialogDoneView: NSView?
     var backgroundActivations = 0
     var underlyingActivations = 0
     var restoresFocusOnLiveTrigger = false
@@ -114,6 +118,7 @@ private enum PresentationKind: String {
     case drawerNova = "drawer-nova"
     case drawerRhea = "drawer-rhea"
     case dialogCentered = "dialog-centered"
+    case dialogSlots = "dialog-slots"
     case sheetTrailing = "sheet-trailing"
     case sheetTrailingNova = "sheet-trailing-nova"
     case sheetLeading = "sheet-leading"
@@ -166,6 +171,30 @@ private struct PresentationProbe: View {
                     .frame(height: 44)
                     .onDisappear { state.recordFocus("dialog field disappeared") }
             })
+        case .dialogSlots:
+            let presented = Binding(get: { state.presented }, set: { value in
+                if !value {
+                    state.dialogCloseRequests += 1
+                    guard !state.rejectsDialogClose else { return }
+                }
+                state.presented = value
+            })
+            DialogTrigger("Open dialog", isPresented: presented)
+                .focusable(interactions: [.edit, .activate])
+                .focused($focused)
+                .onChange(of: focused) { _, value in state.triggerFocused = value }
+                .background(DialogControlWitness { state.dialogTriggerView = $0 })
+                .frame(width: 420, height: 330)
+                .modifier(Dialog(
+                    isPresented: presented, title: "Edit profile", presentation: .centered,
+                    onDismiss: dismissed
+                ) {
+                    DialogClose("Done")
+                        .background(DialogControlWitness { state.dialogDoneView = $0 })
+                } content: {
+                    content
+                }.showCloseButton(false))
+                .shadcnTheme(Theme(preset: .nova))
         case .sheetTrailing, .sheetTrailingNova, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
             trigger.modifier(Sheet(
                 isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
@@ -268,6 +297,18 @@ private final class NoninteractiveSheetPanelWitness: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+private struct DialogControlWitness: NSViewRepresentable {
+    let observe: (NSView) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NoninteractiveSheetPanelWitness()
+        observe(view)
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) { observe(view) }
+}
+
 @available(macOS 14, *)
 @main
 struct MacPresentationFocusAudit {
@@ -310,6 +351,11 @@ struct MacPresentationFocusAudit {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
             window.makeKeyAndOrderFront(nil)
             guard await waitUntil({ window.isKeyWindow }) else { fail("Parent window did not become key", state) }
+
+            if kind == .dialogSlots {
+                await verifyDialogSlots(state, window: window, app: app)
+                exit(0)
+            }
 
             state.presented = true
             try? await Task.sleep(for: .milliseconds(350))
@@ -547,6 +593,49 @@ struct MacPresentationFocusAudit {
               let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: bitmap)
         try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
+    @MainActor
+    private static func verifyDialogSlots(_ state: PresentationResult, window: NSWindow, app: NSApplication) async {
+        func clickControl(_ control: NSView?) {
+            guard let control, control.window === window, !control.bounds.isEmpty else {
+                fail("The Dialog slot did not supply a mounted hit target", state)
+            }
+            let center = NSPoint(x: control.bounds.midX, y: control.bounds.midY)
+            click(control.convert(center, to: nil), app: app)
+        }
+
+        clickControl(state.dialogTriggerView)
+        guard await waitUntil({ state.presented && state.dialogDoneView?.window === window }) else {
+            fail("The stock DialogTrigger did not open the Dialog with its custom footer", state)
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        clickControl(state.dialogDoneView)
+        guard await waitUntil({ state.dialogCloseRequests == 1 }), state.presented, state.dismissals == 0 else {
+            fail("The controlled Dialog did not retain its presentation when Done was rejected", state)
+        }
+        press(53, "\u{1b}", app: app)
+        guard await waitUntil({ state.dialogCloseRequests == 2 }), state.presented, state.dismissals == 0 else {
+            fail("The hidden close button did not preserve the Escape request and binding veto", state)
+        }
+
+        state.rejectsDialogClose = false
+        clickControl(state.dialogDoneView)
+        guard await waitUntil({ !state.presented && state.dismissals == 1 && state.triggerFocused }),
+              state.dialogCloseRequests == 3, window.isKeyWindow else {
+            fail("Custom Done did not close once and let the caller restore trigger focus", state)
+        }
+        press(49, " ", app: app)
+        guard await waitUntil({ state.presented && state.dialogDoneView?.window === window }) else {
+            fail("Space did not reopen the Dialog using the caller-restored trigger", state)
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        press(53, "\u{1b}", app: app)
+        guard await waitUntil({ !state.presented && state.dismissals == 2 && state.triggerFocused }),
+              state.dialogCloseRequests == 4, window.isKeyWindow else {
+            fail("Escape did not close the reopened Dialog exactly once", state)
+        }
+        print("PASS: Dialog slots honor the controlled veto, custom Done, Escape and caller focus restoration")
     }
 
     @MainActor

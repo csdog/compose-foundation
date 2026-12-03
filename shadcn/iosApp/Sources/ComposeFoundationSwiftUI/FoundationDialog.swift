@@ -24,6 +24,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     private let footer: AnyView?
     private let dialogContent: () -> DialogContent
     private var commandFocusSearchOnOpen: Bool?
+    private var showsCloseButton = true
 
     public init(
         isPresented: Binding<Bool>,
@@ -85,6 +86,13 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         self.dialogContent = content
     }
 
+    /// Hides the built-in close button while preserving Escape and backdrop dismissal.
+    public func showCloseButton(_ shown: Bool) -> Self {
+        var dialog = self
+        dialog.showsCloseButton = shown
+        return dialog
+    }
+
     func commandPresentation(focusSearchOnOpen: Bool) -> Self {
         var dialog = self
         dialog.commandFocusSearchOnOpen = focusSearchOnOpen
@@ -105,22 +113,30 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
                 VStack(alignment: .leading, spacing: 14) {
-                    FoundationPresentationHeader(
-                        title: title,
-                        description: description.map {
-                            Text($0).font(.subheadline).foregroundColor(palette.mutedForeground)
-                        },
-                        alignment: .top, close: closeButton, dismiss: close,
-                        initiallyFocusClose: commandFocusSearchOnOpen != true
-                    )
+                    systemHeader(palette)
                     dialogContent()
                     footer
                 }
                 .foregroundColor(palette.foreground)
                 .padding(20)
                 .background(palette.card)
+                .background(alternativeCloseShortcut)
+                .environment(\.dialogCloseAction, close)
                 .accessibilityAction(.escape) { close() }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func systemHeader(_ palette: Palette) -> some View {
+        let subtitle = description.map { Text($0).font(.subheadline).foregroundColor(palette.mutedForeground) }
+        if showsCloseButton {
+            FoundationPresentationHeader(title: title, description: subtitle, alignment: .top,
+                                         close: closeButton, dismiss: close,
+                                         initiallyFocusClose: commandFocusSearchOnOpen != true)
+        } else {
+            FoundationPresentationHeader(title: title, description: subtitle, alignment: .top,
+                                         close: EmptyView(), dismiss: close, initiallyFocusClose: false)
         }
     }
 
@@ -237,6 +253,21 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         .accessibilityLabel(Text("Close"))
     }
 
+    @ViewBuilder
+    private var alternativeCloseShortcut: some View {
+        if !showsCloseButton {
+            Button("Close") {
+                if isPresented { close() }
+            }
+            .buttonStyle(PlainButtonStyle())
+            .keyboardShortcut(.cancelAction)
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
     private func centeredPanel(_ palette: Palette, availableWidth: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: theme.popoverCornerRadius + 2)
         let heading = Text(title)
@@ -250,7 +281,8 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         return Group {
             if #available(iOS 17, macOS 14, *) {
                 FoundationPresentationFocus(
-                    heading: heading, close: closeControl, onActivate: close, initiallyFocusClose: commandFocusSearchOnOpen != true
+                    heading: heading, close: closeControl, onActivate: close,
+                    initiallyFocusClose: showsCloseButton && commandFocusSearchOnOpen != true
                 ) { heading, close in
                     regions(heading: heading, close: close, palette: palette)
                 }
@@ -262,6 +294,8 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         .background(shape.fill(palette.card))
         .clipShape(shape)
         .overlay(shape.strokeBorder(palette.foreground.opacity(0.10)).allowsHitTesting(false))
+        .background(alternativeCloseShortcut)
+        .environment(\.dialogCloseAction, close)
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { close() }
         .frame(width: min(384, max(1, availableWidth - 32)))
@@ -271,7 +305,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     private func regions<Heading: View, Close: View>(heading: Heading, close: Close, palette: Palette) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
-                heading.padding(.trailing, 32)
+                heading.padding(.trailing, showsCloseButton ? 32 : 0)
                 if let description {
                     Text(description)
                         .font(.system(size: descriptionSize))
@@ -280,7 +314,9 @@ public struct Dialog<DialogContent: View>: ViewModifier {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .overlay(close, alignment: .topTrailing)
+            .overlay(Group {
+                if showsCloseButton { close }
+            }, alignment: .topTrailing)
             .layoutPriority(1)
 
             let content = dialogContent()
@@ -325,5 +361,60 @@ public struct Dialog<DialogContent: View>: ViewModifier {
 
     private func close() {
         isPresented = false
+    }
+}
+
+/// A button that toggles the binding passed to `Dialog` and exposes its expanded state.
+/// Use the dialog's `onDismiss` callback if the caller needs to explicitly restore keyboard focus.
+public struct DialogTrigger<Label: View>: View {
+    @Binding private var isPresented: Bool
+    private let label: Label
+
+    public init(isPresented: Binding<Bool>, @ViewBuilder label: () -> Label) {
+        self._isPresented = isPresented
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button { isPresented.toggle() } label: { label }
+            .accessibilityValue(isPresented ? Text("Expanded") : Text("Collapsed"))
+    }
+}
+
+public extension DialogTrigger where Label == Text {
+    init(_ title: String, isPresented: Binding<Bool>) {
+        self.init(isPresented: isPresented) { Text(title) }
+    }
+}
+
+/// Dismisses the containing dialog when activated from its content or footer.
+public struct DialogClose<Label: View>: View {
+    @Environment(\.dialogCloseAction) private var dismiss
+    private let label: Label
+
+    public init(@ViewBuilder label: () -> Label) {
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button { dismiss?() } label: { label }
+            .disabled(dismiss == nil)
+    }
+}
+
+public extension DialogClose where Label == Text {
+    init(_ title: String) {
+        self.init { Text(title) }
+    }
+}
+
+private struct DialogCloseActionKey: EnvironmentKey {
+    static let defaultValue: (@MainActor () -> Void)? = nil
+}
+
+private extension EnvironmentValues {
+    var dialogCloseAction: (@MainActor () -> Void)? {
+        get { self[DialogCloseActionKey.self] }
+        set { self[DialogCloseActionKey.self] = newValue }
     }
 }
