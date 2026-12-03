@@ -21,10 +21,11 @@ def sample_frames(recording):
         "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
         "frame=best_effort_timestamp_time", "-of", "json", str(recording)
     ]))["frames"]
+    # Decode one pixel frame per FFprobe timestamp. Give the raw output its own monotonic clock.
     video = subprocess.check_output([
         "ffmpeg", "-v", "error", "-i", str(recording), "-vf",
-        "scale=402:-2:flags=area,crop=240:144:(iw-240)/2:(ih-144)/2",
-        "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"
+        "scale=402:-2:flags=area,crop=240:144:(iw-240)/2:(ih-144)/2,settb=1/600,setpts=N",
+        "-fps_mode", "passthrough", "-enc_time_base", "1:600", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"
     ])
     size = WIDTH * HEIGHT * 3
     if len(video) != size * len(timestamps):
