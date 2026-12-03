@@ -57,11 +57,41 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  shimmer-motion-audit:
+    name: Verify Shimmer direction and system Reduce Motion on iPhone
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-shimmer-motion' && inputs.component == 'shimmer-motion-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    runs-on: macos-26
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Record Shimmer motion in both directions and with system Reduce Motion
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          python3 -m pip install --target "$RUNNER_TEMP/shimmer-py" Pillow==11.3.0
+          export PYTHONPATH="$RUNNER_TEMP/shimmer-py"
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            brew install ffmpeg
+          fi
+          bash shadcn/iosApp/validation/probe_shimmer_motion.sh "$RUNNER_TEMP/shimmer-motion"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: swiftui-shimmer-motion
+          path: ${{ runner.temp }}/shimmer-motion/
+          retention-days: 7
+
   baseline:
     if: >-
+      !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-shimmer-motion' && inputs.component == 'shimmer-motion-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no') && (
       github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
-       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
+       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:

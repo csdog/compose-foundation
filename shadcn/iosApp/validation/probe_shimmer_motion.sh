@@ -26,6 +26,7 @@ device="$(xcrun simctl create 'Shimmer Motion Diagnostic' com.apple.CoreSimulato
   com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
+xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool NO
 xcrun simctl ui "$device" appearance light
 xcrun simctl install "$device" "$app"
 {
