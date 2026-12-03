@@ -8,11 +8,12 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
+    @State private var edgePresentation: UUID?
     @State private var novaHostShield = false
     @State private var novaShieldRelease: Task<Void, Never>?
     #if os(macOS)
-    @State private var pendingDismissal: Task<Void, Never>?
-    @State private var backdropDismissalID: UUID?
+    @State private var backdropDismissal: (presentation: UUID, attempt: UUID)?
+    @State private var pendingBackdropClose: UUID?
     #endif
 
     private let transitionDuration: TimeInterval = 0.20
@@ -93,7 +94,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     public func body(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
         if let edge {
-            content
+            animateEdge(content
                 .disabled(isPresented)
                 .allowsHitTesting(!isPresented && (theme.preset != .nova || !novaHostShield))
                 .accessibilityHidden(isPresented)
@@ -102,31 +103,21 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 .overlay(Group {
                     if theme.preset == .nova {
                         novaEdgeOverlay(edge: edge, palette: palette)
-                    } else if isPresented {
-                        GeometryReader { geometry in
-                            ZStack {
-                                backdrop
-                                positionedPanel(
-                                    panelSurface(edge: edge, size: geometry.size, palette: palette)
-                                        .transition(.move(edge: edge)),
-                                    edge: edge
-                                )
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        .transition(.opacity)
-                        .onDisappear(perform: notifyAfterDismissal)
+                    } else {
+                        standardEdgeOverlay(edge: edge, palette: palette)
                     }
-                })
-                .animation(reduceMotion ? nil : .easeInOut(duration: transitionDuration), value: isPresented)
-                #if os(macOS)
-                .onChange(of: isPresented) { presented in
-                    if presented {
-                        pendingDismissal?.cancel()
-                        backdropDismissalID = nil
-                    }
+                }))
+                .onAppear {
+                    if isPresented { beginEdgePresentation() }
                 }
-                .onDisappear { pendingDismissal?.cancel() }
+                .onChange(of: isPresented) { presented in
+                    #if os(macOS)
+                    pendingBackdropClose = nil
+                    #endif
+                    if presented { beginEdgePresentation() }
+                }
+                #if os(macOS)
+                .onDisappear { pendingBackdropClose = nil }
                 #endif
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
@@ -143,6 +134,75 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 .accentColor(palette.primary)
                 .accessibilityAction(.escape) { close() }
             }
+        }
+    }
+
+    private var edgeAnimation: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: transitionDuration)
+    }
+
+    private func beginEdgePresentation() {
+        edgePresentation = UUID()
+        #if os(macOS)
+        backdropDismissal = nil
+        #endif
+    }
+
+    @ViewBuilder
+    private func animateEdge<Panel: View>(_ content: Panel) -> some View {
+        let animated = content.animation(edgeAnimation, value: isPresented)
+        if #available(iOS 17, macOS 14, *) {
+            animated.transaction(value: isPresented) { transaction in
+                guard !isPresented, let presentation = edgePresentation else { return }
+                #if os(macOS)
+                guard backdropDismissal?.presentation != presentation else { return }
+                #endif
+                transaction.addAnimationCompletion(criteria: .removed) {
+                    notifyEdgeDismissal(of: presentation)
+                }
+            }
+        } else {
+            animated
+        }
+    }
+
+    private func standardEdgeOverlay(edge: Edge, palette: Palette) -> some View {
+        GeometryReader { geometry in
+            ZStack {
+                if isPresented {
+                    backdrop
+                        .transition(.opacity)
+                        .zIndex(1)
+                }
+                if isPresented {
+                    positionedPanel(panelSurface(edge: edge, size: geometry.size, palette: palette), edge: edge)
+                        .transition(.move(edge: edge))
+                        .zIndex(2)
+                        .onDisappear(perform: finishLegacyEdgePresentation)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func finishLegacyEdgePresentation() {
+        if #available(iOS 17, macOS 14, *) { return }
+        guard !isPresented, let presentation = edgePresentation else { return }
+        let delay = reduceMotion ? 0 : transitionDuration
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            notifyEdgeDismissal(of: presentation)
+        }
+    }
+
+    private func notifyEdgeDismissal(of presentation: UUID) {
+        DispatchQueue.main.async {
+            guard edgePresentation == presentation else { return }
+            #if os(macOS)
+            if backdropDismissal?.presentation == presentation { backdropDismissal = nil }
+            #endif
+            guard !isPresented else { return }
+            edgePresentation = nil
+            onDismiss()
         }
     }
 
@@ -170,7 +230,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     positionedPanel(panelSurface(edge: edge, size: geometry.size, palette: palette), edge: edge)
                         .transition(novaPanelTransition(edge))
                         .zIndex(2)
-                        .onDisappear(perform: notifyAfterDismissal)
+                        .onDisappear(perform: finishLegacyEdgePresentation)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -207,7 +267,8 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         case .leading: offset = CGSize(width: -distance, height: 0)
         case .trailing: offset = CGSize(width: distance, height: 0)
         }
-        return .offset(offset).combined(with: .opacity).animation(.easeInOut(duration: transitionDuration))
+        // The panel uses the enclosing edge transaction so its removal is tracked.
+        return .offset(offset).combined(with: .opacity)
     }
 
     private func panelSurface(edge: Edge, size: CGSize, palette: Palette) -> some View {
@@ -325,48 +386,48 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     private func closeFromBackdrop() {
         guard isPresented else { return }
-        foundationEndEditingBeforeBackdropDismissal()
         #if os(macOS)
-        if #available(macOS 14, *) {
-            // Wait for the panel and its native field to leave the hierarchy before the caller sets focus.
-            let id = UUID()
-            backdropDismissalID = id
-            withAnimation(
-                reduceMotion ? nil : .easeInOut(duration: transitionDuration), completionCriteria: .removed,
-                { close() },
-                completion: {
-                    DispatchQueue.main.async {
-                        guard !isPresented, backdropDismissalID == id else { return }
-                        onDismiss()
-                    }
-                }
-            )
+        guard pendingBackdropClose == nil else { return }
+        let request = UUID()
+        pendingBackdropClose = request
+        // Let AppKit finish routing the click before removing the field editor.
+        DispatchQueue.main.async {
+            guard pendingBackdropClose == request else { return }
+            pendingBackdropClose = nil
+            guard isPresented else { return }
+            finishBackdropClose()
+        }
+        #else
+        finishBackdropClose()
+        #endif
+    }
+
+    private func finishBackdropClose() {
+        #if os(macOS)
+        if #available(macOS 14, *), let presentation = edgePresentation {
+            guard backdropDismissal?.presentation != presentation else { return }
+            let attempt = UUID()
+            backdropDismissal = (presentation, attempt)
+            foundationEndEditingBeforeBackdropDismissal()
+            withAnimation(edgeAnimation, completionCriteria: .removed, {
+                close()
+                // Let a later accepted close register its own completion if the binding declined.
+                if isPresented { backdropDismissal = nil }
+            }, completion: {
+                guard backdropDismissal?.attempt == attempt else { return }
+                notifyEdgeDismissal(of: presentation)
+            })
             return
         }
         #endif
+        foundationEndEditingBeforeBackdropDismissal()
         close()
     }
 
-    private func notifyAfterDismissal() {
-        guard !isPresented else { return }
-        #if os(macOS)
-        guard backdropDismissalID == nil else { return }
-        // A departing AppKit field editor can clear focus while the edge transition is still running.
-        pendingDismissal?.cancel()
-        let delay = reduceMotion ? 0 : UInt64(transitionDuration * 1_000_000_000)
-        pendingDismissal = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: delay) } catch { return }
-            guard !Task.isCancelled, !isPresented else { return }
-            onDismiss()
-        }
-        #else
-        DispatchQueue.main.async {
-            if !isPresented { onDismiss() }
-        }
-        #endif
-    }
-
     private func close() {
+        #if os(macOS)
+        pendingBackdropClose = nil
+        #endif
         isPresented = false
     }
 }

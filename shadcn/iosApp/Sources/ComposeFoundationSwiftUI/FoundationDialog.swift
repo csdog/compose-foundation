@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct Dialog<DialogContent: View>: ViewModifier {
     public enum Presentation: Sendable {
@@ -94,35 +97,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
                 .accessibilityHidden(isPresented)
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
-                .overlay(Group {
-                    if isPresented {
-                        GeometryReader { geometry in
-                            ZStack {
-                                Color.black.opacity(0.10)
-                                    .onTapGesture(perform: closeFromBackdrop)
-                                    .accessibilityHidden(true)
-                                centeredPanel(palette)
-                                    .frame(width: min(384, max(1, geometry.size.width - 32)))
-                                    .padding(.vertical, 16)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        .transition(.opacity)
-                        .onAppear {
-                            guard waitsForAnimationCompletion else { return }
-                            presentedPanel = UUID()
-                            #if os(macOS)
-                            backdropDismissalPanel = nil
-                            #endif
-                        }
-                        .onDisappear {
-                            guard !waitsForAnimationCompletion, !isPresented else { return }
-                            DispatchQueue.main.async {
-                                if !isPresented { onDismiss() }
-                            }
-                        }
-                    }
-                }))
+                .overlay(centeredOverlay(palette)))
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
                 VStack(alignment: .leading, spacing: 14) {
@@ -150,7 +125,66 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     }
 
     private var centeredAnimation: Animation? {
-        reduceMotion ? nil : .easeOut(duration: 0.10)
+        guard !reduceMotion else { return nil }
+        return theme.preset == .nova
+            ? .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.10)
+            : .easeOut(duration: 0.10)
+    }
+
+    @ViewBuilder
+    private func centeredOverlay(_ palette: Palette) -> some View {
+        if theme.preset == .nova {
+            // Keep both transitions on the rendered siblings in a persistent stack.
+            GeometryReader { geometry in
+                ZStack {
+                    if isPresented {
+                        centeredBackdrop
+                            .transition(.opacity)
+                            .zIndex(1)
+                    }
+                    if isPresented {
+                        centeredPanel(palette, availableWidth: geometry.size.width)
+                            .transition(.scale(scale: 0.95).combined(with: .opacity))
+                            .zIndex(2)
+                            .onAppear(perform: beginCenteredPresentation)
+                            .onDisappear(perform: endLegacyCenteredPresentation)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else if isPresented {
+            GeometryReader { geometry in
+                ZStack {
+                    centeredBackdrop
+                    centeredPanel(palette, availableWidth: geometry.size.width)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .transition(.opacity)
+            .onAppear(perform: beginCenteredPresentation)
+            .onDisappear(perform: endLegacyCenteredPresentation)
+        }
+    }
+
+    private var centeredBackdrop: some View {
+        Color.black.opacity(0.10)
+            .onTapGesture(perform: closeFromBackdrop)
+            .accessibilityHidden(true)
+    }
+
+    private func beginCenteredPresentation() {
+        guard waitsForAnimationCompletion else { return }
+        presentedPanel = UUID()
+        #if os(macOS)
+        backdropDismissalPanel = nil
+        #endif
+    }
+
+    private func endLegacyCenteredPresentation() {
+        guard !waitsForAnimationCompletion, !isPresented else { return }
+        DispatchQueue.main.async {
+            if !isPresented { onDismiss() }
+        }
     }
 
     @ViewBuilder
@@ -184,7 +218,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     }
 
     private var closeButton: some View {
-        Button(action: close) {
+        Button(action: closeFromButton) {
             Image(systemName: "xmark")
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -193,7 +227,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         .accessibilityLabel(Text("Close"))
     }
 
-    private func centeredPanel(_ palette: Palette) -> some View {
+    private func centeredPanel(_ palette: Palette, availableWidth: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: theme.popoverCornerRadius + 2)
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
@@ -218,6 +252,8 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         .overlay(shape.strokeBorder(palette.foreground.opacity(0.10)).allowsHitTesting(false))
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { close() }
+        .frame(width: min(384, max(1, availableWidth - 32)))
+        .padding(.vertical, 16)
     }
 
     private func regions<Heading: View, Close: View>(heading: Heading, close: Close, palette: Palette) -> some View {
@@ -256,6 +292,24 @@ public struct Dialog<DialogContent: View>: ViewModifier {
                 .layoutPriority(1)
             }
         }
+    }
+
+    private func closeFromButton() {
+        #if os(macOS)
+        if presentation == .centered, theme.preset == .nova, #available(macOS 14, *),
+           let panel = presentedPanel, let event = NSApplication.shared.currentEvent,
+           event.window === NSApplication.shared.keyWindow,
+           event.type == .leftMouseDown || event.type == .leftMouseUp {
+            // Let AppKit finish the button's mouse focus update before removing its focus target.
+            DispatchQueue.main.async {
+                guard isPresented, presentedPanel == panel else { return }
+                foundationEndEditingBeforeBackdropDismissal()
+                close()
+            }
+            return
+        }
+        #endif
+        close()
     }
 
     private func closeFromBackdrop() {
