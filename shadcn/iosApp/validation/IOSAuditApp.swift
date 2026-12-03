@@ -102,6 +102,20 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--questionnaire-reset") {
+            window.rootViewController = UIHostingController(rootView: QuestionnaireResetAuditFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
+        if ProcessInfo.processInfo.arguments.contains("--stepper-overflow") {
+            window.rootViewController = UIHostingController(rootView: StepperOverflowAuditFixture()
+                .environment(\.layoutDirection,
+                    ProcessInfo.processInfo.arguments.contains("--stepper-rtl") ? .rightToLeft : .leftToRight))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--theme-presets") {
             window.rootViewController = UIHostingController(rootView: ThemePresetsInteractionFixture())
             window.makeKeyAndVisible()

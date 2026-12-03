@@ -828,3 +828,40 @@ struct RheaConversationFixture: View {
         }
     }
 }
+
+struct QuestionnaireResetAuditFixture: View {
+    @State private var index = 0
+    @State private var answers: [String: Questionnaire.Answer] = [:]
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Questionnaire(SwiftUIAuditFixtures.questionnaireQuestions, index: $index, answers: $answers) { _ in }
+            Button("Reset questionnaire") {
+                answers = [:]
+                index = 0
+            }
+            Text("Answers: \(answers.count)").accessibilityIdentifier("questionnaire-answer-count")
+        }
+        .padding()
+        .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
+struct StepperOverflowAuditFixture: View {
+    @State private var current = 1
+    @State private var activations = 0
+    private let steps = (1...10).map { Choice("Step \($0)", value: $0, isEnabled: $0 != 5) }
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Shadcn.Stepper(steps, current: current, orientation: .horizontal) {
+                current = $0
+                activations += 1
+            }
+            Text("Selected step: \(current), activations: \(activations)")
+                .accessibilityIdentifier("stepper-overflow-selection")
+        }
+        .frame(width: 300)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+}

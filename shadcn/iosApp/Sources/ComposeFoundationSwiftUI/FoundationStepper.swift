@@ -38,9 +38,7 @@ public extension Shadcn {
 
             Group {
                 if orientation == .horizontal {
-                    HStack(alignment: .top, spacing: 0) {
-                        stepItems(position: position, palette: palette)
-                    }
+                    horizontalSteps(position: position, palette: palette)
                 } else {
                     VStack(alignment: .leading, spacing: orientation == nil ? 5 : 0) {
                         stepItems(position: position, palette: palette)
@@ -48,6 +46,22 @@ public extension Shadcn {
                 }
             }
             .accessibilityElement(children: .contain)
+        }
+
+        @ViewBuilder
+        private func horizontalSteps(position: Int?, palette: Palette) -> some View {
+            let row = HStack(alignment: .top, spacing: 0) {
+                stepItems(position: position, palette: palette)
+            }
+            let scrollable = ScrollView(.horizontal) { row }
+            if #available(iOS 16, macOS 13, *) {
+                ViewThatFits(in: .horizontal) {
+                    row
+                    scrollable
+                }
+            } else {
+                scrollable
+            }
         }
 
         private enum State {

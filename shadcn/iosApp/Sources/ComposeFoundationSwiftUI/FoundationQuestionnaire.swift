@@ -58,6 +58,8 @@ public struct Questionnaire: View {
     @State private var invalidQuestion: String?
     @State private var alternativeDrafts: [String: String] = [:]
     @State private var attemptedAlternativeValidation: Set<String> = []
+    @State private var observedAnswers: [String: Answer] = [:]
+    @State private var requestedIndex: Int?
 
     private let questions: [Question]
     private let onSubmit: ([String: Answer]) -> Void
@@ -97,7 +99,7 @@ public struct Questionnaire: View {
                 HStack {
                     Button("Back") {
                         invalidQuestion = nil
-                        index = current - 1
+                        navigate(to: current - 1)
                     }
                     .disabled(current == 0)
                     Spacer(minLength: 0)
@@ -122,6 +124,14 @@ public struct Questionnaire: View {
             .foregroundColor(palette.foreground)
             .padding(14)
             .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.card))
+            .onAppear { reconcileAnswers(answers) }
+            .onChange(of: answers, perform: reconcileAnswers)
+            .onChange(of: index) { newIndex in
+                if newIndex == 0 && requestedIndex != newIndex && answers.isEmpty {
+                    clearLocalAnswers()
+                }
+                requestedIndex = nil
+            }
         }
     }
 
@@ -150,7 +160,7 @@ public struct Questionnaire: View {
                     set: { selected in
                         var values = multipleAnswers(question.id)
                         if selected { values.insert(choice.value) } else { values.remove(choice.value) }
-                        answers[question.id] = .multiple(values)
+                        writeAnswer(.multiple(values), for: question.id)
                     }
                 ))
                 .disabled(!choice.isEnabled)
@@ -161,7 +171,7 @@ public struct Questionnaire: View {
                     guard case let .text(value) = answers[question.id] else { return "" }
                     return value
                 },
-                set: { answers[question.id] = .text($0) }
+                set: { writeAnswer(.text($0), for: question.id) }
             ))
         }
     }
@@ -176,7 +186,7 @@ public struct Questionnaire: View {
         if question.alternativeInput != nil, case let .text(value) = answers[question.id] {
             alternativeDrafts[question.id] = value
         }
-        answers[question.id] = answer
+        writeAnswer(answer, for: question.id)
     }
 
     private func alternativeText(for id: String) -> Binding<String> {
@@ -186,17 +196,53 @@ public struct Questionnaire: View {
                 return alternativeDrafts[id] ?? ""
             },
             set: { value in
-                alternativeDrafts[id] = value
                 if hasText(value) {
-                    answers[id] = .text(value)
+                    let answer = Answer.text(value)
+                    writeAnswer(answer, for: id)
+                    if answers[id] == answer { alternativeDrafts[id] = value }
                 } else {
+                    alternativeDrafts[id] = value
                     switch answers[id] {
-                    case .text(_), .skipped: answers[id] = nil
+                    case .text(_), .skipped: writeAnswer(nil, for: id)
                     default: break
                     }
                 }
             }
         )
+    }
+
+    private func writeAnswer(_ answer: Answer?, for id: String) {
+        answers[id] = answer
+        // Only a write accepted by the binding belongs to this view's interaction.
+        if answers[id] == answer { observedAnswers[id] = answer }
+    }
+
+    private func reconcileAnswers(_ current: [String: Answer]) {
+        let previous = observedAnswers
+        observedAnswers = current
+        guard previous != current else { return }
+
+        if current.isEmpty {
+            clearLocalAnswers()
+        } else {
+            for id in Set(previous.keys).union(current.keys) where previous[id] != current[id] {
+                alternativeDrafts[id] = nil
+                attemptedAlternativeValidation.remove(id)
+                if invalidQuestion == id { invalidQuestion = nil }
+            }
+        }
+    }
+
+    private func clearLocalAnswers() {
+        alternativeDrafts.removeAll()
+        attemptedAlternativeValidation.removeAll()
+        invalidQuestion = nil
+    }
+
+    private func navigate(to destination: Int) {
+        let previous = index
+        index = destination
+        requestedIndex = index == destination && index != previous ? destination : nil
     }
 
     private func hasText(_ value: String) -> Bool {
@@ -226,9 +272,9 @@ public struct Questionnaire: View {
     private func advance(from current: Int) {
         invalidQuestion = nil
         if current < questions.count - 1 {
-            index = current + 1
+            navigate(to: current + 1)
         } else if let missing = questions.firstIndex(where: { $0.isRequired && !hasAnswer(to: $0) }) {
-            index = missing
+            navigate(to: missing)
             invalidQuestion = questions[missing].id
             if questions[missing].alternativeInput != nil {
                 attemptedAlternativeValidation.insert(questions[missing].id)
