@@ -194,7 +194,7 @@ public struct AlertDialog: ViewModifier {
                             .opacity(isPresented ? 1 : 0)
                             .transition(.asymmetric(insertion: .opacity, removal: .identity))
                             .zIndex(1)
-                        positionedPanel(size, availableWidth: geometry.size.width)
+                        positionedPanel(size, availableSize: geometry.size)
                             .scaleEffect(isPresented ? 1 : 0.95)
                             .opacity(isPresented ? 1 : 0)
                             .allowsHitTesting(isPresented)
@@ -210,7 +210,7 @@ public struct AlertDialog: ViewModifier {
             GeometryReader { geometry in
                 ZStack {
                     backdrop
-                    positionedPanel(size, availableWidth: geometry.size.width)
+                    positionedPanel(size, availableSize: geometry.size)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -263,11 +263,19 @@ public struct AlertDialog: ViewModifier {
         Color.black.opacity(0.10).accessibilityHidden(true)
     }
 
-    private func positionedPanel(_ size: Size, availableWidth: CGFloat) -> some View {
-        let wide = size == .regular && availableWidth >= 640
-        return panel(wide: wide, equalActions: size == .small)
-            .frame(width: min(wide ? 384 : 320, max(1, availableWidth - 32)))
+    @ViewBuilder
+    private func positionedPanel(_ size: Size, availableSize: CGSize) -> some View {
+        let wide = size == .regular && availableSize.width >= 640
+        let content = panel(wide: wide, equalActions: size == .small)
+            .frame(width: min(wide ? 384 : 320, max(1, availableSize.width - 32)))
             .padding(.vertical, 16)
+        if #available(iOS 16, macOS 13, *) {
+            content
+        } else {
+            ScrollView(.vertical) {
+                content.frame(maxWidth: .infinity, minHeight: availableSize.height)
+            }
+        }
     }
 
     private func panel(wide: Bool, equalActions: Bool) -> some View {
