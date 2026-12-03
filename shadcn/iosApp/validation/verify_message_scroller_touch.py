@@ -22,9 +22,14 @@ def main():
     )
 
     def elements(waiting_for_app=False):
-        result = subprocess.run(
-            [*client, "ui", "describe-all", "--api", "ax"], capture_output=True, text=True, timeout=10,
-        )
+        command = [*client, "ui", "describe-all", "--api", "ax"]
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            # A busy simulator can stall one AX query while the scroll settles.
+            # Retry the read without repeating or changing the touch input.
+            print("Simulator accessibility query timed out once; retrying the read", flush=True)
+            result = subprocess.run(command, capture_output=True, text=True, timeout=10)
         if result.returncode:
             diagnostic = result.stderr + result.stdout
             if waiting_for_app and "accessibility service named no frontmost application" in diagnostic:
