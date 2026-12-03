@@ -223,3 +223,4 @@
 | #46 Navigation Menu 与命名堆叠预演 | 本地 `e74e13e0` 解掉已迁移分支的五处冲突，延续 Nova 菜单与混排链接键盘夹具，保留父分支的 Dialog 实现。随后 `aaf63f0f` 补上 AppKit 遮罩事件顺序和真实 D 键重开、Escape 关闭的 RTL 断言。去掉 API 名变化后，Mac 菜单键盘夹具与已通过 #46 的夹具逐字节一致。 | Swift 6 的 iOS 14／macOS 11 语法验证通过，命名候选仍待 Apple 原生回归。 |
 | #37 当前 SwiftUI iOS 动画 | `1b72cda7` 测试合并树 `f2cad99` 通过共用 Sheet 开场全部 7 帧，496 ms 稳定。 [iPhone 动画日志](https://github.com/csdog/compose-foundation/actions/runs/47057145386/job/144083314533) | 静态截图仍在采集，独立动画的共享 CMP Android 另有失败。 |
 | 分组控件、Toast、Carousel 与 Theme 命名堆叠 | 本地 `7f13585b`、`f42690a6` 分别吸收命名后的 Navigation Menu，均无合并冲突。前者包含 #48 已有的 Select 分组和 Toast 状态，捕获计划列出 Combobox、Select、Toast。后一候选保留已实现的 Carousel 源码，捕获计划另含 Carousel 和 Theme。 | 组件及现有 Mac 分组、Carousel 拖动、Theme 预设夹具通过 iOS 14／macOS 11 目标语法，未重新导出 Foundation 公共类型。候选仍在本地，需原生组合回归。 |
+| Toast 命名候选队列检查 | 从 `7f13585b` 提取实际 `ToastState`，以 Swift 6 编译运行，验证最近三条可见、关闭后补位、空窗口、操作仅回调一次、自动到期及清空后新通知保留。 | Linux 用最小替代类型编译状态逻辑。SwiftUI 原生视图、交互和无障碍仍需用组合提交复验。 |
