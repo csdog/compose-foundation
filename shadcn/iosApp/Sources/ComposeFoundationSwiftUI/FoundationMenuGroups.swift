@@ -594,8 +594,13 @@ private struct FoundationMenuGroupPanel: View {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     #if os(macOS)
+    #if MENU_GROUP_FOCUS_IDENTITY
+    @FocusState private var focusedGroup: String?
+    private var panelFocused: Bool { focusedGroup == group.id }
+    #else
     // Retain the same focus owner when the popover replaces the visible menu group.
     @FocusState private var panelFocused: Bool
+    #endif
     @State private var activeActionID: String?
     #else
     @FocusState private var focus: String?
@@ -635,8 +640,18 @@ private struct FoundationMenuGroupPanel: View {
             #if os(macOS)
             .focusable()
             .focusEffectDisabled()
+            #if MENU_GROUP_FOCUS_IDENTITY
+            .focused($focusedGroup, equals: group.id)
+            .defaultFocus($focusedGroup, group.id)
+            #if MENU_KEY_TRACE
+            .onChange(of: focusedGroup) { previous, current in
+                print("MENU TRACE panel identity \(String(describing: previous))->\(String(describing: current)) group=\(group.id)")
+            }
+            #endif
+            #else
             .focused($panelFocused)
             .defaultFocus($panelFocused, true)
+            #endif
             #if MENU_KEY_TRACE
             .onChange(of: panelFocused) { previous, current in
                 print("MENU TRACE panel focus \(previous)->\(current) group=\(group.id)")
@@ -651,7 +666,15 @@ private struct FoundationMenuGroupPanel: View {
                 #endif
                 activeActionID = entryID
                 if let entryID { scroll.scrollTo(entryID) }
+                #if MENU_GROUP_FOCUS_IDENTITY
+                // Reusing the same focus surface now requests a distinct target when the group changes.
+                #if MENU_KEY_TRACE
+                print("MENU TRACE panel identity request old=\(String(describing: focusedGroup)) new=\(group.id)")
+                #endif
+                focusedGroup = group.id
+                #else
                 panelFocused = true
+                #endif
             }
             #else
             .onChange(of: focus) { _, target in
