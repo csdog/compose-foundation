@@ -335,7 +335,8 @@ struct MacPresentationFocusAudit {
             guard state.backgroundActivations == 0 else { fail("Keyboard activated background content", state) }
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
             if kind.hasConstrainedSheet {
-                await verifyConstrainedSheet(kind, window: window, state: state, app: app)
+                await verifyConstrainedSheet(kind, window: window, state: state, app: app,
+                                             shouldResize: !CommandLine.arguments.contains("--fixed-cap-edited"))
             }
             if kind == .sheetTrailingNova {
                 await verifyNovaDismissalHitTesting(state, in: window, app: app)
@@ -571,7 +572,7 @@ struct MacPresentationFocusAudit {
 
     @MainActor
     private static func verifyConstrainedSheet(
-        _ kind: PresentationKind, window: NSWindow, state: PresentationResult, app: NSApplication
+        _ kind: PresentationKind, window: NSWindow, state: PresentationResult, app: NSApplication, shouldResize: Bool
     ) async {
         press(2, "d", app: app)
         guard await waitUntil({ state.presented }), let host = window.contentView else {
@@ -612,9 +613,13 @@ struct MacPresentationFocusAudit {
             fail("The constrained Sheet repeated its callback or rendered the marked footer outside its cap", state)
         }
         await verifyConstrainedSheetFooter(window: window, state: state, app: app)
-        await verifyPinnedSheetResize(kind, window: window, host: host, state: state, app: app)
-        await verifyUncappedSheet(window: window, state: state, app: app)
-        print("PASS: \(kind.rawValue) confines footer drawing and preserves Close hit testing and focus")
+        await verifyPinnedSheetResize(window: window, state: state, app: app, shouldResize: shouldResize)
+        if shouldResize {
+            await verifyUncappedSheet(window: window, state: state, app: app)
+            print("PASS: \(kind.rawValue) confines footer drawing and preserves Close hit testing and focus")
+        } else {
+            print("PASS: \(kind.rawValue) edited fixed-cap Sheet closes once and restores keyboard focus")
+        }
     }
 
     @MainActor
@@ -666,7 +671,7 @@ struct MacPresentationFocusAudit {
 
     @MainActor
     private static func verifyPinnedSheetResize(
-        _ kind: PresentationKind, window: NSWindow, host: NSView, state: PresentationResult, app: NSApplication
+        window: NSWindow, state: PresentationResult, app: NSApplication, shouldResize: Bool
     ) async {
         let expandedCap: CGFloat = 270
         state.sheetCap = expandedCap
@@ -684,7 +689,6 @@ struct MacPresentationFocusAudit {
             fail("The footer was not already pinned while the expanded Sheet body overflowed", state)
         }
         let viewportBefore = scroll.documentVisibleRect
-        let panelTop = kind.sheetEdge == .top ? host.bounds.maxY : host.bounds.minY + expandedCap
         guard let draft = state.sheetDraftProbe, draft.window === window,
               let footer = state.panelMotionProbe else {
             fail("Could not locate the expanded Sheet draft and footer", state)
@@ -707,48 +711,111 @@ struct MacPresentationFocusAudit {
         guard await waitUntil({ state.sheetDraft == "a" }) else { fail("The draft did not accept a", state) }
         let mounts = state.sheetDraftMounts
 
-        state.sheetCap = thinCap
-        guard await waitUntil({
-            abs(scroll.documentVisibleRect.height - thinCap) < 2 && visibleFooterHeight(in: scroll) < 4
-        }), window.firstResponder === editor, state.sheetDraftMounts == mounts else {
-            fail("The 8-point body remainder pinned the footer or replaced the active draft", state)
-        }
-        press(11, "b", app: app)
-        guard await waitUntil({ state.sheetDraft == "ab" }) else {
-            fail("The live draft did not stay editable at the thin positive cap", state)
-        }
+        if shouldResize {
+            state.sheetCap = thinCap
+            guard await waitUntil({
+                abs(scroll.documentVisibleRect.height - thinCap) < 2 && visibleFooterHeight(in: scroll) < 4
+            }), window.firstResponder === editor, state.sheetDraftMounts == mounts else {
+                fail("The 8-point body remainder pinned the footer or replaced the active draft", state)
+            }
+            press(11, "b", app: app)
+            guard await waitUntil({ state.sheetDraft == "ab" }) else {
+                fail("The live draft did not stay editable at the thin positive cap", state)
+            }
 
-        state.sheetCap = constrainedSheetHeight
-        guard await waitUntil({ scroll.documentVisibleRect.height < viewportBefore.height - 80 }),
-              window.firstResponder === editor, state.sheetDraftMounts == mounts else {
-            fail("Shrinking the Sheet replaced the draft or lost its native field editor", state)
-        }
-        press(8, "c", app: app)
-        guard await waitUntil({ state.sheetDraft == "abc" }) else {
-            fail("The draft did not keep its local text across the shrink", state)
-        }
+            state.sheetCap = constrainedSheetHeight
+            guard await waitUntil({ scroll.documentVisibleRect.height < viewportBefore.height - 80 }),
+                  window.firstResponder === editor, state.sheetDraftMounts == mounts else {
+                fail("Shrinking the Sheet replaced the draft or lost its native field editor", state)
+            }
+            press(8, "c", app: app)
+            guard await waitUntil({ state.sheetDraft == "abc" }) else {
+                fail("The draft did not keep its local text across the shrink", state)
+            }
 
-        state.sheetCap = expandedCap
-        guard await waitUntil({
-            abs(scroll.documentVisibleRect.height - viewportBefore.height) < 2 && visibleFooterHeight(in: scroll) >= 80
-        }), window.firstResponder === editor, state.sheetDraftMounts == mounts else {
-            fail("Expanding the Sheet replaced the draft or lost its native field editor", state)
+            state.sheetCap = expandedCap
+            guard await waitUntil({
+                abs(scroll.documentVisibleRect.height - viewportBefore.height) < 2 && visibleFooterHeight(in: scroll) >= 80
+            }), window.firstResponder === editor, state.sheetDraftMounts == mounts else {
+                fail("Expanding the Sheet replaced the draft or lost its native field editor", state)
+            }
+            press(2, "d", app: app)
+            guard await waitUntil({ state.sheetDraft == "abcd" }) else {
+                fail("The draft did not keep its local text as the footer repinned", state)
+            }
+            print("Sheet resize preserved the same native editor, local draft abcd and footer repinning")
+        } else {
+            press(11, "b", app: app)
+            press(8, "c", app: app)
+            press(2, "d", app: app)
+            guard await waitUntil({ state.sheetDraft == "abcd" }),
+                  window.firstResponder === editor, state.sheetDraftMounts == mounts else {
+                fail("The fixed-cap control did not establish the matching edited draft", state)
+            }
+        }
+        await verifyEditedSheetClose(scroll: scroll, editor: editor, window: window, state: state, app: app,
+                                     label: shouldResize ? "resized" : "fixed")
+    }
+
+    @MainActor
+    private static func verifyEditedSheetClose(
+        scroll: NSScrollView, editor: NSTextView, window: NSWindow,
+        state: PresentationResult, app: NSApplication, label: String
+    ) async {
+        guard window.firstResponder === editor, window.isKeyWindow, scroll.window === window else {
+            fail("The \(label) pre-click Sheet must still own the active native editor", state)
+        }
+        // The capped Sheet anchors Close to the outer viewport. Target its center using the mounted view.
+        let viewport = scroll.convert(scroll.bounds, to: nil)
+        let close = NSPoint(x: viewport.maxX - 22, y: viewport.maxY - 22)
+        guard let host = window.contentView, host.convert(host.bounds, to: nil).contains(close) else {
+            fail("The \(label) live Sheet Close location is outside the window", state)
+        }
+        let dismissals = state.dismissals
+        var delivered: [NSEvent.EventType] = []
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+            let location = event.locationInWindow
+            if event.window === window, abs(location.x - close.x) < 1, abs(location.y - close.y) < 1 {
+                delivered.append(event.type)
+                print("Sheet \(label) close click phase=\(event.type.rawValue) editing=\(window.firstResponder === editor)")
+            }
+            return event
+        }
+        guard let monitor else { fail("Could not observe the Sheet's native close click", state) }
+        let closed: Bool
+        do {
+            defer { NSEvent.removeMonitor(monitor) }
+            print("Sheet \(label) close mouse target \(close), viewport \(viewport)")
+            click(close, app: app)
+            closed = await waitUntil({ !state.presented && state.dismissals >= dismissals + 1 })
+        }
+        guard delivered == [.leftMouseDown, .leftMouseUp] else {
+            fail("The \(label) close click did not deliver both mouse phases to the Sheet window", state)
+        }
+        guard closed, state.dismissals == dismissals + 1 else {
+            fail("The \(label) close click did not dismiss exactly once", state)
+        }
+        guard await waitUntil({ state.triggerFocused }), window.isKeyWindow else {
+            fail("The \(label) close callback did not restore trigger focus", state)
         }
         press(2, "d", app: app)
-        guard await waitUntil({ state.sheetDraft == "abcd" }) else {
-            fail("The draft did not keep its local text as the footer repinned", state)
+        guard await waitUntil({ state.presented && state.sheetDraftProbe?.window === window && !state.triggerFocused }),
+              state.dismissals == dismissals + 1 else {
+            fail("The focused trigger did not reopen the \(label) Sheet via a real d key", state)
         }
-        let close = host.convert(NSPoint(x: host.bounds.maxX - 22, y: panelTop - 38), to: nil)
-        click(close, app: app)
-        guard await waitUntil({ !state.presented && state.triggerFocused && state.dismissals == 5 }) else {
-            fail("The resized Sheet did not close once and restore focus", state)
+        // Wait for the fresh panel and its default focus to settle before sending Escape.
+        try? await Task.sleep(for: .milliseconds(300))
+        press(53, "\u{1b}", app: app)
+        guard await waitUntil({ !state.presented && state.triggerFocused && state.dismissals == dismissals + 2 }) else {
+            fail("Escape did not close the keyboard-reopened \(label) Sheet exactly once", state)
         }
-        print("Sheet pins the footer before scrolling and retains the live draft and native editor through resize")
+        print("Sheet \(label) edited Close returned focus, real d reopened and Escape closed")
     }
 
     @MainActor
     private static func verifyUncappedSheet(window: NSWindow, state: PresentationResult, app: NSApplication) async {
         // Passing zero leaves the cap unset through the public API. Open a new presentation for this control.
+        let dismissals = state.dismissals
         state.sheetCap = 0
         press(2, "d", app: app)
         guard await waitUntil({ state.presented }) else { fail("Could not open the uncapped Sheet", state) }
@@ -774,7 +841,7 @@ struct MacPresentationFocusAudit {
             fail("The uncapped Sheet footer action did not remain clickable", state)
         }
         press(53, "\u{1b}", app: app)
-        guard await waitUntil({ !state.presented && state.triggerFocused && state.dismissals == 6 }) else {
+        guard await waitUntil({ !state.presented && state.triggerFocused && state.dismissals == dismissals + 1 }) else {
             fail("The uncapped Sheet did not close once and return focus", state)
         }
         print("Uncapped Sheet body wheel moved independently and the fixed footer accepted a mouse click")
