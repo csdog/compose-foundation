@@ -408,6 +408,9 @@ public extension Shadcn {
 private struct FoundationCalendarKeyboardGrid<Content: View>: View {
     @FocusState private var focused: Date?
     @State private var cursor: Date?
+    #if CALENDAR_FOCUS_TRACE
+    @State private var pendingFocus: Date?
+    #endif
     let entry: Date?
     let acceptsFocus: (Date) -> Bool
     let content: (FocusState<Date?>.Binding, Date?, @escaping (Date) -> Void) -> Content
@@ -415,24 +418,45 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
     var body: some View {
         let target = cursor.flatMap { acceptsFocus($0) ? $0 : nil } ?? entry
         #if CALENDAR_FOCUS_TRACE
-        let focusTaskID = ProcessInfo.processInfo.arguments.contains("--target-task") ? target : cursor
+        let arguments = ProcessInfo.processInfo.arguments
+        let usesPendingFocus = arguments.contains("--pending-task")
+        let eligibleRequest = pendingFocus == target ? pendingFocus : nil
+        let focusTaskID = if usesPendingFocus {
+            eligibleRequest
+        } else if arguments.contains("--target-task") {
+            target
+        } else {
+            cursor
+        }
         #else
         let focusTaskID = cursor
         #endif
-        let grid = content($focused, target, { cursor = $0 })
+        let grid = content($focused, target) { date in
+            cursor = date
+            #if CALENDAR_FOCUS_TRACE
+            if usesPendingFocus { pendingFocus = date }
+            #endif
+        }
             .defaultFocus($focused, target)
             .task(id: focusTaskID) {
                 #if CALENDAR_FOCUS_TRACE
-                print("CALENDAR task cursor=\(String(describing: cursor)) target=\(String(describing: target)) current=\(String(describing: focused))")
+                let request = usesPendingFocus ? eligibleRequest : cursor
+                print("CALENDAR task cursor=\(String(describing: cursor)) target=\(String(describing: target)) request=\(String(describing: request)) current=\(String(describing: focused))")
+                #else
+                let request = cursor
                 #endif
-                guard let cursor, cursor == target else { return }
+                guard let request, request == target else { return }
                 // The destination becomes focusable on this update, including dates in a newly shown month.
                 await Task.yield()
                 guard !Task.isCancelled else { return }
                 #if CALENDAR_FOCUS_TRACE
-                print("CALENDAR assign focus=\(cursor)")
+                if usesPendingFocus {
+                    guard pendingFocus == request else { return }
+                    pendingFocus = nil
+                }
+                print("CALENDAR assign focus=\(request)")
                 #endif
-                focused = cursor
+                focused = request
             }
         #if CALENDAR_FOCUS_TRACE
         grid
