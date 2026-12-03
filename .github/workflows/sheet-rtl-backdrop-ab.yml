@@ -1,0 +1,28 @@
+name: SwiftUI Sheet RTL backdrop focus A/B
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sheet-rtl-backdrop:
+    runs-on: macos-15
+    timeout-minutes: 7
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Compare fixed sources in one AppKit build
+        run: bash shadcn/iosApp/validation/probe_sheet_rtl_backdrop_ab_macos.sh "$RUNNER_TEMP/sheet-rtl-ab"
+      - name: Save single-window traces
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-sheet-rtl-backdrop-ab
+          path: ${{ runner.temp }}/sheet-rtl-ab/*.log
+          retention-days: 7
+          if-no-files-found: ignore

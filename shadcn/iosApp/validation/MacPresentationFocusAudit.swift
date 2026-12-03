@@ -8,6 +8,7 @@ private final class PresentationResult: ObservableObject {
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    var traceBackdrop = false
 }
 
 private enum PresentationKind: String {
@@ -20,6 +21,17 @@ private enum PresentationKind: String {
     case sheetTop = "sheet-top"
     case sheetBottom = "sheet-bottom"
     case sheetRTL = "sheet-rtl"
+    #if SHEET_RTL_WINDOW_AB
+    case sheetRTLScoped = "sheet-rtl-scoped"
+    #endif
+
+    var isRTL: Bool {
+        #if SHEET_RTL_WINDOW_AB
+        self == .sheetRTL || self == .sheetRTLScoped
+        #else
+        self == .sheetRTL
+        #endif
+    }
 
     var sheetEdge: Edge {
         switch self {
@@ -69,7 +81,7 @@ private struct PresentationProbe: View {
                 isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
                 side: kind.sheetEdge, onDismiss: dismissed
             ) {
-                if kind == .sheetRTL {
+                if kind.isRTL {
                     FoundationInput("الاسم", text: $state.name)
                         .foundationTheme(FoundationTheme(preset: .nova))
                 } else {
@@ -78,7 +90,18 @@ private struct PresentationProbe: View {
                         .frame(height: 44)
                 }
             }.maximumPanelHeight(kind == .sheetTop || kind == .sheetBottom ? 220 : 330))
-            .environment(\.layoutDirection, kind == .sheetRTL ? .rightToLeft : .leftToRight)
+            .environment(\.layoutDirection, kind.isRTL ? .rightToLeft : .leftToRight)
+        #if SHEET_RTL_WINDOW_AB
+        case .sheetRTLScoped:
+            trigger.modifier(WindowScopedSheet(
+                isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
+                side: kind.sheetEdge, onDismiss: dismissed
+            ) {
+                FoundationInput("الاسم", text: $state.name)
+                    .foundationTheme(FoundationTheme(preset: .nova))
+            }.maximumPanelHeight(330))
+            .environment(\.layoutDirection, .rightToLeft)
+        #endif
         case .sheet:
             trigger.modifier(FoundationSheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
@@ -91,7 +114,12 @@ private struct PresentationProbe: View {
             Button("Open \(kind.rawValue)") { state.presented = true }
                 .focusable(interactions: [.edit, .activate])
                 .focused($focused)
-                .onChange(of: focused) { _, value in state.triggerFocused = value }
+                .onChange(of: focused) { _, value in
+                state.triggerFocused = value
+                if state.traceBackdrop {
+                    print("RTL triggerFocus=\(value) dismissals=\(state.dismissals)")
+                }
+            }
                 .onKeyPress(keys: ["d"], phases: .down) { _ in
                     state.presented = true
                     return .handled
@@ -108,6 +136,11 @@ private struct PresentationProbe: View {
 
     private func dismissed() {
         state.dismissals += 1
+        if state.traceBackdrop {
+            let window = NSApp.keyWindow
+            let responder = window?.firstResponder
+            print("RTL dismissals=\(state.dismissals) fieldEditor=\((responder as? NSTextView)?.isFieldEditor == true) hostResponder=\(responder === window?.contentView) triggerFocusBeforeAssignment=\(focused)")
+        }
         focused = true
     }
 }
@@ -159,14 +192,14 @@ struct MacPresentationFocusAudit {
             }
             guard state.backgroundActivations == 0 else { fail("Keyboard activated background content", state) }
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
-            if kind == .dialogCentered || kind == .sheetTrailing || kind == .sheetRTL {
+            if kind == .dialogCentered || kind == .sheetTrailing || kind.isRTL {
                 press(2, "d", app: app)
                 guard await waitUntil({ state.presented }) else { fail("Could not reopen the presentation", state) }
                 try? await Task.sleep(for: .milliseconds(300))
                 let field = kind == .dialogCentered ? NSPoint(x: 85, y: 134) : NSPoint(x: 205, y: 225)
                 click(field, app: app)
                 try? await Task.sleep(for: .milliseconds(120))
-                if kind == .sheetRTL {
+                if kind.isRTL {
                     guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else {
                         fail("The RTL input did not activate its native field editor", state)
                     }
@@ -175,11 +208,25 @@ struct MacPresentationFocusAudit {
                 }
                 press(0, "a", app: app)
                 guard await waitUntil({
-                    state.presented && (kind == .sheetRTL ? state.name == "Pedrao" : state.name.contains("a"))
+                    state.presented && (kind.isRTL ? state.name == "Pedrao" : state.name.contains("a"))
                 }) else {
                     fail("The form did not accept typed text at the expected cursor position", state)
                 }
-                let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
+                let backdrop = NSPoint(x: kind.isRTL ? 410 : 10, y: 10)
+                var backdropMonitor: Any?
+                if kind.isRTL, CommandLine.arguments.contains("--trace-sheet-rtl") {
+                    state.traceBackdrop = true
+                    let editor = window.firstResponder as? NSTextView
+                    print("RTL backdrop before key=\(window.isKeyWindow) editor=\(editor?.isFieldEditor == true) reduceMotion=\(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")
+                    backdropMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+                        if event.window === window, event.locationInWindow == backdrop {
+                            print("RTL backdrop mouse=\(event.type == .leftMouseDown ? "down" : "up") key=\(window.isKeyWindow) editor=\((window.firstResponder as? NSTextView)?.isFieldEditor == true)")
+                        }
+                        return event
+                    }
+                    guard backdropMonitor != nil else { fail("Could not observe the RTL backdrop click", state) }
+                }
+                defer { if let backdropMonitor { NSEvent.removeMonitor(backdropMonitor) } }
                 click(backdrop, app: app)
                 if kind == .sheetTrailing {
                     click(backdrop, app: app)
