@@ -921,6 +921,25 @@ struct OverlaySlotInteractionFixture: View {
     }
 }
 
+struct StandalonePopoverSlotInteractionFixture: View {
+    @State private var isPresented = false
+    @State private var dismissals = 0
+
+    var body: some View {
+        VStack(spacing: 18) {
+            PopoverTrigger("Open popover slots", isPresented: $isPresented)
+                .modifier(Popover(isPresented: $isPresented, onDismiss: { dismissals += 1 }) {
+                    VStack(spacing: 12) {
+                        Text("Popover slot content").accessibilityAddTraits(.isHeader)
+                        Button("Close popover slots") { isPresented = false }
+                    }
+                })
+            Text("Popover slot dismissals: \(dismissals)")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 @available(iOS 17, macOS 14, *)
 struct DrawerFocusInteractionFixture: View {
     @FocusState private var triggerFocused: Bool

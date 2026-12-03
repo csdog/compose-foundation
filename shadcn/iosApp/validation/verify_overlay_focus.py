@@ -17,10 +17,13 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--slots", action="store_true", help="exercise the Dialog and Popover slot APIs")
+    parser.add_argument("--compare-popover-roots", action="store_true", help="also mount the Popover without a Dialog modifier")
     parser.add_argument("--output", type=Path, help="keep simulator evidence for each slot scenario")
     args = parser.parse_args()
     if args.slots and args.output is None:
         parser.error("--slots requires --output")
+    if args.compare_popover_roots and not args.slots:
+        parser.error("--compare-popover-roots requires --slots")
     client = [args.idb, "--companion", args.companion]
     process = None
 
@@ -84,8 +87,8 @@ def main():
         tap(trigger)
         expect(title, done, "Dialog slot close requests: 2", absent=(trigger,))
 
-    def popover_slots():
-        launch("--overlay-slots")
+    def popover_slots(standalone=False):
+        launch("--standalone-popover-slots" if standalone else "--overlay-slots")
         trigger, title, close = "Open popover slots", "Popover slot content", "Close popover slots"
         expect(trigger, "Popover slot dismissals: 0")
         process.ready()
@@ -114,6 +117,9 @@ def main():
             ("Centered Dialog slots veto a touch dismissal, then close and reopen", partial(dialog_slots, True), "dialog-centered"),
             ("PopoverTrigger opens, dismisses, and reopens by touch", popover_slots, "popover"),
         ]
+        if args.compare_popover_roots:
+            cases.append(("PopoverTrigger opens in a standalone root without mounting Dialog",
+                          partial(popover_slots, True), "popover-standalone"))
     else:
         # SheetTrigger Space activation uses the separate Full Keyboard Access audit.
         cases = [("SheetTrigger tap to open and Done tap to dismiss", sheet_trigger, None)]
