@@ -469,19 +469,22 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             guard backdropDismissal?.presentation != presentation else { return }
             let attempt = UUID()
             backdropDismissal = (presentation, attempt)
-            foundationEndEditingBeforeBackdropDismissal(in: window)
             withAnimation(edgeAnimation, completionCriteria: .removed, {
                 close()
-                // Let a later accepted close register its own completion if the binding declined.
-                if isPresented { backdropDismissal = nil }
+                if isPresented {
+                    // A rejected request leaves the panel and its current editor active.
+                    backdropDismissal = nil
+                } else {
+                    foundationEndEditingBeforeBackdropDismissal(in: window)
+                }
             }, completion: {
                 guard backdropDismissal?.attempt == attempt else { return }
                 notifyEdgeDismissal(of: presentation)
             })
             return
         }
-        foundationEndEditingBeforeBackdropDismissal(in: window)
         close()
+        if !isPresented { foundationEndEditingBeforeBackdropDismissal(in: window) }
     }
     #endif
 
