@@ -89,7 +89,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.component == 'theme-preset-role-macos' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     name: Verify Theme presets and custom roles on macOS
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
