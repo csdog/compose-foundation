@@ -337,6 +337,7 @@ private struct MessageScrollerTouchFixture: View {
             Text("Message count: \(count)")
             Button("Append four messages") { count += 4 }
                 .padding(.vertical, 8)
+            Button("Append 900 messages") { count += 900 }
             Button(streaming ? "Stop streaming messages" : "Start streaming messages") {
                 streaming.toggle()
             }
