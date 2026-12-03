@@ -8,6 +8,8 @@ import time
 
 from PIL import Image
 
+from simulator_audit_process import SimulatorAuditProcess
+
 
 def indicated_control(image, screen, elements):
     """Find the focused row interior first, then a unique control outline."""
@@ -63,6 +65,7 @@ def main():
         parser.error("--edge-sheet requires --device-class ipad")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
+    settings_bundle = "com.apple.Preferences"
     language = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     output = args.output
     step = 0
@@ -162,7 +165,7 @@ def main():
         raise AssertionError("Settings did not appear on the iPad simulator Home Screen")
 
     def enable_full_keyboard_access():
-        launch_settings = [*sim, "launch", args.device, "com.apple.Preferences", *language]
+        launch_settings = [*sim, "launch", args.device, settings_bundle, *language]
         try:
             subprocess.run(launch_settings, check=True, timeout=60)
         except subprocess.TimeoutExpired:
@@ -272,19 +275,47 @@ def main():
 
     def tab_to_target(mode, target="Target", neighbor="Neighbor"):
         for count in range(1, 7):
-            focused = focus_in(key(43, f"{mode}-tab-{count}"), target, neighbor)
+            capture = key(43, f"{mode}-tab-{count}")
+            focused = focus_in(capture, target, neighbor)
             print(f"FOCUS: {mode} Tab {count}: {focused or 'no unique highlight'}", flush=True)
             if focused == "Target":
-                return
+                return capture
         raise AssertionError(f"Tab did not visibly select Target in {mode}")
 
+    def foreground_name(capture):
+        return next((row.get("AXLabel") for row in capture[1] if row.get("type") == "Application"), None)
+
     def native_control():
-        launch("native", "Target actions: 0")
-        tab_to_target("native")
-        wait_for("Target actions: 0", "Neighbor actions: 0")
-        key(44, "native-space")
-        wait_for("Target actions: 1", "Neighbor actions: 0")
-        snapshot("native-activation-confirmed")
+        process = SimulatorAuditProcess(args.device, args.bundle, output / "native-process")
+
+        def require_foreground(stage, capture, expected):
+            name = foreground_name(capture)
+            print(f"FOREGROUND: native {stage}: {name or 'no AX application'} (PID {process.pid})", flush=True)
+            process.require_running()
+            if name != expected:
+                raise AssertionError(f"Native Button lost foreground at {stage}: expected {expected!r}, got {name!r}")
+
+        try:
+            process.launch("--sheet-trigger-fka")
+            wait_for("Target", "Neighbor", f"Layout: {layout}", "Target actions: 0", "Neighbor actions: 0", timeout=40)
+            launched = snapshot("native-launch")
+            app_name = foreground_name(launched)
+            if not app_name or not {"Target", "Neighbor"} <= {row.get("AXLabel") for row in launched[1]}:
+                raise AssertionError("Native Button launch did not identify its foreground application")
+            require_foreground("launch", launched, app_name)
+            process.ready()
+            require_foreground("Tab", tab_to_target("native"), app_name)
+            wait_for("Target actions: 0", "Neighbor actions: 0")
+            require_foreground("Space", key(44, "native-space"), app_name)
+            wait_for("Target actions: 1", "Neighbor actions: 0")
+            activated = snapshot("native-activation-confirmed")
+            require_foreground("activation", activated, app_name)
+            assert {"Target actions: 1", "Neighbor actions: 0"} <= {row.get("AXLabel") for row in activated[1]}, (
+                "Native Button did not retain exactly one Target action and zero Neighbor actions"
+            )
+        except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError):
+            process.capture_failure()
+            raise
         print("PASS: hardware Tab and Space activated the plain SwiftUI Button exactly once", flush=True)
 
     def sheet_trigger():
@@ -403,6 +434,9 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     try:
         enable_full_keyboard_access()
+        if args.device_class == "ipad":
+            subprocess.run([*sim, "terminate", args.device, settings_bundle], check=True, timeout=15)
+            print("SETTINGS: terminated the iPad Settings task after confirming Full Keyboard Access", flush=True)
         native_control()
     except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError):
         print("INCONCLUSIVE: Settings or native control did not establish a positive FKA comparison", flush=True)
