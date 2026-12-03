@@ -10,7 +10,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     @Binding private var isPresented: Bool
     #if os(macOS)
     @State private var pendingDismissal: Task<Void, Never>?
-    @State private var backdropDismissalID: UUID?
+    @State private var pendingBackdropClose: UUID?
     #endif
 
     private let transitionDuration: TimeInterval = 0.20
@@ -115,12 +115,13 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
                 .animation(reduceMotion ? nil : .easeInOut(duration: transitionDuration), value: isPresented)
                 #if os(macOS)
                 .onChange(of: isPresented) { presented in
-                    if presented {
-                        pendingDismissal?.cancel()
-                        backdropDismissalID = nil
-                    }
+                    pendingBackdropClose = nil
+                    if presented { pendingDismissal?.cancel() }
                 }
-                .onDisappear { pendingDismissal?.cancel() }
+                .onDisappear {
+                    pendingBackdropClose = nil
+                    pendingDismissal?.cancel()
+                }
                 #endif
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
@@ -253,32 +254,28 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     }
 
     private func closeFromBackdrop() {
-        foundationEndEditingBeforeBackdropDismissal()
+        guard isPresented else { return }
         #if os(macOS)
-        if #available(macOS 14, *) {
-            // Wait for the panel and its native field to leave the hierarchy before the caller sets focus.
-            let id = UUID()
-            backdropDismissalID = id
-            withAnimation(
-                reduceMotion ? nil : .easeInOut(duration: transitionDuration), completionCriteria: .removed,
-                { close() },
-                completion: {
-                    DispatchQueue.main.async {
-                        guard !isPresented, backdropDismissalID == id else { return }
-                        onDismiss()
-                    }
-                }
-            )
-            return
+        guard pendingBackdropClose == nil else { return }
+        let request = UUID()
+        pendingBackdropClose = request
+        // Let the AppKit mouse event finish routing focus before removing the editing field.
+        DispatchQueue.main.async {
+            guard pendingBackdropClose == request else { return }
+            pendingBackdropClose = nil
+            guard isPresented else { return }
+            foundationEndEditingBeforeBackdropDismissal()
+            close()
         }
-        #endif
+        #else
+        foundationEndEditingBeforeBackdropDismissal()
         close()
+        #endif
     }
 
     private func notifyAfterDismissal() {
         guard !isPresented else { return }
         #if os(macOS)
-        guard backdropDismissalID == nil else { return }
         // A departing AppKit field editor can clear focus while the edge transition is still running.
         pendingDismissal?.cancel()
         let delay = reduceMotion ? 0 : UInt64(transitionDuration * 1_000_000_000)
@@ -295,6 +292,9 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     }
 
     private func close() {
+        #if os(macOS)
+        pendingBackdropClose = nil
+        #endif
         isPresented = false
     }
 }

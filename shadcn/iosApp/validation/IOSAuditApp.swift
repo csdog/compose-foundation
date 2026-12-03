@@ -46,7 +46,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--menus-interaction") {
-            window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture())
+            let arguments = ProcessInfo.processInfo.arguments
+            let scope: MenuGroupsInteractionFixture.Scope
+            if arguments.contains("--menus-menubar-only") {
+                scope = .menubar
+            } else if arguments.contains("--menus-navigation-only") {
+                scope = .navigation
+            } else {
+                scope = .both
+            }
+            window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture(
+                rightToLeft: arguments.contains("--menus-rtl"), scope: scope,
+                includesOutsideInput: arguments.contains("--menus-outside-input")
+            ))
             window.makeKeyAndVisible()
             return
         }
@@ -677,24 +689,39 @@ private struct PopoverScreenshotFixture: View {
         let shape = RoundedRectangle(cornerRadius: radius)
         let mutedTrigger = open.wrappedValue && (item.variant != .default || item.status != .open)
         let fill = dark ? (mutedTrigger ? grey(28) : palette.novaDarkOutlineFill) : (open.wrappedValue ? grey(245) : .white)
-        return Button {
-            open.wrappedValue.toggle()
-        } label: {
-            Text(title)
-                .font(rightToLeft ? .system(size: 14) : .custom("Geist-Medium", size: compact ? 12.8 : 14))
-                .foregroundColor(dark ? palette.foreground : .black)
-                .padding(.horizontal, 11)
-                .frame(minWidth: minimumTriggerWidth)
-                .frame(height: height)
-                .background(shape.fill(fill))
-                .overlay(shape.strokeBorder(focus && !dark ? grey(161) : dark ? grey(46) : grey(229)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: radius + 1.5)
-                        .strokeBorder(focus ? (dark ? grey(63) : grey(208)) : .clear, lineWidth: 3)
-                        .padding(-3).allowsHitTesting(false)
-                )
+        return Group {
+            if item.variant == .default && item.status == .initial {
+                Button {
+                    open.wrappedValue.toggle()
+                } label: {
+                    Text(title)
+                        .font(.custom("Geist-Medium", size: 14, relativeTo: .subheadline))
+                        .foregroundColor(dark ? palette.foreground : .black)
+                }
+                .buttonStyle(FoundationButtonStyle(.outline))
+                // Position the visual border, centered within the 44-point hit target, at the canvas inset.
+                .padding(.top, -(44 - 32) / 2)
+            } else {
+                Button {
+                    open.wrappedValue.toggle()
+                } label: {
+                    Text(title)
+                        .font(rightToLeft ? .system(size: 14) : .custom("Geist-Medium", size: compact ? 12.8 : 14))
+                        .foregroundColor(dark ? palette.foreground : .black)
+                        .padding(.horizontal, 11)
+                        .frame(minWidth: minimumTriggerWidth)
+                        .frame(height: height)
+                        .background(shape.fill(fill))
+                        .overlay(shape.strokeBorder(focus && !dark ? grey(161) : dark ? grey(46) : grey(229)))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: radius + 1.5)
+                                .strokeBorder(focus ? (dark ? grey(63) : grey(208)) : .clear, lineWidth: 3)
+                                .padding(-3).allowsHitTesting(false)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
         .modifier(PopoverAuditTriggerFocus(requestFocus: focus))
         .modifier(FoundationPopover(isPresented: open, arrowEdge: edge, alignment: alignment, width: width) {
             panel()
@@ -827,14 +854,13 @@ private struct TabsInitialScreenshotFixture: View {
     @State private var selection = "home"
 
     var body: some View {
-        let theme = novaTheme
+        let theme = FoundationTheme(preset: .nova)
         FoundationTabs([
             FoundationChoice("Home", value: "home"),
             FoundationChoice("Disabled", value: "settings", isEnabled: false),
         ], selection: $selection) { _ in
             EmptyView()
         }
-        .environment(\.font, .custom("Geist-Medium", size: 14))
         .foundationTheme(theme)
         .padding(.horizontal, 24)
         // The 32-point rail is centered inside its 44-point touch targets.
@@ -843,21 +869,13 @@ private struct TabsInitialScreenshotFixture: View {
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
-
-    private var novaTheme: FoundationTheme {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        return FoundationTheme(preset: .nova, light: light)
-    }
 }
 
 private struct ButtonInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = FoundationTheme(preset: .nova)
         return HStack(spacing: 2) {
             Button("Button") {}
                 .buttonStyle(FoundationButtonStyle(.outline))
@@ -875,7 +893,6 @@ private struct ButtonInitialScreenshotFixture: View {
             .buttonStyle(FoundationButtonStyle(.outline, size: .icon))
             .accessibilityLabel("Arrow up")
         }
-        .environment(\.font, .custom("Geist-Medium", size: 14))
         .foundationTheme(theme)
         .padding(.horizontal, 24)
         .padding(.top, 18)
@@ -1010,8 +1027,8 @@ private struct ToastScreenshotFixture: View {
         let toasts = FoundationToastState()
         switch example {
         case .defaultVisible: Self.showEvent(in: toasts)
-        case .typesSuccess: toasts.show("Event has been created.", variant: .success, durationMilliseconds: 0)
-        case .typesError: toasts.show("The event could not be created.", variant: .error, durationMilliseconds: 0)
+        case .typesSuccess: toasts.show("", message: "Event has been created.", variant: .success, durationMilliseconds: 0)
+        case .typesError: toasts.show("", message: "The event could not be created.", variant: .error, durationMilliseconds: 0)
         default: break
         }
         _toasts = StateObject(wrappedValue: toasts)
@@ -1046,7 +1063,7 @@ private struct ToastScreenshotFixture: View {
     }
 
     private func typeButton(_ title: String, message: String, variant: FoundationToastVariant? = nil) -> some View {
-        Button(title) { toasts.show(message, variant: variant, durationMilliseconds: 0) }
+        Button(title) { toasts.show("", message: message, variant: variant, durationMilliseconds: 0) }
             .buttonStyle(FoundationButtonStyle(.outline, size: .regular))
     }
 
@@ -1133,26 +1150,14 @@ private struct NavigationMenuScreenshotFixture: View {
     let rightToLeft: Bool
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let groups: [FoundationMenuGroup] = [
-            .init(id: "start", title: rightToLeft ? "البدء" : "Getting started",
-                  actions: [.init(id: "intro", title: rightToLeft ? "مقدمة" : "Introduction") {}]),
-            .init(id: "icons", title: rightToLeft ? "مع أيقونة" : "With Icon",
-                  actions: [.init(id: "resources", title: rightToLeft ? "الموارد" : "Resources") {}]),
-        ]
-        return FoundationNavigationMenu {
-            FoundationMenuGroups(groups: groups, spacing: 16, novaStyle: .novaNavigation)
-            Link(destination: URL(string: "https://ui.shadcn.com/docs")!) {
-                Text(rightToLeft ? "الوثائق" : "Docs")
-                    .foregroundColor(theme.palette(for: scheme).foreground)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PlainButtonStyle())
-        }
+        let theme = FoundationTheme(preset: .nova)
+        FoundationNavigationMenu(items: [
+            .group(.init(id: "start", title: rightToLeft ? "البدء" : "Getting started",
+                         actions: [.init(id: "intro", title: rightToLeft ? "مقدمة" : "Introduction") {}])),
+            .group(.init(id: "icons", title: rightToLeft ? "مع أيقونة" : "With Icon",
+                         actions: [.init(id: "resources", title: rightToLeft ? "الموارد" : "Resources") {}])),
+            .link(id: "docs", title: rightToLeft ? "الوثائق" : "Docs", destination: URL(string: "https://ui.shadcn.com/docs")!),
+        ])
         .frame(width: rightToLeft ? 216 : 320)
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
         .foundationTheme(theme)
