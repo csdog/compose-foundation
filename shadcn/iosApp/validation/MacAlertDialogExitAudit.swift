@@ -10,10 +10,30 @@ private final class AlertExitState: ObservableObject {
     var mediaRemovedAt: ContinuousClock.Instant?
     var reduceMotion: Bool?
     var backgroundActions = 0
+    var backgroundPointerActions: [BackgroundPointerAction] = []
     var backgroundKeys = 0
     var cancellations = 0
     var dismissals = 0
     var mediaMountedAtDismissal: [Bool] = []
+
+    func activateBackground() {
+        backgroundActions += 1
+        backgroundPointerActions.append(BackgroundPointerAction(
+            at: .now, event: NSApp.currentEvent, mediaMounted: mediaMounted
+        ))
+    }
+}
+
+private struct BackgroundPointerAction {
+    let at: ContinuousClock.Instant
+    let event: NSEvent?
+    let mediaMounted: Bool
+
+    func matches(_ eventNumber: Int, point: NSPoint, windowNumber: Int) -> Bool {
+        guard let event else { return false }
+        return event.eventNumber == eventNumber && event.locationInWindow == point &&
+            event.windowNumber == windowNumber && (event.type == .leftMouseDown || event.type == .leftMouseUp)
+    }
 }
 
 private struct AlertExitFixture: View {
@@ -24,7 +44,7 @@ private struct AlertExitFixture: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Button("Background action") { state.backgroundActions += 1 }
+            Button("Background action", action: state.activateBackground)
                 .focusable(interactions: [.edit, .activate])
                 .focused($triggerFocused)
                 .onKeyPress(keys: ["m"], phases: .down) { _ in
@@ -66,22 +86,12 @@ private struct AlertExitFixture: View {
     }
 }
 
-@MainActor
-private final class AlertExitAuditWindow: NSWindow {
-    var observePointerReceipt: ((NSEvent) -> Void)?
-
-    override func sendEvent(_ event: NSEvent) {
-        observePointerReceipt?(event)
-        super.sendEvent(event)
-    }
-}
-
 @main @MainActor
 enum MacAlertDialogExitAudit {
     static func main() {
         let app = NSApplication.shared
         let state = AlertExitState()
-        let window = AlertExitAuditWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 340),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 340),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         let disableAnimations = CommandLine.arguments.contains("--disable-animations")
         window.contentView = NSHostingView(rootView: AlertExitFixture(state: state, disableAnimations: disableAnimations))
@@ -101,9 +111,7 @@ enum MacAlertDialogExitAudit {
             if reduced {
                 await verifyImmediateClose(state, window: window)
             } else if disableAnimations {
-                await verifyCallerAnimationOverride(
-                    state, window: window, synchronous: CommandLine.arguments.contains("--synchronous-pointer")
-                )
+                await verifyCallerAnimationOverride(state, window: window)
             } else if CommandLine.arguments.contains("--preset") {
                 await verifyPresetChange(state)
             } else if CommandLine.arguments.contains("--reopen-focus") {
@@ -224,55 +232,69 @@ enum MacAlertDialogExitAudit {
         print("PASS: Alert Dialog removes the panel and restores input with Reduce Motion (\(elapsed))")
     }
 
-    private static func verifyCallerAnimationOverride(
-        _ state: AlertExitState, window: AlertExitAuditWindow, synchronous: Bool
-    ) async {
+    private static func verifyCallerAnimationOverride(_ state: AlertExitState, window: NSWindow) async {
         let point = NSPoint(x: 80, y: 298)
-        click(point, in: window, synchronousEventNumber: synchronous ? 701 : nil)
+        let calibrationNumber = 701
+        let probeNumber = 702
+        FileHandle.standardOutput.write(Data("Starting queued Alert Dialog pointer calibration\n".utf8))
+        click(point, in: window, eventNumber: calibrationNumber)
         try? await Task.sleep(for: .milliseconds(120))
-        require(state.backgroundActions == 1, "Background input must work before presentation")
+        require(state.backgroundActions == 1 && state.backgroundPointerActions.count == 1,
+                "Background input must work once before presentation")
+        let calibration = state.backgroundPointerActions[0]
+        require(calibration.matches(calibrationNumber, point: point, windowNumber: window.windowNumber),
+                "The calibration Button action did not expose its matching queued pointer event")
         state.isPresented = true
         try? await Task.sleep(for: .milliseconds(180))
-        require(state.mediaMounted, "The transaction override must still present the panel")
+        require(state.mediaMounted && state.mediaMounts == 1, "The transaction override must still present the panel")
 
         let clock = ContinuousClock()
         let started = clock.now
-        let eventNumber = 702
-        var deliveries: [(phase: NSEvent.EventType, time: Duration, mounted: Bool)] = []
-        func record(_ event: NSEvent) {
-            if event.windowNumber == window.windowNumber && event.locationInWindow == point &&
-                (event.type == .leftMouseDown || event.type == .leftMouseUp) &&
-                (!synchronous || event.eventNumber == eventNumber) {
-                deliveries.append((event.type, started.duration(to: clock.now), state.mediaMounted))
+        let earlyWindow = Duration.milliseconds(20)...Duration.milliseconds(85)
+        var deliveries: [(phase: NSEvent.EventType, time: Duration)] = []
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+            if event.eventNumber == probeNumber && event.windowNumber == window.windowNumber &&
+                event.locationInWindow == point {
+                deliveries.append((event.type, started.duration(to: clock.now)))
             }
+            return event
         }
-
-        let monitor: Any?
-        if synchronous {
-            // Witness actual NSWindow delivery before AppKit's ordinary hit testing handles it.
-            window.observePointerReceipt = record
-            monitor = nil
-        } else {
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
-                record(event)
-                return event
-            }
-        }
+        require(monitor != nil, "The queued mouse down must have an independent AppKit monitor")
         state.isPresented = false
         try? await clock.sleep(until: started + .milliseconds(32))
-        click(point, in: window, synchronousEventNumber: synchronous ? eventNumber : nil)
+        click(point, in: window, eventNumber: probeNumber)
         try? await clock.sleep(until: started + .milliseconds(190))
-        window.observePointerReceipt = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
-        let phases = deliveries.map { "\($0.phase.rawValue) at \($0.time), panel mounted=\($0.mounted)" }
+
+        let phases = deliveries.map(\.phase)
+        let receipts = deliveries.map { "\($0.phase.rawValue) at \($0.time)" }
         let removal = state.mediaRemovedAt.map { started.duration(to: $0).description } ?? "not observed"
-        print("Alert Dialog transaction override \(synchronous ? "window receipts" : "pointer deliveries"): \(phases)")
-        print("Alert Dialog after transaction override: media removal=\(removal), dismissals=\(state.dismissals), background actions=\(state.backgroundActions)")
-        require(deliveries.map(\.phase) == [.leftMouseDown, .leftMouseUp] &&
-                deliveries.allSatisfy { (.milliseconds(20)...(.milliseconds(85))).contains($0.time) },
-                "Both pointer phases must be delivered before the usual animation finishes")
-        require(!state.mediaMounted && state.dismissals == 1 && state.backgroundActions == 2,
-                "Disabling animations via the caller transaction must restore pointer input on close")
+        let activation = state.backgroundPointerActions.dropFirst().last
+        let actionTime = activation.map { started.duration(to: $0.at).description } ?? "not observed"
+        print("Alert Dialog tagged pointer receipts \(probeNumber): \(receipts)")
+        print("Alert Dialog transaction override: media removal=\(removal), Button action=\(actionTime), " +
+              "action event=\(activation?.event?.eventNumber.description ?? "none"), " +
+              "phase=\(activation?.event?.type.rawValue.description ?? "none"), " +
+              "dismissals=\(state.dismissals), background actions=\(state.backgroundActions)")
+        require(phases == [.leftMouseDown] || phases == [.leftMouseDown, .leftMouseUp],
+                "The tagged pointer pair must deliver a single down and at most one separately dispatched up")
+        require(deliveries.allSatisfy { earlyWindow.contains($0.time) },
+                "Observed AppKit pointer receipts must land between 20 and 85 ms")
+        require(state.backgroundActions == 2 && state.backgroundPointerActions.count == 2,
+                "Exactly one background Button action must follow the tagged probe")
+        guard let activation, let removedAt = state.mediaRemovedAt else {
+            require(false, "The media removal and background Button action must both be observed")
+            return
+        }
+        let elapsed = started.duration(to: activation.at)
+        require(activation.matches(probeNumber, point: point, windowNumber: window.windowNumber) &&
+                earlyWindow.contains(elapsed) && deliveries.allSatisfy { $0.time <= elapsed },
+                "The tagged native click must activate the Button within its early window")
+        // A tracking loop can consume mouse-up without a second local-monitor receipt.
+        // The stock Button action is the endpoint of the tagged click in that case.
+        require(!activation.mediaMounted && removedAt >= started && removedAt <= activation.at &&
+                !state.mediaMounted && state.dismissals == 1 && state.mediaMountedAtDismissal == [false],
+                "Caller-disabled animation must remove media before the click action and report dismissal once")
         print("PASS: Alert Dialog restores input when the caller disables animations")
     }
 
@@ -287,21 +309,17 @@ enum MacAlertDialogExitAudit {
         }
     }
 
-    private static func click(_ point: NSPoint, in window: NSWindow, synchronousEventNumber: Int? = nil) {
+    private static func click(_ point: NSPoint, in window: NSWindow, eventNumber: Int = 0) {
         for phase in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(
                 with: phase, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: synchronousEventNumber ?? 0,
-                clickCount: 1, pressure: phase == .leftMouseUp ? 0 : 1
+                windowNumber: window.windowNumber, context: nil, eventNumber: eventNumber, clickCount: 1,
+                pressure: phase == .leftMouseUp ? 0 : 1
             ) else {
-                require(synchronousEventNumber == nil, "Could not create the synchronous AppKit event")
-                continue
+                require(false, "Could not create a queued AppKit pointer event")
+                return
             }
-            if synchronousEventNumber != nil {
-                NSApplication.shared.sendEvent(event)
-            } else {
-                NSApplication.shared.postEvent(event, atStart: false)
-            }
+            NSApplication.shared.postEvent(event, atStart: false)
         }
     }
 

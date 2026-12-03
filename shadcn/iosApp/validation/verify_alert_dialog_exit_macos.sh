@@ -90,7 +90,7 @@ for motion in "${modes[@]}"; do
     changed=true
   fi
   if [[ "$mode" == hosted-transaction ]]; then
-    run_case caller-disabled-animations-sync --disable-animations --synchronous-pointer
+    run_case caller-disabled-animations --disable-animations
   elif [[ "$motion" == normal ]]; then
     run_case exit-pointer --exit-pointer
     run_case preset-change --preset

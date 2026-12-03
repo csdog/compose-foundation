@@ -40,7 +40,7 @@ jobs:
             sw_vers
           } | tee "$RUNNER_TEMP/alert-dialog-inputs.txt"
 
-      - name: Verify synchronous AppKit pointer delivery after dismissal
+      - name: Verify queued AppKit pointer delivery after dismissal
         timeout-minutes: 3
         run: bash shadcn/iosApp/validation/verify_alert_dialog_exit_macos.sh "$RUNNER_TEMP/alert-dialog-exit" hosted-transaction
 
