@@ -7,10 +7,14 @@ private final class PresentationResult: ObservableObject {
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    var dismissalRequests = 0
+    var acceptsDismissal = true
+    var reduceMotion: Bool?
 }
 
 private enum PresentationKind: String {
     case drawer, dialog, sheet
+    case novaDrawer = "drawer-nova"
 }
 
 @available(macOS 14, *)
@@ -18,6 +22,7 @@ private struct PresentationProbe: View {
     @ObservedObject var state: PresentationResult
     let kind: PresentationKind
     @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @ViewBuilder var body: some View {
         switch kind {
@@ -25,6 +30,15 @@ private struct PresentationProbe: View {
             trigger.modifier(Drawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
                 content
             })
+        case .novaDrawer:
+            trigger.modifier(Drawer(
+                isPresented: novaPresentation, title: "Audit drawer", description: "Keyboard isolation",
+                onDismiss: dismissed
+            ) {
+                content
+            })
+            .shadcnTheme(Theme(preset: .nova))
+            .onAppear { state.reduceMotion = reduceMotion }
         case .dialog:
             trigger.modifier(Dialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
                 content
@@ -47,6 +61,7 @@ private struct PresentationProbe: View {
                     return .handled
                 }
             Button("Background action") { state.backgroundActivations += 1 }
+                .keyboardShortcut("b", modifiers: [])
             Spacer()
         }
         .frame(width: 420, height: 330)
@@ -54,6 +69,16 @@ private struct PresentationProbe: View {
 
     private var content: some View {
         Text("Presentation content").frame(height: 44)
+    }
+
+    private var novaPresentation: Binding<Bool> {
+        Binding(get: { state.presented }, set: { next in
+            if !next {
+                state.dismissalRequests += 1
+                guard state.acceptsDismissal else { return }
+            }
+            state.presented = next
+        })
     }
 
     private func dismissed() {
@@ -88,6 +113,11 @@ struct MacPresentationFocusAudit {
             window.makeKeyAndOrderFront(nil)
             guard await waitUntil({ window.isKeyWindow }) else { fail("Parent window did not become key", state) }
 
+            if kind == .novaDrawer {
+                await verifyNovaModalGate(state, app: app)
+                exit(0)
+            }
+
             state.presented = true
             try? await Task.sleep(for: .milliseconds(350))
             press(36, "\r", app: app)
@@ -112,6 +142,67 @@ struct MacPresentationFocusAudit {
             exit(0)
         }
         app.run()
+    }
+
+    @MainActor
+    private static func verifyNovaModalGate(_ state: PresentationResult, app: NSApplication) async {
+        guard let reduceMotion = state.reduceMotion,
+              reduceMotion == NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            fail("SwiftUI did not receive the system Reduce Motion setting", state)
+        }
+        print("macOS Reduce Motion=\(reduceMotion)")
+
+        press(11, "b", app: app)
+        guard await waitUntil({ state.backgroundActivations == 1 }) else {
+            fail("The background shortcut failed while the Drawer was closed", state)
+        }
+
+        state.presented = true
+        try? await Task.sleep(for: .milliseconds(500))
+        state.acceptsDismissal = false
+        press(53, "\u{1b}", app: app)
+        guard await waitUntil({ state.dismissalRequests == 1 }), state.presented, state.dismissals == 0 else {
+            fail("The controlled binding failed to veto dismissal", state)
+        }
+        press(11, "b", app: app)
+        await verifyBackgroundBlocked(state, during: "vetoed dismissal")
+        state.acceptsDismissal = true
+
+        press(53, "\u{1b}", app: app)
+        guard await waitUntil({ !state.presented }) else { fail("Could not start Drawer dismissal", state) }
+        if !reduceMotion {
+            try? await Task.sleep(for: .milliseconds(80))
+            guard state.dismissals == 0 else { fail("The transition ended before the keyboard probe", state) }
+            press(11, "b", app: app)
+            await verifyBackgroundBlocked(state, during: "animated dismissal")
+            guard state.dismissals == 0 else { fail("The keyboard probe missed the animated exit", state) }
+
+            state.presented = true
+            try? await Task.sleep(for: .milliseconds(550))
+            guard state.presented, state.dismissals == 0 else {
+                fail("Reopening did not cancel the interrupted dismissal", state)
+            }
+            press(11, "b", app: app)
+            await verifyBackgroundBlocked(state, during: "reversed dismissal")
+            press(53, "\u{1b}", app: app)
+        }
+
+        guard await waitUntil({ !state.presented && state.dismissals == 1 && state.triggerFocused }) else {
+            fail("Final dismissal did not restore focus exactly once", state)
+        }
+        press(11, "b", app: app)
+        guard await waitUntil({ state.backgroundActivations == 2 }) else {
+            fail("The background shortcut failed after the dismissal", state)
+        }
+        print("PASS: Nova Drawer isolates background keyboard input and restores it after dismissal")
+    }
+
+    @MainActor
+    private static func verifyBackgroundBlocked(_ state: PresentationResult, during phase: String) async {
+        try? await Task.sleep(for: .milliseconds(45))
+        guard state.backgroundActivations == 1 else {
+            fail("The background shortcut fired during \(phase)", state)
+        }
     }
 
     @MainActor

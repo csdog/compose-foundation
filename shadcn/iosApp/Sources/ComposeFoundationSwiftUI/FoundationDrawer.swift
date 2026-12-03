@@ -93,11 +93,11 @@ public struct Drawer<Panel: View>: ViewModifier {
     @ViewBuilder
     private func drawer(_ content: Content) -> some View {
         let isNova = theme.preset == .nova
-        let blocksPointer = isPresented || (styled != nil && isNova && novaExitRetainsInput)
+        let blocksBackground = isPresented || (styled != nil && isNova && novaExitRetainsInput)
         let background = content
-            .disabled(isPresented)
-            .allowsHitTesting(!blocksPointer)
-            .accessibilityHidden(isPresented)
+            .disabled(blocksBackground)
+            .allowsHitTesting(!blocksBackground)
+            .accessibilityHidden(blocksBackground)
         let palette = theme.palette(for: colorScheme)
 
         if let styled {
