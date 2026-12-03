@@ -57,11 +57,31 @@ concurrency:
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  shimmer-disabled-compositing:
+    name: Verify disabled Shimmer compositing on macOS
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-shimmer-disabled-diagnostic' && inputs.component == 'shimmer-disabled-compositing-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Compare native composition pixels
+        run: |
+          swiftui=shadcn/iosApp
+          audit="$RUNNER_TEMP/shimmer-disabled-compositing"
+          xcrun swiftc -swift-version 6 -parse-as-library \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
+            "$swiftui/validation/MacControlTypographyAudit.swift" -o "$audit"
+          "$audit" --check-shimmer-disabled-compositing
+
   baseline:
     if: >-
+      !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-shimmer-disabled-diagnostic' && inputs.component == 'shimmer-disabled-compositing-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no') && (
       github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
-       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
+       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
