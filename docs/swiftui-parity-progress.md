@@ -358,3 +358,4 @@
 | #35 `e46cf66e` macOS 正式检查通过 | `e46cf66e` 的正式 macOS Swift Package 编译、Alert Dialog 关闭归焦、退场拦截和反向复开均通过。 | 共享 CMP Desktop 两项首轮失败为 Maven 限流，Apple iPhone 作业继续。 [正式 macOS](https://github.com/csdog/compose-foundation/actions/runs/47093981387/job/144210116864) |
 | Theme 命名夹具和同构建 RTL 补验预备 | 本地 `573314f0` 修正预设夹具对旧 `FoundationCard` 的引用，产品源码沿用 `f42690a6`。已有 16 组检查保留，手动 Theme 专项可在同一个 macOS 构建增加 RTL 真实点击切换，并分别采样自定义 `muted`、`input` 与 `secondary`。 | Swift 语法、工作流与路由模拟通过。Apple SDK 编译、原生像素及实际点击仍待运行。 |
 | #31 独立复跑共享 SwiftUI 动效 | Input Group `a0b07926` 现有 SwiftUI 静态检查通过，动效首轮在 Sheet 320 ms 帧出现 53,665 个像素差异，80／160 ms 都通过。 | 已仅重跑同提交失败的 SwiftUI iPhone 动效作业与汇总，保留现有比较规则及五端通过结果。 [动效第二轮](https://github.com/csdog/compose-foundation/actions/runs/46982592935/attempts/2) |
+| Select 禁用选项触控补验预备 | 本地 `905c9112` 在现有 iPhone 脚本中增加真实点击禁用的 Apricot，并要求分组菜单继续可用且选中值不变，再点 Carrot 验证正常选中。 | 产品源码不变，Python 语法通过。等待同次 Combobox／Select 原生采集执行。 |
