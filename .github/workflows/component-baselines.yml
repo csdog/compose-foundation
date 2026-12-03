@@ -50,6 +50,7 @@ on:
         options:
           - normal-ab
           - native-ab
+          - product-full
           - reduced-direct
           - reduced-ab
           - both-ab
@@ -134,7 +135,7 @@ jobs:
 
   capture:
     needs: baseline
-    if: needs.baseline.outputs.has_scope == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.alert_dialog_focus == 'native-ab' && github.ref == 'refs/heads/codex/diagnostic-alert-dialog-return-focus-ab' && inputs.component == 'alert-dialog' && inputs.platform == 'swiftui-ios' && inputs.update == 'no')
+    if: needs.baseline.outputs.has_scope == 'true' && !(github.event_name == 'workflow_dispatch' && (inputs.alert_dialog_focus == 'native-ab' || inputs.alert_dialog_focus == 'product-full') && github.ref == 'refs/heads/codex/diagnostic-alert-dialog-return-focus-ab' && inputs.component == 'alert-dialog' && inputs.platform == 'swiftui-ios' && inputs.update == 'no')
     name: Capture and compare / ${{ matrix.platform }}
     strategy:
       fail-fast: false
@@ -1028,6 +1029,7 @@ jobs:
             case "$ALERT_DIALOG_FOCUS" in
               ""|normal-ab) scenarios=(normal:direct normal:mounted) ;;
               native-ab) scenarios=(normal:direct normal:native) ;;
+              product-full) scenarios=(normal:direct reduced:direct) ;;
               reduced-direct) scenarios=(reduced:direct) ;;
               reduced-ab) scenarios=(reduced:direct reduced:mounted) ;;
               both-ab) scenarios=(normal:direct normal:mounted reduced:direct reduced:mounted) ;;
@@ -1116,7 +1118,7 @@ jobs:
   report:
     name: Component parity report
     needs: [baseline, capture, capture-animation, cmp-behavior, swift-logic, publish]
-    if: always() && !(github.event_name == 'workflow_dispatch' && inputs.alert_dialog_focus == 'native-ab' && github.ref == 'refs/heads/codex/diagnostic-alert-dialog-return-focus-ab' && inputs.component == 'alert-dialog' && inputs.platform == 'swiftui-ios' && inputs.update == 'no') && (needs.baseline.result == 'failure' || needs.baseline.outputs.has_scope == 'true' || needs.baseline.outputs.animation != '')
+    if: always() && !(github.event_name == 'workflow_dispatch' && (inputs.alert_dialog_focus == 'native-ab' || inputs.alert_dialog_focus == 'product-full') && github.ref == 'refs/heads/codex/diagnostic-alert-dialog-return-focus-ab' && inputs.component == 'alert-dialog' && inputs.platform == 'swiftui-ios' && inputs.update == 'no') && (needs.baseline.result == 'failure' || needs.baseline.outputs.has_scope == 'true' || needs.baseline.outputs.animation != '')
     runs-on: ubuntu-24.04
     steps:
       - name: Summarize platform and interaction checks
