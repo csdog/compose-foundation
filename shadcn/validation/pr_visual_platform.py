@@ -1,11 +1,14 @@
 """Limit PR visual regression to SwiftUI when the tested merge only affects SwiftUI."""
 
+import ast
 import json
 import os
+import re
 import subprocess
 import sys
 
 PLAN = "shadcn/validation/plan.json"
+REGISTRY = "shadcn/registry/build.py"
 SWIFTUI = "swiftui-ios"
 PLATFORM_OVERRIDES = (
     "platformCases", "platformStatus", "shadcnComparisonViewport", "shadcnComparisonOrigin",
@@ -42,6 +45,50 @@ def shared_plan(plan):
     return globals_, components
 
 
+def registry_outside_swift_support(source):
+    """Return the source around the one static Swift support dictionary."""
+    try:
+        assignments = [
+            statement.value for statement in ast.parse(source).body
+            if isinstance(statement, ast.Assign)
+            and len(statement.targets) == 1
+            and isinstance(statement.targets[0], ast.Name)
+            and statement.targets[0].id == "SWIFT_SUPPORT_FILES"
+        ]
+        if len(assignments) != 1 or not isinstance(assignments[0], ast.Dict):
+            return None
+        dictionary = assignments[0]
+        support = ast.literal_eval(dictionary)
+    except (SyntaxError, TypeError, ValueError, RecursionError):
+        return None
+    if len(support) != len(dictionary.keys) or any(
+        not isinstance(slug, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug)
+        or not isinstance(files, tuple) or any(
+            not isinstance(file, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*\.swift", file)
+            for file in files
+        )
+        for slug, files in support.items()
+    ):
+        return None
+
+    lines = source.splitlines(keepends=True)
+    first, last = dictionary.lineno - 1, dictionary.end_lineno - 1
+    return (
+        b"".join(lines[:first]) + lines[first][:dictionary.col_offset],
+        lines[last][dictionary.end_col_offset:] + b"".join(lines[last + 1:]),
+    )
+
+
+def registry_projection(revision):
+    mode = git("ls-tree", revision, "--", REGISTRY).split(b" ", 1)[0]
+    if mode not in {b"100644", b"100755"}:
+        return None
+    shared_source = registry_outside_swift_support(git("show", f"{revision}:{REGISTRY}"))
+    if shared_source is None:
+        return None
+    return mode, shared_source
+
+
 def selected_platform(revision, base, head):
     if not revision or not base or not head:
         return ""
@@ -54,10 +101,16 @@ def selected_platform(revision, base, head):
         "diff", "--no-renames", "--name-only", "-z", base, revision, "--",
     ).split(b"\0") if path]
     swiftui_changes = [path for path in paths if path.startswith("shadcn/iosApp/")]
-    if any(path != PLAN and path not in PARITY_RECORDS and path not in swiftui_changes for path in paths):
+    allowed = PARITY_RECORDS | {PLAN, REGISTRY}
+    if any(path not in allowed and path not in swiftui_changes for path in paths):
         return ""
-    if not swiftui_changes and PLAN not in paths:
+    if not swiftui_changes and not {PLAN, REGISTRY}.intersection(paths):
         return ""
+    if REGISTRY in paths:
+        previous_registry = registry_projection(base)
+        current_registry = registry_projection(revision)
+        if previous_registry is None or previous_registry != current_registry:
+            return ""
     if PLAN in paths:
         previous = json.loads(git("show", f"{base}:{PLAN}"))
         current = json.loads(git("show", f"{revision}:{PLAN}"))
