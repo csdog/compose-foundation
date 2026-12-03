@@ -980,7 +980,7 @@ jobs:
           log="$RUNNER_TEMP/toast.log"
           open -n -W --stdout "$log" --stderr "$log" "$app"
           cat "$log"
-          grep -q '^PASS:' "$log"
+          grep -q '^PASS: Nova Toast text roles, Undo and close clicks, queue backfill, expiry, and timer cancellation$' "$log"
 
       - name: Verify grouped Select binding and appearance on macOS
         if: contains(needs.baseline.outputs.matrix, '"select"')

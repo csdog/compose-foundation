@@ -45,8 +45,13 @@ public struct FoundationSelect<Value: Hashable>: View {
             }
         } label: {
             HStack(spacing: nova ? 6 : 8) {
-                Text(chosen?.title ?? title)
+                let label = Text(chosen?.title ?? title)
                     .foregroundColor(chosen == nil ? palette.mutedForeground : palette.foreground)
+                if nova {
+                    label.lineLimit(1)
+                } else {
+                    label
+                }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.down")
                     .font(nova ? .system(size: 10, weight: .medium) : .caption)

@@ -284,6 +284,8 @@ iPad mini（A17 Pro，iOS 26.2）的 16 张 Sheet 图复拍逐字节一致。两
 
 macOS 实际窗口中点击 RTL Sheet 的 `FoundationInput`，从 `Pedro` 末尾向左移动光标后输入 `a`，绑定值为 `Pedrao`。点击遮罩关闭后焦点归还，其他呈现组件的回归通过。该 macOS runner 使用系统原有对齐策略，iOS 截图用于验收新策略。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46080927172/job/140779538561)
 
+2026-12-03，在同一 macOS 15.8.2 runner 上对照复验 RTL Sheet。输入文字后点击遮罩，旧版两次都只调用一次关闭回调，但触发器未恢复焦点，按 `D` 无法重开。将关闭延后到当前 AppKit 鼠标事件处理完毕后，两个 RTL 用例均恢复焦点并可按 `D` 重开。右侧 Sheet 在重复点击遮罩时仍只关闭一次，背景按钮未触发，键盘可重开。常规 macOS 回归现在也检查 RTL 触发器的实际按键结果。[同机对照日志](https://github.com/csdog/compose-foundation/actions/runs/47008902079/job/143921323184)
+
 ### Calendar Nova 单月、当天和月份年份标题
 
 对照 shadcn Base UI / Nova 的 `calendar-demo.tsx`、`calendar-basic.tsx` 和 `calendar-caption.tsx`。截图固定为参考中的 2026 年 11 月 27 日。Nova 使用日历边框、英文短星期名、选中日填色和当天标记，显示首尾周的相邻月份日期。邻月补位只用于提示当前网格的日期排列。现有选区绑定、月份年份原生菜单和翻页边界继续使用原有逻辑。
