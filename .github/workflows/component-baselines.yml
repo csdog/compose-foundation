@@ -1,4 +1,4 @@
-name: SwiftUI two-month Calendar keyboard
+name: SwiftUI Calendar cross-month focus comparison
 
 on: workflow_dispatch
 
@@ -8,10 +8,10 @@ permissions:
 jobs:
   calendar:
     runs-on: macos-15-intel
-    timeout-minutes: 7
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v5
-      - name: Build and run the Calendar keyboard cases
+      - name: Compare both focus task identifiers in one Calendar build
         shell: bash
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
@@ -23,29 +23,42 @@ jobs:
           plutil -insert CFBundleExecutable -string CalendarAudit "$plist"
           plutil -insert CFBundleIdentifier -string com.composefoundation.calendar-audit "$plist"
           plutil -insert CFBundlePackageType -string APPL "$plist"
-          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+          xcrun swiftc -swift-version 6 -parse-as-library -D CALENDAR_FOCUS_TRACE -target "$(uname -m)-apple-macos14.0" \
             "$sources"/Foundation{Theme,Calendar,CalendarNavigation,CalendarSelection}.swift \
             shadcn/iosApp/validation/MacCalendarAudit.swift -o "$app/Contents/MacOS/CalendarAudit"
           failed=0
-          for direction in ltr rtl; do
-            for count in one two; do
-              args=(--keyboard "--$direction")
-              expected='Calendar keyboard moves focus independently from selection'
-              if [[ "$count" == two ]]; then
-                args+=(--two-months)
-                expected='two-month Calendar keyboard crosses between dates without changing selection until activation'
-              fi
-              log="$RUNNER_TEMP/calendar-keys/$direction-$count.log"
-              : > "$log"
-              open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
-              cat "$log"
-              if ! grep -Fxq "PASS: $(printf "%s" "$direction" | tr a-z A-Z) $expected" "$log"; then failed=1; fi
+          for mode in cursor target; do
+            for direction in ltr rtl; do
+              for count in one two; do
+                args=(--keyboard "--$direction")
+                if [[ "$mode" == target ]]; then args+=(--target-task); fi
+                expected='Calendar keyboard moves focus independently from selection'
+                if [[ "$count" == two ]]; then
+                  args+=(--two-months)
+                  expected='two-month Calendar keyboard crosses between dates without changing selection until activation'
+                fi
+                log="$RUNNER_TEMP/calendar-keys/$mode-$direction-$count.log"
+                : > "$log"
+                open_status=0
+                open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || open_status=$?
+                cat "$log"
+                if [[ "$open_status" -eq 0 ]] && grep -Fxq "PASS: $(printf "%s" "$direction" | tr a-z A-Z) $expected" "$log"; then
+                  result=pass
+                elif [[ "$mode" == cursor && "$count" == one ]] && grep -Fq 'FAIL: Forward should cross the month boundary and Return should commit: wanted 12/1, got Optional(2026-11-30' "$log"; then
+                  result=reproduced
+                else
+                  result=fail
+                  failed=1
+                fi
+                printf 'Calendar focus result: mode=%s direction=%s months=%s outcome=%s open_status=%s\n' \
+                  "$mode" "$direction" "$count" "$result" "$open_status"
+              done
             done
           done
           exit "$failed"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: swiftui-calendar-two-months
+          name: swiftui-calendar-focus-comparison
           path: ${{ runner.temp }}/calendar-keys
           retention-days: 7

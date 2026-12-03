@@ -100,7 +100,11 @@ public extension Shadcn {
                                                           cornerRadius: max(0, theme.cornerRadius - 2),
                                                           activate: { activate(date) }) { move in
                                 guard let destination = navigation.focusDestination(from: date, move: move) else { return }
-                                visibleDate = navigation.anchor(containing: destination, from: visibleDate)
+                                let anchor = navigation.anchor(containing: destination, from: visibleDate)
+                                #if CALENDAR_FOCUS_TRACE
+                                print("CALENDAR move from=\(date) destination=\(destination) visible=\(visibleDate) anchor=\(anchor)")
+                                #endif
+                                visibleDate = anchor
                                 requestFocus(destination)
                             }
                         }
@@ -410,15 +414,37 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
 
     var body: some View {
         let target = cursor.flatMap { acceptsFocus($0) ? $0 : nil } ?? entry
-        content($focused, target, { cursor = $0 })
+        #if CALENDAR_FOCUS_TRACE
+        let focusTaskID = ProcessInfo.processInfo.arguments.contains("--target-task") ? target : cursor
+        #else
+        let focusTaskID = cursor
+        #endif
+        let grid = content($focused, target, { cursor = $0 })
             .defaultFocus($focused, target)
-            .task(id: cursor) {
+            .task(id: focusTaskID) {
+                #if CALENDAR_FOCUS_TRACE
+                print("CALENDAR task cursor=\(String(describing: cursor)) target=\(String(describing: target)) current=\(String(describing: focused))")
+                #endif
                 guard let cursor, cursor == target else { return }
                 // The destination becomes focusable on this update, including dates in a newly shown month.
                 await Task.yield()
                 guard !Task.isCancelled else { return }
+                #if CALENDAR_FOCUS_TRACE
+                print("CALENDAR assign focus=\(cursor)")
+                #endif
                 focused = cursor
             }
+        #if CALENDAR_FOCUS_TRACE
+        grid
+            .onChange(of: focused, initial: true) { old, new in
+                print("CALENDAR focus from=\(String(describing: old)) to=\(String(describing: new))")
+            }
+            .onChange(of: target, initial: true) { old, new in
+                print("CALENDAR target from=\(String(describing: old)) to=\(String(describing: new))")
+            }
+        #else
+        grid
+        #endif
     }
 }
 
@@ -460,6 +486,9 @@ private struct FoundationCalendarKeyboardDay: ViewModifier {
     }
 
     private func handle(_ key: KeyPress) -> KeyPress.Result {
+        #if CALENDAR_FOCUS_TRACE
+        print("CALENDAR day key=\(String(describing: key.key)) date=\(date)")
+        #endif
         guard enabled, isEnabled, key.modifiers.intersection([.command, .control, .option]).isEmpty else {
             return .ignored
         }

@@ -115,6 +115,10 @@ enum MacCalendarAudit {
         let enter: (UInt16, String) = (36, "\r")
         let space: (UInt16, String) = (49, " ")
         func send(_ key: (UInt16, String), modifiers: NSEvent.ModifierFlags = []) async {
+            #if CALENDAR_FOCUS_TRACE
+            let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+            print("CALENDAR input key=\(key.0) keyWindow=\(window.isKeyWindow) firstResponder=\(responder)")
+            #endif
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 if let event = NSEvent.keyEvent(
                     with: type, location: .zero, modifierFlags: modifiers,
