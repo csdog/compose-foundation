@@ -565,12 +565,13 @@ jobs:
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationCard.swift" \
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationButtonStyle.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationCommand.swift" \
             "$swiftui/validation/MacCardInteractionAudit.swift" \
             -o "$app/Contents/MacOS/CardAudit"
           log="$RUNNER_TEMP/card.log"
           open -n -W --stdout "$log" --stderr "$log" "$app"
           cat "$log"
-          grep -q '^PASS:' "$log"
+          grep -q '^PASS: Nova Card and Command surfaces' "$log"
 
       - name: Verify Nova Accordion on macOS
         if: contains(needs.baseline.outputs.matrix, '"accordion"')

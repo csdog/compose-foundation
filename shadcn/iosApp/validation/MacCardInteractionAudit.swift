@@ -87,7 +87,7 @@ enum MacCardInteractionAudit {
             print("PASS: Nova Card body and footer controls remain independently actionable")
             if #available(macOS 13, *) {
                 verifySurfaceColors()
-                print("PASS: Nova Card surfaces composite current muted and input roles")
+                print("PASS: Nova Card and Command surfaces use the current muted and input roles")
             }
             exit(0)
         }
@@ -113,6 +113,18 @@ enum MacCardInteractionAudit {
                 let tint = palette.muted.opacity(0.5)
                 assertPixel(image, image.width / 4, bodyY, colors: [palette.card], label: "\(description) Card")
                 assertPixel(image, image.width / 4, footerY, colors: [palette.card, tint], label: "\(description) footer")
+
+                let command = FoundationCommand<String>(sections: []) { _ in }
+                    .footer { Color.clear.frame(height: 24) }
+                    .frame(width: 240)
+                    .foundationTheme(theme)
+                    .environment(\.colorScheme, scheme)
+                guard let commandImage = ImageRenderer(content: command).cgImage else {
+                    require(false, "Could not render Nova Command")
+                    return
+                }
+                assertPixel(commandImage, commandImage.width / 4, commandImage.height - 24,
+                            colors: [palette.card, tint], label: "\(description) Command footer")
                 if scheme == .dark {
                     let outline = palette.input.opacity(0.3)
                     assertPixel(image, image.width / 2, bodyY, colors: [palette.card, outline], label: "\(description) body outline")

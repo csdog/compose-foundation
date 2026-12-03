@@ -134,7 +134,7 @@ public struct FoundationCommand<Value: Hashable>: View {
                     Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
                     footerContent.frame(maxWidth: .infinity, alignment: .leading).padding(8)
                 }
-                .background(nova ? palette.secondary.opacity(0.5) : palette.secondary)
+                .background(nova ? palette.muted.opacity(0.5) : palette.secondary)
                 .environment(\.foundationSurface, .cardFooter)
             }
         }
