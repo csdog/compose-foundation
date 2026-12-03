@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.shadcnTheme) private var theme
@@ -8,11 +11,12 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
+    @State private var edgePresentation: UUID?
     @State private var novaHostShield = false
     @State private var novaShieldRelease: Task<Void, Never>?
     #if os(macOS)
-    @State private var pendingDismissal: Task<Void, Never>?
-    @State private var backdropDismissalID: UUID?
+    @State private var backdropDismissal: (presentation: UUID, attempt: UUID)?
+    @State private var pendingBackdropClose: UUID?
     #endif
 
     private let transitionDuration: TimeInterval = 0.20
@@ -23,6 +27,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     private let footer: AnyView?
     private let sheetContent: () -> SheetContent
     private var panelHeightLimit: CGFloat?
+    private var showsCloseButton = true
 
     public init(
         isPresented: Binding<Bool>,
@@ -89,11 +94,18 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         return sheet
     }
 
+    /// Controls the built-in close button on edge sheets. Escape and backdrop dismissal stay available.
+    public func showCloseButton(_ shown: Bool) -> Self {
+        var sheet = self
+        sheet.showsCloseButton = shown
+        return sheet
+    }
+
     @ViewBuilder
     public func body(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
         if let edge {
-            content
+            animateEdge(content
                 .disabled(isPresented)
                 .allowsHitTesting(!isPresented && (theme.preset != .nova || !novaHostShield))
                 .accessibilityHidden(isPresented)
@@ -102,31 +114,21 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 .overlay(Group {
                     if theme.preset == .nova {
                         novaEdgeOverlay(edge: edge, palette: palette)
-                    } else if isPresented {
-                        GeometryReader { geometry in
-                            ZStack {
-                                backdrop
-                                positionedPanel(
-                                    panelSurface(edge: edge, size: geometry.size, palette: palette)
-                                        .transition(.move(edge: edge)),
-                                    edge: edge
-                                )
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        .transition(.opacity)
-                        .onDisappear(perform: notifyAfterDismissal)
+                    } else {
+                        standardEdgeOverlay(edge: edge, palette: palette)
                     }
-                })
-                .animation(reduceMotion ? nil : .easeInOut(duration: transitionDuration), value: isPresented)
-                #if os(macOS)
-                .onChange(of: isPresented) { presented in
-                    if presented {
-                        pendingDismissal?.cancel()
-                        backdropDismissalID = nil
-                    }
+                }))
+                .onAppear {
+                    if isPresented { beginEdgePresentation() }
                 }
-                .onDisappear { pendingDismissal?.cancel() }
+                .onChange(of: isPresented) { presented in
+                    #if os(macOS)
+                    pendingBackdropClose = nil
+                    #endif
+                    if presented { beginEdgePresentation() }
+                }
+                #if os(macOS)
+                .onDisappear { pendingBackdropClose = nil }
                 #endif
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
@@ -143,6 +145,75 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 .accentColor(palette.primary)
                 .accessibilityAction(.escape) { close() }
             }
+        }
+    }
+
+    private var edgeAnimation: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: transitionDuration)
+    }
+
+    private func beginEdgePresentation() {
+        edgePresentation = UUID()
+        #if os(macOS)
+        backdropDismissal = nil
+        #endif
+    }
+
+    @ViewBuilder
+    private func animateEdge<Panel: View>(_ content: Panel) -> some View {
+        let animated = content.animation(edgeAnimation, value: isPresented)
+        if #available(iOS 17, macOS 14, *) {
+            animated.transaction(value: isPresented) { transaction in
+                guard !isPresented, let presentation = edgePresentation else { return }
+                #if os(macOS)
+                guard backdropDismissal?.presentation != presentation else { return }
+                #endif
+                transaction.addAnimationCompletion(criteria: .removed) {
+                    notifyEdgeDismissal(of: presentation)
+                }
+            }
+        } else {
+            animated
+        }
+    }
+
+    private func standardEdgeOverlay(edge: Edge, palette: Palette) -> some View {
+        GeometryReader { geometry in
+            ZStack(alignment: panelAlignment(for: edge)) {
+                if isPresented {
+                    backdrop
+                        .transition(.opacity)
+                        .zIndex(1)
+                }
+                if isPresented {
+                    panelSurface(edge: edge, size: geometry.size, palette: palette)
+                        .transition(.move(edge: edge))
+                        .zIndex(2)
+                        .onDisappear(perform: finishLegacyEdgePresentation)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func finishLegacyEdgePresentation() {
+        if #available(iOS 17, macOS 14, *) { return }
+        guard !isPresented, let presentation = edgePresentation else { return }
+        let delay = reduceMotion ? 0 : transitionDuration
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            notifyEdgeDismissal(of: presentation)
+        }
+    }
+
+    private func notifyEdgeDismissal(of presentation: UUID) {
+        DispatchQueue.main.async {
+            guard edgePresentation == presentation else { return }
+            #if os(macOS)
+            if backdropDismissal?.presentation == presentation { backdropDismissal = nil }
+            #endif
+            guard !isPresented else { return }
+            edgePresentation = nil
+            onDismiss()
         }
     }
 
@@ -170,7 +241,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     positionedPanel(panelSurface(edge: edge, size: geometry.size, palette: palette), edge: edge)
                         .transition(novaPanelTransition(edge))
                         .zIndex(2)
-                        .onDisappear(perform: notifyAfterDismissal)
+                        .onDisappear(perform: finishLegacyEdgePresentation)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -207,7 +278,8 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         case .leading: offset = CGSize(width: -distance, height: 0)
         case .trailing: offset = CGSize(width: distance, height: 0)
         }
-        return .offset(offset).combined(with: .opacity).animation(.easeInOut(duration: transitionDuration))
+        // The panel uses the enclosing edge transaction so its removal is tracked.
+        return .offset(offset).combined(with: .opacity)
     }
 
     private func panelSurface(edge: Edge, size: CGSize, palette: Palette) -> some View {
@@ -269,7 +341,21 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         .keyboardShortcut(.cancelAction)
 
         return Group {
-            if #available(iOS 17, macOS 14, *) {
+            if !showsCloseButton {
+                regions(heading: dismissibleHeading(heading), close: EmptyView(),
+                        palette: palette, fullHeight: fullHeight)
+                    .background(
+                        Button("Close") {
+                            if isPresented { close() }
+                        }
+                            .buttonStyle(PlainButtonStyle())
+                            .keyboardShortcut(.cancelAction)
+                            .frame(width: 0, height: 0)
+                            .opacity(0)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    )
+            } else if #available(iOS 17, macOS 14, *) {
                 FoundationPresentationFocus(heading: heading, close: closeControl, onActivate: close) { heading, close in
                     regions(heading: heading, close: close, palette: palette, fullHeight: fullHeight)
                 }
@@ -283,12 +369,21 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         .accessibilityAction(.escape) { close() }
     }
 
+    @ViewBuilder
+    private func dismissibleHeading<Heading: View>(_ heading: Heading) -> some View {
+        if #available(iOS 15, macOS 12, *) {
+            heading.modifier(SheetHeadingFocus())
+        } else {
+            heading
+        }
+    }
+
     private func regions<Heading: View, Close: View>(
         heading: Heading, close: Close, palette: Palette, fullHeight: Bool
     ) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                heading.padding(.trailing, 28)
+                heading.padding(.trailing, showsCloseButton ? 28 : 0)
                 if let description {
                     Text(description)
                         .font(.system(size: descriptionSize))
@@ -325,49 +420,90 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     private func closeFromBackdrop() {
         guard isPresented else { return }
-        foundationEndEditingBeforeBackdropDismissal()
         #if os(macOS)
-        if #available(macOS 14, *) {
-            // Wait for the panel and its native field to leave the hierarchy before the caller sets focus.
-            let id = UUID()
-            backdropDismissalID = id
-            withAnimation(
-                reduceMotion ? nil : .easeInOut(duration: transitionDuration), completionCriteria: .removed,
-                { close() },
-                completion: {
-                    DispatchQueue.main.async {
-                        guard !isPresented, backdropDismissalID == id else { return }
-                        onDismiss()
-                    }
-                }
-            )
-            return
+        guard pendingBackdropClose == nil else { return }
+        let request = UUID()
+        pendingBackdropClose = request
+        let clickWindow = NSApplication.shared.currentEvent.flatMap { event -> NSWindow? in
+            guard event.type == .leftMouseDown || event.type == .leftMouseUp else { return nil }
+            return event.window
         }
-        #endif
-        close()
-    }
-
-    private func notifyAfterDismissal() {
-        guard !isPresented else { return }
-        #if os(macOS)
-        guard backdropDismissalID == nil else { return }
-        // A departing AppKit field editor can clear focus while the edge transition is still running.
-        pendingDismissal?.cancel()
-        let delay = reduceMotion ? 0 : UInt64(transitionDuration * 1_000_000_000)
-        pendingDismissal = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: delay) } catch { return }
-            guard !Task.isCancelled, !isPresented else { return }
-            onDismiss()
+        // Let AppKit finish routing the click. Only the originating window may end editing.
+        DispatchQueue.main.async { [weak clickWindow] in
+            guard pendingBackdropClose == request else { return }
+            pendingBackdropClose = nil
+            guard isPresented else { return }
+            finishBackdropClose(in: clickWindow)
         }
         #else
-        DispatchQueue.main.async {
-            if !isPresented { onDismiss() }
-        }
+        close()
         #endif
     }
 
+    #if os(macOS)
+    private func finishBackdropClose(in window: NSWindow?) {
+        if #available(macOS 14, *), let presentation = edgePresentation {
+            guard backdropDismissal?.presentation != presentation else { return }
+            let attempt = UUID()
+            backdropDismissal = (presentation, attempt)
+            foundationEndEditingBeforeBackdropDismissal(in: window)
+            withAnimation(edgeAnimation, completionCriteria: .removed, {
+                close()
+                // Let a later accepted close register its own completion if the binding declined.
+                if isPresented { backdropDismissal = nil }
+            }, completion: {
+                guard backdropDismissal?.attempt == attempt else { return }
+                notifyEdgeDismissal(of: presentation)
+            })
+            return
+        }
+        foundationEndEditingBeforeBackdropDismissal(in: window)
+        close()
+    }
+    #endif
+
     private func close() {
+        #if os(macOS)
+        pendingBackdropClose = nil
+        #endif
         isPresented = false
+    }
+}
+
+@available(iOS 15, macOS 12, *)
+private struct SheetHeadingFocus: ViewModifier {
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @AccessibilityFocusState(for: .voiceOver) private var headingAccessibilityFocused: Bool
+    @FocusState private var headingKeyboardFocused: Bool
+
+    func body(content: Content) -> some View {
+        keyboardTarget(content.accessibilityFocused($headingAccessibilityFocused))
+            .task {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                if voiceOverEnabled {
+                    headingAccessibilityFocused = true
+                } else {
+                    headingKeyboardFocused = true
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func keyboardTarget<Heading: View>(_ heading: Heading) -> some View {
+        if #available(iOS 17, macOS 14, *) {
+            #if os(macOS)
+            heading.focusable(interactions: [.edit, .activate]).focused($headingKeyboardFocused)
+            #else
+            heading.focusable(interactions: .activate).focused($headingKeyboardFocused)
+            #endif
+        } else {
+            #if os(macOS)
+            heading.focusable().focused($headingKeyboardFocused)
+            #else
+            heading
+            #endif
+        }
     }
 }
 

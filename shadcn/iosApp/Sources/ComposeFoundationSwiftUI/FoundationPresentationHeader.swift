@@ -6,14 +6,21 @@ import AppKit
 @MainActor
 func foundationEndEditingBeforeBackdropDismissal() {
     #if os(macOS)
+    foundationEndEditingBeforeBackdropDismissal(in: NSApplication.shared.keyWindow)
+    #endif
+}
+
+#if os(macOS)
+@MainActor
+func foundationEndEditingBeforeBackdropDismissal(in window: NSWindow?) {
     // Return keyboard routing to the content view when ending native field editing.
     // Making the window first responder can leave the dismissal callback unable to set SwiftUI focus.
-    if let window = NSApplication.shared.keyWindow,
+    if let window, window.isKeyWindow,
        let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
         window.makeFirstResponder(window.contentView)
     }
-    #endif
 }
+#endif
 
 struct FoundationPresentationHeader<Close: View>: View {
     @Environment(\.shadcnTheme) private var theme
