@@ -139,13 +139,39 @@ def main():
             time.sleep(0.5)
         raise AssertionError(f"Settings could not locate {names}")
 
+    def open_settings_from_ipad_home():
+        for page in range(1, 4):
+            _, entries = snapshot(f"settings-home-page-{page}")
+            application = next((row for row in entries if row.get("type") == "Application"), None)
+            if application and application.get("AXLabel") == "Settings":
+                return
+            icon = next((row for row in entries if row.get("AXLabel") == "Settings"
+                         and row.get("type") != "Application" and row.get("frame")), None)
+            if icon:
+                tap(icon["frame"])
+                return
+            if not application or not application.get("frame"):
+                break
+            screen = application["frame"]
+            y = round(screen["y"] + screen["height"] * 0.55)
+            start = round(screen["x"] + screen["width"] * 0.24)
+            end = round(screen["x"] + screen["width"] * 0.80)
+            subprocess.run([*client, "swipe", str(start), str(y), str(end), str(y), "--duration", "0.35"],
+                           check=True, timeout=15)
+            time.sleep(0.6)
+        raise AssertionError("Settings did not appear on the iPad simulator Home Screen")
+
     def enable_full_keyboard_access():
         launch_settings = [*sim, "launch", args.device, "com.apple.Preferences", *language]
         try:
             subprocess.run(launch_settings, check=True, timeout=60)
         except subprocess.TimeoutExpired:
-            print("Settings launch timed out after simulator boot. Retrying once.", flush=True)
-            subprocess.run(launch_settings, check=True, timeout=60)
+            if args.device_class == "ipad":
+                print("Settings launch timed out. Looking for Settings on the iPad Home Screen.", flush=True)
+                open_settings_from_ipad_home()
+            else:
+                print("Settings launch timed out after simulator boot. Retrying once.", flush=True)
+                subprocess.run(launch_settings, check=True, timeout=60)
         if args.device_class == "ipad":
             try:
                 tap(settings_row(("Accessibility",))["frame"])
