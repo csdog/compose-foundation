@@ -674,12 +674,21 @@ public struct SheetTrigger<Label: View>: View {
 
     @ViewBuilder
     public var body: some View {
+        #if os(iOS) && SHEET_TRIGGER_FOCUS_TRACE
+        let bypassFocus = ProcessInfo.processInfo.arguments.contains("--sheet-trigger-edge-without-focus-restoration")
+        let focusContext = bypassFocus ? nil : self.focusContext
+        #endif
         if #available(iOS 17, macOS 14, *), let focusContext {
             SheetRestoringTrigger(presented: $isPresented, context: focusContext) { action in
                 button(action: action)
             }
         } else {
-            button { isPresented.toggle() }
+            button {
+                #if os(iOS) && SHEET_TRIGGER_FOCUS_TRACE
+                if bypassFocus { sheetFocusTrace("diagnostic edge trigger activated without focus restoration") }
+                #endif
+                isPresented.toggle()
+            }
         }
     }
 

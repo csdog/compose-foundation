@@ -64,11 +64,15 @@ def main():
                         help="Also verify a real system Sheet on the same iPad.")
     parser.add_argument("--compare-uikit-edge", action="store_true",
                         help="Also verify the diagnostic UIKit-hosted edge panel on the same iPad.")
+    parser.add_argument("--compare-edge-without-trigger-focus", action="store_true",
+                        help="Also test the custom edge Sheet without its explicit trigger focus wrapper.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
     if args.compare_system_sheet and not args.edge_sheet:
         parser.error("--compare-system-sheet requires --edge-sheet")
+    if args.compare_edge_without_trigger_focus and not args.edge_sheet:
+        parser.error("--compare-edge-without-trigger-focus requires --edge-sheet")
     if args.compare_uikit_edge and not args.compare_system_sheet:
         parser.error("--compare-uikit-edge requires --compare-system-sheet")
     client = [args.idb, "--companion", args.companion, "ui"]
@@ -286,21 +290,29 @@ def main():
 
     def launch(mode, *labels):
         uikit = mode == "uikit-edge-sheet"
-        edge = uikit or (mode == "sheet-trigger" and args.edge_sheet)
+        bypass_focus = mode == "edge-without-trigger-focus"
+        edge = uikit or bypass_focus or (mode == "sheet-trigger" and args.edge_sheet)
         system = mode == "system-sheet"
         captured = edge or system
-        mode_args = ["--sheet-trigger"] if mode == "sheet-trigger" or uikit or system else []
+        mode_args = ["--sheet-trigger"] if mode == "sheet-trigger" or uikit or system or bypass_focus else []
         launch_args = [*sim, "launch", "--terminate-running-process"]
         if edge:
             mode_args.append("--sheet-trigger-edge")
             print("LAUNCH: waiting for the edge Sheet audit to mount before sending keyboard input", flush=True)
         if uikit:
             mode_args.append("--sheet-trigger-uikit-owner")
+        if bypass_focus:
+            mode_args.append("--sheet-trigger-edge-without-focus-restoration")
         if system:
             mode_args.append("--sheet-trigger-system-control")
             print("LAUNCH: waiting for the system Sheet control before sending keyboard input", flush=True)
         if captured:
-            prefix = "uikit-edge" if uikit else "edge" if edge else "system"
+            if uikit:
+                prefix = "uikit-edge"
+            elif bypass_focus:
+                prefix = "edge-without-trigger-focus"
+            else:
+                prefix = "edge" if edge else "system"
             launch_args.append(f"--stderr={output.resolve() / f'{prefix}-app-stderr.log'}")
         started = subprocess.run(
             [*launch_args, args.device, args.bundle, "--sheet-trigger-fka", *mode_args, *language],
@@ -420,21 +432,26 @@ def main():
             snapshot("sheet-reopened")
             print("PASS: Space without Tab reopened from the same SheetTrigger after dismissal", flush=True)
 
-    def edge_sheet_trigger(uikit=False):
-        prefix = "uikit-edge-sheet" if uikit else "edge-sheet"
+    def edge_sheet_trigger(*, uikit=False, bypass_focus=False):
+        if uikit:
+            prefix = "uikit-edge-sheet"
+        elif bypass_focus:
+            prefix = "edge-without-trigger-focus"
+        else:
+            prefix = "edge-sheet"
         title = "Sheet focus audit"
         close = "Close"
         panel_content = "Sheet audit content"
         panel_layout = "Panel layout: regular"
         panel_labels = (title, close, panel_content, panel_layout)
-        launch(prefix if uikit else "sheet-trigger", "Sheet dismissals: 0")
+        launch(prefix if uikit or bypass_focus else "sheet-trigger", "Sheet dismissals: 0")
         tab_to_target(f"{prefix}-trigger")
         wait_for("Sheet dismissals: 0", "Neighbor actions: 0", absent=panel_labels)
 
         for opening in (1, 2):
             label = f"{prefix}-space" if opening == 1 else f"{prefix}-reopen-space-without-tab"
             background = ("Target", "Neighbor")
-            if uikit:
+            if uikit or bypass_focus:
                 background += ("Layout: regular", f"Sheet dismissals: {opening - 1}", "Neighbor actions: 0")
             key(44, label)
             try:
@@ -452,6 +469,10 @@ def main():
                         snapshot(f"{prefix}-open-after-retab")
                         print("DIAGNOSTIC: Space reopened after Tab reacquired focus", flush=True)
                 raise
+            if bypass_focus:
+                trace = output / "edge-without-trigger-focus-app-stderr.log"
+                actions = trace.read_text().count("diagnostic edge trigger activated without focus restoration")
+                assert actions == opening, f"Expected {opening} unwrapped trigger actions, found {actions}"
             _, entries = snapshot(f"{prefix}-open-{opening}")
             screen = next(row["frame"] for row in entries if row.get("type") == "Application")
             frames = {row.get("AXLabel"): row.get("frame") for row in entries}
@@ -517,7 +538,11 @@ def main():
 
     def compare_sheet_hosts():
         failures = []
-        hosts = [("edge Sheet", edge_sheet_trigger), ("system Sheet", system_sheet_trigger)]
+        hosts = [("edge Sheet", edge_sheet_trigger)]
+        if args.compare_system_sheet:
+            hosts.append(("system Sheet", system_sheet_trigger))
+        if args.compare_edge_without_trigger_focus:
+            hosts.append(("edge Sheet without restoring trigger wrapper", lambda: edge_sheet_trigger(bypass_focus=True)))
         if args.compare_uikit_edge:
             hosts.append(("UIKit edge Sheet", lambda: edge_sheet_trigger(uikit=True)))
         for name, verify in hosts:
@@ -585,7 +610,7 @@ def main():
         raise
     if args.combobox:
         combobox_trigger()
-    elif args.compare_system_sheet:
+    elif args.compare_system_sheet or args.compare_edge_without_trigger_focus:
         compare_sheet_hosts()
     elif args.edge_sheet:
         edge_sheet_trigger()
