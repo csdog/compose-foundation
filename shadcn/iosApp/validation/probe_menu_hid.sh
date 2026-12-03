@@ -7,6 +7,14 @@ case "${1:-}" in
     *) echo "Select iphone or ipad." >&2; exit 2 ;;
 esac
 output="${2:?Pass an artifact directory}"
+mode="${3:-menu-keyboard}"
+case "$mode" in
+    menu-keyboard) ;;
+    detailed-boundary)
+        [[ "$1" == iphone ]] || { echo "The detailed boundary audit requires iphone." >&2; exit 2; }
+        ;;
+    *) echo "Unknown simulator HID audit." >&2; exit 2 ;;
+esac
 mkdir -p "$output"
 
 work="$(mktemp -d)"
@@ -61,8 +69,14 @@ done
 nc -z 127.0.0.1 "$port"
 
 {
-    printf 'Simulator %s, runtime %s, ordinary hardware-keyboard mode\n' "$model" "$runtime"
-    "$work/venv/bin/python" "$swiftui/validation/verify_menu_keyboard.py" \
-        --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device" \
-        --size-class "$size_class" --trace-output "$output"
+    if [[ "$mode" == detailed-boundary ]]; then
+        printf 'Simulator %s, runtime %s, native detail boundaries\n' "$model" "$runtime"
+        "$work/venv/bin/python" "$swiftui/validation/verify_detail_boundaries.py" \
+            --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device"
+    else
+        printf 'Simulator %s, runtime %s, ordinary hardware-keyboard mode\n' "$model" "$runtime"
+        "$work/venv/bin/python" "$swiftui/validation/verify_menu_keyboard.py" \
+            --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device" \
+            --size-class "$size_class" --trace-output "$output"
+    fi
 } 2>&1 | tee "$output/verification.log"

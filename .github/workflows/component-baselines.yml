@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       component:
-        description: One component slug or a comma-separated list. Leave empty for the full pilot. Use sheet alone with publish for animation only. For keyboard diagnostics use navigation-menu-hid-iphone or navigation-menu-hid-ipad with update=no.
+        description: One component slug or a comma-separated list. Leave empty for the full pilot. Use sheet alone with publish for animation only. For diagnostics use navigation-menu-hid-iphone, navigation-menu-hid-ipad, or detailed-boundary-hid-iphone with update=no.
         type: string
       platform:
         description: Platform to capture. Select all for every supported platform.
@@ -53,7 +53,7 @@ env:
   SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || startsWith(inputs.component, 'navigation-menu-hid-') && inputs.component || 'check' }}
+  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || (startsWith(inputs.component, 'navigation-menu-hid-') || inputs.component == 'detailed-boundary-hid-iphone') && inputs.component || 'check' }}
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
@@ -85,9 +85,35 @@ jobs:
           path: ${{ runner.temp }}/menu-hid/
           if-no-files-found: ignore
 
+  ios-detail-boundaries:
+    if: github.event_name == 'workflow_dispatch' && inputs.component == 'detailed-boundary-hid-iphone' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: SwiftUI Questionnaire and Stepper boundaries on iPhone
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Verify Questionnaire reset and Stepper overflow
+        run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/detail-boundaries" detailed-boundary
+      - name: Save simulator interaction evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-detail-boundary-hid
+          retention-days: 7
+          path: ${{ runner.temp }}/detail-boundaries/
+          if-no-files-found: ignore
+
   baseline:
     if: >-
       (github.event_name != 'workflow_dispatch' || !startsWith(inputs.component, 'navigation-menu-hid-')) &&
+      (github.event_name != 'workflow_dispatch' || inputs.component != 'detailed-boundary-hid-iphone' || inputs.platform != 'swiftui-ios' || inputs.update != 'no') &&
       (github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
        github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
