@@ -13,7 +13,7 @@ private final class CalendarAuditState: ObservableObject {
     var afterActivations = 0
     var renderedEnabled: Bool?
     var rejectsSelection = false
-    var rejectedWrites = 0
+    var rejectedWrites: [Date?] = []
 
     static let calendar: Calendar = {
         var value = Calendar(identifier: .gregorian)
@@ -52,8 +52,11 @@ private struct CalendarAuditFixture: View {
     private var selection: Binding<Date?> {
         guard controlled else { return $state.selection }
         return Binding(get: { state.selection }, set: { value in
-            if state.rejectsSelection { state.rejectedWrites += 1 }
-            else { state.selection = value }
+            if state.rejectsSelection {
+                state.rejectedWrites.append(value)
+            } else {
+                state.selection = value
+            }
         })
     }
 
@@ -178,7 +181,8 @@ enum MacCalendarAudit {
             await send(forward, settle: false)
             await send(enter)
             expect(11, 30, "The caller may reject keyboard selection")
-            require(state.rejectedWrites == 1, "The rejected date must be written exactly once")
+            require(state.rejectedWrites == [CalendarAuditState.date(12, 1)],
+                    "Expected exactly one attempt to select December 1, got \(state.rejectedWrites)")
             await send((48, "\t"))
             require(state.afterFocused, "Tab must reach the outside control after a rejected selection")
             state.selection = CalendarAuditState.date(11, 12)
