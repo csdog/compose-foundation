@@ -102,8 +102,17 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         return dialog
     }
 
-    @ViewBuilder
     public func body(content: Content) -> some View {
+        #if os(iOS)
+        // SwiftUI can fail to resolve this generic modifier's body on iOS.
+        AnyView(dialogBody(content: content))
+        #else
+        dialogBody(content: content)
+        #endif
+    }
+
+    @ViewBuilder
+    private func dialogBody(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
         if presentation == .centered {
             animateCentered(content
