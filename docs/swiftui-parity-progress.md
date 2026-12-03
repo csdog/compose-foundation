@@ -220,3 +220,5 @@
 | #37 当前 Mac 正式回归 | `1b72cda7` 对应合并树 `f2cad99` 通过。Toggle 禁用态淡化以及 Nova／Vega 媒体色角色通过，Alert Dialog 的 LTR 和 RTL 均在关闭后恢复焦点，并用真实键盘事件重新打开。 [Mac 日志](https://github.com/csdog/compose-foundation/actions/runs/47057145370/job/144083367886) | iPhone 截图和动画仍待结果。 |
 | #44 Calendar 区间与 RTL 命名同步预演 | 本地 `6159a6a6` 解决四处 Calendar 源码和夹具的命名冲突，保留区间和阿拉伯语 RTL 截图。Swift 6 的最低目标语法与实际 SelectionAudit 通过。 | 候选尚待 Apple 原生检查。 |
 | #45 Menubar 命名同步预演 | 本地 `ebbf0da9` 以既有公开名迁移结果解决 Menu Groups 和 Menubar 两处冲突，保留 Calendar 区间与 RTL 夹具以及 macOS 菜单按键断言。Swift 6 最低目标语法通过，树中未重新引入 Foundation 公共类型。 | #46 官方分支仍基于旧命名，直接并入有 14 处冲突。沿用已迁移的本地 Navigation Menu 候选预演后，余下 5 处需逐一保留菜单交互和弹层归焦逻辑。候选仍在本地。 |
+| #46 Navigation Menu 与命名堆叠预演 | 本地 `e74e13e0` 解掉已迁移分支的五处冲突，延续 Nova 菜单与混排链接键盘夹具，保留父分支的 Dialog 实现。随后 `aaf63f0f` 补上 AppKit 遮罩事件顺序和真实 D 键重开、Escape 关闭的 RTL 断言。去掉 API 名变化后，Mac 菜单键盘夹具与已通过 #46 的夹具逐字节一致。 | Swift 6 的 iOS 14／macOS 11 语法验证通过，命名候选仍待 Apple 原生回归。 |
+| #37 当前 SwiftUI iOS 动画 | `1b72cda7` 测试合并树 `f2cad99` 通过共用 Sheet 开场全部 7 帧，496 ms 稳定。 [iPhone 动画日志](https://github.com/csdog/compose-foundation/actions/runs/47057145386/job/144083314533) | 静态截图仍在采集，独立动画的共享 CMP Android 另有失败。 |
