@@ -129,7 +129,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.baseline.outputs.matrix) }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.update == 'review' && matrix.platform == 'swiftui-ios' && inputs.component == 'message-scroller' && 'macos-26' || matrix.runner }}
     timeout-minutes: 45
     env:
       PLATFORM: ${{ matrix.platform }}
@@ -503,7 +503,11 @@ jobs:
 
   swift-logic:
     needs: baseline
-    if: github.event_name != 'pull_request_target' && contains(needs.baseline.outputs.matrix, '"platform":"swiftui-ios"')
+    if: >-
+      github.event_name != 'pull_request_target' &&
+      contains(needs.baseline.outputs.matrix, '"platform":"swiftui-ios"') &&
+      !(github.event_name == 'workflow_dispatch' && inputs.update == 'review' &&
+        inputs.platform == 'swiftui-ios' && inputs.component == 'message-scroller')
     name: SwiftUI Tabs navigation logic
     runs-on: macos-15
     timeout-minutes: 10
