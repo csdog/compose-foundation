@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct Dialog<DialogContent: View>: ViewModifier {
     public enum Presentation: Sendable {
@@ -14,7 +17,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     @Binding private var isPresented: Bool
     @State private var presentedPanel: UUID?
     #if os(macOS)
-    @State private var backdropDismissalPanel: UUID?
+    @State private var backdropDismissal: (panel: UUID, attempt: UUID)?
     #endif
 
     private let title: String
@@ -202,7 +205,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         guard waitsForAnimationCompletion else { return }
         presentedPanel = UUID()
         #if os(macOS)
-        backdropDismissalPanel = nil
+        backdropDismissal = nil
         #endif
     }
 
@@ -220,7 +223,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
             animated.transaction(value: isPresented) { transaction in
                 guard !isPresented, let panel = presentedPanel else { return }
                 #if os(macOS)
-                guard backdropDismissalPanel != panel else { return }
+                guard backdropDismissal?.panel != panel else { return }
                 #endif
                 transaction.addAnimationCompletion(criteria: .removed) {
                     notifyCenteredDismissal(of: panel)
@@ -235,7 +238,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         DispatchQueue.main.async {
             guard presentedPanel == panel else { return }
             #if os(macOS)
-            if backdropDismissalPanel == panel { backdropDismissalPanel = nil }
+            if backdropDismissal?.panel == panel { backdropDismissal = nil }
             #endif
             guard !isPresented else { return }
             presentedPanel = nil
@@ -343,20 +346,32 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     }
 
     private func closeFromBackdrop() {
+        guard isPresented else { return }
         #if os(macOS)
+        let clickWindow = NSApplication.shared.keyWindow
         if #available(macOS 14, *), let panel = presentedPanel {
-            guard isPresented, backdropDismissalPanel != panel else { return }
-            backdropDismissalPanel = panel
-            foundationEndEditingBeforeBackdropDismissal()
+            guard backdropDismissal?.panel != panel else { return }
+            let attempt = UUID()
+            backdropDismissal = (panel, attempt)
             // Attach the completion to the transition that actually removes the backdrop and panel.
-            withAnimation(centeredAnimation, completionCriteria: .removed, { close() }, completion: {
+            withAnimation(centeredAnimation, completionCriteria: .removed, {
+                close()
+                if isPresented {
+                    backdropDismissal = nil
+                } else {
+                    foundationEndEditingBeforeBackdropDismissal(in: clickWindow)
+                }
+            }, completion: {
+                guard backdropDismissal?.attempt == attempt else { return }
                 notifyCenteredDismissal(of: panel)
             })
             return
         }
-        #endif
-        foundationEndEditingBeforeBackdropDismissal()
         close()
+        if !isPresented { foundationEndEditingBeforeBackdropDismissal(in: clickWindow) }
+        #else
+        close()
+        #endif
     }
 
     private func close() {
