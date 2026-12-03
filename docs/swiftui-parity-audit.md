@@ -592,7 +592,7 @@ macOS 另用禁用动画的事务复验居中 Dialog。Return、Escape 和点遮
 | select | 原生 Menu 支持单选、占位、选中图标、禁用项和原生分区标题。Nova 已接入默认、分组、禁用及阿拉伯语 RTL 初始态截图。展开样式、尺寸和面板位置待对齐。 |
 | separator | 横纵向装饰性分隔线可用。边缘颜色和屏幕像素由 SwiftUI/theme 决定。 |
 | sheet | 支持系统 sheet 及四个逻辑边的面板。可设最大高度，正文可滚动，页脚固定。四个方向和阿拉伯语 RTL 示例覆盖深浅色。iOS 实际触控、滚动及 VoiceOver 待验收。 |
-| shimmer | 支持开关、穿过内容的光带、减少动态效果。Compose 另有文本遮罩及可调颜色、宽度、方向、时序。 |
+| shimmer | 系统开启减少动态效果或调用端禁用时移除光带，保留调用方内容。扫动沿逻辑方向，RTL 由 SwiftUI 镜像。为兼容旧调用，SwiftUI 仍用 1.2 秒循环并按视图边界裁剪。上游默认 2 秒与字形裁剪待对齐。当前组合提交的原生复验待完成。 [固定版排版动效](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/content/docs/utils/shimmer.mdx#L25-L53) · [#95 原生 RTL 与减少动态效果](https://github.com/csdog/compose-foundation/actions/runs/47093062778) |
 | sidebar | 可开关侧栏，宽容器并排、窄容器遮罩。Compose 另有侧栏方位、collapsible/rail 策略、菜单 slots 和键盘快捷键。 |
 | skeleton | 支持静态主题占位圆角。Compose 默认包含 pulse 动画。 |
 | slider | 支持单值范围和步长。iOS 17、macOS 14 起，Nova 使用 4 pt 轨道、12 pt 滑块与 RTL 方向，系统提供可调整无障碍语义。较早系统继续用原生 Slider。纵向和双滑块范围仍待补齐。 |
