@@ -10,6 +10,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     @Binding private var isPresented: Bool
     #if os(macOS)
     @State private var pendingDismissal: Task<Void, Never>?
+    @State private var pendingBackdropClose: UUID?
     #endif
 
     private let transitionDuration: TimeInterval = 0.20
@@ -114,9 +115,13 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
                 .animation(reduceMotion ? nil : .easeInOut(duration: transitionDuration), value: isPresented)
                 #if os(macOS)
                 .onChange(of: isPresented) { presented in
+                    pendingBackdropClose = nil
                     if presented { pendingDismissal?.cancel() }
                 }
-                .onDisappear { pendingDismissal?.cancel() }
+                .onDisappear {
+                    pendingBackdropClose = nil
+                    pendingDismissal?.cancel()
+                }
                 #endif
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
@@ -250,8 +255,22 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
 
     private func closeFromBackdrop() {
         guard isPresented else { return }
+        #if os(macOS)
+        guard pendingBackdropClose == nil else { return }
+        let request = UUID()
+        pendingBackdropClose = request
+        // Let the AppKit mouse event finish routing focus before removing the editing field.
+        DispatchQueue.main.async {
+            guard pendingBackdropClose == request else { return }
+            pendingBackdropClose = nil
+            guard isPresented else { return }
+            foundationEndEditingBeforeBackdropDismissal()
+            close()
+        }
+        #else
         foundationEndEditingBeforeBackdropDismissal()
         close()
+        #endif
     }
 
     private func notifyAfterDismissal() {
@@ -273,6 +292,9 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     }
 
     private func close() {
+        #if os(macOS)
+        pendingBackdropClose = nil
+        #endif
         isPresented = false
     }
 }
