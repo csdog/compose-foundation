@@ -541,3 +541,4 @@
 | 可复用的 iOS 基准覆盖率检查 | 本地 `9c4f7332` 增加只读命令 `python3 shadcn/validation/swiftui_baseline_coverage.py --baselines <checkout>`，复用计划路径及上游分类。 | 本地固定参考与公开原生文件清单分别验证覆盖数字；检查不会生成或发布图片。 |
 | #55 正式 iPhone 截图通过 | `aad89a10` 的 6 张已发布 iOS 基准一致，310 张实拍待基准。 | 汇总仍因 macOS 继承的 RTL Sheet 遮罩归焦失败。 [#55 iPhone](https://github.com/csdog/compose-foundation/actions/runs/47131714787/job/144343090694) · [RTL 对照](https://github.com/csdog/compose-foundation/actions/runs/47134675430) |
 | 限高 Sheet 统一鼠标和键盘投递 | `d7f94329` 回到原型产品，不采用延后关闭方案。固定限高夹具把鼠标与按键放进同一个 AppKit 队列，追踪 D／Escape 两阶段、目标窗口和回调，排除此前立即派发按键与旧鼠标事件混用。 | 已派发 Intel 原生复验。 [统一队列专项](https://github.com/csdog/compose-foundation/actions/runs/47140732924) |
+| 命名合批的归焦与动效准备 | 独立复核确认 `c1b67f2c` 的 Sheet 与通过原生嵌套验证的产品 blob 完全一致，保留 Command 的初始焦点开关及旧系统回退。另与 Shimmer 减少动态效果修复干净组合成本地 `cf216d35`。 | 当前组合仍需完整原生验证。程序化打开前的任意控件归焦不在公开触发器证据内。 |
