@@ -372,7 +372,7 @@ macOS 实际窗口点击编辑器后出现焦点环。逐键输入字符及回�
 
 iPad mini（A17 Pro，iOS 26.2）的 10 张 720 × 520 截图复拍逐字节一致。禁用编辑区的取样色与 shadcn 一致，浅色 `#F8F8F8`，深色 `#181818`。错误环取样每通道最多相差 2 个色阶。SwiftUI 编辑器外观保留原生滚动区域，浏览器拖动调节尺寸的手柄待对齐。审计应用以 iOS 14 模拟器部署目标编译。[iOS 截图与对照报告](https://github.com/csdog/compose-foundation/actions/runs/46097044679/artifacts/15243936930)
 
-Nova 的禁用 Textarea 使用浅色 `input/50`、深色 `input/80`，并对整个控件应用一层 50% 透明度。有内容的禁用样例保留绑定文字，文字和表面一起淡化。上述截图为上一版，现加入 macOS 有文字时的亮度比较、主题底色取样和禁用后键盘输入检查，待原生复验。 [Base Textarea](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/textarea.tsx#L11-L13) · [Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L1336-L1339)
+Nova 的禁用 Textarea 使用浅色 `input/50`、深色 `input/80`，并对整个控件应用一层 50% 透明度。有内容的禁用样例保留绑定文字，文字和表面一起淡化。上述截图为上一版，当前 macOS 实际窗口已通过有文字时的亮度比较、主题底色取样和禁用键盘输入检查。iPad mini（A17 Pro，iOS 26.2）的默认、Field、禁用、错误和 RTL 深浅色共 10 张候选图均复拍一致。 [macOS 专项](https://github.com/csdog/compose-foundation/actions/runs/47042194976/job/144033155586) · [iPad 对照报告](https://github.com/csdog/compose-foundation/actions/runs/47042194976/artifacts/15690025268) [Base Textarea](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/textarea.tsx#L11-L13) · [Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L1336-L1339)
 
 ## 各条目
 
