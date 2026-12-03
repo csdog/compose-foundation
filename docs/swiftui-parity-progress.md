@@ -1,6 +1,20 @@
 # SwiftUI 与 shadcn 对齐进度
 
-更新于 2026-12-02。目标、验收标准和平台渲染差异见[对齐计划](swiftui-parity-plan.md)。完整的 registry 清单及组件层面的历史证据见[逐项审计](swiftui-parity-audit.md)。下表记录当前工作项，专项通过只覆盖对应的环境、用例和提交。
+更新于 2026-12-03。目标、验收标准和平台渲染差异见[对齐计划](swiftui-parity-plan.md)。完整的 registry 清单及组件证据见[逐项审计](swiftui-parity-audit.md)。
+
+## 当前验收
+
+| 验收项 | 已完成 | 待完成 |
+| --- | --- | --- |
+| iOS 全量截图 | `bff2c87a` 按 69 个条目的计划一次采集 378 张，浅色、深色各 189。6 张已发布 iOS 图一致，372 张待基准。 [iPhone 回归](https://github.com/csdog/compose-foundation/actions/runs/47139504578/job/144370916126) | 同一工作流的 macOS 交互检查等待 runner。待基准的路径按 Review 和发布流程处理。 |
+| Tabs、菜单与弹层 | Tabs 导航模型通过左右方向、RTL、禁用项跳过及单独提交选择。#84 正式 macOS 作业通过 Alert Dialog 键鼠关闭、焦点及退出。#55 单窗口 RTL 遮罩试验六轮通过。 [Alert Dialog](https://github.com/csdog/compose-foundation/actions/runs/47137430805/job/144363480316) · [RTL 对照](https://github.com/csdog/compose-foundation/actions/runs/47134675430/job/144353418012) | 当前命名版 iPad Menubar／Navigation Menu、#55 正式复验，以及新 `SheetClose` 的键盘和归焦仍待结果。 |
+| 已确认功能缺口 | 分组 Choice 的三个 iPhone 触控测试通过；Calendar 月年选择，以及 macOS LTR／RTL 键鼠通过；Toast 队列、Carousel 连续拖动已有定向 iPhone 证据；Theme 八个预设及 RTL 实际窗口角色通过。 [Choice](https://github.com/csdog/compose-foundation/actions/runs/47135598240) · [Calendar](https://github.com/csdog/compose-foundation/actions/runs/47129492444) · [Toast 与 Carousel](https://github.com/csdog/compose-foundation/actions/runs/47118357493/job/144295404329) · [Theme](https://github.com/csdog/compose-foundation/actions/runs/47136703746) | 合批后的 Combobox 跨组键盘测试、适用组件实际 VoiceOver、完全键盘访问及旧系统的运行待验。 |
+| 独立安装和最低目标 | `3050ffb3` 的 69 个独立安装条目通过 Swift 6 对 iOS 14／macOS 11 两个部署目标的语法检查。 | Apple SDK 独立类型检查已派发。最低系统运行另行验证。 [Apple SDK 作业](https://github.com/csdog/compose-foundation/actions/runs/47143648907) |
+| 待修复项 | #43 在同机复现暗色 Popover 描边差异，改用实际 Nova ButtonStyle 的夹具已派发；紧凑 Sidebar 的独立窗口对照已取得键盘隔离证据。 [#43 修复复验](https://github.com/csdog/compose-foundation/actions/runs/47148160688) · [Sidebar 窗口对照](https://github.com/csdog/compose-foundation/actions/runs/47135045192) | 确认 #43 修复的截图结果。Sidebar 仍需兼容调用方的绑定、外部触发器和自定义环境。 |
+
+## 逐项记录
+
+各项专项通过只适用于记录中的环境、用例和提交。
 
 | 工作项 | 当前证据 | 待验收或交付 |
 | --- | --- | --- |
