@@ -89,6 +89,18 @@ def screenshot_cases(plan, platform):
                 yield component, case, theme, screenshot, capture
 
 
+def reference_notice(reference):
+    if reference is None:
+        return "无直接对应示例"
+    if reference.endswith(".css"):
+        return "仅样式源码"
+    return None
+
+
+def reference_source_url(plan, reference):
+    return f"https://github.com/shadcn-ui/ui/blob/{plan['upstreamRevision']}/{reference}"
+
+
 def baseline_path(plan, platform):
     return Path(plan["baseline"].get("paths", {}).get(platform, platform))
 
@@ -140,7 +152,7 @@ def capture_results(args, plan):
     output.mkdir(parents=True, exist_ok=True)
     passes = ("actual", "repeat") if args.update_baselines else ("actual",)
     results = {}
-    for component, _, theme, screenshot, captured in screenshot_cases(plan, args.platform):
+    for component, case, theme, screenshot, captured in screenshot_cases(plan, args.platform):
         first = output / "actual" / captured
         second = output / "repeat" / captured
         location = Path(args.platform) / screenshot
@@ -155,9 +167,10 @@ def capture_results(args, plan):
             previous.unlink(missing_ok=True)
         diff_against = None
         baseline_source = None
-        reference_status = "缺参考图"
-        if plan["components"][component].get("reference", "") is None:
-            reference_status = "无直接对应示例"
+        configured_reference = case.get("reference", plan["components"][component].get("reference", ""))
+        notice = reference_notice(configured_reference)
+        reference_status = notice or "缺参考图"
+        if notice:
             (output / reference_path).unlink(missing_ok=True)
         elif args.shadcn_references:
             reference_status = include_shadcn_reference(args.shadcn_references, output, screenshot)
@@ -265,7 +278,9 @@ def summarize(args, plan):
             key = screenshot.as_posix()
             case_status = case["status"]
             config = plan["components"][component]
-            has_reference = config.get("reference", "") is not None
+            configured_reference = case.get("reference", config.get("reference", ""))
+            notice = reference_notice(configured_reference)
+            has_reference = notice is None
             reference = "本次未采集"
             against = None
             baseline_source = None
@@ -285,8 +300,12 @@ def summarize(args, plan):
             if args.require_baselines and status == "review":
                 status = "failed"
                 detail = f"要求已审核基准。{detail}"
-            if not has_reference:
-                reference = "无直接对应示例"
+            if notice:
+                reference = notice
+                if configured_reference:
+                    reference = f"[{notice}]({reference_source_url(plan, configured_reference)})"
+            elif reference == "缺参考图" and case.get("reference"):
+                reference += f" · [源码示例]({reference_source_url(plan, configured_reference)})"
             safe_detail = detail.replace("|", "\\|").replace("\n", " ")
             columns = [platform, f"{component}/{case['variant']}/{case_status}", theme,
                        f"{labels[status]}（{safe_detail}）", reference]
@@ -315,8 +334,8 @@ def summarize(args, plan):
     for component, case in plan["components"].items():
         reference = "无直接对应示例"
         if case["reference"] is not None:
-            link = f"https://github.com/shadcn-ui/ui/blob/{plan['upstreamRevision']}/{case['reference']}"
-            reference = f"[源码示例]({link})"
+            path = case["reference"]
+            reference = f"[{reference_notice(path) or '源码示例'}]({reference_source_url(plan, path)})"
         details.append(f"| {component} | {reference}，{case['visual']} | "
                        f"{case['behavior']} | {case['accessibility']} | {case['motion']} |")
     details.extend(["", "差异图的透明区域表示像素一致，洋红越深表示差异越大。尺寸不同时，比较图将参考图与实拍图从左到右并排展示。设有共同视口的用例在该区域做像素比较。shadcn 比对结果供视觉审核。",

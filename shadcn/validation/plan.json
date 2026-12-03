@@ -298,14 +298,14 @@
       "swiftuiDevice": "iPad-mini-A17-Pro",
       "platformCases": {
         "swiftui-ios": [
-          {"variant": "vega", "status": "initial", "viewport": [720, 520]},
-          {"variant": "nova", "status": "initial", "viewport": [720, 520]},
-          {"variant": "maia", "status": "initial", "viewport": [720, 520]},
-          {"variant": "lyra", "status": "initial", "viewport": [720, 520]},
-          {"variant": "mira", "status": "initial", "viewport": [720, 520]},
-          {"variant": "luma", "status": "initial", "viewport": [720, 520]},
-          {"variant": "sera", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rhea", "status": "initial", "viewport": [720, 520]}
+          {"variant": "vega", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/registry/styles/style-vega.css"},
+          {"variant": "nova", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/registry/styles/style-nova.css"},
+          {"variant": "maia", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/registry/styles/style-maia.css"},
+          {"variant": "lyra", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/registry/styles/style-lyra.css"},
+          {"variant": "mira", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/registry/styles/style-mira.css"},
+          {"variant": "luma", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/registry/styles/style-luma.css"},
+          {"variant": "sera", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/registry/styles/style-sera.css"},
+          {"variant": "rhea", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/registry/styles/style-rhea.css"}
         ]
       },
       "reference": "apps/v4/registry/styles/style-nova.css",
@@ -1102,11 +1102,11 @@
           {"variant": "default", "status": "initial", "viewport": [720, 520]},
           {"variant": "default", "status": "filtered", "viewport": [720, 520]},
           {"variant": "default", "status": "empty", "viewport": [720, 520]},
-          {"variant": "default", "status": "loading", "viewport": [720, 520]},
-          {"variant": "footer", "status": "initial", "viewport": [720, 520]},
-          {"variant": "dialog", "status": "initial", "viewport": [720, 520]},
-          {"variant": "dialog", "status": "open", "viewport": [720, 520]},
-          {"variant": "shortcuts", "status": "open", "viewport": [720, 520]}
+          {"variant": "default", "status": "loading", "viewport": [720, 520], "reference": null},
+          {"variant": "footer", "status": "initial", "viewport": [720, 520], "reference": null},
+          {"variant": "dialog", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/examples/base/command-dialog.tsx"},
+          {"variant": "dialog", "status": "open", "viewport": [720, 520], "reference": "apps/v4/examples/base/command-dialog.tsx"},
+          {"variant": "shortcuts", "status": "open", "viewport": [720, 520], "reference": "apps/v4/examples/base/command-shortcuts.tsx"}
         ]
       },
       "reference": "apps/v4/examples/base/command-demo.tsx",
