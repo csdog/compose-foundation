@@ -1,9 +1,10 @@
-"""Exercise touch entry and keyboard entry separately with USB HID on an iOS simulator."""
+"""Exercise ordinary and Full Keyboard Access menu routes separately over simulator USB HID."""
 
 import argparse
 import json
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 
@@ -14,10 +15,15 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--size-class", choices=("compact", "regular"))
-    parser.add_argument("--stock-focus-control", action="store_true",
-                        help="Record cold-focus and touch controls without changing menu results.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--stock-focus-control", action="store_true",
+                      help="Record cold-focus and touch controls without changing menu results.")
+    mode.add_argument("--full-keyboard-access", action="store_true",
+                      help="Verify iPhone Settings and run separate keyboard-only menu checks.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
+    if args.full_keyboard_access and args.size_class != "compact":
+        parser.error("--full-keyboard-access requires --size-class compact")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -236,6 +242,70 @@ def main():
         expect(f"Stock activations: {2 if activated else 1}")
         print(f"CONTROL: cold keyboard activation={activated}, touch activation verified", flush=True)
 
+    def require_full_keyboard_access():
+        settings = Path(__file__).with_name("verify_sheet_trigger_fka.py")
+        subprocess.run(
+            [sys.executable, str(settings), "--settings-only", "--device", args.device, "--bundle", args.bundle,
+             "--idb", args.idb, "--companion", args.companion, "--output", str(trace_root / "fka-settings")],
+            check=True, timeout=240,
+        )
+        launch_app("--menus-stock-keyboard-control")
+        expect("Stock button", "Stock activations: 0")
+        trace("launch")
+        press(43)
+        expect("Stock activations: 0")
+        press(44)
+        expect("Stock activations: 1")
+        print("CONTROL: Full Keyboard Access Tab and Space activated the stock button exactly once", flush=True)
+
+    def reopen_with_fka(trigger, rows):
+        press(43)
+        expect(trigger, "Result: No action", absent=rows)
+        press(44)
+        expect(*rows)
+        press(41)
+        expect(trigger, "Result: No action", absent=rows)
+        press(44)  # No Tab or tap between dismissal and reopening.
+        expect(*rows)
+
+    def check_fka_menubar(_layout, forward):
+        rows = ("New file", "Locked file", "Save file")
+        assert not expect("Restricted menu")["Restricted menu"]["enabled"], "Restricted menu must remain disabled"
+        reopen_with_fka("File", rows)
+        expect_file_panel()
+        press(81)  # Skip the disabled Locked file action.
+        press(40)
+        expect("Result: Save file", absent=rows)
+        press(44)
+        expect(*rows)
+        press(forward)  # Skip the disabled Restricted menu trigger.
+        expect("Copy", "Paste", absent=rows)
+        press(40)
+        expect("Result: Copy", absent=("Copy", "Paste"))
+
+    def check_fka_navigation(_layout, forward):
+        rows = ("Overview", "Settings")
+        assert not expect("Restricted link")["Restricted link"]["enabled"], "Restricted link must remain disabled"
+        reopen_with_fka("Project", rows)
+        press(81)
+        press(40)
+        expect("Result: Settings", absent=rows)
+        press(44)
+        expect(*rows)
+        press(forward)  # Skip the disabled link and focus Docs.
+        expect("Result: Settings", "Docs", absent=rows)
+        press(40)
+        expect("Result: Docs 1")
+
+    if args.full_keyboard_access:
+        trace_folder = trace_root / "fka-stock-control"
+        trace_folder.mkdir(parents=True, exist_ok=True)
+        try:
+            require_full_keyboard_access()
+        except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+            trace("failure")
+            raise AssertionError("Full Keyboard Access comparison is inconclusive. Menu checks did not run.") from error
+
     failures = []
     for direction, forward, backward in (("LTR", 79, 80), ("RTL", 80, 79)):
         cases = (
@@ -248,6 +318,11 @@ def main():
         )
         if args.size_class == "regular":
             cases += (("menubar-outside-input", "File", check_outside_input, (forward,)),)
+        if args.full_keyboard_access:
+            cases = (
+                ("fka-menubar", "File", check_fka_menubar, (forward,)),
+                ("fka-navigation", "Project", check_fka_navigation, (forward,)),
+            )
         for label, trigger, check, keys in cases:
             name = f"{direction.lower()}-{label}"
             trace_folder = trace_root / name

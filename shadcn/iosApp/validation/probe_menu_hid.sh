@@ -7,6 +7,17 @@ case "${1:-}" in
     *) echo "Select iphone or ipad." >&2; exit 2 ;;
 esac
 output="${2:?Pass an artifact directory}"
+mode="${3:-ordinary}"
+driver_flags=()
+case "$mode" in
+    ordinary) ;;
+    stock-focus-control) driver_flags+=(--stock-focus-control) ;;
+    full-keyboard-access)
+        if [[ "$size_class" != compact ]]; then echo "Select iphone for Full Keyboard Access." >&2; exit 2; fi
+        driver_flags+=(--full-keyboard-access)
+        ;;
+    *) echo "Select ordinary, stock-focus-control, or full-keyboard-access." >&2; exit 2 ;;
+esac
 mkdir -p "$output"
 
 work="$(mktemp -d)"
@@ -55,8 +66,8 @@ done
 nc -z 127.0.0.1 "$port"
 
 {
-    printf 'Simulator %s, runtime %s, ordinary hardware-keyboard mode\n' "$model" "$runtime"
+    printf 'Simulator %s, runtime %s, %s hardware-keyboard mode\n' "$model" "$runtime" "$mode"
     "$work/venv/bin/python" "$swiftui/validation/verify_menu_keyboard.py" \
         --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device" \
-        --size-class "$size_class" --trace-output "$output"
+        --size-class "$size_class" --trace-output "$output" ${driver_flags[@]+"${driver_flags[@]}"}
 } 2>&1 | tee "$output/verification.log"

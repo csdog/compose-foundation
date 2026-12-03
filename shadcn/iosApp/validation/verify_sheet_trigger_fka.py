@@ -7,9 +7,6 @@ import subprocess
 import sys
 import time
 
-from PIL import Image
-
-
 def indicated_control(image, screen, elements):
     """Find the focused row interior first, then a unique control outline."""
     x_scale = image.width / screen["width"]
@@ -60,6 +57,8 @@ def main():
     scope.add_argument("--combobox", action="store_true")
     scope.add_argument("--edge-sheet", action="store_true")
     scope.add_argument("--select", action="store_true")
+    scope.add_argument("--settings-only", action="store_true",
+                       help="Verify the system switch for a caller that supplies its own native control.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
@@ -215,6 +214,8 @@ def main():
         return snapshot(name)
 
     def focus_in(capture, target="Target", neighbor="Neighbor"):
+        from PIL import Image
+
         screenshot, entries = capture
         screen = next((row["frame"] for row in entries if row.get("type") == "Application"), None)
         elements = {row["AXLabel"]: row for row in entries if row.get("AXLabel")}
@@ -370,6 +371,8 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     try:
         enable_full_keyboard_access()
+        if args.settings_only:
+            return
         native_control()
     except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError):
         print("INCONCLUSIVE: Settings or native control did not establish a positive FKA comparison", flush=True)
