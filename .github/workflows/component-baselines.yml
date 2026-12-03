@@ -77,6 +77,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$reference"
           git show "$reference:$sources/FoundationAlertDialog.swift" > "$work/before.swift"
           cp "$sources/FoundationAlertDialog.swift" "$work/after.swift"
+          failed=0
           for variant in before after; do
             app="$work/LegacyOverflow-$variant.app"
             mkdir -p "$app/Contents/MacOS"
@@ -98,14 +99,19 @@ jobs:
               args=(--forced-legacy-layout)
               if [[ "$preset" == rhea ]]; then args+=(--rhea); fi
               open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || true
-              cat "$log"
+              echo "=== $variant / $preset ==="
+              if ! cat "$log" || ! grep -Fxq 'TRACE calibrated the outside point with one real host click' "$log"; then
+                failed=1
+                continue
+              fi
               if [[ "$variant" == before ]]; then
-                grep -Fxq 'FAIL: A fitting legacy Alert Dialog mounted a scroll viewport' "$log"
+                grep -Fxq 'FAIL: A fitting legacy Alert Dialog mounted a scroll viewport' "$log" || failed=1
               else
-                grep -Fxq "PASS: $preset legacy Alert Dialog scrolls only overflow, holds its footer and blocks outside actions" "$log"
+                grep -Fxq "PASS: $preset legacy Alert Dialog scrolls only overflow, holds its footer and blocks outside actions" "$log" || failed=1
               fi
             done
           done
+          exit "$failed"
 
   baseline:
     if: >-
