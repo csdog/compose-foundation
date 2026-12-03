@@ -8,7 +8,12 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
+    #if os(macOS)
+    @State private var pendingDismissal: Task<Void, Never>?
+    @State private var pendingBackdropClose: UUID?
+    #endif
 
+    private let transitionDuration: TimeInterval = 0.20
     private let title: String
     private let description: String?
     private let edge: Edge?
@@ -104,15 +109,20 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                         .transition(.opacity)
-                        .onDisappear {
-                            guard !isPresented else { return }
-                            DispatchQueue.main.async {
-                                if !isPresented { onDismiss() }
-                            }
-                        }
+                        .onDisappear(perform: notifyAfterDismissal)
                     }
                 })
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.20), value: isPresented)
+                .animation(reduceMotion ? nil : .easeInOut(duration: transitionDuration), value: isPresented)
+                #if os(macOS)
+                .onChange(of: isPresented) { presented in
+                    pendingBackdropClose = nil
+                    if presented { pendingDismissal?.cancel() }
+                }
+                .onDisappear {
+                    pendingBackdropClose = nil
+                    pendingDismissal?.cancel()
+                }
+                #endif
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -244,11 +254,47 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     }
 
     private func closeFromBackdrop() {
+        guard isPresented else { return }
+        #if os(macOS)
+        guard pendingBackdropClose == nil else { return }
+        let request = UUID()
+        pendingBackdropClose = request
+        // Let the AppKit mouse event finish routing focus before removing the editing field.
+        DispatchQueue.main.async {
+            guard pendingBackdropClose == request else { return }
+            pendingBackdropClose = nil
+            guard isPresented else { return }
+            foundationEndEditingBeforeBackdropDismissal()
+            close()
+        }
+        #else
         foundationEndEditingBeforeBackdropDismissal()
         close()
+        #endif
+    }
+
+    private func notifyAfterDismissal() {
+        guard !isPresented else { return }
+        #if os(macOS)
+        // A departing AppKit field editor can clear focus while the edge transition is still running.
+        pendingDismissal?.cancel()
+        let delay = reduceMotion ? 0 : UInt64(transitionDuration * 1_000_000_000)
+        pendingDismissal = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: delay) } catch { return }
+            guard !Task.isCancelled, !isPresented else { return }
+            onDismiss()
+        }
+        #else
+        DispatchQueue.main.async {
+            if !isPresented { onDismiss() }
+        }
+        #endif
     }
 
     private func close() {
+        #if os(macOS)
+        pendingBackdropClose = nil
+        #endif
         isPresented = false
     }
 }

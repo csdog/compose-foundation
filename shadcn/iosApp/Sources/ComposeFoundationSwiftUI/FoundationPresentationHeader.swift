@@ -6,10 +6,11 @@ import AppKit
 @MainActor
 func foundationEndEditingBeforeBackdropDismissal() {
     #if os(macOS)
-    // The SwiftUI focus target can only regain focus after the AppKit field editor resigns.
+    // Return keyboard routing to the content view when ending native field editing.
+    // Making the window first responder can leave the dismissal callback unable to set SwiftUI focus.
     if let window = NSApplication.shared.keyWindow,
        let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
-        window.makeFirstResponder(nil)
+        window.makeFirstResponder(window.contentView)
     }
     #endif
 }
