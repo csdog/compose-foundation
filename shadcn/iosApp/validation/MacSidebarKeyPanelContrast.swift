@@ -152,6 +152,20 @@ private struct RailFixture: View {
     }
 }
 
+private struct RailHost: View {
+    let state: ContrastState
+    let parentEnvironment: EnvironmentValues?
+
+    var body: some View {
+        if let parentEnvironment {
+            RailFixture(state: state).environment(\.self, parentEnvironment)
+        } else {
+            // Keep the child NSHostingView's own environment for the negative control.
+            RailFixture(state: state)
+        }
+    }
+}
+
 private final class KeyRailPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -210,14 +224,14 @@ enum MacSidebarKeyPanelContrast {
             fatalError("The parent hosting view did not capture its environment")
         }
         check(inherited.sidebarHostMarker == state.hostMarker, "Parent environment marker must be observed first")
-        let environment = forwardEnvironment ? inherited : EnvironmentValues()
+        let environment = forwardEnvironment ? inherited : nil
         let panel = KeyRailPanel(contentRect: parent.convertToScreen(bounds), styleMask: [.borderless],
                                  backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.animationBehavior = .none
-        let host = NSHostingView(rootView: RailFixture(state: state).environment(\.self, environment))
+        let host = NSHostingView(rootView: RailHost(state: state, parentEnvironment: environment))
         panel.contentView = host
         parent.addChildWindow(panel, ordered: .above)
         panel.makeKeyAndOrderFront(nil)
@@ -227,6 +241,7 @@ enum MacSidebarKeyPanelContrast {
         let expectedMarker = forwardEnvironment ? state.hostMarker : SidebarHostMarkerKey.defaultValue
         check(state.railMarker == expectedMarker,
               "Wrong inherited key in child AppKit panel: expected \(expectedMarker), observed \(state.railMarker)")
+        print("ENVIRONMENT: initial marker=\(state.railMarker.debugDescription), forwarding=\(forwardEnvironment)")
         if forwardEnvironment {
             check(state.railDirection == (rtl ? .rightToLeft : .leftToRight),
                   "Child panel lost the inherited layout direction")
@@ -261,7 +276,7 @@ enum MacSidebarKeyPanelContrast {
         }
         check(updated.sidebarHostMarker == state.hostMarker, "Parent did not observe the live environment update")
         if forwardEnvironment {
-            host.rootView = RailFixture(state: state).environment(\.self, updated)
+            host.rootView = RailHost(state: state, parentEnvironment: updated)
         }
         await settle(200)
         check(NSApp.keyWindow === panel && panel.firstResponder === editor && state.railFocused == railFocus,
@@ -271,6 +286,7 @@ enum MacSidebarKeyPanelContrast {
         let expectedUpdatedMarker = forwardEnvironment ? state.hostMarker : expectedMarker
         check(state.railMarker == expectedUpdatedMarker,
               "Child panel failed its live environment comparison: \(state.railMarker)")
+        print("ENVIRONMENT: updated marker=\(state.railMarker.debugDescription), forwarding=\(forwardEnvironment)")
         await key(46, "m", window: panel)
         let firstDelta = state.railFirst.count - firstBeforeUpdate.count
         let secondDelta = state.railSecond.count - secondBeforeUpdate.count
