@@ -40,12 +40,12 @@ jobs:
                 pointer) expected='Calendar rejects disabled days, accepts selection, and stops at the month boundary' ;;
                 one) args+=(--keyboard); expected='Calendar keyboard moves focus independently from selection' ;;
                 two) args+=(--keyboard --two-months); expected='two-month Calendar keyboard crosses between dates without changing selection until activation' ;;
-                rapid-*) args+=(--keyboard "--${scenario%%-*}-activation"); expected='immediate Calendar activation commits the newly requested date'
+                rapid-one|rapid-two)
+                  args+=(--keyboard --rapid-activation)
                   if [[ "$scenario" == rapid-two ]]; then args+=(--two-months); fi
-                  if [[ "$scenario" == rapid-exit ]]; then
-                    args=(--keyboard "--$direction" --rapid-exit)
-                    expected='Tab cancels an uncompleted Calendar focus handoff'
-                  fi ;;
+                  expected='immediate Calendar activation commits the newly requested date'
+                  ;;
+                rapid-exit) args+=(--keyboard --rapid-exit); expected='Tab cancels an uncompleted Calendar focus handoff' ;;
                 external) args+=(--keyboard --external-selection); expected='external Calendar month changes preserve outside keyboard focus' ;;
               esac
               log="$output/$direction-$scenario.log"
