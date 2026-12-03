@@ -5,6 +5,11 @@ private enum FirstRestoreMode: String {
     case direct, mounted, native
 }
 
+private enum ReversalProbe: String {
+    case direct = "--reversal-direct"
+    case handoff = "--reversal-handoff"
+}
+
 @MainActor
 private final class AlertDialogAuditState: ObservableObject {
     @Published var visible = false
@@ -74,7 +79,10 @@ private struct AlertDialogAuditFixture: View {
         .modifier(AlertDialog(
             isPresented: $state.visible, title: "Are you absolutely sure?",
             message: "This action cannot be undone. This will permanently delete your account from our servers.",
-            size: .regular, onCancel: { state.cancelled += 1 }, onConfirm: { state.confirmed += 1 }
+            size: .regular, onCancel: {
+                state.cancelled += 1
+                state.traceFocus("Cancel action #\(state.cancelled), presented=\(state.visible)")
+            }, onConfirm: { state.confirmed += 1 }
         ).onDismiss {
             state.dismissals += 1
             if state.dismissals == 1 && state.firstRestoreMode == .mounted {
@@ -146,6 +154,7 @@ enum MacAlertDialogAudit {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let firstRestoreMode = CommandLine.arguments.dropFirst().compactMap(FirstRestoreMode.init(rawValue:)).first
+        let reversalProbe = CommandLine.arguments.dropFirst().compactMap(ReversalProbe.init(rawValue:)).first
         let expectsReducedMotion = CommandLine.arguments.contains("--reduced-motion")
         require(!expectsReducedMotion || firstRestoreMode != nil,
                 "The reduced-motion comparison needs a focus restore mode")
@@ -207,7 +216,7 @@ enum MacAlertDialogAudit {
                     "Programmatic closure does not report cancellation or confirmation")
             print("PASS: Alert Dialog blocks outside clicks and restores focus after Return, Escape, confirmation and programmatic closure")
             await verifyAnimatedExit(state, in: window)
-            await verifyInterruptedExit(state, in: window)
+            await verifyInterruptedExit(state, in: window, probe: reversalProbe)
             exit(0)
         }
         app.run()
@@ -269,13 +278,22 @@ enum MacAlertDialogAudit {
         print("PASS: Alert Dialog blocks both pointer phases during animated exit and restores input afterward")
     }
 
-    private static func verifyInterruptedExit(_ state: AlertDialogAuditState, in window: NSWindow) async {
+    private static func verifyInterruptedExit(_ state: AlertDialogAuditState, in window: NSWindow, probe: ReversalProbe?) async {
         let dismissals = state.dismissals
         let cancellations = state.cancelled
         let clock = ContinuousClock()
         let started = clock.now
+        if probe != nil { state.traceFocus("reversal binds closed") }
         state.visible = false
         try? await clock.sleep(until: started + .milliseconds(50))
+        var recoveredResponder = false
+        if probe != nil { state.traceFocus("reversal is about to bind open") }
+        if probe == .handoff, window.isKeyWindow, window.firstResponder === window,
+           let content = window.contentView, content.window === window {
+            recoveredResponder = window.makeFirstResponder(content)
+                && window.firstResponder != nil && window.firstResponder !== window
+            state.traceFocus("reversal attempted native handoff, recovered=\(recoveredResponder)")
+        }
         let reopenedAt = started.duration(to: clock.now)
         print("Alert Dialog requests reopen after \(reopenedAt), dismissals=\(state.dismissals - dismissals)")
         require((.milliseconds(35)...(.milliseconds(85))).contains(reopenedAt) && state.dismissals == dismissals,
@@ -285,12 +303,34 @@ enum MacAlertDialogAudit {
         require(state.visible && state.dismissals == dismissals && state.cancelled == cancellations,
                 "The interrupted dismissal must not report a callback")
 
+        var deliveries: [NSEvent.EventType] = []
+        var monitor: Any?
+        if probe != nil {
+            state.traceFocus("reversal sends Return, presented=\(state.visible), cancellations=\(state.cancelled)")
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+                if event.windowNumber == window.windowNumber && event.keyCode == 36 {
+                    deliveries.append(event.type)
+                    state.traceFocus("reversal native Return phase=\(event.type.rawValue), presented=\(state.visible), cancellations=\(state.cancelled)")
+                }
+                return event
+            }
+        }
         await press("\r", code: 36, in: window)
-        require(!state.visible && state.cancelled == cancellations + 1, "Return must cancel the reopened Alert Dialog")
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        let cancelled = !state.visible && state.cancelled == cancellations + 1
+        if let probe {
+            let delivered = deliveries == [.keyDown, .keyUp]
+            print("REVERSAL_RESULT probe=\(probe.rawValue) delivered=\(delivered) cancelled=\(cancelled) recovered=\(recoveredResponder) dismissals=\(state.dismissals - dismissals)")
+            require(delivered, "The originating window must receive both Return phases")
+        }
+        require(cancelled, "Return must cancel the reopened Alert Dialog")
         await waitForDismissal(dismissals + 1, after: "Final close", state: state)
         await press("d", code: 2, in: window)
         require(state.visible && state.dismissals == dismissals + 1,
                 "The restored trigger must accept its keyboard shortcut after the single final dismissal")
+        if probe == .handoff {
+            require(recoveredResponder, "The reversal handoff must restore the native responder before reopening")
+        }
         print("PASS: Alert Dialog restores panel focus on reversal and trigger focus after a single final dismissal")
     }
 
