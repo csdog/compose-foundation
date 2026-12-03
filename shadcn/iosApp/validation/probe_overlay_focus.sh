@@ -5,16 +5,16 @@ output="${1:?Pass an artifact directory}"
 mode="${2:-ordinary}"
 device_class="${3:-iphone}"
 case "$mode" in
-    ordinary|fka|components) ;;
-    *) echo "Select ordinary, fka, or components." >&2; exit 2 ;;
+    ordinary|fka|components|overlays) ;;
+    *) echo "Select ordinary, fka, components, or overlays." >&2; exit 2 ;;
 esac
 case "$device_class" in
     iphone) model=iPhone-17-Pro ;;
     ipad) model=iPad-mini-A17-Pro ;;
     *) echo "Select iphone or ipad as the third argument." >&2; exit 2 ;;
 esac
-if [[ "$mode" == components && "$device_class" != iphone ]]; then
-    echo "The component interaction batch uses an iPhone." >&2
+if [[ ( "$mode" == components || "$mode" == overlays ) && "$device_class" != iphone ]]; then
+    echo "The component and overlay interaction batches use an iPhone." >&2
     exit 2
 fi
 fka_component="${FKA_COMPONENT:-sheet}"
@@ -89,6 +89,21 @@ for _ in {1..30}; do
     sleep 1
 done
 nc -z 127.0.0.1 "$port"
+
+if [[ "$mode" == overlays ]]; then
+    {
+        result=0
+        companion="127.0.0.1:$port"
+        "$work/venv/bin/python" "$swiftui/validation/verify_overlay_focus.py" \
+            --idb "$work/venv/bin/idb" --companion "$companion" --bundle "$bundle" --device "$device" \
+            --slots --compare-popover-roots --output "$output/dialog-popover" || result=1
+        "$work/venv/bin/python" "$swiftui/validation/verify_drawer_focus.py" \
+            --idb "$work/venv/bin/idb" --companion "$companion" --bundle "$bundle" --device "$device" \
+            --touch-slots --output "$output/drawer" || result=1
+        exit "$result"
+    } 2>&1 | tee "$output/verification.log"
+    exit 0
+fi
 
 if [[ "$mode" == components ]]; then
     run_component() {

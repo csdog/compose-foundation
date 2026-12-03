@@ -3,8 +3,11 @@
 import argparse
 from functools import partial
 import json
+from pathlib import Path
 import subprocess
 import time
+
+from simulator_audit_process import SimulatorAuditProcess
 
 
 def main():
@@ -13,8 +16,16 @@ def main():
     parser.add_argument("--bundle", required=True)
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
+    parser.add_argument("--slots", action="store_true", help="exercise the Dialog and Popover slot APIs")
+    parser.add_argument("--compare-popover-roots", action="store_true", help="also mount the Popover without a Dialog modifier")
+    parser.add_argument("--output", type=Path, help="keep simulator evidence for each slot scenario")
     args = parser.parse_args()
+    if args.slots and args.output is None:
+        parser.error("--slots requires --output")
+    if args.compare_popover_roots and not args.slots:
+        parser.error("--compare-popover-roots requires --slots")
     client = [args.idb, "--companion", args.companion]
+    process = None
 
     def elements(timeout):
         rows = json.loads(
@@ -26,10 +37,14 @@ def main():
         deadline = time.monotonic() + 12
         actual = {}
         while (remaining := deadline - time.monotonic()) > 0:
+            if process is not None:
+                process.require_running()
             try:
                 actual = elements(timeout=min(5, remaining))
             except subprocess.TimeoutExpired:
                 continue
+            if process is not None:
+                process.require_running()
             if set(wanted) <= actual.keys() and set(absent).isdisjoint(actual):
                 return actual
             time.sleep(0.25)
@@ -46,14 +61,43 @@ def main():
         subprocess.run([*client, "ui", "tap", str(x), str(y)], check=True, timeout=10)
         time.sleep(0.65)
 
-    def launch():
+    def launch(*arguments):
+        if process is not None:
+            process.launch(*arguments)
+            return
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-             "--overlay-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+             *arguments, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
             check=True,
             timeout=15,
         )
-        expect("Open dialog", "Open sheet", "Open sheet by touch")
+
+    def dialog_slots(centered):
+        switches = ["--centered-dialog-slots"] if centered else []
+        launch("--overlay-slots", *switches)
+        trigger, title, done = "Open dialog slots", "Dialog slot content", "Done with dialog slots"
+        expect(trigger, "Dialog slot dismissals: 0")
+        process.ready()
+        tap(trigger)
+        expect(title, done, "Dialog slot close requests: 0", absent=("Close", trigger))
+        tap(done)
+        expect(title, done, "Dialog slot close requests: 1", absent=(trigger,))
+        tap(done)
+        expect(trigger, "Dialog slot dismissals: 1", absent=(title, done))
+        tap(trigger)
+        expect(title, done, "Dialog slot close requests: 2", absent=(trigger,))
+
+    def popover_slots(standalone=False):
+        launch("--standalone-popover-slots" if standalone else "--overlay-slots")
+        trigger, title, close = "Open popover slots", "Popover slot content", "Close popover slots"
+        expect(trigger, "Popover slot dismissals: 0")
+        process.ready()
+        tap(trigger)
+        expect(title, close)
+        tap(close)
+        expect(trigger, "Popover slot dismissals: 1", absent=(title, close))
+        tap(trigger)
+        expect(title, close)
 
     def sheet_trigger():
         tap("Open sheet by touch")
@@ -67,22 +111,39 @@ def main():
         key(key_code)
         expect(f"{trigger} dismissals: 1", f"Trigger focus: {trigger}", absent=(title, close))
 
-    # SheetTrigger Space activation uses the separate Full Keyboard Access audit.
-    cases = [("SheetTrigger tap to open and Done tap to dismiss", sheet_trigger)]
-    for trigger, title, close in (("Sheet", "Audit sheet", "Done"), ("Dialog", "Audit dialog", "Close")):
-        for key_name, key_code in (("Return", 40), ("Escape", 41)):
-            cases.append((
-                f"{trigger} {key_name} dismissal after touch opening",
-                partial(dismiss, trigger, title, close, key_code),
-            ))
+    if args.slots:
+        cases = [
+            ("System Dialog slots veto a touch dismissal, then close and reopen", partial(dialog_slots, False), "dialog-system"),
+            ("Centered Dialog slots veto a touch dismissal, then close and reopen", partial(dialog_slots, True), "dialog-centered"),
+            ("PopoverTrigger opens, dismisses, and reopens by touch", popover_slots, "popover"),
+        ]
+        if args.compare_popover_roots:
+            cases.append(("PopoverTrigger opens in a standalone root without mounting Dialog",
+                          partial(popover_slots, True), "popover-standalone"))
+    else:
+        # SheetTrigger Space activation uses the separate Full Keyboard Access audit.
+        cases = [("SheetTrigger tap to open and Done tap to dismiss", sheet_trigger, None)]
+        for trigger, title, close in (("Sheet", "Audit sheet", "Done"), ("Dialog", "Audit dialog", "Close")):
+            for key_name, key_code in (("Return", 40), ("Escape", 41)):
+                cases.append((
+                    f"{trigger} {key_name} dismissal after touch opening",
+                    partial(dismiss, trigger, title, close, key_code),
+                    None,
+                ))
     failures = []
-    for label, check in cases:
+    for label, check, scenario in cases:
+        if scenario is not None:
+            process = SimulatorAuditProcess(args.device, args.bundle, args.output / scenario)
         try:
-            launch()
+            if not args.slots:
+                launch("--overlay-focus")
+                expect("Open dialog", "Open sheet", "Open sheet by touch")
             check()
         except (AssertionError, KeyError, subprocess.SubprocessError) as error:
             failures.append(f"{label}: {error}")
             print(f"FAIL: {failures[-1]}", flush=True)
+            if process is not None:
+                process.capture_failure()
         else:
             print(f"PASS: {label}", flush=True)
     if failures:
