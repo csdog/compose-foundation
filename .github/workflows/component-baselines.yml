@@ -89,7 +89,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.component == 'sheet-trigger-focus-macos' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     name: Verify stock SwiftUI SheetTrigger focus on macOS
     runs-on: macos-15-intel
-    timeout-minutes: 6
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v5
         with:
@@ -97,8 +97,8 @@ jobs:
           persist-credentials: false
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Run the originating trigger and caller override focus cases
-        run: bash shadcn/iosApp/validation/verify_sheet_trigger_focus_macos.sh "$RUNNER_TEMP/sheet-trigger-focus" hosted-keyboard-navigation originating
+      - name: Trace stock SheetTrigger and compare keyboard focus attachments
+        run: bash shadcn/iosApp/validation/verify_sheet_trigger_focus_macos.sh "$RUNNER_TEMP/sheet-trigger-focus" hosted-keyboard-navigation focus-attachments
       - name: Save stock SheetTrigger focus evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

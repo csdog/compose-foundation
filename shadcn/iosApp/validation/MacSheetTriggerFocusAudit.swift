@@ -152,6 +152,18 @@ enum MacSheetTriggerFocusAudit {
             }
             state.trace("Calibration: native Tab and Space activated the independent Button")
 
+            if CommandLine.arguments.contains("--verify-tab-cycle") {
+                let order: [SheetAuditControl] = scenario == "nested-host"
+                    ? [.first, .second, .innerNative, .calibration] : [.first, .second, .calibration]
+                for expected in order {
+                    press(48, "\t", app: app, window: window)
+                    guard await waitUntil(attempts: 20, { state.focusedControl == expected }) else {
+                        fail("A single native Tab did not reach the expected \(expected.rawValue) control", state)
+                    }
+                }
+                state.trace("One native Tab reached each stock control and returned to the calibration Button")
+            }
+
             switch scenario {
             case "first":
                 await verifyTrigger(.first, app: app, window: window, state: state)

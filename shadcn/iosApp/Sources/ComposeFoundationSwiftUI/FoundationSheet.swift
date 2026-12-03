@@ -224,7 +224,13 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             guard !isPresented else { return }
             edgePresentation = nil
             triggerFocus.restoreTrigger()
+            #if SHEET_TRIGGER_FOCUS_TRACE
+            sheetTriggerFocusTrace("before caller onDismiss presentation=\(presentation)")
+            #endif
             onDismiss()
+            #if SHEET_TRIGGER_FOCUS_TRACE
+            sheetTriggerFocusTrace("after caller onDismiss presentation=\(presentation)")
+            #endif
         }
     }
 
@@ -538,13 +544,42 @@ public struct SheetTrigger<Label: View>: View {
     @ViewBuilder
     public var body: some View {
         if #available(iOS 15, macOS 12, *), let focusContext {
+            #if SHEET_TRIGGER_FOCUS_CONCRETE || SHEET_TRIGGER_FOCUS_EXPLICIT
+            if #available(iOS 17, macOS 14, *) {
+                SheetRestoringTrigger(presented: $isPresented, context: focusContext) { action, focus in
+                    auditButton(action: action, focus: focus)
+                }
+            } else {
+                button { isPresented.toggle() }
+            }
+            #else
             SheetRestoringTrigger(presented: $isPresented, context: focusContext) { action in
                 button(action: action)
             }
+            #endif
         } else {
             button { isPresented.toggle() }
         }
     }
+
+    #if SHEET_TRIGGER_FOCUS_CONCRETE || SHEET_TRIGGER_FOCUS_EXPLICIT
+    @available(iOS 17, macOS 14, *)
+    @ViewBuilder
+    private func auditButton(action: @escaping () -> Void, focus: FocusState<Bool>.Binding) -> some View {
+        let button = Button(action: action) { label }
+        #if SHEET_TRIGGER_FOCUS_EXPLICIT
+        let target = button.focusable(interactions: .activate).focused(focus)
+        #else
+        let target = button.focused(focus)
+        #endif
+        let control = target.accessibilityValue(isPresented ? Text("Expanded") : Text("Collapsed"))
+        if usesDefaultStyle {
+            control.buttonStyle(Shadcn.ButtonStyle())
+        } else {
+            control
+        }
+    }
+    #endif
 
     @ViewBuilder
     private func button(action: @escaping () -> Void) -> some View {
@@ -563,6 +598,12 @@ public extension SheetTrigger where Label == Text {
         self.init(isPresented: isPresented, usesDefaultStyle: true, label: Text(title))
     }
 }
+
+#if SHEET_TRIGGER_FOCUS_TRACE
+private func sheetTriggerFocusTrace(_ message: String) {
+    print("SHEET_TRIGGER_TRACE \(ProcessInfo.processInfo.systemUptime) \(message)")
+}
+#endif
 
 @MainActor
 private final class SheetTriggerFocusTarget {
@@ -583,11 +624,20 @@ private final class SheetTriggerFocusScope {
 
     func observeOpening() -> Opening {
         // A previously accepted but coalesced opening is no longer attributable while closed.
+        #if SHEET_TRIGGER_FOCUS_TRACE
+        sheetTriggerFocusTrace("observed scope=\(ObjectIdentifier(self)) presentation=\(String(describing: presentation)) " +
+                               "oldPending=\(String(describing: openingTrigger.map { ObjectIdentifier($0) }))")
+        #endif
         openingTrigger = nil
         return Opening(presentation: presentation, hostGeneration: hostGeneration)
     }
 
     func claimOpening(from trigger: SheetTriggerFocusTarget, observed: Opening) {
+        #if SHEET_TRIGGER_FOCUS_TRACE
+        sheetTriggerFocusTrace("claim scope=\(ObjectIdentifier(self)) target=\(ObjectIdentifier(trigger)) " +
+                               "liveHost=\(hostGeneration == observed.hostGeneration) " +
+                               "beganInline=\(presentation != nil && presentation != observed.presentation)")
+        #endif
         guard hostGeneration == observed.hostGeneration else { return }
         if let presentation, presentation != observed.presentation {
             // A synchronous binding may let SwiftUI begin the presentation before its setter returns.
@@ -601,10 +651,18 @@ private final class SheetTriggerFocusScope {
         self.presentation = presentation
         presentedTrigger = openingTrigger
         openingTrigger = nil
+        #if SHEET_TRIGGER_FOCUS_TRACE
+        sheetTriggerFocusTrace("begin scope=\(ObjectIdentifier(self)) presentation=\(presentation) " +
+                               "target=\(String(describing: presentedTrigger.map { ObjectIdentifier($0) }))")
+        #endif
     }
 
     func restoreTrigger() {
         let restore = presentedTrigger?.restore
+        #if SHEET_TRIGGER_FOCUS_TRACE
+        sheetTriggerFocusTrace("restore scope=\(ObjectIdentifier(self)) presentation=\(String(describing: presentation)) " +
+                               "target=\(String(describing: presentedTrigger.map { ObjectIdentifier($0) })) registered=\(restore != nil)")
+        #endif
         presentedTrigger = nil
         presentation = nil
         // Request focus before the caller's onDismiss so the caller can choose a different target.
@@ -612,6 +670,9 @@ private final class SheetTriggerFocusScope {
     }
 
     func reset() {
+        #if SHEET_TRIGGER_FOCUS_TRACE
+        sheetTriggerFocusTrace("host reset scope=\(ObjectIdentifier(self))")
+        #endif
         openingTrigger = nil
         presentedTrigger = nil
         presentation = nil
@@ -647,9 +708,18 @@ private final class SheetTriggerFocusContext {
         }
 
         binding.wrappedValue = true
-        guard binding.wrappedValue else { return }
+        guard binding.wrappedValue else {
+            #if SHEET_TRIGGER_FOCUS_TRACE
+            sheetTriggerFocusTrace("trigger binding declined target=\(ObjectIdentifier(trigger))")
+            #endif
+            return
+        }
         // Bindings do not expose identity. Attribute only one observed enclosing presentation.
         let opened = observed.filter { $0.context.presented.wrappedValue }
+        #if SHEET_TRIGGER_FOCUS_TRACE
+        sheetTriggerFocusTrace("activation target=\(ObjectIdentifier(trigger)) observed=\(observed.count) " +
+                               "opened=\(opened.map { ObjectIdentifier($0.context.scope) })")
+        #endif
         guard opened.count == 1, let match = opened.first else { return }
         match.context.scope.claimOpening(from: trigger, observed: match.opening)
     }
@@ -670,17 +740,50 @@ private extension EnvironmentValues {
 private struct SheetRestoringTrigger<Control: View>: View {
     let presented: Binding<Bool>
     let context: SheetTriggerFocusContext
+    #if SHEET_TRIGGER_FOCUS_CONCRETE || SHEET_TRIGGER_FOCUS_EXPLICIT
+    let control: (@escaping () -> Void, FocusState<Bool>.Binding) -> Control
+    #else
     let control: (@escaping () -> Void) -> Control
+    #endif
     @FocusState private var focused: Bool
     @State private var target = SheetTriggerFocusTarget()
 
     var body: some View {
-        control { context.toggle(presented, from: target) }
-            .focused($focused)
+        focusControl
             .onAppear {
                 let focus = $focused
-                target.restore = { focus.wrappedValue = true }
+                #if SHEET_TRIGGER_FOCUS_TRACE
+                let identifier = ObjectIdentifier(target)
+                sheetTriggerFocusTrace("target mounted target=\(identifier) FocusState=\(focus.wrappedValue)")
+                #endif
+                target.restore = {
+                    #if SHEET_TRIGGER_FOCUS_TRACE
+                    sheetTriggerFocusTrace("focus request before target=\(identifier) FocusState=\(focus.wrappedValue)")
+                    #endif
+                    focus.wrappedValue = true
+                    #if SHEET_TRIGGER_FOCUS_TRACE
+                    sheetTriggerFocusTrace("focus request after target=\(identifier) FocusState=\(focus.wrappedValue)")
+                    #endif
+                }
             }
-            .onDisappear { target.restore = nil }
+            .onDisappear {
+                #if SHEET_TRIGGER_FOCUS_TRACE
+                sheetTriggerFocusTrace("target unmounted target=\(ObjectIdentifier(target)) FocusState=\(focused)")
+                #endif
+                target.restore = nil
+            }
+            #if SHEET_TRIGGER_FOCUS_TRACE
+            .onChange(of: focused) { value in
+                sheetTriggerFocusTrace("FocusState changed target=\(ObjectIdentifier(target)) value=\(value)")
+            }
+            #endif
+    }
+
+    private var focusControl: some View {
+        #if SHEET_TRIGGER_FOCUS_CONCRETE || SHEET_TRIGGER_FOCUS_EXPLICIT
+        control({ context.toggle(presented, from: target) }, $focused)
+        #else
+        control { context.toggle(presented, from: target) }.focused($focused)
+        #endif
     }
 }

@@ -63,10 +63,12 @@ plutil -insert CFBundlePackageType -string APPL "$plist"
 
 swiftui=shadcn/iosApp
 sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-    "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Sheet}.swift \
-    "$swiftui/validation/MacSheetTriggerFocusAudit.swift" \
-    -o "$app/Contents/MacOS/SheetTriggerFocusAudit"
+build_audit() {
+    xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" "$@" \
+        "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Sheet}.swift \
+        "$swiftui/validation/MacSheetTriggerFocusAudit.swift" \
+        -o "$app/Contents/MacOS/SheetTriggerFocusAudit"
+}
 
 if [[ "$mode" == hosted-keyboard-navigation ]]; then
     if previous_keyboard_mode=$(defaults read "$keyboard_domain" "$keyboard_key" 2>"$scratch/keyboard-read-error"); then
@@ -95,26 +97,52 @@ if [[ "$mode" == hosted-keyboard-navigation ]]; then
         tee -a "$keyboard_log"
 fi
 
+variants=(stock)
 case "${3:-all}" in
     originating) scenarios=(first second caller-override nested-host) ;;
     programmatic) scenarios=(programmatic) ;;
+    focus-attachments)
+        variants=(baseline concrete explicit)
+        scenarios=(first second caller-override nested-host)
+        ;;
     all) scenarios=(first second caller-override nested-host programmatic) ;;
-    *) echo 'Use originating, programmatic, or all as the scenario group.' >&2; exit 2 ;;
+    *) echo 'Use originating, programmatic, focus-attachments, or all as the scenario group.' >&2; exit 2 ;;
 esac
 
 status=0
-for scenario in "${scenarios[@]}"; do
-    log="$output/$scenario.log"
-    : > "$log"
-    launch_status=0
-    open -n -W --stdout "$log" --stderr "$log" "$app" --args "$scenario" || launch_status=$?
-    cat "$log"
-    if grep -q '^FAIL:' "$log"; then
-        status=1
-    elif grep -q '^INCONCLUSIVE:' "$log"; then
-        if [[ "$status" == 0 ]]; then status=2; fi
-    elif [[ "$launch_status" != 0 ]] || ! grep -q '^PASS:' "$log" || ! grep -Fxq "COMPLETE: $scenario" "$log"; then
-        status=1
+for variant in "${variants[@]}"; do
+    flags=()
+    app_args=()
+    report="$output"
+    if [[ "$variant" != stock ]]; then
+        flags=(-D SHEET_TRIGGER_FOCUS_TRACE)
+        app_args=(--verify-tab-cycle)
+        report="$output/$variant"
     fi
+    case "$variant" in
+        concrete) flags+=(-D SHEET_TRIGGER_FOCUS_CONCRETE) ;;
+        explicit) flags+=(-D SHEET_TRIGGER_FOCUS_EXPLICIT) ;;
+    esac
+    mkdir -p "$report"
+    printf 'Build SheetTrigger attachment=%s\n' "$variant"
+    if ! build_audit ${flags[@]+"${flags[@]}"} 2>&1 | tee "$report/build.log"; then
+        status=1
+        continue
+    fi
+    for scenario in "${scenarios[@]}"; do
+        log="$report/$scenario.log"
+        : > "$log"
+        launch_status=0
+        printf 'SheetTrigger attachment=%s, scenario=%s\n' "$variant" "$scenario"
+        open -n -W --stdout "$log" --stderr "$log" "$app" --args "$scenario" ${app_args[@]+"${app_args[@]}"} || launch_status=$?
+        cat "$log"
+        if grep -q '^FAIL:' "$log"; then
+            status=1
+        elif grep -q '^INCONCLUSIVE:' "$log"; then
+            if [[ "$status" == 0 ]]; then status=2; fi
+        elif [[ "$launch_status" != 0 ]] || ! grep -q '^PASS:' "$log" || ! grep -Fxq "COMPLETE: $scenario" "$log"; then
+            status=1
+        fi
+    done
 done
 exit "$status"
