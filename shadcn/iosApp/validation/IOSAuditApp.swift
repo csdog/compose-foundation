@@ -183,6 +183,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         if names.contains("switch") {
             try await SwitchDisabledAppearanceProbe.verify(in: root)
         }
+        if #available(iOS 16, *), names.contains("textarea") {
+            try await TextareaPlaceholderProbe.verify(in: root)
+        }
 
         let outputDirectory = try prepareOutputDirectory()
         let comparisonFixtures: [String: () -> AnyView] = [
@@ -206,6 +209,14 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             "radio-group": RadioGroupScreenshotFixture.Example.allCases.map { example in
                 ("radio-group-\(example.rawValue)", { AnyView(RadioGroupScreenshotFixture(example: example)) })
             },
+            "input": [
+                ("input-default-initial", { AnyView(TextFieldScreenshotFixture(example: .input)) }),
+                ("input-basic-initial", { AnyView(TextFieldScreenshotFixture(example: .basicInput)) }),
+            ],
+            "textarea": [
+                ("textarea-default-initial", { AnyView(TextFieldScreenshotFixture(example: .textarea)) }),
+                ("textarea-field-initial", { AnyView(TextFieldScreenshotFixture(example: .textareaField)) }),
+            ],
         ]
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
         let useVariantFixtures = !names.isDisjoint(with: variantFixtures.keys)
@@ -213,6 +224,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         if useVariantFixtures || !popoverCases.isEmpty {
             try registerParityFonts()
         }
+        let viewports = useVariantFixtures ? try loadComparisonViewports() : [:]
         var count = 0
         for name in names.sorted() {
             if name == "popover", !popoverCases.isEmpty {
@@ -255,7 +267,17 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     var bounds = root.view.bounds
                     if comparison != nil {
                         // Compare the shared viewport at one pixel per layout point.
-                        bounds.size.height = min(bounds.height, 520)
+                        if let viewport = viewports[filename] {
+                            guard viewport.count == 2, viewport[0] > 0, viewport[1] > 0,
+                                  CGFloat(viewport[0]) <= bounds.width, CGFloat(viewport[1]) <= bounds.height else {
+                                throw CocoaError(.fileWriteUnknown, userInfo: [
+                                    NSLocalizedDescriptionKey: "Viewport \(viewport) does not fit \(bounds.size) for \(filename)",
+                                ])
+                            }
+                            bounds.size = CGSize(width: viewport[0], height: viewport[1])
+                        } else {
+                            bounds.size.height = min(bounds.height, 520)
+                        }
                         format.preferredRange = .standard
                         format.opaque = true
                     }
@@ -286,6 +308,35 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: name])
             }
         }
+    }
+
+    private func loadComparisonViewports() throws -> [String: [Int]] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else {
+            return [:]
+        }
+        struct Plan: Decodable {
+            struct Component: Decodable {
+                struct Variant: Decodable {
+                    let variant: String
+                    let status: String
+                    let viewport: [Int]?
+                }
+                let shadcnComparisonViewport: [String: [Int]]?
+                let platformCases: [String: [Variant]]?
+            }
+            let components: [String: Component]
+        }
+        let plan = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: manifest))
+        var viewports: [String: [Int]] = [:]
+        for (component, config) in plan.components {
+            if let viewport = config.shadcnComparisonViewport?["swiftui-ios"] {
+                viewports[component] = viewport
+            }
+            for item in config.platformCases?["swiftui-ios"] ?? [] {
+                viewports["\(component)-\(item.variant)-\(item.status)"] = item.viewport
+            }
+        }
+        return viewports
     }
 
     private func loadPopoverCases() throws -> [PopoverAuditCase] {
@@ -870,6 +921,155 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+@available(iOS 16, *)
+@MainActor
+private enum TextareaPlaceholderProbe {
+    static func verify(in root: UIViewController) async throws {
+        let appearances: [(DynamicTypeSize, Font?)] = [
+            (.large, nil),
+            (.accessibility1, nil),
+            (.large, .system(size: 23, weight: .semibold, design: .monospaced)),
+        ]
+        for (category, override) in appearances {
+            let placeholder = try await renderInk(in: root, value: "", category: category, font: override)
+            let entered = try await renderInk(in: root, value: "Hg", category: category, font: override)
+            guard abs(placeholder.minX - entered.minX) <= 1, abs(placeholder.minY - entered.minY) <= 1,
+                  abs(placeholder.width - entered.width) <= 1, abs(placeholder.height - entered.height) <= 1 else {
+                throw failure("Textarea placeholder \(placeholder) does not match entered text \(entered) at \(category)")
+            }
+        }
+    }
+
+    private static func renderInk(
+        in root: UIViewController, value: String, category: DynamicTypeSize, font: Font?
+    ) async throws -> CGRect {
+        var palette = Palette.neutralLight
+        palette.foreground = .red
+        palette.mutedForeground = .red
+        let content = Textarea("Message", text: .constant(value), placeholder: "Hg")
+            .shadcnTheme(Theme(preset: .nova, light: palette))
+            .font(font)
+            .dynamicTypeSize(category)
+            .environment(\.colorScheme, .light)
+            .frame(width: 230, height: 90)
+            .background(Color.white)
+        let host = UIHostingController(rootView: content)
+        let bounds = CGRect(x: 0, y: 0, width: 230, height: 90)
+        root.addChild(host)
+        host.view.frame = bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        root.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 32_000_000)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        format.opaque = true
+        format.preferredRange = .standard
+        var rendered = false
+        let screenshot = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            rendered = host.view.drawHierarchy(in: bounds, afterScreenUpdates: true)
+        }
+        guard rendered, let bitmap = screenshot.cgImage, let ink = inkBounds(in: bitmap) else {
+            throw failure("Could not render Textarea ink for \(value.isEmpty ? "placeholder" : "entered text")")
+        }
+        return ink
+    }
+
+    private static func inkBounds(in bitmap: CGImage) -> CGRect? {
+        let width = bitmap.width
+        let height = bitmap.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let copied = pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(bitmap, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard copied else { return nil }
+        var ink = CGRect.null
+        for y in 0..<height {
+            for x in 0..<width {
+                let offset = (y * width + x) * 4
+                let red = Int(pixels[offset])
+                let green = Int(pixels[offset + 1])
+                let blue = Int(pixels[offset + 2])
+                if red - max(green, blue) >= 60 {
+                    ink = ink.union(CGRect(x: CGFloat(x), y: CGFloat(y), width: 1, height: 1))
+                }
+            }
+        }
+        return ink.isNull ? nil : ink
+    }
+
+    private static func failure(_ message: String) -> CocoaError {
+        CocoaError(.validationMissingMandatoryProperty, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+}
+
+private struct TextFieldScreenshotFixture: View {
+    enum Example { case input, basicInput, textarea, textareaField }
+
+    let example: Example
+    @State private var value = ""
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        return VStack(alignment: .leading, spacing: 0) {
+            switch example {
+            case .input:
+                fieldLabel("API Key")
+                Input("API Key", text: $value, placeholder: "sk-...", secure: true)
+                    .font(fieldFont)
+                    .padding(.top, 2)
+                description("Your API key is encrypted and stored securely.", palette: palette)
+                    .padding(.top, 3)
+            case .basicInput:
+                Input("Text", text: $value, placeholder: "Enter text")
+                    .font(fieldFont)
+            case .textarea:
+                Textarea("Message", text: $value, placeholder: "Type your message here.")
+                    .font(fieldFont)
+                    .frame(height: 64)
+            case .textareaField:
+                fieldLabel("Message")
+                description("Enter your message below.", palette: palette)
+                    .padding(.top, 5)
+                Textarea("Message", text: $value, placeholder: "Type your message here.")
+                    .font(fieldFont)
+                    .frame(height: 64)
+                    .padding(.top, 8)
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .foregroundColor(palette.foreground)
+        .shadcnTheme(theme)
+        .frame(width: 672, alignment: .leading)
+        .padding(.leading, 24)
+        .padding(.top, example == .basicInput ? 18 : 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func fieldLabel(_ title: String) -> some View {
+        Text(title).font(.custom("Geist-Medium", size: 14)).frame(height: 19)
+    }
+
+    private var fieldFont: Font { .custom("Geist-Regular", size: 16) }
+
+    private func description(_ text: String, palette: Palette) -> some View {
+        Text(text).foregroundColor(palette.mutedForeground).frame(height: 20)
     }
 }
 
