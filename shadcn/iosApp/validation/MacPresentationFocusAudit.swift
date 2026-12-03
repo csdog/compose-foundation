@@ -15,6 +15,7 @@ private final class PresentationResult: ObservableObject {
     var gapStarted: TimeInterval?
     var gapDismissedAt: TimeInterval?
     var gapPanelAtDismissal: SheetPanelSample?
+    var gapPanelAtActivation: SheetPanelSample?
     var reduceMotion = false
     weak var panelMotionProbe: NSView?
 
@@ -40,7 +41,9 @@ private final class PresentationResult: ObservableObject {
     func recordTap(_ control: String) {
         guard let gapStarted else { return }
         let elapsed = (ProcessInfo.processInfo.systemUptime - gapStarted) * 1_000
-        print("Nova Sheet tap on \(control) at \(elapsed) ms, event \(String(describing: NSApp.currentEvent?.type))")
+        gapPanelAtActivation = NSApp.keyWindow.flatMap { panelSample(in: $0) }
+        let panel = gapPanelAtActivation?.description ?? "unobserved"
+        print("Nova Sheet tap on \(control) at \(elapsed) ms, event \(String(describing: NSApp.currentEvent?.type)), panel \(panel)")
     }
 
     func recordFocus(_ event: String) {
@@ -475,6 +478,7 @@ struct MacPresentationFocusAudit {
             state.gapStarted = closeStarted
             state.gapDismissedAt = nil
             state.gapPanelAtDismissal = nil
+            state.gapPanelAtActivation = nil
             state.presented = false
             try? await Task.sleep(for: .milliseconds(Int((delay * 1_000).rounded())))
             guard app.keyWindow === window else { fail("The original Sheet audit window is not key", state) }
@@ -510,10 +514,23 @@ struct MacPresentationFocusAudit {
                   + "open panel=\(openPanel?.description ?? "unobserved"), events=\(samples), "
                   + "callback=\(String(describing: callback)) ms (\(state.gapPanelAtDismissal?.description ?? "unobserved")), "
                   + "activated=\(activated)")
+            if activated {
+                if let openPanel,
+                   state.gapPanelAtActivation?.isExiting(from: openPanel) == true ||
+                    delivered.contains(where: { $0.panel?.isExiting(from: openPanel) == true }) {
+                    return .activated
+                }
+                guard let dismissedAt = state.gapDismissedAt,
+                      delivered.map(\.event) == [.leftMouseDown, .leftMouseUp],
+                      delivered.allSatisfy({ $0.elapsed >= dismissedAt - closeStarted && $0.panel == nil }) else {
+                    print("UNOBSERVED: Nova Sheet \(name) activated a control without proof that both phases followed the exit")
+                    return .unobserved
+                }
+            }
             if let openPanel, openPanel.opacity > 0.5, delivered.map(\.event) == [.leftMouseDown, .leftMouseUp],
                delivered.allSatisfy({ deliveryWindow.contains($0.elapsed) && $0.panel?.isExiting(from: openPanel) == true }) {
                 print("Nova Sheet accepted \(name) probe at \(delivered[0].elapsed * 1_000) ms, activated=\(activated)")
-                return activated ? .activated : .blocked
+                return .blocked
             }
             if let first = delivered.first {
                 // Calibrate from actual delivery without changing the accepted 150–195 ms interval.

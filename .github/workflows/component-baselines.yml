@@ -63,6 +63,8 @@ jobs:
         cat "$log"
         test "$status" -eq 0
         test "$(grep -c '^PASS:' "$log")" -eq 3
+        grep -Fxq 'PASS: sheet-trailing-nova blocks the background during panel exit and restores hit testing afterward' "$log"
+        test "$(grep -c '^Nova Sheet accepted .*activated=false$' "$log")" -eq 2
       continue-on-error: true
     - name: Verify grouped Select
       id: select
