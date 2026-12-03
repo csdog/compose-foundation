@@ -1,0 +1,50 @@
+name: SwiftUI real Popover outline regression
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  outline:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: csdog/compose-foundation-baselines
+          ref: 1496b969c82ef9d1ce8900c4f631b03ac71793fa
+          path: baseline
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify the default Popover against both published baselines
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          python -m pip install Pillow
+          python - <<'PY'
+          from pathlib import Path
+          import json
+          path = Path("shadcn/validation/plan.json")
+          plan = json.loads(path.read_text())
+          cases = plan["components"]["popover"]["platformCases"]["swiftui-ios"]
+          selected = [case for case in cases if (case["variant"], case["status"]) == ("default", "initial")]
+          assert len(selected) == 1
+          plan["components"]["popover"]["platformCases"]["swiftui-ios"] = selected
+          path.write_text(json.dumps(plan))
+          PY
+          python shadcn/validation/report.py "$RUNNER_TEMP/popover-proof" --run --platform swiftui-ios \
+            --component popover --baselines baseline --baseline-revision 1496b969c82ef9d1ce8900c4f631b03ac71793fa \
+            --require-baselines
+      - name: Print the two comparisons
+        if: always()
+        run: |
+          result="$RUNNER_TEMP/popover-proof/swiftui-ios/result.json"
+          if [[ -f "$result" ]]; then cat "$result"; fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: swiftui-real-popover-outline
+          path: ${{ runner.temp }}/popover-proof
+          retention-days: 7
