@@ -12,11 +12,11 @@ private struct PaginationProbe: View {
     @ObservedObject var result: PaginationResult
 
     var body: some View {
-        FoundationPagination(pageCount: 5, page: Binding(get: { result.page }, set: { value in
+        Pagination(pageCount: 5, page: Binding(get: { result.page }, set: { value in
             result.writes.append(value)
             result.page = value
         }))
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .environment(\.layoutDirection, result.rightToLeft ? .rightToLeft : .leftToRight)
         .frame(width: 360, height: 120)
     }

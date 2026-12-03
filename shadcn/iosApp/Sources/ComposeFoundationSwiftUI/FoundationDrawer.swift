@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationDrawer<Panel: View>: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Drawer<Panel: View>: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -79,18 +79,20 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
             background
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? (rhea ? 8 : 4) : 0)
-                .overlay(Group {
-                    if isPresented {
-                        GeometryReader { geometry in
-                            ZStack(alignment: .bottom) {
+                .overlay(
+                    GeometryReader { geometry in
+                        ZStack(alignment: .bottom) {
+                            if isPresented {
                                 backdrop(opacity: rhea ? 0.30 : 0.10)
+                                    .transition(.opacity)
                                 presented(styledPanel(styled, palette: palette, rhea: rhea), palette: palette)
                                     .frame(maxHeight: max(1, geometry.size.height - 96), alignment: .bottom)
                                     .padding(inset)
+                                    .zIndex(1)
                             }
                         }
                     }
-                })
+                )
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isPresented)
         } else {
             ZStack(alignment: .bottom) {
@@ -120,7 +122,8 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
             .accessibilityHidden(true)
     }
 
-    private func handle(width: CGFloat, height: CGFloat, color: Color, inset: CGFloat) -> some View {
+    private func handle(width: CGFloat, height: CGFloat, color: Color, inset: CGFloat,
+                        requiresDownwardTravel: Bool = false) -> some View {
         Capsule()
             .fill(color)
             .frame(width: width, height: height)
@@ -131,13 +134,14 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
                 DragGesture(coordinateSpace: .global)
                     .updating($drag) { value, offset, _ in offset = max(0, value.translation.height) }
                     .onEnded { value in
+                        guard !requiresDownwardTravel || value.translation.height > 0 else { return }
                         if value.predictedEndTranslation.height > 90 { close() }
                     }
             )
             .accessibilityHidden(true)
     }
 
-    private func presented<Body: View>(_ body: Body, palette: FoundationPalette) -> some View {
+    private func presented<Body: View>(_ body: Body, palette: Palette) -> some View {
         body
             .foregroundColor(palette.foreground)
             .offset(y: drag)
@@ -153,19 +157,19 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     }
 
     @ViewBuilder
-    private func styledPanel(_ config: Styled, palette: FoundationPalette, rhea: Bool) -> some View {
+    private func styledPanel(_ config: Styled, palette: Palette, rhea: Bool) -> some View {
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
             .accessibilityAddTraits(.isHeader)
         let closeButton = Button(action: close) {
             Text(config.closeTitle).frame(maxWidth: .infinity)
         }
-        .buttonStyle(FoundationButtonStyle(config.actions == nil ? .primary : .outline))
+        .buttonStyle(Shadcn.ButtonStyle(config.actions == nil ? .primary : .outline))
         .keyboardShortcut(.cancelAction)
         let border = rhea && colorScheme == .light ? palette.card : palette.border
 
         let layout = Group {
-            if #available(iOS 17, macOS 14, *) {
+            if #available(iOS 15, macOS 12, *) {
                 FoundationPresentationFocus(heading: heading, close: closeButton, onActivate: close) { heading, close in
                     regions(config, heading: heading, close: close, palette: palette, rhea: rhea)
                 }
@@ -185,7 +189,7 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     }
 
     private func surface<Layout: View, Outline: InsettableShape>(
-        _ layout: Layout, shape: Outline, palette: FoundationPalette, border: Color
+        _ layout: Layout, shape: Outline, palette: Palette, border: Color
     ) -> some View {
         layout.background(shape.fill(palette.card))
             .clipShape(shape)
@@ -193,10 +197,11 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
     }
 
     private func regions<Heading: View, Close: View>(
-        _ config: Styled, heading: Heading, close: Close, palette: FoundationPalette, rhea: Bool
+        _ config: Styled, heading: Heading, close: Close, palette: Palette, rhea: Bool
     ) -> some View {
         VStack(spacing: 0) {
-            handle(width: rhea ? 100 : 96, height: rhea ? 6 : 4, color: palette.secondary, inset: 6)
+            handle(width: rhea ? 100 : 96, height: rhea ? 6 : 4, color: palette.muted,
+                   inset: 6, requiresDownwardTravel: true)
             VStack(spacing: 2) {
                 heading
                 if let description = config.description {
@@ -223,7 +228,9 @@ public struct FoundationDrawer<Panel: View>: ViewModifier {
             }
 
             VStack(spacing: 8) {
-                config.actions
+                if let actions = config.actions {
+                    actions
+                }
                 close
             }
             .padding(.horizontal, 16)

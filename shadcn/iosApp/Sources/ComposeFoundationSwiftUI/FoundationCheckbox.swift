@@ -1,6 +1,21 @@
 import SwiftUI
 
-public enum FoundationCheckboxState: Equatable, Sendable {
+public struct Checkbox<Label: View>: View {
+    @Binding private var isOn: Bool
+    private let label: Label
+
+    public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Label) {
+        self._isOn = isOn
+        self.label = label()
+    }
+
+    public var body: some View {
+        Toggle(isOn: $isOn) { label }
+            .toggleStyle(CheckboxStyle())
+    }
+}
+
+public enum CheckboxState: Equatable, Sendable {
     case unchecked
     case checked
     case mixed
@@ -24,11 +39,11 @@ public enum FoundationCheckboxState: Equatable, Sendable {
     }
 }
 
-public struct FoundationCheckbox: ToggleStyle {
+public struct CheckboxStyle: ToggleStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
-        let state: FoundationCheckboxState
+        let state: CheckboxState
         if #available(iOS 16, macOS 13, *), configuration.isMixed {
             state = .mixed
         } else {
@@ -41,11 +56,11 @@ public struct FoundationCheckbox: ToggleStyle {
 }
 
 /// Displays a caller-provided mixed state, including on iOS 14 and macOS 11.
-public struct FoundationTriStateCheckbox<Label: View>: View {
-    @Binding private var state: FoundationCheckboxState
+public struct TriStateCheckbox<Label: View>: View {
+    @Binding private var state: CheckboxState
     private let label: Label
 
-    public init(state: Binding<FoundationCheckboxState>, @ViewBuilder label: () -> Label) {
+    public init(state: Binding<CheckboxState>, @ViewBuilder label: () -> Label) {
         self._state = state
         self.label = label()
     }
@@ -56,11 +71,11 @@ public struct FoundationTriStateCheckbox<Label: View>: View {
 }
 
 private struct CheckboxControl<Label: View>: View {
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
 
-    let state: FoundationCheckboxState
+    let state: CheckboxState
     let label: Label
     let action: () -> Void
 
@@ -97,7 +112,7 @@ private struct CheckboxControl<Label: View>: View {
     }
 
     @ViewBuilder
-    private func markView(nova: Bool, palette: FoundationPalette) -> some View {
+    private func markView(nova: Bool, palette: Palette) -> some View {
         if let mark = state.mark {
             if nova {
                 Path { path in
