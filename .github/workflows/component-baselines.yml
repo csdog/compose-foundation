@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 4
           persist-credentials: false
       - name: Record the native environment
         run: |
@@ -23,6 +23,8 @@ jobs:
           xcodebuild -version
       - name: Verify the old and current Command footer with the same fixture
         timeout-minutes: 4
+        env:
+          OLD_REVISION: a1d5cfcdf074533e04864826773ae5ab242d22c9
         run: |
           swiftui=shadcn/iosApp
           app="$RUNNER_TEMP/CardAudit.app"
@@ -34,7 +36,7 @@ jobs:
           plutil -insert CFBundlePackageType -string APPL "$plist"
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
           old="$RUNNER_TEMP/FoundationCommand.swift"
-          git show "HEAD~2:$sources/FoundationCommand.swift" > "$old"
+          git show "$OLD_REVISION:$sources/FoundationCommand.swift" > "$old"
           for variant in old current; do
             source="$sources/FoundationCommand.swift"
             if [ "$variant" = old ]; then source="$old"; fi
