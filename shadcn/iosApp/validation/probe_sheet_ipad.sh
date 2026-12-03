@@ -35,37 +35,6 @@ build() {
 current_app="$work/current/ComposeFoundationAudit.app"
 build "$current_app" "${current_sources[@]}"
 
-device=''
-cleanup() {
-  if [[ -n "$device" ]]; then
-    xcrun simctl shutdown "$device" || true
-    xcrun simctl delete "$device" || true
-  fi
-  rm -rf "$work"
-}
-trap cleanup EXIT
-
-python3 shadcn/registry/build.py --output "$work/registry"
-sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
-current_sources=("$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift)
-build() {
-  local app="$1"
-  shift
-  mkdir -p "$app"
-  cp "$swiftui/validation/IOSAuditInfo.plist" "$app/Info.plist"
-  cp "$work/registry/swiftui/registry.json" "$app/registry.json"
-  cp shadcn/validation/plan.json "$app/parity-plan.json"
-  cp app/shared/src/commonMain/composeResources/font/geist_{medium,regular}.ttf "$app/"
-  xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
-    -target "$(uname -m)-apple-ios14.0-simulator" "$@" \
-    "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
-}
-
-current_app="$work/current/ComposeFoundationAudit.app"
-reference_app="$work/reference/ComposeFoundationAudit.app"
-build "$current_app" "${current_sources[@]}"
-build "$reference_app" "${reference_sources[@]}"
-
 device="$(xcrun simctl create 'Sheet capture A-B' com.apple.CoreSimulator.SimDeviceType.iPad-mini-A17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
@@ -73,15 +42,16 @@ xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi \
   --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 \
   --batteryState discharging --batteryLevel 100
 xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool YES
+xcrun simctl install "$device" "$current_app"
 
 capture() {
-  local name="$1" mode="$2" attempt container mobile launch pid image state
+  local name="$1" mode="$2" attempt container mobile launch pid image state simulator_diagnostics
   shift 2
   local destination="$output/$name"
   mkdir -p "$destination"
   xcrun simctl terminate "$device" "$bundle" >/dev/null 2>&1 || true
-  xcrun simctl install "$device" "$current_app"
   container="$(xcrun simctl get_app_container "$device" "$bundle" data)"
+  simulator_diagnostics="${container%%/Containers/*}/Library/Logs/CrashReporter"
   mobile="$container/Documents/ParityAudit"
   rm -rf "$mobile"
   launch="$(SIMCTL_CHILD_SHEET_LAYOUT_PROBE="$mode" xcrun simctl launch \
@@ -114,7 +84,12 @@ capture() {
       sample "$pid" 3 -file "$destination/process-sample.txt" > "$destination/sample.log" 2>&1 || true
     fi
     xcrun simctl spawn "$device" log show --last 2m --style compact \
-      --predicate 'process == "ComposeFoundationAudit"' > "$destination/simulator.log" 2>&1 || true
+      --predicate 'process == "ComposeFoundationAudit" OR eventMessage CONTAINS[c] "ComposeFoundationAudit" OR eventMessage CONTAINS[c] "com.toutiaoyan.compose.foundation.audit"' \
+      > "$destination/simulator.log" 2>&1 || true
+    if [[ -d "$simulator_diagnostics" ]]; then
+      find "$simulator_diagnostics" -maxdepth 2 -name 'ComposeFoundationAudit*' -mmin -20 \
+        -exec cp {} "$destination/" \;
+    fi
   fi
   printf '%s: %s\n' "$name" "$state" | tee -a "$output/results.txt"
   if [[ -f "$destination/progress.txt" ]]; then
