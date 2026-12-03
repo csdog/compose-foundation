@@ -119,9 +119,18 @@ public extension Shadcn {
             .overlay(shape.strokeBorder(isNova ? palette.border : Color.clear).allowsHitTesting(false))
             .foundationOnChange(of: selected) { value in
                 let initiatedHere = value == lastLocalSelection
+                #if CALENDAR_PRODUCT_TRACE
+                print("CALENDAR selection update date=\(String(describing: value.navigationDate)) local=\(initiatedHere) revision=\(keyboardFocusRevision) visible=\(visibleDate)")
+                #endif
                 lastLocalSelection = nil
                 if !initiatedHere {
+                    #if CALENDAR_PRODUCT_TRACE
+                    if !ProcessInfo.processInfo.arguments.contains("--retain-selection-focus") {
+                        keyboardFocusRevision &+= 1
+                    }
+                    #else
                     keyboardFocusRevision &+= 1
+                    #endif
                     if let date = value.navigationDate { visibleDate = navigation.anchor(for: date) }
                 }
             }
@@ -369,7 +378,11 @@ public extension Shadcn {
             let next = previous.selecting(date, calendar: calendar, bounds: bounds)
             if next != previous {
                 selection.write(next)
-                lastLocalSelection = selection.value == next ? next : nil
+                let accepted = selection.value == next
+                #if CALENDAR_PRODUCT_TRACE
+                print("CALENDAR activation date=\(date) immediateBindingAccepted=\(accepted) revision=\(keyboardFocusRevision)")
+                #endif
+                lastLocalSelection = accepted ? next : nil
             }
         }
 
@@ -440,6 +453,9 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
                 await Task.yield()
                 guard !Task.isCancelled, keyboardEnabled, isEnabled,
                       pendingFocus == eligibleRequest, eligibleRequest.revision == revision() else { return }
+                #if CALENDAR_PRODUCT_TRACE
+                print("CALENDAR assigned native focus date=\(eligibleRequest.date) revision=\(eligibleRequest.revision)")
+                #endif
                 focused = eligibleRequest.date
             }
             .onChange(of: isEnabled, initial: true) { _, enabled in
@@ -447,9 +463,15 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
                 if !enabled { pendingFocus = nil }
             }
             .onChange(of: currentRevision) { _, revision in
+                #if CALENDAR_PRODUCT_TRACE
+                print("CALENDAR revision observed=\(revision) pending=\(String(describing: pendingFocus?.date))")
+                #endif
                 if pendingFocus?.revision != revision { pendingFocus = nil }
             }
             .onChange(of: focused) { _, date in
+                #if CALENDAR_PRODUCT_TRACE
+                print("CALENDAR native focus observed=\(String(describing: date))")
+                #endif
                 if date == pendingFocus?.date { pendingFocus = nil }
             }
     }
@@ -457,13 +479,20 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
     private func requestFocus(_ date: Date) {
         cursor = date
         pendingFocus = FocusRequest(date: date, revision: revision())
+        #if CALENDAR_PRODUCT_TRACE
+        print("CALENDAR pending date=\(date) revision=\(revision())")
+        #endif
     }
 
     private func keyboardDate(_ responder: Date) -> Date? {
         guard keyboardEnabled, isEnabled else { return nil }
         // A key can reach the former responder before the destination acquires native focus.
-        if let pendingFocus, pendingFocus.revision == revision() { return pendingFocus.date }
-        return focused ?? responder
+        let requested = pendingFocus.flatMap { $0.revision == revision() ? $0.date : nil }
+        let resolved = requested ?? focused ?? responder
+        #if CALENDAR_PRODUCT_TRACE
+        print("CALENDAR responder=\(responder) resolved=\(resolved) pending=\(String(describing: pendingFocus?.date)) revision=\(revision())")
+        #endif
+        return resolved
     }
 }
 
