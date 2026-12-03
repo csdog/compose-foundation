@@ -4,23 +4,18 @@ permissions:
   contents: read
 jobs:
   drawer-exit:
-    name: Compare native macOS Drawer exit input before and after the fix
+    name: Verify native Drawer exit focus after background restoration
     runs-on: macos-15-intel
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 3
           persist-credentials: false
       - name: Verify keyboard input across the native Drawer exit
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           swiftui=shadcn/iosApp
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-          reference="$RUNNER_TEMP/drawer-before"
-          mkdir -p "$reference"
-          git show "ff32e642c226ab48e8e2ff636ffe581bf2792cb8:$sources/FoundationDrawer.swift" > "$reference/FoundationDrawer.swift"
-
           build_audit() {
             local app="$1"
             local drawer="$2"
@@ -75,11 +70,8 @@ jobs:
             return "$result"
           }
 
-          old="$RUNNER_TEMP/DrawerBefore.app"
           new="$RUNNER_TEMP/DrawerAfter.app"
-          build_audit "$old" "$reference/FoundationDrawer.swift"
           build_audit "$new" "$sources/FoundationDrawer.swift"
-          run_native before "$old" drawer-nova false || true
           result=0
           for reduced in false true; do
             run_native after "$new" drawer-nova "$reduced" || result=1
