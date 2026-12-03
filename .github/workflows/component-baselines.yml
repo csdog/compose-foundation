@@ -1,31 +1,26 @@
 name: Component baselines
-
-on:
-  workflow_dispatch:
-
+on: workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  iphone-focus:
-    name: Native iPhone System Dialog and Select follow-up
+  menu-iphone-focus:
+    name: Calibrate compact iPhone menu hardware focus
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Verify System Dialog and calibrated Select keyboard focus
+      - name: Verify normal and Full Keyboard Access controls on one iPhone
         env:
-          FKA_COMPONENT: select
-          VERIFY_SYSTEM_DIALOG: '1'
+          CAPTURE_ORDINARY_STOCK: '1'
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/iphone-focus-followup" fka iphone
-      - name: Save iPhone focus evidence
+          bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-menu-focus" full-keyboard-access
+      - name: Save compact iPhone keyboard evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-iphone-focus-followup
+          name: swiftui-compact-menu-focus
           retention-days: 7
-          path: ${{ runner.temp }}/iphone-focus-followup/
+          path: ${{ runner.temp }}/compact-menu-focus/

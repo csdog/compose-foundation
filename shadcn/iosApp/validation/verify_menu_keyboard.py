@@ -16,6 +16,8 @@ def main():
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--size-class", choices=("compact", "regular"))
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--stock-focus-only", action="store_true",
+                      help="Record the ordinary control without running menu cases.")
     mode.add_argument("--stock-focus-control", action="store_true",
                       help="Record cold-focus and touch controls without changing menu results.")
     mode.add_argument("--full-keyboard-access", action="store_true",
@@ -296,6 +298,12 @@ def main():
         expect("Result: Settings", "Docs", absent=rows)
         press(40)
         expect("Result: Docs 1")
+
+    if args.stock_focus_only:
+        trace_folder = trace_root / "stock-focus-control"
+        trace_folder.mkdir(parents=True, exist_ok=True)
+        diagnose_stock_focus()
+        return
 
     if args.full_keyboard_access:
         trace_folder = trace_root / "fka-stock-control"
