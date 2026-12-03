@@ -234,3 +234,4 @@
 | 最终命名候选 registry 复查 | 用 `9c5db9a6` 自己的 registry 生成器与 Swift 源码生成 69 个独立安装条目，与逐项审计一一对应。注册条目均通过 Swift 6 的 iOS 14／macOS 11 目标语法检查，没有旧 Foundation 公共类型。 | 组合候选的 Apple SDK 构建、原生交互和发布仍按对应 PR 追踪。 |
 | #38 动画 Jetpack 诊断 | Jetpack 动画采集在等待 Sheet 测试窗口成为前台时超时，尚未进入关键帧比对。 | 与静态构建的 HTTP 429 分别记录。SwiftUI iPhone 动画继续采集。 [Jetpack 动画日志](https://github.com/csdog/compose-foundation/actions/runs/47060185589/job/144093514671) |
 | Menubar／Navigation Menu 命名候选按键补验 | 从 `aaf63f0f` 提取实际导航函数和菜单项定义，在 Swift 6 验证 432 个 LTR／RTL 方向键、Home／End、首尾循环用例，并核对禁用菜单组、禁用链接、禁用操作及按键修饰符。 | Linux 验证按键目标和菜单数据过滤，UIKit／AppKit 的事件分派与归焦仍需组合提交原生复验。 |
+| Tabs 命名候选选择语义补验 | `9c5db9a6` 实际 Tabs 导航源码及仓库现有专项通过 Swift 6。六个标签的 64 种启用组合额外覆盖 3,072 次方向与边界移动、11,520 次选择判断。确认全禁用无焦点目标、跳过禁用、RTL、首尾循环、焦点进入保留受控选择、手动激活和重复焦点事件。 | Linux 验证导航和绑定判断。组合提交的系统焦点与事件分派仍由 Apple 原生回归确认。 |
