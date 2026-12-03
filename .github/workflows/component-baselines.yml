@@ -66,7 +66,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 4
           persist-credentials: false
       - name: Compare native legacy layout before and after the fix
         run: |
@@ -74,7 +73,9 @@ jobs:
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
           work="$RUNNER_TEMP/alert-dialog-legacy-overflow"
           mkdir -p "$work"
-          git show 7fe2a52f69f50a23afbe6b7a1e198127ab8a756f:"$sources/FoundationAlertDialog.swift" > "$work/before.swift"
+          reference=7fe2a52f69f50a23afbe6b7a1e198127ab8a756f
+          git fetch --no-tags --depth=1 origin "$reference"
+          git show "$reference:$sources/FoundationAlertDialog.swift" > "$work/before.swift"
           cp "$sources/FoundationAlertDialog.swift" "$work/after.swift"
           for variant in before after; do
             app="$work/LegacyOverflow-$variant.app"
