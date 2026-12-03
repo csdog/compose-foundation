@@ -21,6 +21,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @State private var pendingBackdropClose: UUID?
     #endif
 
+    private let closeTargetSize: CGFloat = 44
     private let transitionDuration: TimeInterval = 0.20
     private let title: String
     private let description: String?
@@ -89,7 +90,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         self.sheetContent = content
     }
 
-    /// Caps an edge presentation's height. Its body scrolls when content exceeds the available space.
+    /// Caps an edge presentation's height. The header and footer pin when the body has room to scroll.
     public func maximumPanelHeight(_ height: CGFloat) -> Self {
         var sheet = self
         sheet.panelHeightLimit = height.isFinite && height > 0 ? height : nil
@@ -305,8 +306,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         let edgeWidth = size.width * 0.75
         let width = horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width
 
-        let height = min(size.height, panelHeightLimit ?? size.height)
-        return styledPanel(palette, fullHeight: horizontal)
+        let cappedHeight = panelHeightLimit.map { min(size.height, $0) }
+        let height = cappedHeight ?? size.height
+        return styledPanel(palette, fullHeight: horizontal, cappedHeight: cappedHeight)
             .frame(width: max(1, width), height: horizontal ? height : nil)
             .frame(maxHeight: horizontal ? nil : height)
             .background(palette.card)
@@ -343,14 +345,15 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
     }
 
-    private func styledPanel(_ palette: Palette, fullHeight: Bool) -> some View {
+    private func styledPanel(_ palette: Palette, fullHeight: Bool, cappedHeight: CGFloat?) -> some View {
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
             .accessibilityAddTraits(.isHeader)
+        let closeHeight = min(closeTargetSize, cappedHeight ?? closeTargetSize)
         let closeControl = Button(action: close) {
             Image(systemName: "xmark")
                 .font(.system(size: 12))
-                .frame(width: 44, height: 44)
+                .frame(width: closeTargetSize, height: closeHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
@@ -361,7 +364,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         return Group {
             if !showsCloseButton {
                 regions(heading: dismissibleHeading(heading), close: EmptyView(),
-                        palette: palette, fullHeight: fullHeight)
+                        palette: palette, fullHeight: fullHeight, cappedHeight: cappedHeight)
                     .background(
                         Button("Close") {
                             if isPresented { close() }
@@ -375,10 +378,12 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     )
             } else if #available(iOS 17, macOS 14, *) {
                 FoundationPresentationFocus(heading: heading, close: closeControl, onActivate: close) { heading, close in
-                    regions(heading: heading, close: close, palette: palette, fullHeight: fullHeight)
+                    regions(heading: heading, close: close, palette: palette,
+                            fullHeight: fullHeight, cappedHeight: cappedHeight)
                 }
             } else {
-                regions(heading: heading, close: closeControl, palette: palette, fullHeight: fullHeight)
+                regions(heading: heading, close: closeControl, palette: palette,
+                        fullHeight: fullHeight, cappedHeight: cappedHeight)
             }
         }
         .foregroundColor(palette.foreground)
@@ -397,42 +402,58 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
     }
 
+    @ViewBuilder
     private func regions<Heading: View, Close: View>(
-        heading: Heading, close: Close, palette: Palette, fullHeight: Bool
+        heading: Heading, close: Close, palette: Palette, fullHeight: Bool, cappedHeight: CGFloat?
     ) -> some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                heading.padding(.trailing, showsCloseButton ? 28 : 0)
-                if let description {
-                    Text(description)
-                        .font(.system(size: descriptionSize))
-                        .foregroundColor(palette.mutedForeground)
-                }
+        let header = VStack(alignment: .leading, spacing: 2) {
+            heading.padding(.trailing, showsCloseButton ? 28 : 0)
+            if let description {
+                Text(description)
+                    .font(.system(size: descriptionSize))
+                    .foregroundColor(palette.mutedForeground)
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+
+        let content = sheetContent()
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .overlay(close, alignment: .topTrailing)
-            .layoutPriority(1)
+        let footer = footer?
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
 
-            let content = sheetContent()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-            if fullHeight {
-                ScrollView { content }
-            } else if #available(iOS 16, macOS 13, *) {
-                ViewThatFits(in: .vertical) {
-                    content.fixedSize(horizontal: false, vertical: true)
+        if let cappedHeight {
+            // Keep content clear of the built-in Close control in short capped panels.
+            let needsCloseGutter = showsCloseButton && cappedHeight < 2 * closeTargetSize
+            CappedSheetRegions(
+                header: header,
+                content: content,
+                footer: footer,
+                availableHeight: cappedHeight,
+                closeGutter: needsCloseGutter ? closeTargetSize : 0,
+                fillsHeight: fullHeight,
+                hasFooter: footer != nil,
+                minimumBodyTarget: closeTargetSize,
+                fill: palette.card
+            )
+            .frame(minHeight: showsCloseButton ? min(closeTargetSize, cappedHeight) : 0, alignment: .top)
+            .overlay(close, alignment: .topTrailing)
+        } else {
+            VStack(spacing: 0) {
+                header.overlay(close, alignment: .topTrailing).layoutPriority(1)
+                if fullHeight {
+                    ScrollView { content }
+                } else if #available(iOS 16, macOS 13, *) {
+                    ViewThatFits(in: .vertical) {
+                        content.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { content }
+                    }
+                } else {
                     ScrollView { content }
                 }
-            } else {
-                ScrollView { content }
-            }
-
-            if let footer {
-                footer
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .layoutPriority(1)
+                footer.layoutPriority(1)
             }
         }
     }
@@ -486,6 +507,63 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         pendingBackdropClose = nil
         #endif
         isPresented = false
+    }
+}
+
+private struct CappedSheetRegions<Header: View, Content: View, Footer: View>: View {
+    let header: Header
+    let content: Content
+    let footer: Footer
+    let availableHeight: CGFloat
+    let closeGutter: CGFloat
+    let fillsHeight: Bool
+    let hasFooter: Bool
+    let minimumBodyTarget: CGFloat
+    let fill: Color
+    @State private var headerHeight: CGFloat?
+    @State private var contentHeight: CGFloat?
+    @State private var footerHeight: CGFloat?
+
+    var body: some View {
+        let bodyRoom = availableHeight - (headerHeight ?? 0) - measuredFooterHeight
+        // A short body only needs its intrinsic height. Longer bodies need room for a full action.
+        let minimumBodyHeight = min(contentHeight ?? minimumBodyTarget, minimumBodyTarget)
+        let pins: PinnedScrollableViews = bodyRoom >= minimumBodyHeight ? [.sectionHeaders, .sectionFooters] : []
+
+        ScrollView {
+            LazyVStack(spacing: 0, pinnedViews: pins) {
+                Section(
+                    header: measured(header, height: $headerHeight).background(fill),
+                    footer: measured(footer, height: $footerHeight).background(fill)
+                ) {
+                    measured(content, height: $contentHeight)
+                }
+            }
+        }
+        .frame(height: viewportHeight)
+        .padding(.trailing, closeGutter)
+        .clipped()
+        .contentShape(Rectangle())
+    }
+
+    private var viewportHeight: CGFloat {
+        guard !fillsHeight, let headerHeight, let contentHeight, !hasFooter || footerHeight != nil else {
+            return availableHeight
+        }
+        return min(availableHeight, headerHeight + contentHeight + measuredFooterHeight)
+    }
+
+    private var measuredFooterHeight: CGFloat {
+        hasFooter ? footerHeight ?? 0 : 0
+    }
+
+    private func measured<Section: View>(_ section: Section, height: Binding<CGFloat?>) -> some View {
+        section.fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { geometry in
+                Color.clear
+                    .onAppear { height.wrappedValue = geometry.size.height }
+                    .onChange(of: geometry.size.height) { height.wrappedValue = $0 }
+            })
     }
 }
 
