@@ -1,6 +1,6 @@
 import SwiftUI
 
-public struct FoundationMenuAction: Identifiable {
+public struct MenuAction: Identifiable {
     public let id: String
     public let title: String
     public let isEnabled: Bool
@@ -14,13 +14,13 @@ public struct FoundationMenuAction: Identifiable {
     }
 }
 
-public struct FoundationMenuGroup: Identifiable {
+public struct MenuGroup: Identifiable {
     public let id: String
     public let title: String
     public let isEnabled: Bool
-    public let actions: [FoundationMenuAction]
+    public let actions: [MenuAction]
 
-    public init(id: String, title: String, isEnabled: Bool = true, actions: [FoundationMenuAction]) {
+    public init(id: String, title: String, isEnabled: Bool = true, actions: [MenuAction]) {
         self.id = id
         self.title = title
         self.isEnabled = isEnabled
@@ -29,8 +29,8 @@ public struct FoundationMenuGroup: Identifiable {
 }
 
 struct FoundationMenuGroups: View {
-    @Environment(\.foundationTheme) private var theme
-    let groups: [FoundationMenuGroup]
+    @Environment(\.shadcnTheme) private var theme
+    let groups: [MenuGroup]
     let spacing: CGFloat
     var isMenubar = false
 
@@ -71,15 +71,15 @@ private struct FoundationKeyboardMenuGroups: View {
     @State private var entryActionID: String?
     @State private var returnID: String?
 
-    let groups: [FoundationMenuGroup]
+    let groups: [MenuGroup]
     let spacing: CGFloat
     let novaMenubar: Bool
 
-    private var enabledGroups: [FoundationMenuGroup] { isEnabled ? groups.filter(\.isEnabled) : [] }
-    private var openGroup: FoundationMenuGroup? { enabledGroups.first { $0.id == openID } }
+    private var enabledGroups: [MenuGroup] { isEnabled ? groups.filter(\.isEnabled) : [] }
+    private var openGroup: MenuGroup? { enabledGroups.first { $0.id == openID } }
 
     #if os(macOS)
-    private var activeTrigger: FoundationMenuGroup? {
+    private var activeTrigger: MenuGroup? {
         enabledGroups.first { $0.id == activeTriggerID } ?? enabledGroups.first
     }
     #endif
@@ -134,7 +134,7 @@ private struct FoundationKeyboardMenuGroups: View {
         }
     }
 
-    private func triggerIsFocused(_ group: FoundationMenuGroup) -> Bool {
+    private func triggerIsFocused(_ group: MenuGroup) -> Bool {
         #if os(macOS)
         triggersFocused && activeTrigger?.id == group.id
         #else
@@ -156,7 +156,7 @@ private struct FoundationKeyboardMenuGroups: View {
 
     private var popover: some View {
         #if os(macOS)
-        triggers.modifier(FoundationPopover(isPresented: isPresented, onDismiss: restoreFocus) { panel })
+        triggers.modifier(Popover(isPresented: isPresented, onDismiss: restoreFocus) { panel })
         #else
         triggers.popover(isPresented: isPresented) { panel }
             .onChange(of: openID) { previous, current in
@@ -182,7 +182,7 @@ private struct FoundationKeyboardMenuGroups: View {
         #endif
     }
 
-    private func open(_ group: FoundationMenuGroup, atEnd: Bool = false) {
+    private func open(_ group: MenuGroup, atEnd: Bool = false) {
         guard isEnabled, group.isEnabled else { return }
         #if os(macOS)
         activeTriggerID = group.id
@@ -193,7 +193,7 @@ private struct FoundationKeyboardMenuGroups: View {
         openID = group.id
     }
 
-    private func handleTrigger(_ press: KeyPress, group: FoundationMenuGroup) -> KeyPress.Result {
+    private func handleTrigger(_ press: KeyPress, group: MenuGroup) -> KeyPress.Result {
         guard isEnabled, group.isEnabled, menuAccepts(press) else { return .ignored }
         switch press.key {
         case .leftArrow, .rightArrow, .home, .end:
@@ -223,7 +223,7 @@ private struct FoundationKeyboardMenuGroups: View {
 @available(iOS 17, macOS 14, *)
 private struct FoundationMenuGroupPanel: View {
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     #if os(macOS)
     // Retain the same focus owner when the popover replaces the visible menu group.
@@ -233,7 +233,7 @@ private struct FoundationMenuGroupPanel: View {
     @FocusState private var focus: String?
     #endif
 
-    let group: FoundationMenuGroup
+    let group: MenuGroup
     let entryID: String?
     let dismiss: () -> Void
     let switchGroup: (KeyEquivalent) -> Void
@@ -306,13 +306,13 @@ private struct FoundationMenuGroupPanel: View {
         #endif
     }
 
-    private func activate(_ action: FoundationMenuAction) {
+    private func activate(_ action: MenuAction) {
         guard isEnabled, action.isEnabled else { return }
         dismiss()
         action.perform()
     }
 
-    private func handle(_ press: KeyPress, action: FoundationMenuAction?, scroll: ScrollViewProxy) -> KeyPress.Result {
+    private func handle(_ press: KeyPress, action: MenuAction?, scroll: ScrollViewProxy) -> KeyPress.Result {
         guard isEnabled, menuAccepts(press) else { return .ignored }
         let enabled = group.actions.filter(\.isEnabled)
         let active = enabled.first { $0.id == highlightedActionID } ?? action ?? enabled.first
@@ -340,7 +340,7 @@ private struct FoundationMenuGroupPanel: View {
 
 private struct FoundationMenuGroupButton: View {
     @Environment(\.isEnabled) private var ancestorEnabled
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @State private var hovered = false
 
