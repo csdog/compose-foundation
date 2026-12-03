@@ -85,24 +85,26 @@ enum MacToggleInteractionAudit {
             await click(180, 100, window: window)
             await click(180, 40, window: window)
             require(!result.bookmark && result.selection == ["bold"], "Disabled controls never write")
-            if #available(macOS 13, *) { verifyDisabledOpacity() }
+            await verifyDisabledOpacity(in: window)
             print("PASS: Nova Toggle and Toggle Group mouse selection")
             exit(0)
         }
         app.run()
     }
 
-    @available(macOS 13, *)
-    private static func verifyDisabledOpacity() {
+    private static func verifyDisabledOpacity(in window: NSWindow) async {
         let standalone = Shadcn.Toggle(isOn: .constant(false), variant: .outline) {
             Color.black.frame(width: 14, height: 14)
         }
         let group = opacityGroup(itemEnabled: true)
-        let expected = darkestPixel(in: Color.black.frame(width: 14, height: 14).opacity(0.5))
+        let expected = await darkestPixel(of: Color.black.frame(width: 14, height: 14).opacity(0.5), in: window)
         let cases = [
-            ("standalone", darkestPixel(in: standalone), darkestPixel(in: standalone.disabled(true))),
-            ("whole group", darkestPixel(in: group), darkestPixel(in: group.disabled(true))),
-            ("group item", darkestPixel(in: group), darkestPixel(in: opacityGroup(itemEnabled: false))),
+            ("standalone", await darkestPixel(of: standalone, in: window),
+             await darkestPixel(of: standalone.disabled(true), in: window)),
+            ("whole group", await darkestPixel(of: group, in: window),
+             await darkestPixel(of: group.disabled(true), in: window)),
+            ("group item", await darkestPixel(of: group, in: window),
+             await darkestPixel(of: opacityGroup(itemEnabled: false), in: window)),
         ]
         for (name, enabled, disabled) in cases {
             require(enabled < 0.1 && abs(disabled - expected) < 0.05,
@@ -121,18 +123,21 @@ enum MacToggleInteractionAudit {
         }
     }
 
-    @available(macOS 13, *)
-    private static func darkestPixel<Content: View>(in content: Content) -> CGFloat {
-        let renderer = ImageRenderer(content: content
+    private static func darkestPixel<Content: View>(of content: Content, in window: NSWindow) async -> CGFloat {
+        // A ToggleGroup contains an AppKit-backed ScrollView, so sample it in a live window.
+        let host = NSHostingView(rootView: content
             .shadcnTheme(Theme(preset: .nova))
             .environment(\.colorScheme, .light)
             .frame(width: 100, height: 64)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.white))
-        renderer.scale = 1
-        guard let image = renderer.cgImage else {
-            preconditionFailure("The disabled Toggle must render")
+        window.contentView = host
+        try? await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            preconditionFailure("The Toggle audit window must render")
         }
-        let bitmap = NSBitmapImageRep(cgImage: image)
+        host.cacheDisplay(in: host.bounds, to: bitmap)
         var darkest: CGFloat = 1
         for y in 0..<bitmap.pixelsHigh {
             for x in 0..<bitmap.pixelsWide {
