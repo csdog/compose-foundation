@@ -50,6 +50,12 @@ enum MacSkeletonMotionAudit {
         var redOverWhite: CGFloat { red * alpha + (1 - alpha) }
     }
 
+    private struct Sample {
+        let requestedAt: Duration
+        let completedAt: Duration
+        let red: CGFloat
+    }
+
     static func main() {
         guard CommandLine.arguments.count == 2, ["normal", "reduced"].contains(CommandLine.arguments[1]) else {
             fail("Pass the expected system mode: normal or reduced")
@@ -126,19 +132,27 @@ enum MacSkeletonMotionAudit {
             return
         }
         let clock = ContinuousClock()
-        var samples: [(elapsed: Duration, red: CGFloat)] = []
+        var samples: [Sample] = []
         for millisecond in stride(from: 100, through: 4_150, by: 65) {
             try await clock.sleep(until: start.advanced(by: .milliseconds(millisecond)))
-            let elapsed = start.duration(to: clock.now)
+            let requestedAt = start.duration(to: clock.now)
             let pixel = try await capture(filter, configuration)
-            samples.append((elapsed, pixel.redOverWhite))
+            samples.append(Sample(requestedAt: requestedAt, completedAt: start.duration(to: clock.now),
+                                  red: pixel.redOverWhite))
         }
         for cycle in 0..<2 {
             let offset = cycle * 2_000
             let trough = Duration.milliseconds(offset + 850) ... .milliseconds(offset + 1_150)
             let end = Duration.milliseconds(offset + 1_850) ... .milliseconds(offset + 2_150)
-            let dimmest = samples.filter { trough.contains($0.elapsed) }.map(\.red).max()
-            let fullest = samples.filter { end.contains($0.elapsed) }.map(\.red).min()
+            let troughSamples = samples.filter { trough.contains($0.requestedAt) }
+            let endSamples = samples.filter { end.contains($0.requestedAt) }
+            let dimmest = troughSamples.map(\.red).max()
+            let fullest = endSamples.map(\.red).min()
+            print("TRACE: Skeleton \(stage) cycle \(cycle + 1) capture request → response (red)")
+            for (phase, phaseSamples) in [("trough", troughSamples), ("end", endSamples)] {
+                let timings = phaseSamples.map { "\($0.requestedAt) → \($0.completedAt) (\($0.red))" }
+                print("TRACE: \(phase) has \(phaseSamples.count) samples: \(timings.joined(separator: ", "))")
+            }
             guard let dimmest, let fullest, (0.35...0.65).contains(dimmest), fullest < 0.1 else {
                 fail("Skeleton did not dim and recover in cycle \(cycle + 1) during \(stage): \(String(describing: dimmest)) → \(String(describing: fullest))")
             }
