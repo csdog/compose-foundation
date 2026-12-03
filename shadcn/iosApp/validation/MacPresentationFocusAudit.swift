@@ -13,6 +13,7 @@ private final class PresentationResult: ObservableObject {
     var rejectsDialogClose = true
     weak var dialogTriggerView: NSView?
     weak var dialogDoneView: NSView?
+    weak var dialogFieldView: NSView?
     var backgroundActivations = 0
     var underlyingActivations = 0
     var restoresFocusOnLiveTrigger = false
@@ -192,7 +193,10 @@ private struct PresentationProbe: View {
                     DialogClose("Done")
                         .background(DialogControlWitness { state.dialogDoneView = $0 })
                 } content: {
-                    content
+                    TextField("Name", text: $state.name)
+                        .textFieldStyle(.plain)
+                        .frame(height: 44)
+                        .background(DialogControlWitness { state.dialogFieldView = $0 })
                 }.showCloseButton(false))
                 .shadcnTheme(Theme(preset: .nova))
         case .sheetTrailing, .sheetTrailingNova, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
@@ -636,6 +640,47 @@ struct MacPresentationFocusAudit {
             fail("Escape did not close the reopened Dialog exactly once", state)
         }
         print("PASS: Dialog slots honor the controlled veto, custom Done, Escape and caller focus restoration")
+
+        state.rejectsDialogClose = true
+        press(49, " ", app: app)
+        guard await waitUntil({ state.presented && state.dialogFieldView?.window === window }) else {
+            fail("Space did not reopen the Dialog for the backdrop editing check", state)
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        clickControl(state.dialogFieldView)
+        guard await waitUntil({ (window.firstResponder as? NSTextView)?.isFieldEditor == true }),
+              let editor = window.firstResponder as? NSTextView else {
+            fail("Clicking the Dialog field did not activate its native editor", state)
+        }
+        let initialName = state.name
+        editor.setSelectedRange(NSRange(location: initialName.utf16.count, length: 0))
+        press(0, "a", app: app)
+        guard await waitUntil({ state.name == initialName + "a" }), window.firstResponder === editor else {
+            fail("The Dialog field did not accept a native key before the rejected backdrop click", state)
+        }
+
+        let backdrop = NSPoint(x: 10, y: 10)
+        click(backdrop, app: app)
+        guard await waitUntil({ state.dialogCloseRequests == 5 }),
+              state.presented, state.dismissals == 2, window.firstResponder === editor else {
+            fail("A rejected backdrop click must leave the Dialog and its current field editor active", state)
+        }
+        press(11, "b", app: app)
+        guard await waitUntil({ state.name == initialName + "ab" }), window.firstResponder === editor else {
+            fail("The same field editor did not receive the next key after the backdrop veto", state)
+        }
+
+        state.rejectsDialogClose = false
+        click(backdrop, app: app)
+        guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }),
+              state.dialogCloseRequests == 6, window.isKeyWindow, window.firstResponder !== editor else {
+            fail("The accepted backdrop click did not terminate editing and restore the trigger", state)
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        guard state.dialogCloseRequests == 6, state.dismissals == 3 else {
+            fail("The accepted backdrop click delivered a duplicate dismissal", state)
+        }
+        print("PASS: Dialog backdrop veto retains native editing and an accepted click restores focus once")
     }
 
     @MainActor
