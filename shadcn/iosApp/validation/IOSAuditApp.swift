@@ -72,7 +72,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--command-dialog-interaction") {
-            window.rootViewController = UIHostingController(rootView: CommandDialogInteractionFixture())
+            let arguments = ProcessInfo.processInfo.arguments
+            window.rootViewController = UIHostingController(rootView: CommandDialogInteractionFixture(
+                reopenAfterAction: arguments.contains("--command-dialog-reopen"),
+                focusSearchOnOpen: !arguments.contains("--command-dialog-focus-close")
+            ))
             window.makeKeyAndVisible()
             return
         }
@@ -844,14 +848,13 @@ private struct TabsInitialScreenshotFixture: View {
     @State private var selection = "home"
 
     var body: some View {
-        let theme = novaTheme
+        let theme = FoundationTheme(preset: .nova)
         FoundationTabs([
             FoundationChoice("Home", value: "home"),
             FoundationChoice("Disabled", value: "settings", isEnabled: false),
         ], selection: $selection) { _ in
             EmptyView()
         }
-        .environment(\.font, .custom("Geist-Medium", size: 14))
         .foundationTheme(theme)
         .padding(.horizontal, 24)
         // The 32-point rail is centered inside its 44-point touch targets.
@@ -860,21 +863,13 @@ private struct TabsInitialScreenshotFixture: View {
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
-
-    private var novaTheme: FoundationTheme {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        return FoundationTheme(preset: .nova, light: light)
-    }
 }
 
 private struct ButtonInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = FoundationTheme(preset: .nova)
         return HStack(spacing: 2) {
             Button("Button") {}
                 .buttonStyle(FoundationButtonStyle(.outline))
@@ -892,7 +887,6 @@ private struct ButtonInitialScreenshotFixture: View {
             .buttonStyle(FoundationButtonStyle(.outline, size: .icon))
             .accessibilityLabel("Arrow up")
         }
-        .environment(\.font, .custom("Geist-Medium", size: 14))
         .foundationTheme(theme)
         .padding(.horizontal, 24)
         .padding(.top, 18)
@@ -3031,22 +3025,50 @@ private struct CommandInteractionFixture: View {
 }
 
 private struct CommandDialogInteractionFixture: View {
+    let reopenAfterAction: Bool
+    let focusSearchOnOpen: Bool
     @State private var presented = false
     @State private var result = "No action"
+    @State private var actionCount = 0
+    @State private var dismissalCount = 0
+    @State private var reopenDelayMilliseconds = 0
+    @State private var dismissalsBeforeFinalClose = -1
+
+    private var presentation: Binding<Bool> {
+        Binding(get: { presented }, set: { value, transaction in
+            if !value && presented && reopenDelayMilliseconds > 0 {
+                dismissalsBeforeFinalClose = dismissalCount
+            }
+            $presented.transaction(transaction).wrappedValue = value
+        })
+    }
 
     var body: some View {
         VStack(spacing: 16) {
             Button("Open command palette") { presented = true }
                 .keyboardShortcut("j")
-            Text(result).accessibilityIdentifier("command-dialog-result")
+                .accessibilityValue("\(actionCount),\(dismissalsBeforeFinalClose),\(dismissalCount),\(reopenDelayMilliseconds)")
+            if !reopenAfterAction {
+                Text(result).accessibilityIdentifier("command-dialog-result")
+            }
             Spacer(minLength: 0)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(FoundationCommandDialog(isPresented: $presented, sections: [
+        .modifier(FoundationCommandDialog(isPresented: presentation, sections: [
             .init(id: "suggestions", title: "Suggestions", actions: [.init("Calendar", value: "Calendar")]),
             .init(id: "settings", title: "Settings", actions: [.init("Billing", value: "Billing")]),
-        ]) { result = $0 })
+        ], focusSearchOnOpen: focusSearchOnOpen, onDismiss: { dismissalCount += 1 }) { selection in
+            result = selection
+            actionCount += 1
+            if reopenAfterAction && actionCount == 1 {
+                let start = ProcessInfo.processInfo.systemUptime
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(48)) {
+                    reopenDelayMilliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1_000)
+                    presented = true
+                }
+            }
+        })
         .foundationTheme(FoundationTheme(preset: .nova))
     }
 }

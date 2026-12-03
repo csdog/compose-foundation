@@ -139,6 +139,7 @@ jobs:
             ${{ steps.baseline-path.outputs.directory }}
             shadcn
           path: build/component-baselines
+          submodules: true
           persist-credentials: false
 
       - uses: actions/setup-java@v4
@@ -376,6 +377,7 @@ jobs:
           ref: main
           token: ${{ secrets.COMPONENT_BASELINES_WRITE_TOKEN }}
           path: baseline-repository
+          submodules: true
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -562,12 +564,14 @@ jobs:
           xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationCard.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationButtonStyle.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationCommand.swift" \
             "$swiftui/validation/MacCardInteractionAudit.swift" \
             -o "$app/Contents/MacOS/CardAudit"
           log="$RUNNER_TEMP/card.log"
           open -n -W --stdout "$log" --stderr "$log" "$app"
           cat "$log"
-          grep -q '^PASS:' "$log"
+          grep -q '^PASS: Nova Card and Command surfaces' "$log"
 
       - name: Verify Nova Accordion on macOS
         if: contains(needs.baseline.outputs.matrix, '"accordion"')

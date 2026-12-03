@@ -367,7 +367,7 @@ public struct FoundationAlertDialog: ViewModifier {
             Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
             actions.padding(16)
         }
-        .background(palette.novaCardFooterFill(for: colorScheme))
+        .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
         .environment(\.foundationSurface, .cardFooter)
 
         if #available(iOS 16, macOS 13, *) {
