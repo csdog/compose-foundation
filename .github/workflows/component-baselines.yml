@@ -9,6 +9,7 @@ on:
         options:
           - components
           - overlays
+          - all-interactions
         default: components
 
 permissions:
@@ -18,7 +19,7 @@ jobs:
   ios-components:
     name: SwiftUI native interaction batch on iPhone
     runs-on: macos-26
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
