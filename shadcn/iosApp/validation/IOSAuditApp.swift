@@ -75,6 +75,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--numeric-otp-interaction") {
+            window.rootViewController = UIHostingController(rootView: NumericInputOtpInteractionFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--theme-presets") {
             window.rootViewController = UIHostingController(rootView: ThemePresetsInteractionFixture())
             window.makeKeyAndVisible()
@@ -213,6 +219,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 ("input-default-initial", { AnyView(TextFieldScreenshotFixture(example: .input)) }),
                 ("input-basic-initial", { AnyView(TextFieldScreenshotFixture(example: .basicInput)) }),
             ],
+            "input-otp": InputOtpScreenshotFixture.Example.allCases.map { example in
+                ("input-otp-\(example.rawValue)", { AnyView(InputOtpScreenshotFixture(example: example)) })
+            },
             "textarea": [
                 ("textarea-default-initial", { AnyView(TextFieldScreenshotFixture(example: .textarea)) }),
                 ("textarea-field-initial", { AnyView(TextFieldScreenshotFixture(example: .textareaField)) }),
@@ -920,6 +929,59 @@ private struct SeparatorInitialScreenshotFixture: View {
         .padding(.top, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct NumericInputOtpInteractionFixture: View {
+    @State private var code = ""
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.ring = Color(red: 1, green: 0, blue: 1)
+        return VStack(spacing: 16) {
+            InputOTP(code: $code, groupBreaks: [3])
+            Text("Accepted: \(code.isEmpty ? "empty" : code)")
+        }
+        .padding(24)
+        .shadcnTheme(Theme(preset: .nova, light: light))
+        .environment(\.colorScheme, .light)
+    }
+}
+
+private struct InputOtpScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case complete = "default-initial"
+        case fourDigits = "four-digits-initial"
+        case disabled = "disabled-initial"
+    }
+
+    let example: Example
+    @State private var code: String
+    @Environment(\.colorScheme) private var scheme
+
+    init(example: Example) {
+        self.example = example
+        _code = State(initialValue: example == .fourDigits ? "" : "123456")
+    }
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        let theme = Theme(preset: .nova, light: light)
+        let disabled = example == .disabled
+        return InputOTP(
+            code: $code,
+            length: example == .fourDigits ? 4 : 6,
+            groupBreaks: disabled ? [3] : []
+        )
+        .disabled(disabled)
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .padding(.horizontal, 24)
+        .padding(.top, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
 }
