@@ -21,11 +21,12 @@ private final class FieldLayoutAuditState: ObservableObject {
 }
 
 private struct FieldLayoutAuditControl: View {
+    static let width: CGFloat = 128
     @State private var identity = UUID()
 
     var body: some View {
         TextField("Name", text: .constant(""))
-            .frame(width: 128, height: 28)
+            .frame(width: Self.width, height: 28)
             .background {
                 GeometryReader { geometry in
                     Color.clear.preference(key: ControlGeometryKey.self, value: ControlGeometry(
@@ -40,11 +41,13 @@ private struct FieldLayoutAuditControl: View {
 private struct FieldLayoutAuditFixture: View {
     @ObservedObject var state: FieldLayoutAuditState
     let horizontal: Bool
+    let shortLabel: Bool
+    let leadingControl: Bool
 
     var body: some View {
-        Field("Name", description: "Provide your full name for identification",
+        Field(shortLabel ? "ID" : "Name", description: shortLabel ? nil : "Provide your full name for identification",
                         orientation: horizontal ? .horizontal : .responsive,
-                        controlPlacement: horizontal ? .leading : .trailing) {
+                        controlPlacement: leadingControl ? .leading : .trailing) {
             FieldLayoutAuditControl()
         }
         .frame(width: state.width, alignment: .leading)
@@ -64,9 +67,13 @@ enum MacFieldLayoutAudit {
         let app = NSApplication.shared
         let state = FieldLayoutAuditState()
         let horizontal = CommandLine.arguments.contains("--horizontal")
+        let shortLabel = CommandLine.arguments.contains("--short-label")
+        let leadingControl = shortLabel ? CommandLine.arguments.contains("--leading") : horizontal
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 200),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.contentView = NSHostingView(rootView: FieldLayoutAuditFixture(state: state, horizontal: horizontal))
+        window.contentView = NSHostingView(rootView: FieldLayoutAuditFixture(
+            state: state, horizontal: horizontal, shortLabel: shortLabel, leadingControl: leadingControl
+        ))
         app.setActivationPolicy(.regular)
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -75,6 +82,10 @@ enum MacFieldLayoutAudit {
             app.activate(ignoringOtherApps: true)
             NSRunningApplication.current.activate(options: [.activateAllWindows])
             window.makeKeyAndOrderFront(nil)
+            if shortLabel {
+                await verifyEdges(state, horizontal: horizontal, leadingControl: leadingControl)
+                exit(0)
+            }
             let wide = await geometry(state)
             if horizontal {
                 require(wide.origin.x < 4 && wide.origin.y < 4, "Leading horizontal control sits beside the label")
@@ -94,6 +105,33 @@ enum MacFieldLayoutAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyEdges(_ state: FieldLayoutAuditState, horizontal: Bool, leadingControl: Bool) async {
+        let ltr = await geometry(state)
+        let trailingEdge = state.width - FieldLayoutAuditControl.width
+        let expectedLTR: CGFloat = leadingControl ? 0 : trailingEdge
+        let expectedRTL: CGFloat = leadingControl ? trailingEdge : 0
+        require(abs(ltr.origin.x - expectedLTR) < 2 && abs(ltr.origin.y) < 10,
+                "LTR short label expected control x=\(expectedLTR), got \(ltr.origin)")
+
+        if !horizontal {
+            state.width = 320
+            let compact = await geometry(state)
+            require(abs(compact.origin.x) < 2, "Compact control stays at the leading edge, got \(compact.origin)")
+            require(leadingControl ? abs(compact.origin.y) < 2 : compact.origin.y > 14,
+                    "Compact control retains its order relative to the label, got \(compact.origin)")
+            require(compact.identity == ltr.identity, "Compact layout retains the same control")
+            state.width = 512
+        }
+
+        state.rightToLeft = true
+        let rtl = await geometry(state)
+        require(abs(rtl.origin.x - expectedRTL) < 2 && abs(rtl.origin.y) < 10,
+                "RTL short label expected control x=\(expectedRTL), got \(rtl.origin)")
+        require(rtl.identity == ltr.identity, "RTL layout retains the same control")
+        print("PASS: Field short label \(horizontal ? "horizontal" : "responsive") "
+            + "\(leadingControl ? "leading" : "trailing") control, LTR x=\(ltr.origin.x), RTL x=\(rtl.origin.x)")
     }
 
     private static func geometry(_ state: FieldLayoutAuditState) async -> ControlGeometry {
