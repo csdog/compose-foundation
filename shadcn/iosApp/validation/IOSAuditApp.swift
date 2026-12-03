@@ -239,6 +239,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         window.rootViewController = root
         window.makeKeyAndVisible()
 
+        if let outputDirectory = try? prepareOutputDirectory() {
+            saveProgress("iOS capture window initialized", in: outputDirectory)
+        }
         Task { @MainActor in
             do {
                 let count = try await captureFixtures(in: root, window: window)
@@ -260,6 +263,10 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private func saveSummary(_ result: String) throws {
         let outputDirectory = try prepareOutputDirectory()
         try result.write(to: outputDirectory.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+    }
+
+    private func saveProgress(_ message: String, in outputDirectory: URL) {
+        try? message.write(to: outputDirectory.appendingPathComponent("progress.txt"), atomically: true, encoding: .utf8)
     }
 
     private func captureFixtures(in root: UIViewController, window: UIWindow) async throws -> Int {
@@ -504,6 +511,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let viewports = useComparisonFixtures ? try loadComparisonViewports() : [:]
         var count = 0
         for name in names.sorted() {
+            saveProgress("Preparing \(name) after \(count) screenshots", in: outputDirectory)
             if name == "popover", !popoverCases.isEmpty {
                 for item in popoverCases {
                     for dark in [false, true] {
@@ -537,6 +545,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             }
             for (filename, comparisonFixture) in captures {
                 for dark in [false, true] {
+                    let appearance = dark ? "dark" : "light"
+                    saveProgress("Rendering \(filename)-\(appearance) after \(count) screenshots", in: outputDirectory)
                     let scheme: ColorScheme = dark ? .dark : .light
                     let palette = Theme().palette(for: scheme)
                     window.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -579,7 +589,6 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     guard captureSucceeded, let data = image.pngData() else {
                         throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
                     }
-                    let appearance = dark ? "dark" : "light"
                     try data.write(to: outputDirectory.appendingPathComponent("\(filename)-\(appearance).png"))
                     host.willMove(toParent: nil)
                     host.view.removeFromSuperview()
@@ -588,6 +597,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 }
             }
         }
+        saveProgress("Rendered \(count) screenshots", in: outputDirectory)
         window.rootViewController = UIHostingController(rootView: Text("Rendered \(count) audit fixtures"))
         return count
     }

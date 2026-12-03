@@ -110,6 +110,7 @@ capture_ios_group() {
   xcrun simctl install "$device" "$app"
   container="$(xcrun simctl get_app_container "$device" "$bundle" data)"
   mobile_output="$container/Documents/ParityAudit"
+  printf 'SwiftUI capture on %s for %s\n' "$type" "$*"
   for pass in "${passes[@]}"; do
     mkdir -p "$work/$pass"
     rm -rf "$mobile_output"
@@ -119,11 +120,17 @@ capture_ios_group() {
       [[ ! -s "$mobile_output/result.txt" ]] || break
       sleep 1
     done
-    if ! grep '^PASS ' "$mobile_output/result.txt"; then
+    if [[ ! -s "$mobile_output/result.txt" ]] || ! grep '^PASS ' "$mobile_output/result.txt"; then
       if [[ -f "$mobile_output/result.txt" ]]; then
         cat "$mobile_output/result.txt" >&2
       else
-        echo "iOS audit did not finish before its deadline" >&2
+        printf 'iOS %s capture did not finish on %s for %s\n' "$pass" "$type" "$*" >&2
+      fi
+      if [[ -s "$mobile_output/progress.txt" ]]; then
+        printf 'Last audit step: %s\n' "$(cat "$mobile_output/progress.txt")" >&2
+      fi
+      if [[ -d "$mobile_output" ]]; then
+        find "$mobile_output" -maxdepth 1 -type f -name '*.png' -print | sort | tail -n 12 >&2
       fi
       exit 1
     fi
