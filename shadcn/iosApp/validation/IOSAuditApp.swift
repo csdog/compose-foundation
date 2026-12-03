@@ -150,6 +150,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         ]
         typealias Capture = (filename: String, content: (() -> AnyView)?)
         let variantFixtures: [String: [Capture]] = [
+            "calendar": CalendarScreenshotFixture.Example.allCases.map { example in
+                ("calendar-\(example.rawValue)-initial", { AnyView(CalendarScreenshotFixture(example: example)) })
+            },
             "sheet": [
                 ("sheet-default-initial", { AnyView(SheetScreenshotFixture(isOpen: false)) }),
                 ("sheet-default-open", { AnyView(SheetScreenshotFixture(isOpen: true)) }),
@@ -764,14 +767,13 @@ private struct TabsInitialScreenshotFixture: View {
     @State private var selection = "home"
 
     var body: some View {
-        let theme = novaTheme
+        let theme = FoundationTheme(preset: .nova)
         FoundationTabs([
             FoundationChoice("Home", value: "home"),
             FoundationChoice("Disabled", value: "settings", isEnabled: false),
         ], selection: $selection) { _ in
             EmptyView()
         }
-        .environment(\.font, .custom("Geist-Medium", size: 14))
         .foundationTheme(theme)
         .padding(.horizontal, 24)
         // The 32-point rail is centered inside its 44-point touch targets.
@@ -780,21 +782,13 @@ private struct TabsInitialScreenshotFixture: View {
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
-
-    private var novaTheme: FoundationTheme {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        return FoundationTheme(preset: .nova, light: light)
-    }
 }
 
 private struct ButtonInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = FoundationTheme(preset: .nova)
         return HStack(spacing: 2) {
             Button("Button") {}
                 .buttonStyle(FoundationButtonStyle(.outline))
@@ -812,7 +806,6 @@ private struct ButtonInitialScreenshotFixture: View {
             .buttonStyle(FoundationButtonStyle(.outline, size: .icon))
             .accessibilityLabel("Arrow up")
         }
-        .environment(\.font, .custom("Geist-Medium", size: 14))
         .foundationTheme(theme)
         .padding(.horizontal, 24)
         .padding(.top, 18)
@@ -875,6 +868,50 @@ private struct SeparatorInitialScreenshotFixture: View {
         .padding(.top, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct CalendarScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, basic, caption }
+
+    private static var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = TimeZone(secondsFromGMT: 0)!
+        value.firstWeekday = 1
+        return value
+    }
+
+    private static var referenceDate: Date {
+        calendar.date(from: DateComponents(year: 2026, month: 11, day: 27))!
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: Date?
+    let example: Example
+
+    init(example: Example) {
+        self.example = example
+        _selection = State(initialValue: example == .default ? Self.referenceDate : nil)
+    }
+
+    var body: some View {
+        var light = FoundationPalette.neutralLight
+        light.foreground = .black
+        light.primary = .black
+        let theme = FoundationTheme(preset: .nova, light: light)
+        return FoundationCalendar(
+            selection: $selection,
+            captionLayout: example == .basic ? .label : .dropdown,
+            referenceDate: Self.referenceDate
+        )
+        .frame(width: 324)
+        .environment(\.calendar, Self.calendar)
+        .environment(\.locale, Locale(identifier: "en_US"))
+        .foundationTheme(theme)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
 }
