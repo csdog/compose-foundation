@@ -55,8 +55,10 @@ python3 -m venv "$work/venv"
 "$work/venv/bin/pip" install "$work/$wheel"
 verification_script=verify_overlay_focus.py
 verification_args=()
-if [[ "$mode" == fka ]]; then
+if [[ "$mode" == fka || "$mode" == components ]]; then
     "$work/venv/bin/pip" install Pillow==11.3.0
+fi
+if [[ "$mode" == fka ]]; then
     verification_script=verify_sheet_trigger_fka.py
     verification_args=(--output "$output/fka" --device-class "$device_class")
     if [[ "$fka_component" == combobox ]]; then
@@ -73,7 +75,7 @@ device="$(xcrun simctl create 'SwiftUI overlay focus audit' "com.apple.CoreSimul
 xcrun simctl boot "$device"
 bash "$swiftui/validation/build_ios_audit_app.sh" "$app" -D CHOICE_KEY_TRACE
 xcrun simctl bootstatus "$device" -b
-if [[ "$mode" == fka ]]; then
+if [[ "$mode" == fka || "$mode" == components ]]; then
     xcrun simctl ui "$device" appearance light
 fi
 xcrun simctl install "$device" "$app"
@@ -130,6 +132,10 @@ if [[ "$mode" == components ]]; then
         run_component carousel-disabled verify_carousel.py --carousel-interaction --carousel-nova --carousel-disabled -- \
             --disabled || result=1
         run_component theme verify_theme_presets.py --theme-presets -- || result=1
+        run_component calendar verify_calendar_navigation.py --calendar-navigation -- || result=1
+        run_component grouped-choices verify_choice_groups.py --choice-groups-interaction -- || result=1
+        run_component select-keyboard verify_choice_groups.py --choice-groups-interaction -- \
+            --device "$device" --select-keyboard-output "$output/select-keyboard" || result=1
         exit "$result"
     } 2>&1 | tee "$output/verification.log"
     exit 0
