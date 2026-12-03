@@ -5,15 +5,15 @@ output="${1:?Pass an artifact directory}"
 mode="${2:-ordinary}"
 device_class="${3:-iphone}"
 case "$mode" in
-    ordinary|fka|components|overlays) ;;
-    *) echo "Select ordinary, fka, components, or overlays." >&2; exit 2 ;;
+    ordinary|fka|components|overlays|all-interactions) ;;
+    *) echo "Select ordinary, fka, components, overlays, or all-interactions." >&2; exit 2 ;;
 esac
 case "$device_class" in
     iphone) model=iPhone-17-Pro ;;
     ipad) model=iPad-mini-A17-Pro ;;
     *) echo "Select iphone or ipad as the third argument." >&2; exit 2 ;;
 esac
-if [[ ( "$mode" == components || "$mode" == overlays ) && "$device_class" != iphone ]]; then
+if [[ ( "$mode" == components || "$mode" == overlays || "$mode" == all-interactions ) && "$device_class" != iphone ]]; then
     echo "The component and overlay interaction batches use an iPhone." >&2
     exit 2
 fi
@@ -55,7 +55,7 @@ python3 -m venv "$work/venv"
 "$work/venv/bin/pip" install "$work/$wheel"
 verification_script=verify_overlay_focus.py
 verification_args=()
-if [[ "$mode" == fka || "$mode" == components ]]; then
+if [[ "$mode" == fka || "$mode" == components || "$mode" == all-interactions ]]; then
     "$work/venv/bin/pip" install Pillow==11.3.0
 fi
 if [[ "$mode" == fka ]]; then
@@ -75,7 +75,7 @@ device="$(xcrun simctl create 'SwiftUI overlay focus audit' "com.apple.CoreSimul
 xcrun simctl boot "$device"
 bash "$swiftui/validation/build_ios_audit_app.sh" "$app" -D CHOICE_KEY_TRACE
 xcrun simctl bootstatus "$device" -b
-if [[ "$mode" == fka || "$mode" == components ]]; then
+if [[ "$mode" == fka || "$mode" == components || "$mode" == all-interactions ]]; then
     xcrun simctl ui "$device" appearance light
 fi
 xcrun simctl install "$device" "$app"
@@ -90,7 +90,8 @@ for _ in {1..30}; do
 done
 nc -z 127.0.0.1 "$port"
 
-if [[ "$mode" == overlays ]]; then
+overlay_result=0
+if [[ "$mode" == overlays || "$mode" == all-interactions ]]; then
     {
         result=0
         companion="127.0.0.1:$port"
@@ -101,11 +102,13 @@ if [[ "$mode" == overlays ]]; then
             --idb "$work/venv/bin/idb" --companion "$companion" --bundle "$bundle" --device "$device" \
             --touch-slots --output "$output/drawer" || result=1
         exit "$result"
-    } 2>&1 | tee "$output/verification.log"
-    exit 0
+    } 2>&1 | tee "$output/overlay-verification.log" || overlay_result=$?
+    if [[ "$mode" == overlays ]]; then
+        exit "$overlay_result"
+    fi
 fi
 
-if [[ "$mode" == components ]]; then
+if [[ "$mode" == components || "$mode" == all-interactions ]]; then
     run_component() {
         local name="$1" driver="$2" stage=launch status=0
         local case_output="$output/$name"
@@ -135,7 +138,7 @@ if [[ "$mode" == components ]]; then
     printf 'case\tstage\texit\n' > "$output/results.tsv"
     {
         printf 'Simulator %s, runtime %s\n' "$model" "$runtime"
-        result=0
+        result="$overlay_result"
         run_component carousel-ltr verify_carousel.py --carousel-interaction -- \
             --capture-drag "$output/carousel-ltr/drag.png" || result=1
         run_component carousel-rtl verify_carousel.py --carousel-interaction --carousel-rtl -- \
