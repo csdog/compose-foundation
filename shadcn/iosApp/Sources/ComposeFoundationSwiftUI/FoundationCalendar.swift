@@ -161,11 +161,12 @@ public extension Shadcn {
             decorate: @escaping (Date, Bool) -> Day
         ) -> some View {
             if months.count == 1, let month = months.first {
-                monthView(month, offset: 0, last: true, selection: selection, palette: palette, decorate: decorate)
+                monthView(month, offset: 0, last: true, visibleMonths: months,
+                          selection: selection, palette: palette, decorate: decorate)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 264), spacing: 16)], alignment: .leading, spacing: 16) {
                     ForEach(months.indices, id: \.self) { index in
-                        monthView(months[index], offset: index, last: index == months.count - 1,
+                        monthView(months[index], offset: index, last: index == months.count - 1, visibleMonths: months,
                                   selection: selection, palette: palette, decorate: decorate)
                     }
                 }
@@ -174,7 +175,8 @@ public extension Shadcn {
         }
 
         private func monthView<Day: ViewModifier>(
-            _ month: Date, offset: Int, last: Bool, selection: FoundationCalendarSelection, palette: Palette,
+            _ month: Date, offset: Int, last: Bool, visibleMonths: [Date],
+            selection: FoundationCalendarSelection, palette: Palette,
             decorate: @escaping (Date, Bool) -> Day
         ) -> some View {
             let weekdays = weekdayNames
@@ -208,22 +210,23 @@ public extension Shadcn {
                     }
                     ForEach(days.indices, id: \.self) { index in
                         if let date = days[index] {
-                            let number = dayNumbers.string(from: date)
-                            if calendar.isDate(date, equalTo: month, toGranularity: .month) {
-                                let focusDay = calendar.startOfDay(for: date)
-                                let enabled = FoundationCalendarSelection.isSelectable(date, calendar: calendar, bounds: bounds)
-                                dayButton(
-                                    date, title: number, accessibilityLabel: dayLabels.string(from: date),
-                                    column: index % 7, selection: selection, palette: palette, enabled: enabled
-                                )
-                                .modifier(decorate(focusDay, enabled))
-                                .id(focusDay)
+                            let isOutside = !calendar.isDate(date, equalTo: month, toGranularity: .month)
+                            let focusDay = calendar.startOfDay(for: date)
+                            let enabled = FoundationCalendarSelection.isSelectable(date, calendar: calendar, bounds: bounds)
+                            let button = dayButton(
+                                date, title: dayNumbers.string(from: date), accessibilityLabel: dayLabels.string(from: date),
+                                column: index % 7, selection: selection, palette: palette, enabled: enabled, isOutside: isOutside
+                            )
+                            if isOutside {
+                                // Reserve the roving focus ID and accessibility entry for an in-month copy.
+                                let hasCanonicalCell = visibleMonths.contains { calendar.isDate($0, equalTo: date, toGranularity: .month) }
+                                button
+                                    .modifier(decorate(focusDay, false))
+                                    .accessibilityHidden(hasCanonicalCell)
                             } else {
-                                SwiftUI.Text(number)
-                                    .font(.system(size: cellTextSize))
-                                    .foregroundColor(palette.mutedForeground)
-                                    .frame(maxWidth: .infinity, minHeight: dayRowHeight)
-                                    .accessibilityHidden(true)
+                                button
+                                    .modifier(decorate(focusDay, enabled))
+                                    .id(focusDay)
                             }
                         } else {
                             Color.clear.frame(height: dayRowHeight).accessibilityHidden(true)
@@ -353,25 +356,27 @@ public extension Shadcn {
             column: Int,
             selection value: FoundationCalendarSelection,
             palette: Palette,
-            enabled: Bool
+            enabled: Bool,
+            isOutside: Bool
         ) -> some View {
             let presentation = value.presentation(of: date, calendar: calendar)
             let connection = isNova ? value.endpointConnection(for: presentation, on: date, column: column, calendar: calendar) : nil
-            let today = isNova && calendar.isDate(date, inSameDayAs: referenceDate ?? Date())
+            let today = isNova && !isOutside && calendar.isDate(date, inSameDayAs: referenceDate ?? Date())
+            let foreground = isOutside ? palette.mutedForeground : palette.foreground
 
             return SwiftUI.Button {
                 activate(date)
             } label: {
                 SwiftUI.Text(title)
                     .font(isNova ? .system(size: cellTextSize) : .subheadline)
-                    .foregroundColor(presentation.hasPrimaryFill ? palette.primaryForeground : palette.foreground)
+                    .foregroundColor(presentation.hasPrimaryFill ? palette.primaryForeground : foreground)
                     .frame(maxWidth: .infinity, minHeight: dayRowHeight)
                     .background(dayBackground(presentation, connection: connection, today: today, palette: palette))
                     .contentShape(Rectangle())
             }
             .buttonStyle(PlainButtonStyle())
             .disabled(!enabled)
-            .opacity(enabled ? 1 : 0.4)
+            .opacity(enabled || isOutside ? 1 : 0.4)
             .accessibilityLabel(SwiftUI.Text(accessibilityLabel))
             .accessibilityAddTraits(presentation != .ordinary ? .isSelected : [])
         }

@@ -48,6 +48,7 @@ private struct CalendarAuditFixture: View {
     let monthCount: Int
     let bounded: Bool
     let controlled: Bool
+    let outsideDay: Bool
 
     private var selection: Binding<Date?> {
         guard controlled else { return $state.selection }
@@ -61,9 +62,10 @@ private struct CalendarAuditFixture: View {
     }
 
     var body: some View {
+        let lowerBound = outsideDay ? CalendarAuditState.date(12, 1) : CalendarAuditState.date(11, 4)
         VStack(spacing: 0) {
             Shadcn.Calendar(selection: selection,
-                            in: bounded ? CalendarAuditState.date(11, 4)...CalendarAuditState.date(12, 15) : nil,
+                            in: bounded ? lowerBound...CalendarAuditState.date(12, 15) : nil,
                             numberOfMonths: monthCount)
                 .frame(width: calendarAuditWidth(monthCount: monthCount))
                 .background(CalendarEnablementWitness(state: state))
@@ -99,18 +101,25 @@ enum MacCalendarAudit {
         let rapidActivationOnly = CommandLine.arguments.contains("--rapid-activation")
         let rapidExitOnly = CommandLine.arguments.contains("--rapid-exit")
         let rejectSelection = CommandLine.arguments.contains("--reject-selection")
+        let outsideDay = CommandLine.arguments.contains("--outside-day")
         let monthCount = CommandLine.arguments.contains("--two-months") ? 2 : 1
         let bounded = !CommandLine.arguments.contains("--unbounded")
         require(keyboard || monthCount == 1, "The two-month audit requires --keyboard")
         require(!externalSelectionOnly || (keyboard && monthCount == 1), "The external selection audit requires one month and --keyboard")
-        if keyboard { state.selection = CalendarAuditState.date(11, externalSelectionOnly ? 29 : 30) }
+        require(!outsideDay || !keyboard, "The outside-day audit uses pointer input")
+        if outsideDay {
+            state.selection = CalendarAuditState.date(12, 1)
+        } else if keyboard {
+            state.selection = CalendarAuditState.date(11, externalSelectionOnly ? 29 : 30)
+        }
         app.setActivationPolicy(.regular)
         let windowWidth = calendarAuditWidth(monthCount: monthCount) + 36
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: windowWidth, height: 390),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: CalendarAuditFixture(state: state, rightToLeft: rightToLeft,
                                                                          keyboard: keyboard, monthCount: monthCount,
-                                                                         bounded: bounded, controlled: rejectSelection))
+                                                                         bounded: bounded, controlled: rejectSelection,
+                                                                         outsideDay: outsideDay))
         window.center()
         window.makeKeyAndOrderFront(nil)
 
@@ -136,6 +145,19 @@ enum MacCalendarAudit {
                 await click(x: position, y: y, in: window)
             }
 
+            let direction = rightToLeft ? "RTL" : "LTR"
+            if outsideDay {
+                // December 2026 starts on Tuesday. Monday, November 30, is in the leading row.
+                await clickDateOrArrow(x: 92, y: 284)
+                let expected = bounded ? CalendarAuditState.date(12, 1) : CalendarAuditState.date(11, 30)
+                require(state.selection == expected, "The leading outside date must obey the selection bounds")
+                await clickDateOrArrow(x: 180, y: 284)
+                require(state.selection == CalendarAuditState.date(12, 2), "The December grid must still accept an in-month click")
+                let behavior = bounded ? "rejects an out-of-bounds outside day" : "selects an enabled outside day"
+                print("PASS: \(direction) Calendar \(behavior)")
+                exit(0)
+            }
+
             await clickDateOrArrow(x: 48, y: 284)
             require(state.selection == CalendarAuditState.date(11, 27), "A disabled day must not change the binding")
             await clickDateOrArrow(x: 180, y: 284)
@@ -146,7 +168,6 @@ enum MacCalendarAudit {
             await clickDateOrArrow(x: 312, y: 360)
             await clickDateOrArrow(x: 180, y: 284)
             require(state.selection == CalendarAuditState.date(12, 2), "Paging stops at the upper bound")
-            let direction = rightToLeft ? "RTL" : "LTR"
             print("PASS: \(direction) Calendar rejects disabled days, accepts selection, and stops at the month boundary")
             exit(0)
         }
