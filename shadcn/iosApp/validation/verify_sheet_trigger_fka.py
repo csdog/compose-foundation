@@ -174,6 +174,55 @@ def main():
             time.sleep(0.6)
         raise AssertionError("Settings did not appear on the iPad simulator Home Screen")
 
+    def open_ipad_accessibility():
+        try:
+            frame = settings_row(("Accessibility",))["frame"]
+        except AssertionError:
+            # The ordinary AX tree can expose the Sidebar without its visible rows.
+            _, entries = snapshot("settings-ipad-sidebar-fallback")
+            sidebar = next((row["frame"] for row in entries if row.get("type") == "Group"
+                            and row.get("AXLabel") == "Sidebar" and row.get("frame")), None)
+            if sidebar is None:
+                raise AssertionError("Expected the iPad Settings sidebar before locating Accessibility")
+            entries = json.loads(subprocess.check_output(
+                [*client, "describe-all", "--api", "ax", "--client-type", "xctest", "--match", "Accessibility"],
+                timeout=20,
+            ))
+            (output / "settings-ipad-sidebar-automation.json").write_text(
+                json.dumps(entries, indent=2), encoding="utf-8",
+            )
+            for row in entries:
+                label = row.get("AXLabel") or ""
+                frame = row.get("frame")
+                if row.get("type") != "Button" or not frame or min(frame["width"], frame["height"]) <= 0:
+                    continue
+                if label != "Accessibility" and not label.startswith("Accessibility, "):
+                    continue
+                x = frame["x"] + frame["width"] / 2
+                y = frame["y"] + frame["height"] / 2
+                if (sidebar["x"] <= x < sidebar["x"] + sidebar["width"]
+                        and sidebar["y"] <= y < sidebar["y"] + sidebar["height"]):
+                    break
+            else:
+                raise AssertionError("Expected an Accessibility button in the iPad Settings sidebar")
+        tap(frame)
+
+        for _ in range(4):
+            try:
+                entries = rows()
+            except subprocess.SubprocessError:
+                time.sleep(0.5)
+                continue
+            labels = {(row.get("type"), row.get("AXLabel")) for row in entries}
+            if ("Application", "Settings") in labels and (
+                ("Heading", "Accessibility") in labels or ("Button", "VoiceOver") in labels
+            ):
+                print("SETTINGS: verified the iPad Accessibility pane", flush=True)
+                return
+            time.sleep(0.5)
+        snapshot("settings-accessibility-pane-unconfirmed")
+        raise AssertionError("Expected the iPad Accessibility detail pane before choosing Keyboard")
+
     def enable_full_keyboard_access():
         launch_settings = [*sim, "launch", args.device, settings_bundle, *language]
         try:
@@ -186,20 +235,7 @@ def main():
                 print("Settings launch timed out after simulator boot. Retrying once.", flush=True)
                 subprocess.run(launch_settings, check=True, timeout=60)
         if args.device_class == "ipad":
-            try:
-                tap(settings_row(("Accessibility",))["frame"])
-            except AssertionError:
-                # On the pinned iPad mini, iOS 26.2 can expose only the Settings detail pane.
-                # The sidebar row is visible on the initial General screen. The next lookup
-                # must still find the Accessibility keyboard settings and verify the switch.
-                _, entries = snapshot("settings-ipad-sidebar-fallback")
-                screen = next(row["frame"] for row in entries if row.get("type") == "Application")
-                tap({
-                    "x": screen["x"] + screen["width"] * 0.17,
-                    "y": screen["y"] + screen["height"] * 0.31,
-                    "width": 0,
-                    "height": 0,
-                })
+            open_ipad_accessibility()
         else:
             tap(settings_row(("Accessibility",), scroll=True, scroll_from=("Settings", "General"), sidebar=True)["frame"])
         keyboards = ("Keyboards & Typing", "Keyboards")
