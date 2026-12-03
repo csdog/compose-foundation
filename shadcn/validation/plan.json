@@ -23,6 +23,135 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "hover-card": {
+      "title": "Hover Card",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "default", "status": "open", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/hover-card-demo.tsx",
+      "visual": "compare the trigger and anchored profile card in both settled states",
+      "behavior": "preserve hover transfer from trigger to card and keep the parent window focused",
+      "accessibility": "caller content and trigger maintain their native semantics",
+      "motion": "static settled frames"
+    },
+    "pagination": {
+      "title": "Pagination",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]},
+          {"variant": "simple", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]},
+          {"variant": "rtl", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/pagination-demo.tsx",
+      "visual": "compare the labeled layout, pages-only layout and Arabic RTL layout",
+      "behavior": "select a page, advance or go back, and respect first and last boundaries",
+      "accessibility": "named native buttons, selected page state and disabled boundaries",
+      "motion": "static initial frames"
+    },
+    "scroll-area": {
+      "title": "Scroll Area",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPhone-17-Pro-Max",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [440, 520]},
+          {"variant": "horizontal-demo", "status": "initial", "viewport": [440, 520]},
+          {"variant": "rtl", "status": "initial", "viewport": [440, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/scroll-area-demo.tsx",
+      "visual": "compare the default and RTL tag lists and the horizontal artwork viewport",
+      "behavior": "keep vertical and horizontal scrolling native and clip visual overflow to the bordered viewport",
+      "accessibility": "delegate scrolling to the system and retain native content semantics",
+      "motion": "static initial frames"
+    },
+    "aspect-ratio": {
+      "title": "Aspect Ratio",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPhone-17-Pro-Max",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [440, 520]},
+          {"variant": "square", "status": "initial", "viewport": [440, 520]},
+          {"variant": "portrait", "status": "initial", "viewport": [440, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/aspect-ratio-demo.tsx",
+      "visual": "compare the complete landscape, square and portrait bounds with centered cover content",
+      "behavior": "fit the proposed area, clip overflow and keep interaction inside the visible rectangle",
+      "accessibility": "supplied content owns its accessibility label and role",
+      "motion": "static reference"
+    },
+    "item": {
+      "title": "Item",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "variant", "status": "initial", "viewport": [720, 520]},
+          {"variant": "size", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/item-demo.tsx",
+      "visual": "compare the full action rows, three surface variants, and three sizes",
+      "behavior": "preserve independent actions and logical start and end placement",
+      "accessibility": "caller controls retain their native semantics",
+      "motion": "static settled frames"
+    },
+    "avatar": {
+      "title": "Avatar",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "size", "status": "initial", "viewport": [402, 520]},
+          {"variant": "badge-icon", "status": "initial", "viewport": [402, 520]},
+          {"variant": "group-count", "status": "initial", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/avatar-demo.tsx",
+      "visual": "compare the fallback initials, three diameters, status badge and overlapping count group",
+      "behavior": "show caller images or initials when an image is unavailable",
+      "accessibility": "each avatar exposes its name and optional status",
+      "motion": "static settled frames"
+    },
+    "breadcrumb": {
+      "title": "Breadcrumb",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "ellipsis", "status": "initial", "viewport": [402, 520]},
+          {"variant": "separator", "status": "initial", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/breadcrumb-demo.tsx",
+      "visual": "compare the complete path with a closed menu, static ellipsis or dot separators",
+      "behavior": "activate ancestor entries and keep the current page static",
+      "accessibility": "identify the current page and omitted levels, name the system menu, and hide separators",
+      "motion": "static settled frames"
+    },
     "empty": {
       "title": "Empty",
       "variant": "default",

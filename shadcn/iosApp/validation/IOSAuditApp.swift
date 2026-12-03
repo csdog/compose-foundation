@@ -211,6 +211,24 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         ]
         typealias Capture = (filename: String, content: (() -> AnyView)?)
         let variantFixtures: [String: [Capture]] = [
+            "pagination": PaginationScreenshotFixture.Example.allCases.map { example in
+                ("pagination-\(example.rawValue)-initial", { AnyView(PaginationScreenshotFixture(example: example)) })
+            },
+            "scroll-area": ScrollAreaScreenshotFixture.Example.allCases.map { example in
+                ("scroll-area-\(example.rawValue)-initial", { AnyView(ScrollAreaScreenshotFixture(example: example)) })
+            },
+            "aspect-ratio": AspectRatioScreenshotFixture.Example.allCases.map { example in
+                ("aspect-ratio-\(example.rawValue)-initial", { AnyView(AspectRatioScreenshotFixture(example: example)) })
+            },
+            "item": ItemScreenshotFixture.Example.allCases.map { example in
+                ("item-\(example.rawValue)-initial", { AnyView(ItemScreenshotFixture(example: example)) })
+            },
+            "avatar": AvatarScreenshotFixture.Example.allCases.map { example in
+                ("avatar-\(example.rawValue)-initial", { AnyView(AvatarScreenshotFixture(example: example)) })
+            },
+            "breadcrumb": BreadcrumbScreenshotFixture.Example.allCases.map { example in
+                ("breadcrumb-\(example.rawValue)-initial", { AnyView(BreadcrumbScreenshotFixture(example: example)) })
+            },
             "empty": [
                 ("empty-default-initial", { AnyView(EmptyScreenshotFixture(outlined: false)) }),
                 ("empty-outline-initial", { AnyView(EmptyScreenshotFixture(outlined: true)) }),
@@ -273,11 +291,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
         let hasParityResources = Bundle.main.url(forResource: "parity-plan", withExtension: "json") != nil
             || Bundle.main.url(forResource: "geist_medium", withExtension: "ttf") != nil
-        let useVariantFixtures = hasParityResources && !names.isDisjoint(with: variantFixtures.keys)
-        if useVariantFixtures || (hasParityResources && names.contains("label")) || !popoverCases.isEmpty {
+        let useComparisonFixtures = hasParityResources && (names.contains("hover-card")
+            || !names.isDisjoint(with: Set(comparisonFixtures.keys).union(variantFixtures.keys)))
+        if useComparisonFixtures || !popoverCases.isEmpty {
             try registerParityFonts()
         }
-        let viewports = useVariantFixtures ? try loadComparisonViewports() : [:]
+        if useComparisonFixtures, names.contains("scroll-area"),
+           !(0..<3).allSatisfy({ Bundle.main.url(forResource: "scroll_area_art_\($0)", withExtension: "jpg") != nil }) {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Scroll Area artwork is missing"])
+        }
+        let viewports = useComparisonFixtures ? try loadComparisonViewports() : [:]
         var count = 0
         for name in names.sorted() {
             if name == "popover", !popoverCases.isEmpty {
@@ -290,9 +313,23 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 }
                 continue
             }
+            if name == "hover-card", useComparisonFixtures {
+                for isOpen in [false, true] {
+                    let filename = "hover-card-default-\(isOpen ? "open" : "initial")"
+                    guard let viewport = viewports[filename] else { throw CocoaError(.fileReadCorruptFile) }
+                    for dark in [false, true] {
+                        try await captureFloatingPanel(filename: filename, isOpen: isOpen, viewport: viewport,
+                                                       dark: dark, root: root, window: window,
+                                                       outputDirectory: outputDirectory,
+                                                       content: HoverCardScreenshotFixture(isOpen: isOpen))
+                        count += 1
+                    }
+                }
+                continue
+            }
             guard let fixture = fixtures[name] else { continue }
             let captures: [Capture]
-            if useVariantFixtures, let variants = variantFixtures[name] {
+            if useComparisonFixtures, let variants = variantFixtures[name] {
                 captures = variants
             } else {
                 captures = [(name, comparisonFixtures[name])]
@@ -413,10 +450,20 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private func capturePopover(
         _ item: PopoverAuditCase, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
     ) async throws {
-        let name = "popover-\(item.variant.rawValue)-\(item.status.rawValue)-\(dark ? "dark" : "light")"
+        try await captureFloatingPanel(filename: "popover-\(item.variant.rawValue)-\(item.status.rawValue)",
+                                       isOpen: item.status.isOpen, viewport: item.viewport, dark: dark,
+                                       root: root, window: window, outputDirectory: outputDirectory,
+                                       content: PopoverScreenshotFixture(item: item))
+    }
+
+    private func captureFloatingPanel<Panel: View>(
+        filename: String, isOpen: Bool, viewport: [Int], dark: Bool, root: UIViewController, window: UIWindow,
+        outputDirectory: URL, content: Panel
+    ) async throws {
+        let name = "\(filename)-\(dark ? "dark" : "light")"
         let scheme: ColorScheme = dark ? .dark : .light
         window.overrideUserInterfaceStyle = dark ? .dark : .light
-        let host = UIHostingController(rootView: PopoverScreenshotFixture(item: item)
+        let host = UIHostingController(rootView: content
             .environment(\.colorScheme, scheme)
             .environment(\.layoutDirection, .leftToRight)
             .environment(\.locale, Locale(identifier: "en_US"))
@@ -436,17 +483,17 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let surfaces = window.windowScene?.windows.filter {
             $0 !== window && !$0.isHidden && $0.windowLevel.rawValue == window.windowLevel.rawValue + 1
         } ?? []
-        guard surfaces.count == (item.status.isOpen ? 1 : 0),
-              item.viewport.count == 2,
-              item.viewport[0] == Int(root.view.bounds.width),
-              item.viewport[1] > 0, item.viewport[1] <= Int(root.view.bounds.height) else {
+        guard surfaces.count == (isOpen ? 1 : 0),
+              viewport.count == 2,
+              viewport[0] == Int(root.view.bounds.width),
+              viewport[1] > 0, viewport[1] <= Int(root.view.bounds.height) else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Unexpected viewport or panel for \(name)"])
         }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
         format.opaque = true
-        let size = CGSize(width: CGFloat(item.viewport[0]), height: CGFloat(item.viewport[1]))
+        let size = CGSize(width: CGFloat(viewport[0]), height: CGFloat(viewport[1]))
         var rendered = false
         let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             rendered = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
@@ -974,6 +1021,352 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct HoverCardScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    let isOpen: Bool
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        let theme = Theme(preset: .nova, light: light)
+        let palette = theme.palette(for: scheme)
+        return Button("Hover Here") {}
+            .font(.custom("Geist-Medium", size: 14))
+            .foregroundColor(palette.foreground)
+            .buttonStyle(PlainButtonStyle())
+            .frame(width: 96, height: 44)
+            .modifier(HoverCard(isPresented: .constant(isOpen)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("@nextjs").font(.custom("Geist-Medium", size: 14))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("The React Framework – created and maintained by @vercel.")
+                        .font(.custom("Geist-Regular", size: 14))
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Joined December 2021")
+                        .font(.custom("Geist-Regular", size: 12))
+                        .foregroundColor(palette.mutedForeground)
+                        .padding(.top, 4)
+                }
+                .multilineTextAlignment(.leading)
+            })
+            .shadcnTheme(theme)
+            .padding(.leading, 24)
+            .padding(.top, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.background)
+            .ignoresSafeArea()
+    }
+}
+
+private struct PaginationScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, simple, rtl }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var page = 2
+    let example: Example
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        let theme = Theme(preset: .nova, light: light)
+        let controls: PaginationControls = switch example {
+        case .default: .labels(previous: "Previous", next: "Next")
+        case .simple: .none
+        case .rtl: .labels(previous: "السابق", next: "التالي")
+        }
+
+        return Pagination(pageCount: example == .simple ? 5 : 10, page: $page,
+                                    controls: controls, window: example == .simple ? .standard : .compact)
+            .font(.custom("Geist-Medium", size: 14))
+            .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+            .environment(\.locale, Locale(identifier: example == .rtl ? "ar@numbers=arab" : "en_US"))
+            .shadcnTheme(theme)
+            .padding(.top, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+}
+
+private struct ScrollAreaScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, horizontal = "horizontal-demo", rtl }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        let theme = Theme(preset: .nova, light: light)
+        let palette = theme.palette(for: scheme)
+        return Group {
+            if example == .horizontal {
+                artwork(palette: palette)
+                    .frame(width: 384, height: 458)
+            } else {
+                tags(palette: palette)
+                    .frame(width: 192, height: 288)
+                    .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+            }
+        }
+        .foregroundColor(palette.foreground)
+        .shadcnTheme(theme)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func tags(palette: Palette) -> some View {
+        ScrollArea(showsBorder: true) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(example == .rtl ? "العلامات" : "Tags")
+                    .font(.custom("Geist-Medium", size: 14))
+                    .frame(height: 14)
+                    .padding(.bottom, 16)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach((1...50).reversed(), id: \.self) { tag in
+                    Text("v1.2.0-beta.\(tag)")
+                        .font(.custom("Geist-Regular", size: 14))
+                        .frame(height: 20)
+                    Rectangle().fill(palette.border)
+                        .frame(height: 1)
+                        .padding(.vertical, 8)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+        }
+    }
+
+    private func artwork(palette: Palette) -> some View {
+        let artists = ["Ornella Binni", "Tom Byrom", "Vladimir Malyavko"]
+        return ScrollArea(.horizontal, showsBorder: true) {
+            HStack(spacing: 16) {
+                ForEach(artists.indices, id: \.self) { index in
+                    let artist = artists[index]
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let photo = UIImage(named: "scroll_area_art_\(index).jpg") {
+                            Image(uiImage: photo)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 300, height: 400)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .accessibilityLabel(Text("Photo by \(artist)"))
+                        }
+                        (Text("Photo by ").foregroundColor(palette.mutedForeground)
+                            + Text(artist).font(.custom("Geist-Medium", size: 12)))
+                            .font(.custom("Geist-Regular", size: 12))
+                            .frame(height: 16)
+                    }
+                    .frame(width: 300, alignment: .leading)
+                }
+            }
+            .padding(16)
+        }
+    }
+}
+
+private struct AspectRatioScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case `default`, square, portrait
+
+        var ratio: CGFloat {
+            switch self {
+            case .default: 16 / 9
+            case .square: 1
+            case .portrait: 9 / 16
+            }
+        }
+
+        var width: CGFloat {
+            switch self {
+            case .default: 384
+            case .square: 192
+            case .portrait: 160
+            }
+        }
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        let side = max(example.width, example.width / example.ratio)
+        let brightness = scheme == .dark ? 0.2 : 1.0
+        let theme = Theme(preset: .nova)
+        return AspectRatio(example.ratio) {
+            LinearGradient(
+                gradient: Gradient(colors: [Color(white: 214.0 / 255 * brightness), Color(white: 195.0 / 255 * brightness)]),
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            .frame(width: side, height: side)
+            .accessibilityLabel(Text("Photo"))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius))
+        .frame(width: example.width)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct ItemScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, variant, size }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+
+        return VStack(spacing: 24) {
+            switch example {
+            case .default:
+                Item("Basic Item", description: "A simple item with title and description.", variant: .outline) {
+                    EmptyView()
+                } actions: {
+                    Button("Action") {}
+                        .buttonStyle(Shadcn.ButtonStyle(.outline, size: .small))
+                }
+                Button {} label: {
+                    Item("Your profile has been verified.", variant: .outline, size: .small) {
+                        Image(systemName: "checkmark.seal").font(.system(size: 20)).frame(width: 20, height: 20)
+                            .accessibilityHidden(true)
+                    } actions: {
+                        Image(systemName: "chevron.forward").font(.system(size: 11)).frame(width: 16)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .buttonStyle(PlainButtonStyle())
+            case .variant:
+                item("Default Variant", "Transparent background with no border.", variant: .standard)
+                item("Outline Variant", "Outlined style with a visible border.", variant: .outline)
+                item("Muted Variant", "Muted background for secondary content.", variant: .muted)
+            case .size:
+                item("Default Size", "The standard size for most use cases.", variant: .outline)
+                item("Small Size", "A compact size for dense layouts.", variant: .outline, size: .small)
+                item("Extra Small Size", "The most compact size available.", variant: .outline, size: .extraSmall)
+            }
+        }
+        .foregroundColor(theme.palette(for: scheme).foreground)
+        .shadcnTheme(theme)
+        .frame(width: 448)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+
+    private func item(
+        _ title: String, _ description: String, variant: ItemVariant, size: ItemSize = .regular
+    ) -> some View {
+        Item(title, description: description, variant: variant, size: size) {
+            Image(systemName: "tray").font(.system(size: 16)).frame(width: 16, height: 16)
+                .accessibilityHidden(true)
+        } actions: {
+            EmptyView()
+        }
+    }
+}
+
+private struct AvatarScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case `default`, size, badgeIcon = "badge-icon", groupCount = "group-count"
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.primary = .black
+        let theme = Theme(preset: .nova, light: light)
+        let onlineColor = scheme == .dark
+            ? Color(.sRGB, red: 1 / 255, green: 102 / 255, blue: 48 / 255, opacity: 1)
+            : Color(.sRGB, red: 0, green: 166 / 255, blue: 62 / 255, opacity: 1)
+        let online = Avatar.Badge("Online", color: onlineColor)
+
+        return Group {
+            switch example {
+            case .default:
+                HStack(spacing: 24) {
+                    Avatar("@shadcn", size: .regular, fallback: "CN")
+                    Avatar("@evilrabbit", size: .regular, fallback: "ER", badge: online)
+                    avatarGroup
+                }
+            case .size:
+                HStack(spacing: 8) {
+                    Avatar("@shadcn", size: .small, fallback: "CN")
+                    Avatar("@shadcn", size: .regular, fallback: "CN")
+                    Avatar("@shadcn", size: .large, fallback: "CN")
+                }
+            case .badgeIcon:
+                Avatar("@pranathip", size: .regular, fallback: "PP", badge: .init("Add", symbol: "plus"))
+            case .groupCount:
+                avatarGroup
+            }
+        }
+        .shadcnTheme(theme)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+
+    private var avatarGroup: some View {
+        AvatarGroup {
+            Avatar("@shadcn", size: .regular, fallback: "CN")
+            Avatar("@maxleiter", size: .regular, fallback: "LR")
+            Avatar("@evilrabbit", size: .regular, fallback: "ER")
+            AvatarGroupCount(3)
+        }
+    }
+}
+
+private struct BreadcrumbScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, ellipsis, separator }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        let theme = Theme(preset: .nova, light: light)
+        let separator = example == .separator
+        return Breadcrumb(entries, separatorSymbol: separator ? "circle.fill" : "chevron.forward",
+                                    separatorSize: separator ? 4 : nil)
+            .shadcnTheme(theme)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+
+    private var entries: [Breadcrumb.Entry] {
+        var entries: [Breadcrumb.Entry] = [.init(id: "home", title: "Home", action: {})]
+        switch example {
+        case .default:
+            entries.append(.ellipsis(id: "more", title: "Toggle menu", items: [
+                .init(id: "docs", title: "Documentation", action: {}),
+                .init(id: "themes", title: "Themes", action: {}),
+                .init(id: "github", title: "GitHub", action: {}),
+            ]))
+        case .ellipsis:
+            entries.append(.ellipsis(id: "more", title: "More"))
+        case .separator:
+            break
+        }
+        entries.append(.init(id: "components", title: "Components", action: {}))
+        entries.append(.init(id: "current", title: "Breadcrumb"))
+        return entries
     }
 }
 

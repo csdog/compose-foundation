@@ -690,6 +690,222 @@ jobs:
           cat "$log"
           grep -q '^PASS:' "$log"
 
+      - name: Verify Nova Breadcrumb links on macOS
+        if: contains(needs.baseline.outputs.matrix, '"breadcrumb"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/BreadcrumbAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string BreadcrumbAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.breadcrumb-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationBreadcrumb.swift" \
+            "$swiftui/validation/MacBreadcrumbInteractionAudit.swift" \
+            -o "$app/Contents/MacOS/BreadcrumbAudit"
+          log="$RUNNER_TEMP/breadcrumb.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
+      - name: Verify Avatar images and fallback on macOS
+        if: contains(needs.baseline.outputs.matrix, '"avatar"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/AvatarAudit.app"
+          assets="$RUNNER_TEMP/avatar-assets"
+          mkdir -p "$app/Contents/MacOS" "$assets"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string AvatarAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.avatar-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          plutil -insert NSAppTransportSecurity -xml '<dict><key>NSAllowsLocalNetworking</key><true/></dict>' "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAvatar.swift" \
+            "$swiftui/validation/MacAvatarImageAudit.swift" \
+            -o "$app/Contents/MacOS/AvatarAudit"
+          python3 - "$assets" > "$RUNNER_TEMP/avatar-server.log" 2>&1 <<'PY' &
+          import base64
+          import http.server
+          import pathlib
+          import sys
+          import threading
+          assets = pathlib.Path(sys.argv[1])
+          red = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGO8LWjNwMDAxMDAwMDAAAAOngEr1LhkiwAAAABJRU5ErkJggg=="
+          blue = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOU1H3GwMDAxMDAwMDAAAANbQEw8uuQ+QAAAABJRU5ErkJggg=="
+          green = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOUvKPLwMDAxMDAwMDAAAANrgEm3bnmQwAAAABJRU5ErkJggg=="
+          for name, image in (("avatar", red), ("slow-avatar", red), ("blue", blue), ("green", green)):
+              (assets / f"{name}.png").write_bytes(base64.b64decode(image))
+          started = threading.Event()
+          released = threading.Event()
+          finished = threading.Event()
+
+          class Handler(http.server.SimpleHTTPRequestHandler):
+              def __init__(self, *args, **kwargs):
+                  super().__init__(*args, directory=assets, **kwargs)
+
+              def respond(self, payload):
+                  self.send_response(200)
+                  self.send_header("Cache-Control", "no-store")
+                  self.end_headers()
+                  self.wfile.write(payload)
+
+              def do_GET(self):
+                  if self.path == "/slow-state":
+                      self.respond(b"finished" if finished.is_set() else b"started" if started.is_set() else b"idle")
+                  elif self.path == "/release-slow":
+                      released.set()
+                      self.respond(b"released")
+                  elif self.path == "/slow-avatar.png":
+                      started.set()
+                      if not released.wait(timeout=15):
+                          self.send_error(504, "Slow response was not released")
+                          return
+                      try:
+                          super().do_GET()
+                      except (BrokenPipeError, ConnectionResetError):
+                          pass
+                      finally:
+                          finished.set()
+                  else:
+                      super().do_GET()
+
+          with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+              (assets / "port").write_text(str(server.server_port))
+              server.serve_forever()
+          PY
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..30}; do
+            [[ -s "$assets/port" ]] && break
+            sleep 0.1
+          done
+          log="$RUNNER_TEMP/avatar.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app" --args "http://127.0.0.1:$(cat "$assets/port")/" "$assets/avatar.png"
+          cat "$log" "$RUNNER_TEMP/avatar-server.log"
+          grep -q '^PASS:' "$log"
+          grep -q 'GET /missing.png HTTP/1.1" 404' "$RUNNER_TEMP/avatar-server.log"
+
+      - name: Verify Nova Item actions on macOS
+        if: contains(needs.baseline.outputs.matrix, '"item"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/ItemAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string ItemAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.item-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationItem.swift" \
+            "$swiftui/validation/MacItemInteractionAudit.swift" \
+            -o "$app/Contents/MacOS/ItemAudit"
+          log="$RUNNER_TEMP/item.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
+      - name: Verify Aspect Ratio sizing and clipped actions on macOS
+        if: contains(needs.baseline.outputs.matrix, '"aspect-ratio"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/AspectRatioAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string AspectRatioAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.aspect-ratio-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAspectRatio.swift" \
+            "$swiftui/validation/MacAspectRatioAudit.swift" \
+            -o "$app/Contents/MacOS/AspectRatioAudit"
+          log="$RUNNER_TEMP/aspect-ratio.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
+      - name: Verify bordered Scroll Area wheels on macOS
+        if: contains(needs.baseline.outputs.matrix, '"scroll-area"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/ScrollAreaAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string ScrollAreaAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.scroll-area-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationScrollArea.swift" \
+            "$swiftui/validation/MacScrollAreaAudit.swift" \
+            -o "$app/Contents/MacOS/ScrollAreaAudit"
+          log="$RUNNER_TEMP/scroll-area.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
+      - name: Verify Nova Pagination clicks and bounds on macOS
+        if: contains(needs.baseline.outputs.matrix, '"pagination"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/PaginationAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string PaginationAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.pagination-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationButtonStyle.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationPagination.swift" \
+            "$swiftui/validation/MacPaginationAudit.swift" \
+            -o "$app/Contents/MacOS/PaginationAudit"
+          log="$RUNNER_TEMP/pagination.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
+      - name: Verify Hover Card pointer transfer and Popover focus on macOS
+        if: contains(needs.baseline.outputs.matrix, '"hover-card"')
+        timeout-minutes: 3
+        run: |
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          for name in HoverCardAudit PopoverFocusAudit; do
+            app="$RUNNER_TEMP/$name.app"
+            mkdir -p "$app/Contents/MacOS"
+            plist="$app/Contents/Info.plist"
+            plutil -create xml1 "$plist"
+            plutil -insert CFBundleExecutable -string "$name" "$plist"
+            plutil -insert CFBundleIdentifier -string "com.composefoundation.$name" "$plist"
+            plutil -insert CFBundlePackageType -string APPL "$plist"
+            xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+              "$sources/FoundationTheme.swift" "$sources/FoundationPopover.swift" \
+              "$sources/FoundationHoverCard.swift" "$swiftui/validation/Mac$name.swift" \
+              -o "$app/Contents/MacOS/$name"
+            log="$RUNNER_TEMP/$name.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app"
+            cat "$log"
+            grep -q '^PASS:' "$log"
+            if grep -q '^FAIL' "$log"; then exit 1; fi
+          done
+
       - name: Verify SwiftUI Button, Tabs, and Badge typography
         run: |
           swiftui=shadcn/iosApp
