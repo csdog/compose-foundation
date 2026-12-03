@@ -12,6 +12,7 @@ private final class PresentationResult: ObservableObject {
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    var rtlPanelAppearances = 0
     var underlyingActivations = 0
     var gapStarted: TimeInterval?
     var gapDismissedAt: TimeInterval?
@@ -141,8 +142,7 @@ private struct PresentationProbe: View {
                 side: kind.sheetEdge, onDismiss: dismissed
             ) {
                 if kind == .sheetRTL {
-                    Input("الاسم", text: $state.name)
-                        .shadcnTheme(Theme(preset: .nova))
+                    rtlInput
                 } else {
                     TextField("Name", text: $state.name)
                         .textFieldStyle(.plain)
@@ -164,8 +164,7 @@ private struct PresentationProbe: View {
                 isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
                 side: .trailing, onDismiss: dismissed
             ) {
-                Input("الاسم", text: $state.name)
-                    .shadcnTheme(Theme(preset: .nova))
+                rtlInput
             }.maximumPanelHeight(330))
             .shadcnTheme(Theme())
             .environment(\.layoutDirection, .rightToLeft)
@@ -185,6 +184,12 @@ private struct PresentationProbe: View {
             }.showCloseButton(false))
                 .shadcnTheme(Theme(preset: .nova))
         }
+    }
+
+    private var rtlInput: some View {
+        Input("الاسم", text: $state.name)
+            .shadcnTheme(Theme(preset: .nova))
+            .onAppear { state.rtlPanelAppearances += 1 }
     }
 
     private var trigger: some View {
@@ -324,14 +329,14 @@ struct MacPresentationFocusAudit {
             if kind == .sheetTrailingNova {
                 await verifyNovaDismissalHitTesting(state, in: window, app: app)
             }
-            if kind == .dialogCentered || kind == .sheetTrailing || kind == .sheetRTL {
+            if kind == .dialogCentered || kind == .sheetTrailing || kind.checksBackdropWindow {
                 press(2, "d", app: app)
                 guard await waitUntil({ state.presented }) else { fail("Could not reopen the presentation", state) }
                 try? await Task.sleep(for: .milliseconds(300))
                 let field = kind == .dialogCentered ? NSPoint(x: 85, y: 134) : NSPoint(x: 205, y: 225)
                 click(field, app: app)
                 try? await Task.sleep(for: .milliseconds(120))
-                if kind == .sheetRTL {
+                if kind.checksBackdropWindow {
                     guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else {
                         fail("The RTL input did not activate its native field editor", state)
                     }
@@ -340,14 +345,14 @@ struct MacPresentationFocusAudit {
                 }
                 press(0, "a", app: app)
                 guard await waitUntil({
-                    state.presented && (kind == .sheetRTL ? state.name == "Pedrao" : state.name.contains("a"))
+                    state.presented && (kind.checksBackdropWindow ? state.name == "Pedrao" : state.name.contains("a"))
                 }) else {
                     fail("The form did not accept typed text at the expected cursor position", state)
                 }
                 if kind == .dialogCentered, (window.firstResponder as? NSTextView)?.isFieldEditor != true {
                     fail("The centered form must hold its AppKit field editor before the backdrop click", state)
                 }
-                let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
+                let backdrop = NSPoint(x: kind.checksBackdropWindow ? 410 : 10, y: 10)
                 click(backdrop, app: app)
                 if kind == .sheetTrailing {
                     click(backdrop, app: app)
@@ -368,16 +373,9 @@ struct MacPresentationFocusAudit {
                         fail("The restored trigger did not reopen after repeated backdrop taps", state)
                     }
                     print("PASS: sheet-trailing accepts form input, dismisses once on backdrop retaps and reopens by keyboard")
-                } else if kind == .sheetRTL {
-                    press(2, "d", app: app)
-                    guard await waitUntil({ state.presented && state.dismissals == 3 }) else {
-                        fail("The RTL Sheet trigger did not receive its key after backdrop dismissal", state)
-                    }
-                    press(53, "\u{1b}", app: app)
-                    guard await waitUntil({ !state.presented && state.dismissals == 4 && state.triggerFocused }) else {
-                        fail("The reopened RTL Sheet did not dismiss once and restore its trigger", state)
-                    }
-                    print("PASS: sheet-rtl accepts form input, dismisses by backdrop and reopens by keyboard")
+                } else if kind.checksBackdropWindow {
+                    await verifyRTLReopenAfterBackdrop(state, in: window, app: app)
+                    print("PASS: \(kind.rawValue) accepts form input, dismisses by backdrop and reopens by keyboard")
                 } else {
                     print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
                 }
@@ -385,6 +383,51 @@ struct MacPresentationFocusAudit {
             exit(0)
         }
         app.run()
+    }
+
+    @MainActor
+    private static func verifyRTLReopenAfterBackdrop(
+        _ state: PresentationResult, in window: NSWindow, app: NSApplication
+    ) async {
+        let previousAppearances = state.rtlPanelAppearances
+        press(2, "d", app: app)
+        guard await waitUntil({ state.presented && state.dismissals == 3 }) else {
+            fail("The RTL Sheet trigger did not receive its key after backdrop dismissal", state)
+        }
+        guard await waitUntil({
+            state.rtlPanelAppearances > previousAppearances && !state.triggerFocused && window.isKeyWindow
+        }) else {
+            fail("The reopened RTL Sheet did not mount and take focus from its trigger", state)
+        }
+
+        func focusedLabel() -> String? {
+            let focus = (app as? any NSAccessibilityProtocol)?.accessibilityApplicationFocusedUIElement()
+            return (focus as? any NSAccessibilityProtocol)?.accessibilityLabel()
+        }
+
+        if await waitUntil({ focusedLabel() == "Close" }, attempts: 25) {
+            print("RTL_REOPEN_READY focus=close-button")
+        } else {
+            // Some AppKit sessions do not expose the SwiftUI focused node. Prove
+            // native keyboard routing inside the mounted panel with its text editor.
+            let label = focusedLabel() ?? "unavailable"
+            press(48, "\t", app: app)
+            guard await waitUntil({
+                window.isKeyWindow && (window.firstResponder as? NSTextView)?.isFieldEditor == true
+            }) else {
+                fail("The reopened RTL Sheet did not expose Close or route Tab into its editor (AX focus: \(label))", state)
+            }
+            print("RTL_REOPEN_READY focus=panel-editor ax=\(label)")
+        }
+        guard state.presented && state.dismissals == 3 && window.isKeyWindow else {
+            fail("The reopened RTL Sheet lost its active window before Escape", state)
+        }
+        press(53, "\u{1b}", app: app)
+        guard await waitUntil({
+            !state.presented && state.dismissals == 4 && state.triggerFocused && window.isKeyWindow
+        }) else {
+            fail("Escape did not close the focused RTL Sheet once and restore its trigger", state)
+        }
     }
 
     @MainActor
@@ -716,8 +759,8 @@ struct MacPresentationFocusAudit {
     }
 
     @MainActor
-    private static func waitUntil(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<150 {
+    private static func waitUntil(_ condition: () -> Bool, attempts: Int = 150) async -> Bool {
+        for _ in 0..<attempts {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(15))
         }

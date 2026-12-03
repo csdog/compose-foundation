@@ -55,6 +55,7 @@ run() {
 failed=0
 run control sheet-rtl-backdrop-control --check-sheet-backdrop-window || failed=1
 run candidate sheet-rtl --check-sheet-backdrop-window || failed=1
+run single-window-control sheet-rtl-backdrop-control || failed=1
 run single-window sheet-rtl || failed=1
 
 if ! grep -q '^TWO_WINDOW mouseUpA=true switchedBeforeClose=true keyBAtClose=true editingBAtClose=false$' "$build/control.log" ||
@@ -67,9 +68,15 @@ if ! grep -q '^TWO_WINDOW mouseUpA=true switchedBeforeClose=true keyBAtClose=tru
   echo "Candidate did not verify Window B's continued editing after the verified window handoff."
   failed=1
 fi
-if ! grep -q '^PASS: sheet-rtl accepts form input, dismisses by backdrop and reopens by keyboard$' "$build/single-window.log" ||
-   [[ $(grep -c '^PASS:' "$build/single-window.log") != 3 ]]; then
-  echo "Candidate did not verify the existing single-window RTL assertions."
-  failed=1
-fi
+for mode in single-window-control single-window; do
+  kind=sheet-rtl
+  if [[ "$mode" == single-window-control ]]; then kind=sheet-rtl-backdrop-control; fi
+  log="$build/$mode.log"
+  if ! grep -q '^RTL_REOPEN_READY focus=' "$log" ||
+     ! grep -q "^PASS: $kind accepts form input, dismisses by backdrop and reopens by keyboard$" "$log" ||
+     [[ $(grep -c '^PASS:' "$log") != 3 ]]; then
+    echo "$mode did not verify the existing single-window RTL assertions."
+    failed=1
+  fi
+done
 exit "$failed"
