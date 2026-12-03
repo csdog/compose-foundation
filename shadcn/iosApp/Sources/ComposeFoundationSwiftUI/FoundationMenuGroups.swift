@@ -583,8 +583,8 @@ private struct FoundationMenuGroupPanel: View {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     #if os(macOS)
-    // Retain the same focus owner when the popover replaces the visible menu group.
-    @FocusState private var panelFocused: Bool
+    // The popover reuses its focus surface, but each visible group needs its own focus target.
+    @FocusState private var focusedGroup: String?
     @State private var activeActionID: String?
     #else
     @FocusState private var focus: String?
@@ -624,15 +624,15 @@ private struct FoundationMenuGroupPanel: View {
             #if os(macOS)
             .focusable()
             .focusEffectDisabled()
-            .focused($panelFocused)
-            .defaultFocus($panelFocused, true)
+            .focused($focusedGroup, equals: group.id)
+            .defaultFocus($focusedGroup, group.id)
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space, .escape]) {
                 handle($0, action: nil, scroll: scroll)
             }
             .task(id: group.id) {
                 activeActionID = entryID
                 if let entryID { scroll.scrollTo(entryID) }
-                panelFocused = true
+                focusedGroup = group.id
             }
             #else
             .onChange(of: focus) { _, target in
