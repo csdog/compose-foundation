@@ -167,7 +167,9 @@ def sheet_panel_text(frame):
     # Use its central ink as a landmark, away from the rounded corners and footer.
     top = frame.height // 3
     text = frame.crop((frame.width // 4, top, frame.width * 3 // 4, frame.height * 2 // 3))
-    dark = text.convert("L").point(lambda value: 255 if value < 112 else 0).tobytes()
+    # The 50% linear-light midpoint encodes as 188 in sRGB. Include antialiased
+    # pixels darker than that midpoint so the landmark survives subpixel motion.
+    dark = text.convert("L").point(lambda value: 255 if value < 188 else 0).tobytes()
     minimum_ink = text.width // 40
     if not dark:
         return None
