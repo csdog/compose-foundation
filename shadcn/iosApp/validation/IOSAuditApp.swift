@@ -339,13 +339,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             "button": { AnyView(ButtonInitialScreenshotFixture()) },
             "badge": { AnyView(BadgeInitialScreenshotFixture()) },
             "separator": { AnyView(SeparatorInitialScreenshotFixture()) },
-            "kbd": { AnyView(StatusInitialScreenshotFixture(example: .kbd)) },
             "skeleton": { AnyView(StatusInitialScreenshotFixture(example: .skeleton)) },
             "spinner": { AnyView(StatusInitialScreenshotFixture(example: .spinner)) },
             "progress": { AnyView(StatusInitialScreenshotFixture(example: .progress)) },
         ]
         typealias Capture = (filename: String, content: (() -> AnyView)?)
         let variantFixtures: [String: [Capture]] = [
+            "kbd": [
+                ("kbd-default-initial", { AnyView(StatusInitialScreenshotFixture(example: .kbd)) }),
+                ("kbd-rtl-initial", {
+                    AnyView(StatusInitialScreenshotFixture(example: .kbd).environment(\.layoutDirection, .rightToLeft))
+                }),
+            ],
             "resizable": ResizableScreenshotFixture.Example.allCases.map { example in
                 ("resizable-\(example.rawValue)-initial", { AnyView(ResizableScreenshotFixture(example: example)) })
             },
@@ -4308,12 +4313,12 @@ private struct StatusInitialScreenshotFixture: View {
             switch example {
             case .kbd:
                 VStack(spacing: 16) {
-                    HStack(spacing: 4) {
+                    KbdGroup {
                         ForEach(["⌘", "⇧", "⌥", "⌃"], id: \.self) { Kbd($0) }
                     }
-                    HStack(spacing: 4) {
+                    KbdGroup {
                         Kbd("Ctrl")
-                        Text("+").font(.system(size: 14))
+                        Text("+").font(.system(size: 14)).accessibilityHidden(true)
                         Kbd("B")
                     }
                 }

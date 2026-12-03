@@ -263,7 +263,12 @@ enum SwiftUIAuditFixtures {
             "input-otp": { AnyView(InputOTP(code: .constant("123"))) },
             "item": { AnyView(Item("Report", description: "Ready for review") { Image(systemName: "doc") }
                 actions: { Button("Open") {} }) },
-            "kbd": { AnyView(Kbd("⌘K")) },
+            "kbd": {
+                AnyView(KbdGroup {
+                    Kbd("⌘")
+                    Kbd("K")
+                })
+            },
             "label": { AnyView(Shadcn.Label("Name")) },
             "marker": { AnyView(RheaMarkerSeparatorFixture()) },
             "menubar": { AnyView(Menubar { Menu("File") { Button("New") {} } }) },
