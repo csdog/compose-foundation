@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct Dialog<DialogContent: View>: ViewModifier {
     public enum Presentation: Sendable {
@@ -215,7 +218,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     }
 
     private var closeButton: some View {
-        Button(action: close) {
+        Button(action: closeFromButton) {
             Image(systemName: "xmark")
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
@@ -289,6 +292,24 @@ public struct Dialog<DialogContent: View>: ViewModifier {
                 .layoutPriority(1)
             }
         }
+    }
+
+    private func closeFromButton() {
+        #if os(macOS)
+        if presentation == .centered, theme.preset == .nova, #available(macOS 14, *),
+           let panel = presentedPanel, let event = NSApplication.shared.currentEvent,
+           event.window === NSApplication.shared.keyWindow,
+           event.type == .leftMouseDown || event.type == .leftMouseUp {
+            // Let AppKit finish the button's mouse focus update before removing its focus target.
+            DispatchQueue.main.async {
+                guard isPresented, presentedPanel == panel else { return }
+                foundationEndEditingBeforeBackdropDismissal()
+                close()
+            }
+            return
+        }
+        #endif
+        close()
     }
 
     private func closeFromBackdrop() {
