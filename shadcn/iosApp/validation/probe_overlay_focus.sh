@@ -14,8 +14,8 @@ case "$device_class" in
     *) echo "Select iphone or ipad as the third argument." >&2; exit 2 ;;
 esac
 fka_component="${FKA_COMPONENT:-sheet}"
-if [[ "$fka_component" == sheet-edge && ( "$mode" != fka || "$device_class" != ipad ) ]]; then
-    echo "Use FKA_COMPONENT=sheet-edge with fka ipad." >&2
+if [[ "$fka_component" == sheet-edge* && ( "$mode" != fka || "$device_class" != ipad ) ]]; then
+    echo "Use FKA_COMPONENT=$fka_component with fka ipad." >&2
     exit 2
 fi
 mkdir -p "$output"
@@ -59,6 +59,8 @@ if [[ "$mode" == fka ]]; then
         verification_args+=(--combobox)
     elif [[ "$fka_component" == sheet-edge ]]; then
         verification_args+=(--edge-sheet)
+    elif [[ "$fka_component" == sheet-edge-system ]]; then
+        verification_args+=(--edge-sheet --compare-system-sheet)
     fi
 fi
 swiftui=shadcn/iosApp
@@ -71,7 +73,7 @@ if [[ -n "${SHEET_AUDIT_APP:-}" ]]; then
     [[ -x "$app/ComposeFoundationAudit" && -s "$app/Info.plist" ]]
 else
     trace_flags=(-D CHOICE_KEY_TRACE)
-    if [[ "$fka_component" == sheet-edge ]]; then
+    if [[ "$fka_component" == sheet-edge* ]]; then
         trace_flags+=(-D SHEET_TRIGGER_FOCUS_TRACE)
     fi
     bash "$swiftui/validation/build_ios_audit_app.sh" "$app" "${trace_flags[@]}"

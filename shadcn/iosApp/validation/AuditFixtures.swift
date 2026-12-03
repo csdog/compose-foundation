@@ -744,15 +744,30 @@ struct SheetTriggerFKAFixture: View {
         }
     }
 
+    private struct SystemCancelControl: View {
+        @Environment(\.dismiss) private var dismiss
+        let onActivate: () -> Void
+
+        var body: some View {
+            Button("Close") {
+                onActivate()
+                dismiss()
+            }
+            .keyboardShortcut(.cancelAction)
+        }
+    }
+
     let usesSheetTrigger: Bool
     var usesEdgeSheet = false
     var usesStockNativeControls = false
+    var usesSystemSheetControl = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var focused: Control?
     @State private var presented = false
     @State private var targetActions = 0
     @State private var neighborActions = 0
     @State private var dismissals = 0
+    @State private var systemCancelActivations = 0
 
     var body: some View {
         if usesSheetTrigger && usesEdgeSheet {
@@ -763,6 +778,16 @@ struct SheetTriggerFKAFixture: View {
                 }) {
                     Text("Sheet audit content")
                     PanelLayoutProbe()
+                })
+        } else if usesSheetTrigger && usesSystemSheetControl {
+            controls
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .modifier(Sheet(isPresented: $presented, title: "Sheet focus audit", onDismiss: {
+                    dismissals += 1
+                }) {
+                    Text("Sheet audit content")
+                    PanelLayoutProbe()
+                    SystemCancelControl { systemCancelActivations += 1 }
                 })
         } else if usesSheetTrigger {
             controls.modifier(Sheet(isPresented: $presented, title: "Sheet focus audit", onDismiss: {
@@ -788,6 +813,7 @@ struct SheetTriggerFKAFixture: View {
             if usesSheetTrigger {
                 buttons
                 Text("Sheet dismissals: \(dismissals)")
+                if usesSystemSheetControl { Text("System Close activations: \(systemCancelActivations)") }
             } else {
                 if usesStockNativeControls {
                     buttons

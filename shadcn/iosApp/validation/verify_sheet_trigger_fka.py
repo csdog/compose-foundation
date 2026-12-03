@@ -60,9 +60,13 @@ def main():
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--combobox", action="store_true")
     scope.add_argument("--edge-sheet", action="store_true")
+    parser.add_argument("--compare-system-sheet", action="store_true",
+                        help="Also verify a real system Sheet on the same iPad.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
+    if args.compare_system_sheet and not args.edge_sheet:
+        parser.error("--compare-system-sheet requires --edge-sheet")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     settings_bundle = "com.apple.Preferences"
@@ -278,18 +282,25 @@ def main():
 
     def launch(mode, *labels):
         edge = mode == "sheet-trigger" and args.edge_sheet
-        mode_args = ["--sheet-trigger"] if mode == "sheet-trigger" else []
+        system = mode == "system-sheet"
+        captured = edge or system
+        mode_args = ["--sheet-trigger"] if mode == "sheet-trigger" or system else []
         launch_args = [*sim, "launch", "--terminate-running-process"]
         if edge:
-            launch_args.append(f"--stderr={output.resolve() / 'edge-app-stderr.log'}")
             mode_args.append("--sheet-trigger-edge")
             print("LAUNCH: waiting for the edge Sheet audit to mount before sending keyboard input", flush=True)
+        if system:
+            mode_args.append("--sheet-trigger-system-control")
+            print("LAUNCH: waiting for the system Sheet control before sending keyboard input", flush=True)
+        if captured:
+            prefix = "edge" if edge else "system"
+            launch_args.append(f"--stderr={output.resolve() / f'{prefix}-app-stderr.log'}")
         started = subprocess.run(
             [*launch_args, args.device, args.bundle, "--sheet-trigger-fka", *mode_args, *language],
-            capture_output=edge, text=edge, check=not edge, timeout=60,
+            capture_output=captured, text=captured, check=not captured, timeout=60,
         )
-        if edge:
-            (output / "edge-launch.log").write_text(started.stdout + started.stderr)
+        if captured:
+            (output / f"{prefix}-launch.log").write_text(started.stdout + started.stderr)
             started.check_returncode()
         try:
             wait_for("Target", "Neighbor", f"Layout: {layout}", "Neighbor actions: 0", *labels, timeout=40)
@@ -450,6 +461,54 @@ def main():
         print("PASS: iPad Tab and Space opened the edge Sheet, Escape closed each presentation exactly once, "
               "and Space without Tab reopened the same trigger", flush=True)
 
+    def system_sheet_trigger():
+        panel = ("Sheet focus audit", "Sheet audit content", "Done", "Close")
+        background = ("Target", "Neighbor", "Layout: regular")
+        cancel_activations = 0
+        launch("system-sheet", "Sheet dismissals: 0", "System Close activations: 0")
+        tab_to_target("system-sheet-trigger")
+        wait_for("Sheet dismissals: 0", "Neighbor actions: 0", absent=panel)
+
+        for opening in (1, 2):
+            key(44, "system-sheet-space" if opening == 1 else "system-sheet-reopen-space-without-tab")
+            wait_for(*panel, absent=(*background, f"Sheet dismissals: {opening - 1}",
+                                     "Neighbor actions: 0", f"System Close activations: {cancel_activations}"))
+            _, entries = snapshot(f"system-sheet-open-{opening}")
+            panel_layouts = [row["AXLabel"] for row in entries
+                             if (row.get("AXLabel") or "").startswith("Panel layout: ")]
+            assert len(panel_layouts) == 1, f"Expected one system Sheet layout marker, found {panel_layouts}"
+            print(f"SYSTEM SHEET: {panel_layouts[0]}", flush=True)
+
+            key(41, f"system-sheet-escape-{opening}")
+            dismissal = f"Sheet dismissals: {opening}"
+            wait_for(*background, dismissal, "Neighbor actions: 0", absent=panel)
+            capture = snapshot(f"system-sheet-dismissed-{opening}")
+            labels = [row.get("AXLabel") or "" for row in capture[1]]
+            counts = [label for label in labels if label.startswith("Sheet dismissals:")]
+            assert counts == [dismissal], f"Expected exactly {opening} dismissal callbacks, found {counts}"
+            if f"System Close activations: {cancel_activations + 1}" in labels:
+                cancel_activations += 1
+                path = "visible Close cancel shortcut"
+            else:
+                assert f"System Close activations: {cancel_activations}" in labels, "Unexpected system Close count"
+                path = "system cancellation"
+            print(f"SYSTEM SHEET: hardware Escape {opening} used {path}; "
+                  f"focus {focus_in(capture) or 'not visible'}", flush=True)
+
+        print("PASS: iPad system Sheet closed twice with hardware Escape and reopened from "
+              "the same public SheetTrigger with Space and no Tab", flush=True)
+
+    def compare_sheet_hosts():
+        failures = []
+        for name, verify in (("edge Sheet", edge_sheet_trigger), ("system Sheet", system_sheet_trigger)):
+            try:
+                verify()
+            except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+                failures.append(f"{name}: {error}")
+                print(f"FAIL: {failures[-1]}", flush=True)
+        if failures:
+            raise AssertionError("\n".join(failures))
+
     def combobox_trigger():
         subprocess.run([*sim, "launch", "--terminate-running-process", args.device, args.bundle,
                         "--choice-groups-interaction", *language], check=True, timeout=60)
@@ -506,6 +565,8 @@ def main():
         raise
     if args.combobox:
         combobox_trigger()
+    elif args.compare_system_sheet:
+        compare_sheet_hosts()
     elif args.edge_sheet:
         edge_sheet_trigger()
     else:
