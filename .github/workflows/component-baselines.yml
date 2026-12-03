@@ -61,7 +61,7 @@ jobs:
     name: Verify Shimmer direction and system Reduce Motion on iPhone
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-shimmer-motion' && inputs.component == 'shimmer-motion-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v5
