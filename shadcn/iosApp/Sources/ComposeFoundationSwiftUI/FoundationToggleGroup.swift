@@ -185,8 +185,11 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
         FoundationToggleGroupLayout(orientation: orientation, usesLegacyStyle: usesLegacyStyle) {
             ForEach(choices) { choice in
                 if target == choice.value {
+                    // Keep the macOS tab stop on the native button instead of adding a focusable wrapper.
                     item(choice)
+                        #if !os(macOS)
                         .focusable()
+                        #endif
                         .focused($focused, equals: choice.value)
                         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space],
                                     phases: [.down, .repeat]) { key in
