@@ -10,7 +10,16 @@ Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生�
 
 ## shadcn 视觉对齐范围
 
-SwiftUI registry 当前有 69 个条目。基准仓库为其中 63 个条目提供 shadcn 截图。chip、emoji-text、icon、stepper、text、theme 缺少直接参考截图，现有原生样例继续用各自功能验收。各条目的视觉审核按变体、状态和主题记录。[shadcn 基准索引](https://github.com/csdog/compose-foundation-baselines/blob/b19fcbf62f182422a5f26d7b8ce3dd8006695858/shadcn/Index.md)
+当前 SwiftUI iOS 采集计划覆盖 69 个 registry 条目和 378 个截图路径。路径按示例、状态和深浅色核对，使用基准仓库固定的 shadcn 子模块版本。 [采集计划](../shadcn/validation/plan.json) · [shadcn 参考索引](https://github.com/csdog/shadcn-baselines/blob/429887bae043acd4d3ea70bfbce924bc77353a7e/Index.md)
+
+| 参考情况 | 路径数 | 对照依据 |
+| --- | ---: | --- |
+| 有 shadcn 截图 | 346 | 采用相同示例、状态和主题的 PNG。 |
+| 仅有样式源码 | 16 | Theme 预设对照固定版本的 CSS。 |
+| 无直接示例 | 14 | Chip、Emoji Text、Icon、Stepper、Text 以及 Command 的加载和页脚按原生行为验收。 |
+| 缺 shadcn 截图 | 2 | Command Dialog 打开态的浅色和深色。固定版本示例缺少 Command 容器，官方托管示例触发打开时也出现订阅错误。 [固定示例](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/examples/base/command-dialog.tsx) |
+
+同一份已发布 iOS 基准包含 Button、Tabs 和 Popover 的 6 张 PNG。其他计划路径等待原生基准发布。截图捕获和交互验收状态分别记在[对齐进度](swiftui-parity-progress.md)。 [iOS 基准](https://github.com/csdog/compose-foundation-baselines/tree/1496b969c82ef9d1ce8900c4f631b03ac71793fa/mobile/swiftui)
 
 ### Tabs 和 Button 初始态
 
