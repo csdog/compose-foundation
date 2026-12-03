@@ -12,6 +12,7 @@ private final class PopoverFocusState: ObservableObject {
 @available(macOS 14, *)
 private struct PopoverProbe: View {
     @ObservedObject var state: PopoverFocusState
+    let useNativeTrigger: Bool
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -20,6 +21,7 @@ private struct PopoverProbe: View {
             .focused($focused)
             .onChange(of: focused) { _, newValue in state.triggerFocused = newValue }
             .onKeyPress(keys: ["p"], phases: .down) { _ in
+                guard !useNativeTrigger else { return .ignored }
                 state.presented = true
                 return .handled
             }
@@ -69,7 +71,7 @@ struct MacPopoverFocusAudit {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Popover Focus Audit"
-        window.contentView = NSHostingView(rootView: PopoverProbe(state: state))
+        window.contentView = NSHostingView(rootView: PopoverProbe(state: state, useNativeTrigger: useNativeTrigger))
         window.center()
         app.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -107,7 +109,11 @@ struct MacPopoverFocusAudit {
                     exit(4)
                 }
                 report("Escape", app: app, window: window, state: state)
-                press(35, characters: "p", app: app)
+                if useNativeTrigger {
+                    press(49, characters: " ", app: app)
+                } else {
+                    press(35, characters: "p", app: app)
+                }
                 guard await waitUntil({ state.presented && state.panelFocused && app.keyWindow is NSPanel }) else {
                     report("failed to reopen", app: app, window: window, state: state)
                     exit(5)
