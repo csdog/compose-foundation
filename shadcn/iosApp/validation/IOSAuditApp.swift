@@ -103,6 +103,24 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--sheet-no-close-focus") {
+            let verifyFocus = ProcessInfo.processInfo.arguments.contains("--verify-keyboard-focus")
+            window.rootViewController = UIHostingController(rootView: SheetNoCloseInteractionFixture(verifyFocus: verifyFocus))
+            window.makeKeyAndVisible()
+            return
+        }
+
+        if ProcessInfo.processInfo.arguments.contains("--sheet-keyboard-capture") {
+            do {
+                try registerParityFonts()
+                window.rootViewController = UIHostingController(rootView: SheetScreenshotFixture(isOpen: false))
+            } catch {
+                window.rootViewController = UIHostingController(rootView: Text("Sheet keyboard capture fonts unavailable"))
+            }
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--overlay-focus") {
             window.rootViewController = UIHostingController(rootView: OverlayFocusInteractionFixture())
             window.makeKeyAndVisible()
@@ -217,6 +235,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             "sheet": [
                 ("sheet-default-initial", { AnyView(SheetScreenshotFixture(isOpen: false)) }),
                 ("sheet-default-open", { AnyView(SheetScreenshotFixture(isOpen: true)) }),
+                ("sheet-no-close-button-initial", { AnyView(SheetNoCloseScreenshotFixture(isOpen: false)) }),
+                ("sheet-no-close-button-open", { AnyView(SheetNoCloseScreenshotFixture(isOpen: true)) }),
                 ("sheet-rtl-initial", { AnyView(SheetScreenshotFixture(isOpen: false, rightToLeft: true)) }),
                 ("sheet-rtl-open", { AnyView(SheetScreenshotFixture(isOpen: true, rightToLeft: true)) }),
                 ("sheet-side-initial", { AnyView(SheetSidesScreenshotFixture(open: nil)) }),
@@ -1176,6 +1196,35 @@ private struct SheetScreenshotFixture: View {
             .shadcnTheme(theme)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(palette.background)
+            .ignoresSafeArea()
+    }
+}
+
+private struct SheetNoCloseScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen: Bool
+
+    init(isOpen: Bool) {
+        _isOpen = State(initialValue: isOpen)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let background = theme.palette(for: scheme).background
+        Button("Open Sheet") { isOpen = true }
+            .buttonStyle(Shadcn.ButtonStyle(.outline))
+            .padding(.top, 18)
+            .padding(.horizontal, 24)
+            .frame(width: 720, height: 520, alignment: .topLeading)
+            .background(background)
+            .modifier(Sheet(
+                isPresented: $isOpen, title: "No Close Button",
+                description: "This sheet doesn't have a close button in the top-right corner. Click outside to close.",
+                side: .trailing
+            ) { EmptyView() }.showCloseButton(false))
+            .shadcnTheme(theme)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(background)
             .ignoresSafeArea()
     }
 }
