@@ -992,6 +992,52 @@ jobs:
           cat "$log"
           grep -q '^PASS:' "$log"
 
+      - name: Verify Alert Dialog keyboard and pointer dismissal on macOS
+        if: contains(needs.baseline.outputs.matrix, '"alert-dialog"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/AlertDialogAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string AlertDialogAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.alert-dialog-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationButtonStyle.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAlertDialog.swift" \
+            "$swiftui/validation/MacAlertDialogAudit.swift" \
+            -o "$app/Contents/MacOS/AlertDialogAudit"
+          # This audit verifies timing with normal system motion.
+          motion_domain=com.apple.universalaccess
+          motion_key=reduceMotion
+          saved_motion=absent
+          if previous=$(defaults read "$motion_domain" "$motion_key" 2>/dev/null); then
+            test "$(defaults read-type "$motion_domain" "$motion_key")" = 'Type is boolean'
+            case "$previous" in
+              1|true|YES) saved_motion=true ;;
+              0|false|NO) saved_motion=false ;;
+              *) echo "Unexpected Reduce Motion preference stored by the runner" >&2; exit 1 ;;
+            esac
+          fi
+          restore_standard_motion() {
+            if [[ "$saved_motion" == absent ]]; then
+              defaults delete "$motion_domain" "$motion_key"
+            else
+              defaults write "$motion_domain" "$motion_key" -bool "$saved_motion"
+            fi
+          }
+          trap restore_standard_motion EXIT
+          defaults write "$motion_domain" "$motion_key" -bool false
+          log="$RUNNER_TEMP/alert-dialog.log"
+          status=0
+          open -n -W --stdout "$log" --stderr "$log" "$app" || status=$?
+          cat "$log"
+          test "$status" -eq 0
+          test "$(grep -c '^PASS:' "$log")" -eq 3
+
       - name: Verify SwiftUI Button, Tabs, and Badge typography
         run: |
           swiftui=shadcn/iosApp
