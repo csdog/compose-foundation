@@ -7,6 +7,7 @@ public struct Drawer<Panel: View>: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.isEnabled) private var inheritedIsEnabled
     @Binding private var isPresented: Bool
     @GestureState private var drag: CGFloat = 0
     @GestureState private var novaDragActive = false
@@ -15,6 +16,7 @@ public struct Drawer<Panel: View>: ViewModifier {
     @State private var novaExitDuration = novaDrawerDefaultExitDuration
     @State private var novaPanelMounted = false
     @State private var novaPresentation = UUID()
+    @State private var pendingNovaDismissal: UUID?
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
 
@@ -82,11 +84,17 @@ public struct Drawer<Panel: View>: ViewModifier {
             .onChange(of: theme.preset) { preset in
                 // Replacing the visible Nova branch leaves the presentation open in the new style.
                 guard styled != nil, preset != .nova, isPresented else { return }
+                pendingNovaDismissal = nil
                 novaPresentation = UUID()
                 novaPanelMounted = false
                 novaDrag = 0
                 novaPanelHeight = 0
                 novaExitDuration = novaDrawerDefaultExitDuration
+            }
+            .onDisappear {
+                pendingNovaDismissal = nil
+                novaPresentation = UUID()
+                novaPanelMounted = false
             }
     }
 
@@ -95,6 +103,11 @@ public struct Drawer<Panel: View>: ViewModifier {
         let isNova = theme.preset == .nova
         let blocksBackground = isPresented || (styled != nil && isNova && novaExitRetainsInput)
         let background = content
+            .modifier(NovaDrawerDismissalObserver(
+                dismissal: blocksBackground ? nil : pendingNovaDismissal,
+                inheritedIsEnabled: inheritedIsEnabled,
+                deliver: deliverNovaDismissal
+            ))
             .disabled(blocksBackground)
             .allowsHitTesting(!blocksBackground)
             .accessibilityHidden(blocksBackground)
@@ -193,11 +206,7 @@ public struct Drawer<Panel: View>: ViewModifier {
                                         onDismiss()
                                         return
                                     }
-                                    // Re-enable the trigger before the caller restores focus.
-                                    DispatchQueue.main.async {
-                                        guard !isPresented, novaPresentation == presentation else { return }
-                                        onDismiss()
-                                    }
+                                    pendingNovaDismissal = presentation
                                 }
                             }
                     }
@@ -221,6 +230,7 @@ public struct Drawer<Panel: View>: ViewModifier {
         }
         .onChange(of: isPresented) { presented in
             guard presented else { return }
+            pendingNovaDismissal = nil
             novaPresentation = UUID()
             novaExitDuration = novaDrawerDefaultExitDuration
             if novaDrag > 0 { settleNovaDrag() }
@@ -229,6 +239,13 @@ public struct Drawer<Panel: View>: ViewModifier {
 
     private var novaExitRetainsInput: Bool {
         !isPresented && !reduceMotion && novaPanelMounted
+    }
+
+    private func deliverNovaDismissal(_ dismissal: UUID) {
+        guard pendingNovaDismissal == dismissal, novaPresentation == dismissal, !isPresented else { return }
+        pendingNovaDismissal = nil
+        novaPresentation = UUID()
+        onDismiss()
     }
 
     private var novaExitShield: some View {
@@ -530,6 +547,21 @@ private struct NovaDrawerPanelHeight: PreferenceKey {
 
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+private struct NovaDrawerDismissalObserver: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    let dismissal: UUID?
+    let inheritedIsEnabled: Bool
+    let deliver: @MainActor (UUID) -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: isEnabled == inheritedIsEnabled ? dismissal : nil) { ready in
+            guard let ready else { return }
+            // Wait for the background update before the caller requests focus.
+            DispatchQueue.main.async { deliver(ready) }
+        }
     }
 }
 
