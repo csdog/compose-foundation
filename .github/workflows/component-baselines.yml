@@ -61,7 +61,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.component == 'sheet-height-cap-macos' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     name: Verify constrained SwiftUI Sheet on macOS
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v5
