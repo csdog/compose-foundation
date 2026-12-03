@@ -27,7 +27,13 @@ public struct FoundationNavigationMenu<Items: View>: View {
 }
 
 public extension FoundationNavigationMenu where Items == AnyView {
+    /// Use a shared keyboard focus order for group triggers and top-level links.
+    /// Give each item a stable identifier that is unique within the menu.
+    init(items: [FoundationNavigationMenuItem]) {
+        self.init { AnyView(FoundationMenuGroups(items: items, spacing: 16, novaStyle: .novaNavigation)) }
+    }
+
     init(groups: [FoundationMenuGroup]) {
-        self.init { AnyView(FoundationMenuGroups(groups: groups, spacing: 16, novaStyle: .novaNavigation)) }
+        self.init(items: groups.map { .group($0) })
     }
 }
