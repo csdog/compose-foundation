@@ -615,7 +615,7 @@ private extension EnvironmentValues {
 
 #if SHEET_TRIGGER_FOCUS_TRACE
 private func sheetFocusTrace(_ event: String) {
-    print("SHEET_TRIGGER_TRACE \(ProcessInfo.processInfo.systemUptime) \(event)")
+    FileHandle.standardError.write(Data("SHEET_TRIGGER_TRACE \(ProcessInfo.processInfo.systemUptime) \(event)\n".utf8))
 }
 #endif
 

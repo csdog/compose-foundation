@@ -70,7 +70,11 @@ xcrun simctl boot "$device"
 if [[ -n "${SHEET_AUDIT_APP:-}" ]]; then
     [[ -x "$app/ComposeFoundationAudit" && -s "$app/Info.plist" ]]
 else
-    bash "$swiftui/validation/build_ios_audit_app.sh" "$app" -D CHOICE_KEY_TRACE
+    trace_flags=(-D CHOICE_KEY_TRACE)
+    if [[ "$fka_component" == sheet-edge ]]; then
+        trace_flags+=(-D SHEET_TRIGGER_FOCUS_TRACE)
+    fi
+    bash "$swiftui/validation/build_ios_audit_app.sh" "$app" "${trace_flags[@]}"
 fi
 xcrun simctl bootstatus "$device" -b
 if [[ "$mode" == fka ]]; then

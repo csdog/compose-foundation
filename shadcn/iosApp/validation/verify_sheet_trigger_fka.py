@@ -305,7 +305,21 @@ def main():
         for opening in (1, 2):
             label = "edge-sheet-space" if opening == 1 else "edge-sheet-reopen-space-without-tab"
             key(44, label)
-            wait_for(*panel_labels, absent=("Target", "Neighbor"))
+            try:
+                wait_for(*panel_labels, absent=("Target", "Neighbor"))
+            except AssertionError:
+                if opening == 2:
+                    print("DIAGNOSTIC: measuring activation after reacquiring focus with Tab", flush=True)
+                    try:
+                        tab_to_target("edge-sheet-reacquire")
+                        key(44, "edge-sheet-space-after-retab")
+                        wait_for(*panel_labels, absent=("Target", "Neighbor"))
+                    except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
+                        print(f"DIAGNOSTIC: Space still did not reopen after Tab: {error}", flush=True)
+                    else:
+                        snapshot("edge-sheet-open-after-retab")
+                        print("DIAGNOSTIC: Space reopened after Tab reacquired focus", flush=True)
+                raise
             _, entries = snapshot(f"edge-sheet-open-{opening}")
             screen = next(row["frame"] for row in entries if row.get("type") == "Application")
             frames = {row.get("AXLabel"): row.get("frame") for row in entries}
