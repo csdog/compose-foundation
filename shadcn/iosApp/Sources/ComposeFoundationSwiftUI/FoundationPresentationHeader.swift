@@ -52,6 +52,9 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @FocusState private var closeFocused: Bool
     @AccessibilityFocusState(for: .voiceOver) private var headingFocused: Bool
+    #if os(macOS) && PR57_CLOSE_FOCUS_TRACE
+    @State private var auditCloseID = UUID()
+    #endif
 
     let heading: Heading
     let close: Close
@@ -67,11 +70,19 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
         #endif
     }
 
+    private var focusableClose: some View {
+        let control = close.focusable(interactions: closeFocusInteractions).focused($closeFocused)
+        #if os(macOS) && PR57_CLOSE_FOCUS_TRACE
+        return control.focusedValue(\.pr57CloseID, auditCloseID)
+        #else
+        return control
+        #endif
+    }
+
     var body: some View {
         layout(
             AnyView(heading.accessibilityFocused($headingFocused)),
-            AnyView(close.focusable(interactions: closeFocusInteractions)
-                .focused($closeFocused)
+            AnyView(focusableClose
                 .onKeyPress(keys: [.return, .space], phases: .down) { press in
                     guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
                         return .ignored
@@ -92,6 +103,19 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
         }
     }
 }
+
+#if os(macOS) && PR57_CLOSE_FOCUS_TRACE
+private struct PR57CloseFocusKey: FocusedValueKey {
+    typealias Value = UUID
+}
+
+extension FocusedValues {
+    var pr57CloseID: UUID? {
+        get { self[PR57CloseFocusKey.self] }
+        set { self[PR57CloseFocusKey.self] = newValue }
+    }
+}
+#endif
 
 private struct FoundationPresentationHeaderRow<Heading: View, Close: View>: View {
     let heading: Heading

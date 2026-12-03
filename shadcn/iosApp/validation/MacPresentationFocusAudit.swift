@@ -10,6 +10,7 @@ private final class PresentationResult: ObservableObject {
     var dismissals = 0
     var backgroundActivations = 0
     var swiftUIReduceMotion: Bool?
+    var closeID: UUID?
 
     func trace(_ event: String) {
         let responder = NSApp.keyWindow?.firstResponder
@@ -71,8 +72,22 @@ private struct PresentationProbe: View {
     let kind: PresentationKind
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
+    #if PR57_CLOSE_FOCUS_TRACE
+    @FocusedValue(\.pr57CloseID) private var closeID
+    #endif
 
-    @ViewBuilder var body: some View {
+    var body: some View {
+        #if PR57_CLOSE_FOCUS_TRACE
+        presentation.onChange(of: closeID, initial: true) { _, id in
+            state.closeID = id
+            state.trace("native Close focus=\(String(describing: id))")
+        }
+        #else
+        presentation
+        #endif
+    }
+
+    @ViewBuilder private var presentation: some View {
         switch kind {
         case .drawer:
             trigger.modifier(FoundationDrawer(isPresented: $state.presented, title: "Audit drawer", onDismiss: dismissed) {
@@ -189,12 +204,30 @@ struct MacPresentationFocusAudit {
             }
 
             state.presented = true
-            try? await Task.sleep(for: .milliseconds(350))
-            press(36, "\r", app: app)
+            let initialCloseOnly = CommandLine.arguments.contains("--initial-close-only")
+            if CommandLine.arguments.contains("--wait-for-close-focus") {
+                guard await waitUntil({ state.closeID != nil && window.isKeyWindow }) else {
+                    fail("The initial Close did not acquire native focus", state)
+                }
+            } else {
+                try? await Task.sleep(for: .milliseconds(350))
+            }
+            let initialReturnMonitor =
+                initialCloseOnly ? NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+                    if event.keyCode == 36, event.windowNumber == window.windowNumber {
+                        let phase = event.type == .keyDown ? "down" : "up"
+                        state.trace("initial Return delivered phase=\(phase) keyWindow=\(window.isKeyWindow)")
+                    }
+                    return event
+                } : nil
+            defer { if let initialReturnMonitor { NSEvent.removeMonitor(initialReturnMonitor) } }
+            state.trace("before initial Return, Close focus=\(String(describing: state.closeID))")
+            press(36, "\r", app: app, queuedTo: initialCloseOnly ? window : nil)
             guard await waitUntil({ !state.presented && state.dismissals == 1 && state.triggerFocused && window.isKeyWindow }) else {
                 fail("Return did not dismiss from initial focus or did not restore the trigger", state)
             }
             print("PASS: \(kind.rawValue) Return dismisses from initial focus and restores the trigger")
+            if initialCloseOnly { exit(0) }
             try? await Task.sleep(for: .milliseconds(230))
             guard window.isKeyWindow else { fail("Parent window lost focus before reopening", state) }
             press(2, "d", app: app)

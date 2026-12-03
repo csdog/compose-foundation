@@ -1,4 +1,4 @@
-name: SwiftUI PR 57 RTL Sheet dismissal completion comparison
+name: SwiftUI PR 57 RTL Sheet initial Close focus
 
 on: workflow_dispatch
 
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 9
     steps:
       - uses: actions/checkout@v5
-      - name: Compare dismissal callbacks with the same queued keyboard events
+      - name: Observe native Close focus before queued Return
         shell: bash
         run: |
           set -euo pipefail
@@ -25,7 +25,7 @@ jobs:
           plutil -insert CFBundleIdentifier -string com.composefoundation.sheet-caller-focus "$plist"
           plutil -insert CFBundlePackageType -string APPL "$plist"
           swiftui=shadcn/iosApp
-          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+          xcrun swiftc -swift-version 6 -parse-as-library -D PR57_CLOSE_FOCUS_TRACE -target "$(uname -m)-apple-macos14.0" \
             "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog,Sheet}.swift \
             "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/SheetCallerFocusAudit"
 
@@ -58,10 +58,10 @@ jobs:
           defaults write "$domain" "$key" -bool false
 
           failed=0
-          for trial in legacy-1 completion-1 completion-2 legacy-2 legacy-3 completion-3; do
+          for trial in fixed-1 observed-1 observed-2 fixed-2 fixed-3 observed-3; do
             kind=sheet-rtl
-            args=("$kind" --queued-trigger-key)
-            if [[ "$trial" == completion-* ]]; then args+=(--sheet-backdrop-completion); fi
+            args=("$kind" --initial-close-only)
+            if [[ "$trial" == observed-* ]]; then args+=(--wait-for-close-focus); fi
             log="$output/$trial.log"
             : > "$log"
             status=0
@@ -70,16 +70,15 @@ jobs:
             if ! grep -Fxq 'macOS Reduce Motion system=false, SwiftUI=Optional(false)' "$log"; then
               result=unobserved-motion
               failed=1
-            elif [[ "$status" -eq 0 ]] && grep -Fxq \
-              "PASS: $kind accepts form input, dismisses by backdrop, reopens by keyboard, and closes again" "$log"; then
+            elif [[ "$status" -eq 0 ]] &&
+              grep -Fxq "PASS: $kind Return dismisses from initial focus and restores the trigger" "$log" &&
+              grep -q 'initial Return delivered phase=down keyWindow=true' "$log" &&
+              grep -q 'initial Return delivered phase=up keyWindow=true' "$log"; then
               result=pass
-            elif [[ "$trial" == legacy-* ]] &&
-              grep -q 'backdrop AppKit phase=1 keyWindow=true' "$log" &&
-              grep -q 'backdrop AppKit phase=2 keyWindow=true' "$log" &&
-              grep -q 'caller onDismiss presented=false.*dismissals=3' "$log" &&
-              grep -q 'reopen AppKit key=2 phase=down keyWindow=true' "$log" &&
-              grep -q 'reopen AppKit key=2 phase=up keyWindow=true' "$log" &&
-              grep -Eq '^FAIL The (trigger did not receive the keyboard after backdrop dismissal|reopening trigger did not report restored focus)' "$log"; then
+            elif [[ "$trial" == fixed-* ]] &&
+              grep -q 'initial Return delivered phase=down keyWindow=true' "$log" &&
+              grep -q 'initial Return delivered phase=up keyWindow=true' "$log" &&
+              grep -q '^FAIL Return did not dismiss from initial focus' "$log"; then
               result=reproduced
             else
               result=fail
