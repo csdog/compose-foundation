@@ -25,7 +25,11 @@ private final class SheetTriggerAuditState: ObservableObject {
         }
     }
     @Published var innerEdgePresented = false
-    @Published var innerNativePresented = false
+    @Published var innerNativePresented = false {
+        didSet {
+            if innerNativePresented != oldValue { trace("Nested presentation binding changed") }
+        }
+    }
     var innerNativeMounted = false
     var innerNativeDismissals = 0
     var innerCloseFocused = false
@@ -40,7 +44,8 @@ private final class SheetTriggerAuditState: ObservableObject {
     func trace(_ label: String) {
         print("\(ProcessInfo.processInfo.systemUptime) \(label): focus=\(focusedControl?.rawValue ?? "none"), presented=\(presented), " +
               "panelMounted=\(panelMounted), openings=\(openings), dismissals=\(dismissals), " +
-              "calibrationActions=\(calibrationActions)")
+              "calibrationActions=\(calibrationActions), nestedPresented=\(innerNativePresented), " +
+              "nestedMounted=\(innerNativeMounted), nestedDismissals=\(innerNativeDismissals), nestedCloseFocused=\(innerCloseFocused)")
     }
 }
 
@@ -83,6 +88,7 @@ private struct StockSheetTriggerFixture: View {
                             .focusedValue(\.sheetAuditControl, .nestedOpen)
                             .modifier(Sheet(isPresented: $state.innerNativePresented, title: "Nested system Sheet", onDismiss: {
                                 state.innerNativeDismissals += 1
+                                state.trace("Nested system Sheet onDismiss")
                             }) {
                                 SystemSheetCloseFixture(state: state)
                             })
@@ -160,8 +166,14 @@ private struct SystemSheetCloseFixture: View {
     var body: some View {
         SheetClose(accessibilityLabel: "Close nested system Sheet")
             .focusedValue(\.sheetAuditControl, .nestedClose)
-            .onAppear { state.innerNativeMounted = true }
-            .onDisappear { state.innerNativeMounted = false }
+            .onAppear {
+                state.innerNativeMounted = true
+                state.trace("Nested system SheetClose mounted")
+            }
+            .onDisappear {
+                state.innerNativeMounted = false
+                state.trace("Nested system SheetClose unmounted")
+            }
             .onChange(of: focusedControl, initial: true) { _, value in
                 state.innerCloseFocused = value == .nestedClose
             }
@@ -319,11 +331,33 @@ enum MacSheetTriggerFocusAudit {
         guard reachedNestedClose else {
             fail("Tab did not reach the nested system SheetClose", state)
         }
+        state.trace("Before native Space on nested SheetClose")
+        var spaceEvents: [NSEvent.EventType] = []
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+            if event.keyCode == 49 {
+                state.trace("Nested Space phase=\(event.type.rawValue) eventWindow=\(event.windowNumber) " +
+                            "expectedWindow=\(nestedWindow.windowNumber) keyWindow=\(String(describing: app.keyWindow?.windowNumber))")
+                if event.windowNumber == nestedWindow.windowNumber { spaceEvents.append(event.type) }
+            }
+            return event
+        }
+        guard let monitor else { inconclusive("Could not monitor native Space in the nested Sheet") }
         press(49, " ", app: app, window: nestedWindow)
-        guard await waitUntil({
-            !state.innerNativePresented && !state.innerNativeMounted && state.innerNativeDismissals == 1 && window.isKeyWindow
-        }), state.presented, state.panelMounted, state.dismissals == 0 else {
-            fail("Nested SheetClose did not return to the still-open outer Sheet", state)
+        let settled = await waitUntil {
+            !state.innerNativePresented && !state.innerNativeMounted && state.innerNativeDismissals == 1 &&
+                window.attachedSheet == nil && window.isKeyWindow
+        }
+        NSEvent.removeMonitor(monitor)
+        state.trace("Nested result: ownerKey=\(window.isKeyWindow), attached=\(window.attachedSheet != nil), " +
+                    "innerVisible=\(nestedWindow.isVisible), eventPhases=\(spaceEvents.map(\.rawValue))")
+        guard spaceEvents == [.keyDown, .keyUp] else {
+            fail("The nested key window did not receive both native Space phases", state)
+        }
+        guard settled else {
+            fail("Nested close did not settle its binding, callback, view and native window", state)
+        }
+        guard state.presented, state.panelMounted, state.dismissals == 0 else {
+            fail("Nested close unexpectedly closed the outer edge Sheet", state)
         }
         await dismiss(expected: 1, app: app, window: window, state: state, viaCloseSlot: true)
         guard await waitUntil({ state.focusedControl == .first }), state.innerNativeDismissals == 1 else {
