@@ -59,9 +59,16 @@ private final class ContrastState: ObservableObject {
     var isOpen = false
     var renderedPresentations: [Bool] = []
     var opening: SidebarOpening?
+    var openingDispatch: UUID?
     var setPresented: ((Bool) -> Void)?
     @Published var railFirst = ""
     @Published var railSecond = ""
+
+    func traceOpening(_ stage: String, _ message: String, dispatch explicitDispatch: UUID? = nil) {
+        let dispatch = (explicitDispatch ?? openingDispatch)?.uuidString ?? "none"
+        print("OPENING TRACE: dispatch=\(dispatch) stage=\(stage) \(message)")
+        fflush(nil)
+    }
 
     func requestClose(_ source: String) {
         requested.append("\(source):false")
@@ -75,6 +82,8 @@ private final class ContrastState: ObservableObject {
     ) -> Binding<Bool> {
         let original = Binding(get: { presented.wrappedValue }, set: { value, transaction in
             self.requested.append("\(trigger):\(value)")
+            let incoming = transaction[SidebarOpeningKey.self]?.id.uuidString ?? "none"
+            self.traceOpening("original-setter", "trigger=\(trigger) value=\(value) incoming=\(incoming)")
             guard value || !self.rejectClose else { return }
             self.accepted.append("\(trigger):\(value)")
             presented.transaction(transaction).wrappedValue = value
@@ -86,6 +95,12 @@ private final class ContrastState: ObservableObject {
                 }
                 var transaction = transaction
                 transaction[SidebarOpeningKey.self] = opening
+                let event = NSApp.currentEvent
+                var eventDescription = event.map { "type=\($0.type.rawValue) window=\($0.windowNumber)" } ?? "none"
+                if let event, event.type == .keyDown || event.type == .keyUp {
+                    eventDescription += " key=\(event.keyCode) command=\(event.modifierFlags.contains(.command))"
+                }
+                self.traceOpening("binding", "trigger=\(trigger) created=\(opening.id) event=\(eventDescription)")
                 withTransaction(transaction) {
                     original.transaction(transaction).wrappedValue = true
                 }
@@ -141,7 +156,11 @@ private struct BackgroundFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .transaction(value: presented) { transaction in
             let opening = transaction[SidebarOpeningKey.self]
+            let previous = state.opening?.id.uuidString ?? "none"
             state.opening = presented && opening?.owner == ObjectIdentifier(state) ? opening : nil
+            let incoming = opening?.id.uuidString ?? "none"
+            let stored = state.opening?.id.uuidString ?? "none"
+            state.traceOpening("observer", "presented=\(presented) incoming=\(incoming) previous=\(previous) stored=\(stored)")
         }
         .onChange(of: presented) { _, value in
             state.isOpen = value
@@ -276,7 +295,9 @@ enum MacSidebarScopedShortcutContrast {
         print("CALIBRATED: background Tab, editing, and unrelated shortcut")
 
         await focusTrigger("default", in: parent, state: state)
-        await key(49, " ", window: parent)
+        let defaultDispatch = await traceDispatch("default Space", state: state) {
+            await key(49, " ", window: parent)
+        }
         check(state.isOpen && state.requested == ["default:true"] && state.accepted == ["default:true"],
               "Native Space must open through the original SidebarTrigger: \(state.requested)")
 
@@ -284,7 +305,7 @@ enum MacSidebarScopedShortcutContrast {
             fail("The parent hosting view did not capture its environment")
         }
         check(inherited.sidebarHostMarker == state.hostMarker, "Parent environment marker must be observed first")
-        let opening = assertOpening(state, trigger: "default")
+        let opening = assertOpening(state, trigger: "default", dispatch: defaultDispatch)
         let panel = KeyRailPanel(contentRect: parent.convertToScreen(bounds), styleMask: [.borderless],
                                  backing: .buffered, defer: false)
         panel.isOpaque = false
@@ -405,8 +426,10 @@ enum MacSidebarScopedShortcutContrast {
               "Closing by backdrop did not return focus to the real trigger")
 
         await focusTrigger("custom", in: parent, state: state)
-        await key(49, " ", window: parent)
-        let customOpening = assertOpening(state, trigger: "custom", previous: reopened)
+        let customDispatch = await traceDispatch("custom Space", state: state) {
+            await key(49, " ", window: parent)
+        }
+        let customOpening = assertOpening(state, trigger: "custom", previous: reopened, dispatch: customDispatch)
         attach(panel, to: parent, rail: RailHost(state: state, parentEnvironment: updated, opening: customOpening, start: start))
         await settle(220)
         let requestCount = state.requested.count
@@ -426,8 +449,10 @@ enum MacSidebarScopedShortcutContrast {
 
         // Calibrate the original parent shortcut after the child hosting view is unmounted.
         let detachedRequestCount = state.requested.count
-        await key(38, "j", modifiers: .command, window: parent)
-        _ = assertOpening(state, trigger: "custom", previous: customOpening)
+        let parentDispatch = await traceDispatch("parent Cmd+J", state: state) {
+            await key(38, "j", modifiers: .command, window: parent)
+        }
+        _ = assertOpening(state, trigger: "custom", previous: customOpening, dispatch: parentDispatch)
         check(state.requested.count == detachedRequestCount + 1,
               "The parent shortcut did not open exactly once: \(state.requested)")
         await key(38, "j", modifiers: .command, window: parent)
@@ -436,8 +461,10 @@ enum MacSidebarScopedShortcutContrast {
               "The parent shortcut did not close exactly once: requested=\(state.requested), accepted=\(state.accepted)")
         await assertClosed(state, from: "Parent shortcut", rendered: [true, false, true, false, true, false, true, false])
 
-        state.setPresented?(true)
-        await settle(200)
+        await traceDispatch("programmatic", state: state) {
+            state.setPresented?(true)
+            await settle(200)
+        }
         check(state.isOpen && state.opening == nil, "A programmatic open inherited an old trigger marker")
         state.setPresented?(false)
         await settle(180)
@@ -460,9 +487,12 @@ enum MacSidebarScopedShortcutContrast {
     }
 
     private static func assertOpening(
-        _ state: ContrastState, trigger: String, previous: SidebarOpening? = nil
+        _ state: ContrastState, trigger: String, previous: SidebarOpening? = nil, dispatch: UUID? = nil
     ) -> SidebarOpening {
         let action = "\(trigger):true"
+        let captured = state.opening?.id.uuidString ?? "none"
+        state.traceOpening("consume", "trigger=\(trigger) captured=\(captured) presented=\(state.isOpen)",
+                           dispatch: dispatch)
         check(state.requested.last == action && state.accepted.last == action,
               "The real \(trigger) trigger did not reach its setter: requested=\(state.requested), accepted=\(state.accepted)")
         check(state.isOpen,
@@ -474,6 +504,20 @@ enum MacSidebarScopedShortcutContrast {
               "The \(trigger) trigger presented with a stale or unrelated marker: captured=\(opening.trigger)")
         print("OPENED: \(trigger), rendered=\(state.renderedPresentations), marker=\(opening.trigger)")
         return opening
+    }
+
+    @discardableResult
+    private static func traceDispatch(
+        _ action: String, state: ContrastState, perform: @MainActor () async -> Void
+    ) async -> UUID {
+        let dispatch = UUID()
+        state.openingDispatch = dispatch
+        state.traceOpening("dispatch", action)
+        await perform()
+        let captured = state.opening?.id.uuidString ?? "none"
+        state.traceOpening("dispatch-return", "\(action) captured=\(captured)")
+        state.openingDispatch = nil
+        return dispatch
     }
 
     private static func assertClosed(_ state: ContrastState, from source: String, rendered expected: [Bool]) async {
