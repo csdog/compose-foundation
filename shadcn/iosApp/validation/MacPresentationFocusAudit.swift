@@ -91,7 +91,10 @@ private struct PresentationProbe: View {
             Button("Open \(kind.rawValue)") { state.presented = true }
                 .focusable(interactions: [.edit, .activate])
                 .focused($focused)
-                .onChange(of: focused) { _, value in state.triggerFocused = value }
+                .onChange(of: focused) { _, value in
+                    state.triggerFocused = value
+                    print("TRACE trigger focused=\(value) presented=\(state.presented) dismissals=\(state.dismissals)")
+                }
                 .onKeyPress(keys: ["d"], phases: .down) { _ in
                     state.presented = true
                     return .handled
@@ -108,6 +111,12 @@ private struct PresentationProbe: View {
 
     private func dismissed() {
         state.dismissals += 1
+        let window = NSApp.keyWindow
+        let responder = window?.firstResponder
+        let event = NSApp.currentEvent
+        print("TRACE dismiss #\(state.dismissals) binding=\(focused) reported=\(state.triggerFocused) "
+            + "key=\(window?.isKeyWindow == true) event=\(String(describing: event?.type)) "
+            + "responder=\(String(describing: responder)) editor=\((responder as? NSTextView)?.isFieldEditor == true)")
         focused = true
     }
 }
@@ -180,12 +189,16 @@ struct MacPresentationFocusAudit {
                     fail("The form did not accept typed text at the expected cursor position", state)
                 }
                 let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
+                print("TRACE before backdrop key=\(window.isKeyWindow) responder=\(String(describing: window.firstResponder))")
                 click(backdrop, app: app)
                 if kind == .sheetTrailing {
                     click(backdrop, app: app)
                 }
-                guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
-                    fail("The backdrop did not dismiss and restore the trigger", state)
+                let restoredFocus = await waitUntil {
+                    !state.presented && state.dismissals == 3 && state.triggerFocused
+                }
+                guard !state.presented && state.dismissals == 3 else {
+                    fail("The backdrop did not dismiss exactly once", state)
                 }
                 if kind == .sheetTrailing {
                     try? await Task.sleep(for: .milliseconds(300))
@@ -193,15 +206,13 @@ struct MacPresentationFocusAudit {
                         fail("Repeated backdrop taps must dismiss once without activating the background", state)
                     }
                 }
-                if kind == .sheetTrailing || kind == .sheetRTL {
-                    press(2, "d", app: app)
-                    guard await waitUntil({ state.presented }) else {
-                        fail("The restored trigger did not reopen with the keyboard after backdrop dismissal", state)
-                    }
-                    print("PASS: \(kind.rawValue) accepts form input, dismisses by backdrop and reopens by keyboard")
-                } else {
-                    print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
+                press(2, "d", app: app)
+                let reopenedWithKeyboard = await waitUntil({ state.presented })
+                print("TRACE backdrop restoredFocus=\(restoredFocus) reopenedWithKeyboard=\(reopenedWithKeyboard)")
+                guard restoredFocus && reopenedWithKeyboard else {
+                    fail("The backdrop did not restore the trigger's focus and keyboard route", state)
                 }
+                print("PASS: \(kind.rawValue) accepts form input, dismisses by backdrop and reopens by keyboard")
             }
             exit(0)
         }

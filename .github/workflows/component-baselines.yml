@@ -1,0 +1,78 @@
+name: Component baselines
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sheet:
+    name: Compare RTL Sheet focus with the two Input configurations
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Reproduce the real keyboard and backdrop sequence
+        shell: bash
+        env:
+          NAVIGATION_REVISION: fb2a71104d9f3067be24f0094f25c48e4efbf6be
+        run: |
+          set -euo pipefail
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          app="$RUNNER_TEMP/PresentationFocusAudit.app"
+          output="$RUNNER_TEMP/rtl-sheet-input"
+          mkdir -p "$app/Contents/MacOS" "$output"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string PresentationFocusAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.presentation-focus-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          git rev-parse HEAD | tee "$output/revision.txt"
+          sw_vers | tee "$output/os.txt"
+          xcodebuild -version | tee "$output/xcode.txt"
+          git diff --exit-code "$NAVIGATION_REVISION" HEAD -- "$sources"/Foundation{Sheet,PresentationHeader,Dialog,Drawer,ButtonStyle}.swift
+          git show "$NAVIGATION_REVISION:$sources/FoundationInput.swift" > "$RUNNER_TEMP/NavigationInput.swift"
+          git show "$NAVIGATION_REVISION:$sources/FoundationTheme.swift" > "$RUNNER_TEMP/NavigationTheme.swift"
+          build_case() {
+            local name="$1" input="$2" theme="$3"
+            xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+              "$sources"/Foundation{ButtonStyle,PresentationHeader,Drawer,Dialog,Sheet}.swift \
+              "$input" "$theme" "$swiftui/validation/MacPresentationFocusAudit.swift" \
+              -o "$RUNNER_TEMP/audit-$name"
+          }
+          build_case navigation "$RUNNER_TEMP/NavigationInput.swift" "$RUNNER_TEMP/NavigationTheme.swift"
+          build_case carousel "$sources/FoundationInput.swift" "$sources/FoundationTheme.swift"
+          status=0
+          for attempt in 1 2 3 trailing; do
+            kind=sheet-rtl
+            if [[ "$attempt" == trailing ]]; then kind=sheet-trailing; fi
+            for variant in navigation carousel; do
+              log="$output/$variant-$attempt.log"
+              cp -f "$RUNNER_TEMP/audit-$variant" "$app/Contents/MacOS/PresentationFocusAudit"
+              open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind" || true
+              printf '\n%s %s\n' "$variant" "$attempt"
+              cat "$log"
+              if grep -q '^TRACE backdrop restoredFocus=true reopenedWithKeyboard=true' "$log"; then
+                echo "RESULT $variant $attempt pass"
+              elif grep -q '^FAIL The backdrop did not restore the trigger' "$log"; then
+                echo "RESULT $variant $attempt blur"
+              else
+                echo "Unexpected diagnostic result for $variant $attempt"
+                status=1
+              fi
+            done
+          done
+          exit "$status"
+      - name: Upload keyboard and first responder traces
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-carousel-rtl-sheet-input-ab
+          path: ${{ runner.temp }}/rtl-sheet-input/
+          if-no-files-found: error
+          retention-days: 7
