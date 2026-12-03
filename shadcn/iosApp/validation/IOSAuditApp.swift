@@ -1252,9 +1252,12 @@ private enum DisabledIndicatorCompositingProbe {
             }
             for (index, name) in cases.enumerated() {
                 let observedMark = RGB.mean(masks[index].mark.map { frame[$0] })
-                let observedFill = RGB.mean(masks[index].fill.map { frame[$0] })
+                let fillSamples = masks[index].fill.map { frame[$0] }
+                let matchingFill = fillSamples.filter { $0.distance(to: nativeFill) <= tolerance }.count
                 let result: String
-                if observedFill.distance(to: nativeFill) > tolerance {
+                // The enabled fill and border share a color, so the mask also includes
+                // their overlap. Calibrate against the majority of the fill samples.
+                if matchingFill <= fillSamples.count / 2 {
                     inconclusive = true
                     result = "INCONCLUSIVE: product fill differs from calibrated fill"
                 } else if observedMark.distance(to: grouped) <= tolerance {
@@ -1266,7 +1269,7 @@ private enum DisabledIndicatorCompositingProbe {
                     inconclusive = true
                     result = "INCONCLUSIVE: mark matches neither reference"
                 }
-                report.append("  \(name): \(result), fill \(observedFill), mark \(observedMark)")
+                report.append("  \(name): \(result), matching fill \(matchingFill)/\(fillSamples.count), mark \(observedMark)")
             }
         }
         let result = confirmedLayering ? "FAIL per-layer dimming reproduced"
