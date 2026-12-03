@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       component:
-        description: One component slug or a comma-separated list. Leave empty for the full pilot. Use sheet alone with publish for animation only.
+        description: One component slug or a comma-separated list. Leave empty for the full pilot. Use sheet alone with publish for animation only. Use drawer-focus-macos with platform=swiftui-ios and update=no for the native Drawer focus audit.
         type: string
       platform:
         description: Platform to capture. Select all for every supported platform.
@@ -53,15 +53,94 @@ env:
   SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || 'check' }}
+  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || inputs.component == 'drawer-focus-macos' && inputs.component || 'check' }}
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
+  drawer-focus-macos:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.component == 'drawer-focus-macos' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: Verify native Drawer focus and exit input on macOS
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.SOURCE_REVISION }}
+          persist-credentials: false
+      - name: Verify Drawer under both system motion settings
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          result="$RUNNER_TEMP/drawer-focus"
+          app="$result/DrawerFocus.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string DrawerFocus "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.drawer-focus "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Drawer,Dialog,Sheet}.swift \
+            "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/DrawerFocus"
+
+          preference=com.apple.universalaccess
+          saved=absent
+          if previous=$(defaults read "$preference" reduceMotion 2>/dev/null); then
+            test "$(defaults read-type "$preference" reduceMotion)" = 'Type is boolean'
+            case "$previous" in
+              0|false|NO) saved=false ;;
+              1|true|YES) saved=true ;;
+              *) echo "Unexpected Reduce Motion preference stored by the runner" >&2; exit 1 ;;
+            esac
+          fi
+          restore_motion() {
+            if [[ "$saved" == absent ]]; then
+              defaults delete "$preference" reduceMotion
+            else
+              defaults write "$preference" reduceMotion -bool "$saved"
+            fi
+          }
+          trap restore_motion EXIT
+          failed=0
+          for reduced in false true; do
+            defaults write "$preference" reduceMotion -bool "$reduced"
+            for kind in drawer drawer-nova drawer-rhea; do
+              log="$result/$kind-reduce-motion-$reduced.log"
+              open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind" || failed=1
+              cat "$log" || failed=1
+              grep -Fxq "PASS: $kind Return dismisses from initial focus and restores the trigger" "$log" || failed=1
+              grep -Fxq "PASS: $kind Escape dismisses the reopened presentation and restores the trigger" "$log" || failed=1
+              if grep -q '^FAIL' "$log"; then failed=1; fi
+              if [[ "$kind" == drawer-nova ]]; then
+                grep -Fxq "macOS Reduce Motion system=$reduced, SwiftUI=$reduced" "$log" || failed=1
+                grep -Fxq 'Nova Drawer preserves background state across closed and open preset changes and restores input' "$log" || failed=1
+                if [[ "$reduced" == false ]]; then
+                  grep -Fxq 'Nova Drawer delivered both pointer probes before its exit callback' "$log" || failed=1
+                  grep -Fxq 'Nova Drawer reverses before removal and reports only its final dismissal' "$log" || failed=1
+                  grep -Fxq 'PASS: drawer-nova restores background hit testing after blocking both exit clicks' "$log" || failed=1
+                else
+                  grep -Fxq 'PASS: drawer-nova restores background hit testing with Reduce Motion' "$log" || failed=1
+                fi
+              fi
+            done
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: drawer-focus-macos
+          path: ${{ runner.temp }}/drawer-focus/*.log
+          retention-days: 7
+          if-no-files-found: ignore
+
   baseline:
     if: >-
-      github.event_name != 'pull_request_target' ||
-      (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
-       github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository)
+      !(github.event_name == 'workflow_dispatch' && inputs.component == 'drawer-focus-macos' && inputs.platform == 'swiftui-ios' && inputs.update == 'no') &&
+      (github.event_name != 'pull_request_target' ||
+       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
+        github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
     name: Resolve the baseline once for all platforms
     runs-on: ubuntu-24.04
     outputs:
