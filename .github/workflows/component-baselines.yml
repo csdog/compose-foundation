@@ -1468,6 +1468,10 @@ jobs:
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$direction"
             cat "$log"
             grep -q '^PASS:' "$log"
+            log="$RUNNER_TEMP/calendar-$direction-keyboard.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$direction" --keyboard
+            cat "$log"
+            grep -q '^PASS:' "$log"
           done
 
   report:
