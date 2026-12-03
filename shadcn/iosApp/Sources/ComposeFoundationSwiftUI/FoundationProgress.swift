@@ -70,6 +70,9 @@ public extension Shadcn {
                     if nova {
                         Rectangle().fill(palette.primary)
                             .frame(width: geometry.size.width * fraction)
+                            #if PROGRESS_PRESENTATION_PROBE && os(macOS)
+                            .background(ProgressWidthProbe())
+                            #endif
                     } else {
                         Capsule().fill(palette.primary)
                             .frame(width: geometry.size.width * fraction)

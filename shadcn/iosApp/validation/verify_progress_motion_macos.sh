@@ -10,7 +10,7 @@ case "$mode" in
       echo 'Use normal or reduced with the matching system setting on a local Mac.' >&2
       exit 2
     fi
-    modes=(normal reduced)
+    modes=(control normal reduced)
     ;;
   *) echo 'Use normal, reduced, or hosted-modes.' >&2; exit 2 ;;
 esac
@@ -46,7 +46,7 @@ plutil -create xml1 "$plist"
 plutil -insert CFBundleExecutable -string ProgressMotionAudit "$plist"
 plutil -insert CFBundleIdentifier -string com.composefoundation.progress-motion-audit "$plist"
 plutil -insert CFBundlePackageType -string APPL "$plist"
-xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+xcrun swiftc -swift-version 6 -D PROGRESS_PRESENTATION_PROBE -parse-as-library -target "$(uname -m)-apple-macos14.0" \
   "$sources/FoundationTheme.swift" "$sources/FoundationProgress.swift" \
   "$swiftui/validation/MacProgressMotionAudit.swift" -o "$app/Contents/MacOS/ProgressMotionAudit"
 
@@ -84,7 +84,11 @@ for motion in "${modes[@]}"; do
     result=1
     continue
   fi
-  if ! grep -Fxq "PASS: Nova Progress width, LTR and RTL anchoring, and $motion motion" "$log" ||
+  expected="PASS: Nova Progress width, LTR and RTL anchoring, and $motion motion"
+  if [[ "$motion" == control ]]; then
+    expected='PASS: The presentation layer showed the plain SwiftUI width animation'
+  fi
+  if ! grep -Fxq "$expected" "$log" ||
      grep -q '^FAIL:' "$log"; then
     result=1
   fi
