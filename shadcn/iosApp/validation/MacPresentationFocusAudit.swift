@@ -319,6 +319,16 @@ struct MacPresentationFocusAudit {
                         fail("The restored trigger did not reopen after repeated backdrop taps", state)
                     }
                     print("PASS: sheet-trailing accepts form input, dismisses once on backdrop retaps and reopens by keyboard")
+                } else if kind == .sheetRTL {
+                    press(2, "d", app: app)
+                    guard await waitUntil({ state.presented && state.dismissals == 3 }) else {
+                        fail("The RTL Sheet trigger did not receive its key after backdrop dismissal", state)
+                    }
+                    press(53, "\u{1b}", app: app)
+                    guard await waitUntil({ !state.presented && state.dismissals == 4 && state.triggerFocused }) else {
+                        fail("The reopened RTL Sheet did not dismiss once and restore its trigger", state)
+                    }
+                    print("PASS: sheet-rtl accepts form input, dismisses by backdrop and reopens by keyboard")
                 } else {
                     print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
                 }

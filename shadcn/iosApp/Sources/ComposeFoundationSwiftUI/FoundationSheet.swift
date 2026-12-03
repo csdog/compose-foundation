@@ -13,6 +13,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @State private var novaShieldRelease: Task<Void, Never>?
     #if os(macOS)
     @State private var backdropDismissal: (presentation: UUID, attempt: UUID)?
+    @State private var pendingBackdropClose: UUID?
     #endif
 
     private let transitionDuration: TimeInterval = 0.20
@@ -110,8 +111,14 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     if isPresented { beginEdgePresentation() }
                 }
                 .onChange(of: isPresented) { presented in
+                    #if os(macOS)
+                    pendingBackdropClose = nil
+                    #endif
                     if presented { beginEdgePresentation() }
                 }
+                #if os(macOS)
+                .onDisappear { pendingBackdropClose = nil }
+                #endif
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -380,6 +387,23 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     private func closeFromBackdrop() {
         guard isPresented else { return }
         #if os(macOS)
+        guard pendingBackdropClose == nil else { return }
+        let request = UUID()
+        pendingBackdropClose = request
+        // Let AppKit finish routing the click before removing the field editor.
+        DispatchQueue.main.async {
+            guard pendingBackdropClose == request else { return }
+            pendingBackdropClose = nil
+            guard isPresented else { return }
+            finishBackdropClose()
+        }
+        #else
+        finishBackdropClose()
+        #endif
+    }
+
+    private func finishBackdropClose() {
+        #if os(macOS)
         if #available(macOS 14, *), let presentation = edgePresentation {
             guard backdropDismissal?.presentation != presentation else { return }
             let attempt = UUID()
@@ -401,6 +425,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     private func close() {
+        #if os(macOS)
+        pendingBackdropClose = nil
+        #endif
         isPresented = false
     }
 }
