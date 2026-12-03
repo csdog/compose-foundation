@@ -1036,7 +1036,7 @@ jobs:
           open -n -W --stdout "$log" --stderr "$log" "$app" || status=$?
           cat "$log"
           test "$status" -eq 0
-          test "$(grep -c '^PASS:' "$log")" -eq 3
+          test "$(grep -c '^PASS:' "$log")" -eq 5
 
       - name: Verify SwiftUI Button, Tabs, and Badge typography
         run: |

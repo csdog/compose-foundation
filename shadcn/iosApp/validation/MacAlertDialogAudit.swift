@@ -52,6 +52,23 @@ private struct AlertDialogAuditFixture: View {
     }
 }
 
+private struct AlertDialogMediaFixture: View {
+    let preset: StylePreset
+
+    var body: some View {
+        var palette = Palette.neutralLight
+        palette.muted = Color(red: 0, green: 0, blue: 1)
+        palette.secondary = Color(red: 1, green: 0, blue: 0)
+        return Color.white.frame(width: 720, height: 400)
+            .modifier(AlertDialog(
+                isPresented: .constant(true), title: "Media", message: "Media badge example",
+                size: .small, onConfirm: {}
+            ) { Image(systemName: "star.fill") })
+            .shadcnTheme(Theme(preset: preset, light: palette))
+            .environment(\.colorScheme, .light)
+    }
+}
+
 @main @MainActor
 enum MacAlertDialogAudit {
     static func main() {
@@ -102,6 +119,14 @@ enum MacAlertDialogAudit {
             print("PASS: Alert Dialog blocks outside clicks and restores focus after Return, Escape, confirmation and programmatic closure")
             await verifyAnimatedExit(state, in: window)
             await verifyInterruptedExit(state, in: window)
+            for preset in [StylePreset.nova, .vega] {
+                let media = NSHostingView(rootView: AlertDialogMediaFixture(preset: preset))
+                window.contentView = media
+                try? await Task.sleep(for: .milliseconds(250))
+                require(mediaUsesExpectedRole(in: media, expectsMuted: preset == .nova),
+                        "The \(preset) media badge did not use its expected theme role")
+                print("PASS: Alert Dialog \(preset) media badge uses its expected theme role")
+            }
             exit(0)
         }
         app.run()
@@ -180,6 +205,43 @@ enum MacAlertDialogAudit {
         require(state.dismissals == count && state.triggerFocused,
                 "\(action) restores trigger focus after dismissal \(count): " +
                 "dismissals=\(state.dismissals), triggerFocused=\(state.triggerFocused)")
+    }
+
+    private static func mediaUsesExpectedRole(in host: NSView, expectsMuted: Bool) -> Bool {
+        guard host.bounds.width > 0, let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            return false
+        }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let expectedArea = mediaArea(in: bitmap, expectsMuted: expectsMuted)
+        let otherArea = mediaArea(in: bitmap, expectsMuted: !expectsMuted)
+        return expectedArea > 400 && otherArea < 100
+    }
+
+    private static func mediaArea(in bitmap: NSBitmapImageRep, expectsMuted: Bool) -> CGFloat {
+        guard let image = bitmap.cgImage, let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return 0 }
+        let width = image.width
+        let height = image.height
+        let bytesPerRow = width * 4
+        let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: bytesPerRow, space: colorSpace, bitmapInfo: format),
+              let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+        let scale = CGFloat(width) / 720
+        let columns = Int(320 * scale)..<Int(400 * scale)
+        let selectedChannel = expectsMuted ? 2 : 0
+        let otherChannel = expectsMuted ? 0 : 2
+        var matches = 0
+        for y in 0..<height {
+            for x in columns {
+                let pixel = y * bytesPerRow + x * 4
+                if bytes[pixel + 3] == 255, bytes[pixel + selectedChannel] > 204,
+                   bytes[pixel + 1] < 38, bytes[pixel + otherChannel] < 38 {
+                    matches += 1
+                }
+            }
+        }
+        return CGFloat(matches) / (scale * scale)
     }
 
     private static func footerUsesMutedRole(in host: NSView) -> Bool {
