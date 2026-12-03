@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct AlertDialog: ViewModifier {
     public enum Size: Sendable {
@@ -13,6 +16,9 @@ public struct AlertDialog: ViewModifier {
     @State private var retainsNovaOverlay = false
     @State private var presentationID = UUID()
     @State private var releaseNovaOverlay: Task<Void, Never>?
+    #if os(macOS)
+    @State private var dismissalFocusHost = AlertDialogDismissalFocusHost()
+    #endif
 
     private let styledDuration = 0.10
     private let title: String
@@ -110,6 +116,7 @@ public struct AlertDialog: ViewModifier {
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
                 .overlay(styledOverlay(size)))
                 .overlay(novaExitShield)
+                .background(dismissalFocusAnchor)
                 .onAppear { retainsNovaOverlay = theme.preset == .nova && isPresented }
                 .onChange(of: isPresented, perform: updatePresentation)
                 .onChange(of: theme.preset) { preset in
@@ -121,6 +128,9 @@ public struct AlertDialog: ViewModifier {
                     let dismissed = presentationID
                     DispatchQueue.main.async {
                         guard presentationID == dismissed, !isPresented, !retainsNovaOverlay else { return }
+                        #if os(macOS)
+                        dismissalFocusHost.restoreContentResponderIfNeeded()
+                        #endif
                         panelDismissal()
                     }
                 }
@@ -142,6 +152,20 @@ public struct AlertDialog: ViewModifier {
                 )
             }
         }
+    }
+
+    @ViewBuilder
+    private var dismissalFocusAnchor: some View {
+        #if os(macOS)
+        if panelDismissal != nil {
+            AlertDialogDismissalFocusAnchor(host: dismissalFocusHost)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        #else
+        EmptyView()
+        #endif
     }
 
     private var styledAnimation: Animation? {
@@ -388,6 +412,35 @@ public struct AlertDialog: ViewModifier {
         action()
     }
 }
+
+#if os(macOS)
+private final class AlertDialogDismissalFocusHost {
+    weak var view: NSView?
+
+    @MainActor
+    func restoreContentResponderIfNeeded() {
+        // When the panel's focused view disappears, AppKit can leave the window itself as first responder.
+        // Reconnect SwiftUI's responder chain before the caller requests focus.
+        guard let window = view?.window, window.isKeyWindow, window.firstResponder === window,
+              let content = window.contentView, content.window === window else { return }
+        window.makeFirstResponder(content)
+    }
+}
+
+private struct AlertDialogDismissalFocusAnchor: NSViewRepresentable {
+    let host: AlertDialogDismissalFocusHost
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        host.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        host.view = view
+    }
+}
+#endif
 
 @available(iOS 17, macOS 14, *)
 private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: View>: View {
