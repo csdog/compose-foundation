@@ -53,6 +53,18 @@ jobs:
                 printf 'Calendar focus result: mode=%s direction=%s months=%s outcome=%s open_status=%s\n' \
                   "$mode" "$direction" "$count" "$result" "$open_status"
               done
+
+              args=(--keyboard "--$direction" --external-selection)
+              if [[ "$mode" == target ]]; then args+=(--target-task); fi
+              log="$RUNNER_TEMP/calendar-keys/$mode-$direction-external.log"
+              : > "$log"
+              open_status=0
+              open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || open_status=$?
+              cat "$log"
+              if [[ "$open_status" -ne 0 ]] || ! grep -Fxq \
+                "PASS: $(printf "%s" "$direction" | tr a-z A-Z) external Calendar month changes preserve outside keyboard focus" "$log"; then
+                failed=1
+              fi
             done
           done
           exit "$failed"

@@ -10,6 +10,7 @@ private final class CalendarAuditState: ObservableObject {
     @Published var selection: Date? = CalendarAuditState.date(11, 27)
     @Published var enabled = true
     var afterFocused = false
+    var afterActivations = 0
 
     static let calendar: Calendar = {
         var value = Calendar(identifier: .gregorian)
@@ -42,6 +43,10 @@ private struct CalendarAuditFixture: View {
                     .focusable()
                     .focused($afterFocused)
                     .onChange(of: afterFocused) { _, focused in state.afterFocused = focused }
+                    .onKeyPress(.return) {
+                        state.afterActivations += 1
+                        return .handled
+                    }
             }
             Spacer(minLength: 0)
         }
@@ -60,9 +65,11 @@ enum MacCalendarAudit {
         let state = CalendarAuditState()
         let rightToLeft = CommandLine.arguments.contains("--rtl")
         let keyboard = CommandLine.arguments.contains("--keyboard")
+        let externalSelectionOnly = CommandLine.arguments.contains("--external-selection")
         let monthCount = CommandLine.arguments.contains("--two-months") ? 2 : 1
         require(keyboard || monthCount == 1, "The two-month audit requires --keyboard")
-        if keyboard { state.selection = CalendarAuditState.date(11, 30) }
+        require(!externalSelectionOnly || (keyboard && monthCount == 1), "The external selection audit requires one month and --keyboard")
+        if keyboard { state.selection = CalendarAuditState.date(11, externalSelectionOnly ? 29 : 30) }
         app.setActivationPolicy(.regular)
         let windowWidth = calendarAuditWidth(monthCount: monthCount) + 36
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: windowWidth, height: 390),
@@ -80,7 +87,8 @@ enum MacCalendarAudit {
             require(window.isKeyWindow, "The audit window needs focus")
 
             if keyboard {
-                await verifyKeyboard(state: state, window: window, rightToLeft: rightToLeft)
+                await verifyKeyboard(state: state, window: window, rightToLeft: rightToLeft,
+                                     externalSelectionOnly: externalSelectionOnly)
                 if monthCount == 2 {
                     print("PASS: \(rightToLeft ? "RTL" : "LTR") two-month Calendar keyboard crosses between dates without changing selection until activation")
                 }
@@ -109,7 +117,9 @@ enum MacCalendarAudit {
         app.run()
     }
 
-    private static func verifyKeyboard(state: CalendarAuditState, window: NSWindow, rightToLeft: Bool) async {
+    private static func verifyKeyboard(
+        state: CalendarAuditState, window: NSWindow, rightToLeft: Bool, externalSelectionOnly: Bool
+    ) async {
         let forward: (UInt16, String) = rightToLeft ? (123, "\u{F702}") : (124, "\u{F703}")
         let backward: (UInt16, String) = rightToLeft ? (124, "\u{F703}") : (123, "\u{F702}")
         let enter: (UInt16, String) = (36, "\r")
@@ -131,6 +141,27 @@ enum MacCalendarAudit {
         func expect(_ month: Int, _ day: Int, _ scenario: String) {
             require(state.selection == CalendarAuditState.date(month, day),
                     "\(scenario): wanted \(month)/\(day), got \(String(describing: state.selection))")
+        }
+
+        if externalSelectionOnly {
+            await send(forward)
+            expect(11, 29, "Moving within one month must leave selection unchanged")
+            await send(enter)
+            expect(11, 30, "Return must commit the roving date before leaving")
+            await send((48, "\t"))
+            require(state.afterFocused, "Tab must move focus outside the calendar")
+
+            state.selection = CalendarAuditState.date(12, 4)
+            try? await Task.sleep(for: .milliseconds(180))
+            require(state.afterFocused, "Changing to December must preserve external focus")
+            state.selection = CalendarAuditState.date(11, 12)
+            try? await Task.sleep(for: .milliseconds(180))
+            require(state.afterFocused, "Making the previous cursor visible again must preserve external focus")
+            await send(enter)
+            require(state.afterActivations == 1, "Return must reach the outside focus target")
+            expect(11, 12, "Return outside the calendar must preserve the externally set date")
+            print("PASS: \(rightToLeft ? "RTL" : "LTR") external Calendar month changes preserve outside keyboard focus")
+            return
         }
 
         await send(forward)
