@@ -90,7 +90,7 @@ capture_ios_group() {
   local type="com.apple.CoreSimulator.SimDeviceType.$1"
   shift
   local runtime='com.apple.CoreSimulator.SimRuntime.iOS-26-2'
-  local pass container mobile_output attempt image
+  local pass container mobile_output attempt image launch pid stderr
   device="$(xcrun simctl create 'Compose Foundation screenshots' "$type" "$runtime")"
   printf '%s %s\n' "$runtime" "$type"
   xcrun simctl boot "$device"
@@ -106,10 +106,17 @@ capture_ios_group() {
   for pass in "${passes[@]}"; do
     mkdir -p "$work/$pass"
     rm -rf "$mobile_output"
-    xcrun simctl launch --terminate-running-process "$device" "$bundle" \
-      -AppleLanguages '(en)' -AppleLocale en_US "$@"
+    stderr="$work/$pass-$type.stderr.log"
+    launch="$(xcrun simctl launch --terminate-running-process "--stderr=$stderr" "$device" "$bundle" \
+      -AppleLanguages '(en)' -AppleLocale en_US "$@")"
+    printf '%s\n' "$launch"
+    pid="${launch#"$bundle: "}"
     for ((attempt = 0; attempt < 180; attempt++)); do
       [[ ! -s "$mobile_output/result.txt" ]] || break
+      if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && ! kill -0 "$pid" 2>/dev/null; then
+        printf 'iOS %s audit process %s exited before reporting a result\n' "$pass" "$pid" >&2
+        break
+      fi
       sleep 1
     done
     if [[ ! -s "$mobile_output/result.txt" ]] || ! grep '^PASS ' "$mobile_output/result.txt"; then
@@ -120,6 +127,10 @@ capture_ios_group() {
       fi
       if [[ -s "$mobile_output/progress.txt" ]]; then
         printf 'Last audit step: %s\n' "$(cat "$mobile_output/progress.txt")" >&2
+      fi
+      if [[ -s "$stderr" ]]; then
+        printf 'Audit app stderr (last 30 lines):\n' >&2
+        tail -n 30 "$stderr" >&2
       fi
       for image in "$mobile_output"/*.png; do
         [[ -f "$image" ]] || continue
