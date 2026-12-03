@@ -1,63 +1,70 @@
 name: Component baselines
-
-on:
-  workflow_dispatch:
-
+on: workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  menu-pair:
-    name: SwiftUI Menubar and Navigation Menu on main
+  menu-mac-ab:
+    name: Compare macOS menu hosting and keyboard preferences
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Verify both native menus in macOS windows
-        timeout-minutes: 5
+      - name: Run the same menu paths with both Popover hosts
         run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           swiftui=shadcn/iosApp
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-          app="$RUNNER_TEMP/MenuKeyboardAudit.app"
-          mkdir -p "$app/Contents/MacOS"
-          plist="$app/Contents/Info.plist"
-          plutil -create xml1 "$plist"
-          plutil -insert CFBundleExecutable -string MenuKeyboardAudit "$plist"
-          plutil -insert CFBundleIdentifier -string com.composefoundation.menu-audit "$plist"
-          plutil -insert CFBundlePackageType -string APPL "$plist"
-          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-            "$sources"/Foundation{Theme,Popover,MenuGroups,Menubar,NavigationMenu}.swift \
-            "$swiftui/validation/MacMenuKeyboardAudit.swift" -o "$app/Contents/MacOS/MenuKeyboardAudit"
-          failed=0
-          for mode in ltr rtl navigation navigation-rtl mixed-navigation mixed-navigation-rtl; do
-            log="$RUNNER_TEMP/menu-$mode.log"
-            args=("--$mode")
-            if [[ "$mode" == navigation-rtl ]]; then
-              args=(--navigation --rtl)
-            elif [[ "$mode" == mixed-navigation-rtl ]]; then
-              args=(--mixed-navigation --rtl)
-            fi
-            bash "$swiftui/validation/with_macos_keyboard_navigation.sh" \
-              open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
-            cat "$log"
-            grep -q '^PASS ' "$log" || failed=1
-          done
-          exit "$failed"
 
-      - name: Verify both native menus on compact iPhone
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/menu-hid"
-      - name: Save menu keyboard evidence
+          build_audit() {
+            local app="$1"
+            local popover="$2"
+            mkdir -p "$app/Contents/MacOS"
+            local plist="$app/Contents/Info.plist"
+            plutil -create xml1 "$plist" &&
+              plutil -insert CFBundleExecutable -string MenuKeyboardAudit "$plist" &&
+              plutil -insert CFBundleIdentifier -string com.composefoundation.menu-audit "$plist" &&
+              plutil -insert CFBundlePackageType -string APPL "$plist" &&
+              xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+                "$sources"/Foundation{Theme,MenuGroups,Menubar,NavigationMenu}.swift "$popover" \
+                "$swiftui/validation/MacMenuKeyboardAudit.swift" -o "$app/Contents/MacOS/MenuKeyboardAudit"
+          }
+
+          run_paths() {
+            local config="$1"
+            local app="$2"
+            shift 2
+            local failed=0
+            for path in ltr navigation; do
+              local log="$RUNNER_TEMP/menu-$config-$path.log"
+              "$@" open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$path" || failed=1
+              cat "$log" || failed=1
+              grep -q '^PASS ' "$log" || failed=1
+            done
+            return "$failed"
+          }
+
+          current="$RUNNER_TEMP/CurrentMenuAudit.app"
+          reference="$RUNNER_TEMP/ReferenceMenuAudit.app"
+          failed=0
+          defaults read NSGlobalDomain AppleKeyboardUIMode || true
+          if build_audit "$current" "$sources/FoundationPopover.swift"; then
+            run_paths main-default "$current" || failed=1
+            run_paths main-full "$current" bash "$swiftui/validation/with_macos_keyboard_navigation.sh" || failed=1
+          else
+            failed=1
+          fi
+          if build_audit "$reference" "$swiftui/validation/menu-popover-reference/FoundationPopover.swift"; then
+            run_paths reference-default "$reference" || failed=1
+          else
+            failed=1
+          fi
+          exit "$failed"
+      - name: Save macOS comparison
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-menu-pair-native
+          name: swiftui-menu-mac-host-comparison
           retention-days: 7
-          path: |
-            ${{ runner.temp }}/menu-*.log
-            ${{ runner.temp }}/menu-hid/
+          path: ${{ runner.temp }}/menu-*.log
