@@ -60,7 +60,7 @@ jobs:
   shimmer-motion-audit:
     name: Verify Shimmer direction and system Reduce Motion on iPhone
     if: >-
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-shimmer-motion' && inputs.component == 'shimmer-motion-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-shimmer-motion' && (inputs.component == 'shimmer-motion-audit' || inputs.component == 'shimmer-returned-idb-audit') && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     runs-on: macos-15
     timeout-minutes: 18
     steps:
@@ -70,10 +70,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Record automatic Shimmer motion with native HEVC
+      - name: Record native Shimmer motion
         env:
           SHIMMER_CAPTURE_CODEC: hevc
           SHIMMER_NORMAL_MOTION_ONLY: "1"
+          SHIMMER_RETURNED_IDB_ONLY: ${{ inputs.component == 'shimmer-returned-idb-audit' && '1' || '0' }}
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           python3 -m pip install --target "$RUNNER_TEMP/shimmer-py" Pillow==11.3.0
@@ -91,7 +92,7 @@ jobs:
 
   baseline:
     if: >-
-      !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-shimmer-motion' && inputs.component == 'shimmer-motion-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no') && (
+      !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-shimmer-motion' && (inputs.component == 'shimmer-motion-audit' || inputs.component == 'shimmer-returned-idb-audit') && inputs.platform == 'swiftui-ios' && inputs.update == 'no') && (
       github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
        github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))

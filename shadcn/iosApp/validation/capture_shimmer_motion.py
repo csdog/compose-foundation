@@ -42,7 +42,7 @@ def signal_recorder(recorder, sig):
         pass
 
 
-def finish_recording(recorder, log):
+def finish_recording(recorder, log, movie, *, uses_idb):
     if recorder.poll() is None:
         signal_recorder(recorder, signal.SIGINT)
         try:
@@ -51,25 +51,41 @@ def finish_recording(recorder, log):
             signal_recorder(recorder, signal.SIGKILL)
             recorder.wait(timeout=5)
             raise CaptureUnavailable("Recorder timed out while finalizing after SIGINT") from error
-    if recorder.returncode not in (0, 130, -signal.SIGINT):
-        raise CaptureUnavailable(f"The iPhone recorder failed with {recorder.returncode}")
-    if "Wrote video to:" not in log.read_text():
-        raise CaptureUnavailable("Recorder did not confirm the movie was written")
+    completion_log = log.read_text()
+    if uses_idb:
+        # The pinned idb CLI handles SIGINT by requesting an orderly RPC stop.
+        if recorder.returncode != 0 or "Stopping video recording" not in completion_log:
+            raise CaptureUnavailable(f"The idb recorder did not finish its stop request ({recorder.returncode})")
+        if "did not report which encode options it applied" in completion_log:
+            raise CaptureUnavailable("The idb companion did not confirm its requested capture settings")
+        if not movie.is_file() or not movie.stat().st_size:
+            raise CaptureUnavailable("The idb recorder did not deliver an MP4")
+    else:
+        if recorder.returncode not in (0, 130, -signal.SIGINT):
+            raise CaptureUnavailable(f"The iPhone recorder failed with {recorder.returncode}")
+        if "Wrote video to:" not in completion_log:
+            raise CaptureUnavailable("Recorder did not confirm the movie was written")
 
 
 @contextmanager
-def recording(device, destination):
+def recording(device, destination, *, idb_record_command=None):
     destination.mkdir(parents=True, exist_ok=True)
     log = destination / "recording.log"
+    uses_idb = idb_record_command is not None
+    if uses_idb:
+        movie = destination / "recording.mp4"
+        command = [*idb_record_command, "--fps", "60", str(movie)]
+        requested = "Starting video recording"
+    else:
+        movie = destination / "recording.mov"
+        codec = os.environ.get("SHIMMER_CAPTURE_CODEC", "h264")
+        command = ["xcrun", "simctl", "io", device, "recordVideo", f"--codec={codec}", str(movie)]
+        requested = "Recording started"
     with log.open("w") as stream:
-        recorder = subprocess.Popen(
-            ["xcrun", "simctl", "io", device, "recordVideo", f'--codec={os.environ.get("SHIMMER_CAPTURE_CODEC", "h264")}',
-             str(destination / "recording.mov")],
-            stdout=stream, stderr=subprocess.STDOUT, start_new_session=True,
-        )
+        recorder = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             try:
-                wait_until(lambda: "Recording started" in log.read_text() or recorder.poll() is not None,
+                wait_until(lambda: requested in log.read_text() or recorder.poll() is not None,
                            "The iPhone recorder did not start")
             except AssertionError as error:
                 raise CaptureUnavailable(str(error)) from error
@@ -79,12 +95,12 @@ def recording(device, destination):
             yield
         except BaseException:
             try:
-                finish_recording(recorder, log)
+                finish_recording(recorder, log, movie, uses_idb=uses_idb)
             except CaptureUnavailable as error:
                 print(f"Recorder cleanup after the case failed: {error}", flush=True)
             raise
         else:
-            finish_recording(recorder, log)
+            finish_recording(recorder, log, movie, uses_idb=uses_idb)
 
 
 def is_cyan(rgb):
@@ -113,8 +129,8 @@ def crop_origin(path):
     return right - STRIP_WIDTH, y
 
 
-def frames_and_times(directory, x, ruler_y):
-    video = directory / "recording.mov"
+def frames_and_times(directory, x, ruler_y, movie="recording.mov"):
+    video = directory / movie
     metadata = run("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
                    "-show_streams", "-show_entries", "frame=pts_time:stream=width,height", "-of", "json", str(video))
     (directory / "pts.json").write_text(metadata + "\n")
@@ -176,8 +192,8 @@ def direction_evidence(points, sign):
     return largest
 
 
-def verify(directory, x, y, direction, reduced):
-    samples = list(frames_and_times(directory, x, y))
+def verify(directory, x, y, direction, reduced, movie="recording.mov"):
+    samples = list(frames_and_times(directory, x, y, movie))
     start = next((i for i, sample in enumerate(samples) if sample[1]), None)
     if start is None:
         raise AssertionError("No active Shimmer marker in the recording")
@@ -219,7 +235,10 @@ def main():
     args = parser.parse_args()
     output = Path(os.environ["SHIMMER_MOTION_OUTPUT"])
     sim = ["xcrun", "simctl"]
-    client = [args.idb, "--companion", args.companion, "ui"]
+    companion = [args.idb, "--companion", args.companion]
+    client = [*companion, "ui"]
+    returned_idb_only = os.environ.get("SHIMMER_RETURNED_IDB_ONLY") == "1"
+    idb_recorder = [*companion, "record-video"] if returned_idb_only else None
 
     def launch(direction, reduced):
         documents = Path(run(*sim, "get_app_container", args.device, args.bundle, "data")) / "Documents"
@@ -259,15 +278,20 @@ def main():
     def wait_label(label):
         wait_until(lambda: label in visible_labels(), f"The active tab did not present {label}")
 
+    def save_inactive(directory, settings):
+        (directory / "settings.json").write_text(json.dumps(settings) + "\n")
+        run(*sim, "io", args.device, "screenshot", str(directory / "inactive.png"))
+
     def record_case(directory, trigger=None, *, settings=None):
         directory.mkdir(parents=True, exist_ok=True)
         if settings is not None:
-            (directory / "settings.json").write_text(json.dumps(settings) + "\n")
-            run(*sim, "io", args.device, "screenshot", str(directory / "inactive.png"))
-        with recording(args.device, directory):
+            save_inactive(directory, settings)
+        with recording(args.device, directory, idb_record_command=idb_recorder):
             if trigger is not None:
                 trigger()
-            time.sleep(3.25)
+            # idb logs the start request, not when the companion emits its first frame.
+            # The report still requires 2.1 seconds of original motion evidence.
+            time.sleep(4.25 if returned_idb_only else 3.25)
 
     failures = []
     origins = {}
@@ -278,7 +302,8 @@ def main():
             case.mkdir(parents=True, exist_ok=True)
             try:
                 origin = prepare(case)
-                verify(case, *crop_origin(origin / "inactive.png"), direction, reduced)
+                movie = "recording.mp4" if returned_idb_only else "recording.mov"
+                verify(case, *crop_origin(origin / "inactive.png"), direction, reduced, movie)
                 return
             except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
                 (case / "failure.txt").write_text(f"{error}\n")
@@ -311,6 +336,25 @@ def main():
         wait_label("Shimmer active")
         record_case(case)
         return origins[direction]
+
+    def just_record_return(case, direction):
+        # This test starts a new known process but never relaunches it between tabs.
+        command, settings = launch(direction, False)
+        wait_label("Shimmer ready")
+        save_inactive(case, settings)
+        origins[direction] = case
+        command.touch()
+        wait_label("Shimmer active")
+        if command.exists():
+            raise AssertionError("The one-shot activation command was not consumed")
+        return record_return(case, direction)
+
+    if returned_idb_only:
+        for direction in ("ltr", "rtl"):
+            check_case(f"{direction}-returned", lambda case: just_record_return(case, direction), direction, False)
+        if failures:
+            raise SystemExit(f"Shimmer cases without verified evidence: {', '.join(failures)}")
+        return
 
     for direction in ("ltr", "rtl"):
         check_case(f"{direction}-first", lambda case: record_first(case, direction, False), direction, False)
