@@ -1,4 +1,4 @@
-name: Native panel boundary diagnostic
+name: Sidebar native key panel contrast
 
 on:
   workflow_dispatch:
@@ -7,41 +7,39 @@ permissions:
   contents: read
 
 jobs:
-  native-panel-boundaries:
+  sidebar-key-panel-contrast:
     runs-on: macos-15-intel
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v5
-      - name: Compile native panel boundary audit
+      - name: Compile Sidebar key-panel contrast
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           swiftui=shadcn/iosApp
-          app="$RUNNER_TEMP/PanelBoundaryAudit.app"
+          app="$RUNNER_TEMP/SidebarKeyPanelContrast.app"
           mkdir -p "$app/Contents/MacOS"
           plist="$app/Contents/Info.plist"
           plutil -create xml1 "$plist"
-          plutil -insert CFBundleExecutable -string PanelBoundaryAudit "$plist"
-          plutil -insert CFBundleIdentifier -string com.composefoundation.panel-boundary-audit "$plist"
+          plutil -insert CFBundleExecutable -string SidebarKeyPanelContrast "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.sidebar-key-panel-contrast "$plist"
           plutil -insert CFBundlePackageType -string APPL "$plist"
           xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-            "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,Resizable,Sidebar}.swift \
-            "$swiftui/validation/MacPanelBoundaryAudit.swift" -o "$app/Contents/MacOS/PanelBoundaryAudit"
-      - name: Check AppKit pointer and Tab delivery
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,Sidebar}.swift \
+            "$swiftui/validation/MacSidebarKeyPanelContrast.swift" -o "$app/Contents/MacOS/SidebarKeyPanelContrast"
+      - name: Compare AppKit key ownership and shortcut routes
         run: |
-          app="$RUNNER_TEMP/PanelBoundaryAudit.app"
+          app="$RUNNER_TEMP/SidebarKeyPanelContrast.app"
           result=0
-          for component in sidebar resizable; do
-            for direction in ltr rtl; do
-              log="$RUNNER_TEMP/audit-$component-$direction.log"
-              open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$component" "--$direction" || result=1
-              printf '\n### %s %s\n' "$component" "$direction"
-              if [[ -f "$log" ]]; then
-                cat "$log"
-                grep -q '^PASS:' "$log" || result=1
-              else
-                echo 'FAIL: AppKit did not produce the audit log'
-                result=1
-              fi
-            done
+          for direction in ltr rtl; do
+            log="$RUNNER_TEMP/contrast-$direction.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$direction" || result=1
+            printf '\n### %s\n' "$direction"
+            if [[ -f "$log" ]]; then
+              cat "$log"
+              grep -q '^PASS:' "$log" || result=1
+            else
+              echo 'FAIL: AppKit did not produce the audit log'
+              result=1
+            fi
           done
           exit "$result"
