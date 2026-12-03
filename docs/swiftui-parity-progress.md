@@ -468,3 +468,4 @@
 | #87 当前父分支的原生预演 | `b554ce77` 将 #87 和当前 #38 `daa23c81` 本地合并。Drawer 源码及原生夹具与 #87 当前提交相同，兼容已准备的单次构建。 | 本地 `cb069073` 只恢复 macOS 专项工作流，等 #38 Apple 结果后再决定派发。 [Drawer 动效 #87](https://github.com/csdog/compose-foundation/pull/87) |
 | #43 主题角色 iPhone 定向回归 | `af786728` 补齐 Nova 浅色描边的 `background` 角色，并移除已无读取方的旧容器颜色环境。完整模块和九个独立安装条目通过 iOS 14、macOS 11 目标语法检查。 | 诊断分支只运行 Popover iOS 深浅色，要求已有基准。正式 #43 仍保持现有提交。 [原生回归](https://github.com/csdog/compose-foundation/actions/runs/47121751144) |
 | #84 同步鼠标派发的原生诊断超时 | `b135a569` 在 macOS 完成构建。测试进程 3 分钟超时，附件只留下 Xcode 和源码信息。该轮没有得到禁用动画事务的焦点或点击结论。 | 复查鼠标按下同步派发可能进入 AppKit 事件跟踪，后续抬起无法入队。现有的独立原生焦点和主题验收结果有效。 [事务诊断](https://github.com/csdog/compose-foundation/actions/runs/47117289053/job/144291581096) |
+| #84 禁用动画事务改用入队指针复验 | `ee5e4f0d` 将鼠标按下与抬起同时入队，按事件编号、窗口和坐标关联实际 Button 操作。断言 20–85 ms 内点击一次、内容先移除、关闭回调恰好一次。 | 已重新派发单项原生复验。正式 #84 源码未改。 [修正后专项](https://github.com/csdog/compose-foundation/actions/runs/47122395346) |
