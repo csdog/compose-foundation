@@ -10,7 +10,7 @@ jobs:
   macos-sidebar-toggle:
     name: SwiftUI Sidebar focus and Toggle bindings
     runs-on: macos-15-intel
-    timeout-minutes: 9
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
         with:
@@ -90,6 +90,36 @@ jobs:
             done
           done
           exit "$result"
+      - name: Verify Sidebar shortcuts, veto and restoration from the original trigger
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/SidebarScopedShortcutContrast.app"
+          results="$RUNNER_TEMP/sidebar-shortcuts"
+          mkdir -p "$app/Contents/MacOS" "$results"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string SidebarScopedShortcutContrast "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.sidebar-shortcut-contrast "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,Sidebar}.swift \
+            "$swiftui/validation/MacSidebarScopedShortcutContrast.swift" -o "$app/Contents/MacOS/SidebarScopedShortcutContrast"
+
+          result=0
+          for direction in ltr rtl; do
+            for side in end start; do
+              args=("--$direction")
+              if [[ "$side" == start ]]; then args+=(--start); fi
+              log="$results/$direction-$side.log"
+              bash "$swiftui/validation/with_macos_keyboard_navigation.sh" \
+                open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || result=1
+              cat "$log" || result=1
+              grep -q '^PASS:' "$log" || result=1
+            done
+          done
+          exit "$result"
       - name: Save native focus and interaction evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -98,4 +128,5 @@ jobs:
           retention-days: 7
           path: |
             ${{ runner.temp }}/sidebar-focus/
+            ${{ runner.temp }}/sidebar-shortcuts/
             ${{ runner.temp }}/toggle*.log
