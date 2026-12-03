@@ -11,6 +11,7 @@ scenario="${3:-menu}"
 case "$scenario" in
     menu) ;;
     choice-groups) fixtures=(choice-groups) ;;
+    select-keyboard) fixtures=(select-keyboard) ;;
     toast-carousel) fixtures=(toast carousel carousel-rtl) ;;
     choice-toast-carousel) fixtures=(choice-groups toast carousel carousel-rtl) ;;
     *) echo "Unknown simulator HID scenario: $scenario" >&2; exit 2 ;;
@@ -73,9 +74,12 @@ if [[ "$scenario" != menu ]]; then
     for fixture in "${fixtures[@]}"; do
         verification_args=(--idb "$work/venv/bin/idb" --companion "127.0.0.1:$port")
         case "$fixture" in
-            choice-groups)
+            choice-groups|select-keyboard)
                 launch_args=(--choice-groups-interaction)
                 driver=verify_choice_groups.py
+                if [[ "$fixture" == select-keyboard ]]; then
+                    verification_args+=(--select-keyboard-artifacts "$output/select-keyboard" --device "$device")
+                fi
                 ;;
             toast)
                 launch_args=(--toast-interaction)

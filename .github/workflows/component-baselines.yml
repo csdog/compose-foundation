@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       component:
-        description: One component slug or a comma-separated list. Leave empty for the full pilot. Use sheet alone with publish for animation only. For keyboard diagnostics use navigation-menu-hid-iphone or navigation-menu-hid-ipad with update=no. Use choice-toast-carousel-hid-iphone with platform=swiftui-ios and update=no to test grouped choices, Toast, and Carousel together. The choice-groups-hid-iphone and toast-carousel-hid-iphone options run smaller subsets.
+        description: One component slug or a comma-separated list. Leave empty for the full pilot. Use sheet alone with publish for animation only. For keyboard diagnostics use navigation-menu-hid-iphone or navigation-menu-hid-ipad with update=no. Use choice-toast-carousel-hid-iphone with platform=swiftui-ios and update=no to test grouped choices, Toast, and Carousel together. The choice-groups-hid-iphone and toast-carousel-hid-iphone options run smaller subsets. Use select-keyboard-hid-iphone for optional native Select keyboard verification.
         type: string
       platform:
         description: Platform to capture. Select all for every supported platform.
@@ -53,7 +53,7 @@ env:
   SOURCE_REVISION: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.merge_commit_sha || github.sha }}
 
 concurrency:
-  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || (startsWith(inputs.component, 'navigation-menu-hid-') || contains(fromJSON('["choice-groups-hid-iphone","toast-carousel-hid-iphone","choice-toast-carousel-hid-iphone"]'), inputs.component)) && inputs.component || 'check' }}
+  group: component-parity-${{ github.ref }}-${{ (inputs.update == 'publish' || github.event_name == 'pull_request_target') && github.run_id || (startsWith(inputs.component, 'navigation-menu-hid-') || contains(fromJSON('["choice-groups-hid-iphone","toast-carousel-hid-iphone","choice-toast-carousel-hid-iphone","select-keyboard-hid-iphone"]'), inputs.component)) && inputs.component || 'check' }}
   cancel-in-progress: ${{ inputs.update != 'publish' && github.event_name != 'pull_request_target' }}
 
 jobs:
@@ -61,8 +61,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.update == 'no' &&
       (startsWith(inputs.component, 'navigation-menu-hid-') ||
-       (contains(fromJSON('["choice-groups-hid-iphone","toast-carousel-hid-iphone","choice-toast-carousel-hid-iphone"]'), inputs.component) && inputs.platform == 'swiftui-ios'))
-    name: ${{ contains(fromJSON('["choice-groups-hid-iphone","toast-carousel-hid-iphone","choice-toast-carousel-hid-iphone"]'), inputs.component) && 'SwiftUI native interaction' || 'SwiftUI menu hardware keyboard' }} / ${{ inputs.component }}
+       (contains(fromJSON('["choice-groups-hid-iphone","toast-carousel-hid-iphone","choice-toast-carousel-hid-iphone","select-keyboard-hid-iphone"]'), inputs.component) && inputs.platform == 'swiftui-ios'))
+    name: ${{ contains(fromJSON('["choice-groups-hid-iphone","toast-carousel-hid-iphone","choice-toast-carousel-hid-iphone","select-keyboard-hid-iphone"]'), inputs.component) && 'SwiftUI native interaction' || 'SwiftUI menu hardware keyboard' }} / ${{ inputs.component }}
     runs-on: macos-26
     timeout-minutes: 25
     steps:
@@ -80,7 +80,7 @@ jobs:
           MENU_COMPONENT: ${{ inputs.component }}
         run: |
           case "$MENU_COMPONENT" in
-            choice-groups-hid-iphone|toast-carousel-hid-iphone|choice-toast-carousel-hid-iphone)
+            choice-groups-hid-iphone|toast-carousel-hid-iphone|choice-toast-carousel-hid-iphone|select-keyboard-hid-iphone)
               bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/menu-hid" "${MENU_COMPONENT%-hid-iphone}"
               ;;
             *)
@@ -100,7 +100,7 @@ jobs:
     if: >-
       (github.event_name != 'workflow_dispatch' ||
        (!startsWith(inputs.component, 'navigation-menu-hid-') &&
-        !(contains(fromJSON('["choice-groups-hid-iphone","toast-carousel-hid-iphone","choice-toast-carousel-hid-iphone"]'), inputs.component) && inputs.platform == 'swiftui-ios' && inputs.update == 'no'))) &&
+        !(contains(fromJSON('["choice-groups-hid-iphone","toast-carousel-hid-iphone","choice-toast-carousel-hid-iphone","select-keyboard-hid-iphone"]'), inputs.component) && inputs.platform == 'swiftui-ios' && inputs.update == 'no'))) &&
       (github.event_name != 'pull_request_target' ||
       (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
        github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))
