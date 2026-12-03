@@ -67,7 +67,7 @@ trace_flags=()
 if [[ "${SHEET_TRIGGER_FOCUS_TRACE:-0}" == 1 ]]; then trace_flags=(-D SHEET_TRIGGER_FOCUS_TRACE); fi
 xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
     ${trace_flags[@]+"${trace_flags[@]}"} \
-    "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Sheet}.swift \
+    "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Input,Sheet}.swift \
     "$swiftui/validation/MacSheetTriggerFocusAudit.swift" \
     -o "$app/Contents/MacOS/SheetTriggerFocusAudit"
 
@@ -114,13 +114,22 @@ case "${3:-all}" in
         scenarios=(reduced-return)
         audit_args+=(--require-edge-close-focus)
         ;;
+    rtl-edited)
+        [[ "${SHEET_TRIGGER_FOCUS_TRACE:-0}" == 1 && "${GITHUB_ACTIONS:-}" == true ]] || exit 2
+        scenarios=(rtl-edited-normal rtl-edited-reduced)
+        audit_args+=(--require-edge-close-focus)
+        ;;
     programmatic) scenarios=(programmatic) ;;
     all) scenarios=(first second caller-override nested-host programmatic) ;;
-    *) echo 'Use originating, nested-focus, reduced-return, programmatic, or all as the scenario group.' >&2; exit 2 ;;
+    *) echo 'Use originating, nested-focus, reduced-return, rtl-edited, programmatic, or all as the scenario group.' >&2; exit 2 ;;
 esac
 
 status=0
 for scenario in "${scenarios[@]}"; do
+    case "$scenario" in
+        rtl-edited-normal) defaults write com.apple.universalaccess reduceMotion -bool false ;;
+        rtl-edited-reduced) defaults write com.apple.universalaccess reduceMotion -bool true ;;
+    esac
     log="$output/$scenario.log"
     : > "$log"
     launch_status=0

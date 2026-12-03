@@ -34,12 +34,30 @@ private final class SheetTriggerAuditState: ObservableObject {
     var dismissals = 0
     var panelMounted = false
     var reduceMotion: Bool?
+    @Published var draft = "Pedro"
+    weak var editorWitness: NSView?
 
     func trace(_ label: String) {
         print("\(ProcessInfo.processInfo.systemUptime) \(label): focus=\(focusedControl?.rawValue ?? "none"), presented=\(presented), " +
               "panelMounted=\(panelMounted), openings=\(openings), dismissals=\(dismissals), " +
               "calibrationActions=\(calibrationActions)")
     }
+}
+
+private struct SheetEditorWitness: NSViewRepresentable {
+    let state: SheetTriggerAuditState
+
+    func makeNSView(context: Context) -> NSView {
+        let witness = NoninteractiveEditorWitness()
+        state.editorWitness = witness
+        return witness
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
+private final class NoninteractiveEditorWitness: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 @available(macOS 14, *)
@@ -53,6 +71,7 @@ private struct StockSheetTriggerFixture: View {
     @FocusState private var callerFocus: Bool
     let overridesTriggerFocus: Bool
     let verifiesNestedHost: Bool
+    let verifiesEditedRTL: Bool
 
     var body: some View {
         hostContent
@@ -63,11 +82,19 @@ private struct StockSheetTriggerFixture: View {
                     if overridesTriggerFocus { callerFocus = true }
                 }
             ) {
-                Text("Sheet content")
-                    .onAppear { state.panelMounted = true }
-                    .onDisappear { state.panelMounted = false }
+                Group {
+                    if verifiesEditedRTL {
+                        Input("الاسم", text: $state.draft)
+                            .background(SheetEditorWitness(state: state))
+                    } else {
+                        Text("Sheet content")
+                    }
+                }
+                .onAppear { state.panelMounted = true }
+                .onDisappear { state.panelMounted = false }
             })
             .shadcnTheme(Theme(preset: .nova))
+            .environment(\.layoutDirection, verifiesEditedRTL ? .rightToLeft : .leftToRight)
             .onChange(of: reduceMotion, initial: true) { _, value in state.reduceMotion = value }
     }
 
@@ -140,7 +167,8 @@ enum MacSheetTriggerFocusAudit {
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "SwiftUI SheetTrigger focus audit"
         window.contentView = NSHostingView(rootView: StockSheetTriggerFixture(
-            state: state, overridesTriggerFocus: scenario == "caller-override", verifiesNestedHost: scenario == "nested-host"
+            state: state, overridesTriggerFocus: scenario == "caller-override", verifiesNestedHost: scenario == "nested-host",
+            verifiesEditedRTL: scenario?.hasPrefix("rtl-edited-") == true
         ))
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -166,6 +194,14 @@ enum MacSheetTriggerFocusAudit {
             state.trace("Calibration: native Tab and Space activated the independent Button")
 
             switch scenario {
+            case "rtl-edited-normal", "rtl-edited-reduced":
+                let expected = scenario == "rtl-edited-reduced"
+                guard NSWorkspace.shared.accessibilityDisplayShouldReduceMotion == expected,
+                      await waitUntil({ state.reduceMotion == expected }) else {
+                    inconclusive("AppKit and SwiftUI did not observe the requested Reduce Motion setting")
+                }
+                print("RTL edited backdrop Reduce Motion=\(expected)")
+                await verifyEditedRTLBackdrop(app: app, window: window, state: state)
             case "reduced-return":
                 let systemReduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
                 let swiftUIReduced = await waitUntil { state.reduceMotion == true }
@@ -191,6 +227,54 @@ enum MacSheetTriggerFocusAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyEditedRTLBackdrop(app: NSApplication, window: NSWindow, state: SheetTriggerAuditState) async {
+        guard await tab(to: .first, app: app, window: window, state: state) else {
+            fail("Native Tab did not reach the first RTL SheetTrigger", state)
+        }
+        press(49, " ", app: app, window: window)
+        guard await waitUntil({ state.presented && state.panelMounted && state.editorWitness?.window === window }),
+              let witness = state.editorWitness, !witness.bounds.isEmpty else {
+            fail("Native Space did not open the editable RTL Sheet", state)
+        }
+        let fieldPoint = witness.convert(NSPoint(x: witness.bounds.midX, y: witness.bounds.midY), to: nil)
+        click(fieldPoint, app: app, window: window)
+        guard await waitUntil({ (window.firstResponder as? NSTextView)?.isFieldEditor == true }),
+              let editor = window.firstResponder as? NSTextView else {
+            fail("The RTL input did not receive a native field editor", state)
+        }
+        editor.setSelectedRange(NSRange(location: state.draft.utf16.count, length: 0))
+        press(0, "a", app: app, window: window)
+        guard await waitUntil({ state.draft == "Pedroa" }) else { fail("The RTL field did not accept text", state) }
+
+        let backdrop = NSPoint(x: window.contentLayoutRect.maxX - 12, y: 20)
+        var phases: [NSEvent.EventType] = []
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+            if event.windowNumber == window.windowNumber, event.locationInWindow == backdrop {
+                phases.append(event.type)
+            }
+            return event
+        }
+        defer { if let monitor { NSEvent.removeMonitor(monitor) } }
+        click(backdrop, app: app, window: window)
+        guard await waitUntil({ !state.presented && !state.panelMounted && state.dismissals == 1 }),
+              phases == [.leftMouseDown, .leftMouseUp], window.isKeyWindow else {
+            fail("The RTL backdrop did not deliver both pointer phases and dismiss once", state)
+        }
+        guard await waitUntil({ state.focusedControl == .first }) else {
+            fail("Edited RTL Sheet did not restore the original stock trigger", state)
+        }
+        let previousClose = state.focusedPanelClose
+        press(49, " ", app: app, window: window)
+        guard await waitUntil({ state.presented && state.panelMounted }), state.openings == 2 else {
+            fail("Space did not reopen the RTL Sheet from the restored trigger", state)
+        }
+        await dismiss(expected: 2, previousClose: previousClose, app: app, window: window, state: state)
+        guard await waitUntil({ state.focusedControl == .first }), state.dismissals == 2 else {
+            fail("Escape did not restore the same RTL trigger after reopening", state)
+        }
+        print("PASS: The stock RTL SheetTrigger regained keyboard focus after editing and backdrop dismissal.")
     }
 
     private static func verifyTrigger(
@@ -349,6 +433,17 @@ enum MacSheetTriggerFocusAudit {
                 windowNumber: window.windowNumber, context: nil, characters: characters,
                 charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode
             ) else { inconclusive("Could not construct an AppKit keyboard event") }
+            app.postEvent(event, atStart: false)
+        }
+    }
+
+    private static func click(_ point: NSPoint, app: NSApplication, window: NSWindow) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+            ) else { inconclusive("Could not construct an AppKit mouse event") }
             app.postEvent(event, atStart: false)
         }
     }

@@ -1,4 +1,4 @@
-name: SwiftUI stock Sheet trigger with Reduce Motion
+name: SwiftUI stock RTL Sheet edited backdrop focus
 
 on: workflow_dispatch
 
@@ -6,14 +6,14 @@ permissions:
   contents: read
 
 jobs:
-  sheet-reduced-keyboard:
+  sheet-rtl-backdrop-focus:
     runs-on: macos-15-intel
     timeout-minutes: 8
     env:
       SHEET_TRIGGER_FOCUS_TRACE: "1"
     steps:
       - uses: actions/checkout@v5
-      - name: Verify stock Sheet trigger and Return under Reduce Motion
+      - name: Verify edited RTL backdrop focus with both motion settings
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           domain=com.apple.universalaccess
@@ -27,12 +27,11 @@ jobs:
             esac
           }
           trap restore EXIT
-          defaults write "$domain" "$key" -bool true
           bash shadcn/iosApp/validation/verify_sheet_trigger_focus_macos.sh \
-            "$RUNNER_TEMP/sheet-reduced-keys" hosted-keyboard-navigation reduced-return
+            "$RUNNER_TEMP/sheet-rtl-keys" hosted-keyboard-navigation rtl-edited
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: swiftui-sheet-reduced-keyboard
-          path: ${{ runner.temp }}/sheet-reduced-keys
+          name: swiftui-sheet-rtl-backdrop
+          path: ${{ runner.temp }}/sheet-rtl-keys
           retention-days: 7
