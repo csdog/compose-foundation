@@ -104,8 +104,9 @@ def main():
         subprocess.run([*client, "tap", str(round(x)), str(round(y))], check=True, timeout=15)
         time.sleep(0.6)
 
-    def settings_row(names, *, scroll=False, switch=False, scroll_from=(), sidebar=False):
-        for _ in range(10):
+    def settings_row(names, *, scroll=False, switch=False, scroll_from=(), sidebar=False, backtrack=False):
+        attempts = 21 if backtrack else 10
+        for attempt in range(attempts):
             try:
                 entries = rows()
             except subprocess.SubprocessError:
@@ -124,7 +125,7 @@ def main():
                 center = frame["y"] + frame["height"] / 2
                 if 65 < center < screen["height"] - 25:
                     return row
-            if scroll:
+            if scroll and attempt + 1 < attempts:
                 x = screen["x"] + screen["width"] / 2
                 if args.device_class == "ipad" and scroll_from:
                     anchors = [row["frame"] for row in entries if row.get("AXLabel") in scroll_from
@@ -134,6 +135,8 @@ def main():
                         x = min(centers) if sidebar else max(centers)
                 top = round(screen["y"] + screen["height"] * 0.30)
                 bottom = round(screen["y"] + screen["height"] * 0.79)
+                if backtrack and attempt >= attempts // 2:
+                    top, bottom = bottom, top
                 subprocess.run([*client, "swipe", str(round(x)), str(bottom), str(round(x)), str(top), "--duration", "0.35"],
                                check=True, timeout=15)
             time.sleep(0.5)
@@ -141,7 +144,11 @@ def main():
 
     def enable_full_keyboard_access():
         subprocess.run([*sim, "launch", args.device, "com.apple.Preferences", *language], check=True, timeout=60)
-        tap(settings_row(("Accessibility",), scroll=True, scroll_from=("Settings", "General"), sidebar=True)["frame"])
+        wait_for("Settings", timeout=30)
+        # The compact Settings list may open below Accessibility.
+        accessibility = settings_row(("Accessibility",), scroll=True, scroll_from=("Settings", "General"),
+                                     sidebar=True, backtrack=args.device_class == "iphone")
+        tap(accessibility["frame"])
         keyboards = ("Keyboards & Typing", "Keyboards")
         if args.device_class == "ipad":
             keyboards += ("Keyboard & Typing", "Keyboard")

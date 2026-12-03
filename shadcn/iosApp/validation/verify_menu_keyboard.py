@@ -88,27 +88,34 @@ def main():
             timeout=60,
         )
 
-    def launch(trigger, direction, outside_input=False):
-        mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
-        direction_args = ["--menus-rtl"] if direction == "RTL" else []
-        outside_args = ["--menus-outside-input"] if outside_input else []
-        launch_app("--menus-interaction", mode, *direction_args, *outside_args)
-        layouts = (args.size_class,) if args.size_class else ("compact", "regular")
+    def wait_for_launch(*labels, layouts=(None,)):
         deadline = time.monotonic() + 60
         readiness = "accessibility service unavailable"
         while time.monotonic() < deadline:
             try:
                 elements = read_elements()
-                if {trigger, "Result: No action"} <= elements.keys():
+                if set(labels) <= elements.keys():
                     for layout in layouts:
-                        if f"Layout: {layout}" in elements:
+                        if layout is None or f"Layout: {layout}" in elements:
                             trace("launch")
                             return layout
                 readiness = tuple(elements)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
                 readiness = type(error).__name__
             time.sleep(0.5)
-        raise AssertionError(f"Menu audit did not become accessible: {readiness}")
+        raise AssertionError(f"Fixture did not become accessible for {labels}: {readiness}")
+
+    def launch(trigger, direction, outside_input=False):
+        mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
+        direction_args = ["--menus-rtl"] if direction == "RTL" else []
+        outside_args = ["--menus-outside-input"] if outside_input else []
+        launch_app("--menus-interaction", mode, *direction_args, *outside_args)
+        layouts = (args.size_class,) if args.size_class else ("compact", "regular")
+        return wait_for_launch(trigger, "Result: No action", layouts=layouts)
+
+    def launch_stock_control():
+        launch_app("--menus-stock-keyboard-control")
+        wait_for_launch("Stock button", "Stock activations: 0")
 
     def open_with_keyboard(trigger, *rows):
         press(43)  # Tab enters the only trigger bar in this fixture.
@@ -227,9 +234,7 @@ def main():
         return route
 
     def diagnose_stock_focus():
-        launch_app("--menus-stock-keyboard-control")
-        expect("Stock button", "Stock activations: 0")
-        trace("launch")
+        launch_stock_control()
         for key in (43, 74, 40):  # The menu gate uses Tab, Home and Return.
             press(key)
             elements = read_elements()
@@ -251,9 +256,7 @@ def main():
              "--idb", args.idb, "--companion", args.companion, "--output", str(trace_root / "fka-settings")],
             check=True, timeout=240,
         )
-        launch_app("--menus-stock-keyboard-control")
-        expect("Stock button", "Stock activations: 0")
-        trace("launch")
+        launch_stock_control()
         press(43)
         expect("Stock activations: 0")
         press(44)
