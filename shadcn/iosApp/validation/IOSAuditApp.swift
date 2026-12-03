@@ -35,6 +35,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         #endif
         self.window = window
 
+        if ProcessInfo.processInfo.arguments.contains("--progress-motion") {
+            window.rootViewController = UIHostingController(rootView: IOSProgressMotionFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
+        if ProcessInfo.processInfo.arguments.contains("--progress-accessibility") {
+            window.rootViewController = UIHostingController(rootView: ProgressAccessibilityFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--sheet-animation") {
             window.overrideUserInterfaceStyle = .light
             let marker = UIWindow(windowScene: windowScene)
@@ -341,10 +353,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             "separator": { AnyView(SeparatorInitialScreenshotFixture()) },
             "skeleton": { AnyView(StatusInitialScreenshotFixture(example: .skeleton)) },
             "spinner": { AnyView(StatusInitialScreenshotFixture(example: .spinner)) },
-            "progress": { AnyView(StatusInitialScreenshotFixture(example: .progress)) },
         ]
         typealias Capture = (filename: String, content: (() -> AnyView)?)
         let variantFixtures: [String: [Capture]] = [
+            "progress": ProgressScreenshotFixture.Example.allCases.map { example in
+                ("progress-\(example.rawValue)-initial", { AnyView(ProgressScreenshotFixture(example: example)) })
+            },
             "kbd": [
                 ("kbd-default-initial", { AnyView(StatusInitialScreenshotFixture(example: .kbd)) }),
                 ("kbd-rtl-initial", {
@@ -4300,8 +4314,116 @@ private struct SidebarInitialScreenshotFixture: View {
     }
 }
 
+@MainActor
+private struct IOSProgressMotionFixture: View {
+    @State private var value = 0.25
+    @State private var marker = Color.red
+    @State private var pulse = false
+
+    var body: some View {
+        var palette = Palette.neutralLight
+        palette.primary = .black
+        palette.muted = Color(red: 1, green: 0.75, blue: 0.25)
+        return ZStack {
+            Color.white
+            VStack(spacing: 30) {
+                marker.frame(width: 20, height: 20)
+                Shadcn.Progress(value: value).environment(\.layoutDirection, .leftToRight)
+                Shadcn.Progress(value: value).environment(\.layoutDirection, .rightToLeft)
+            }
+            .frame(width: 200)
+            .shadcnTheme(Theme(preset: .nova, light: palette))
+        }
+        .overlay(Color.gray.frame(width: 16, height: 16).opacity(pulse ? 0.2 : 1), alignment: .bottomTrailing)
+        .ignoresSafeArea()
+        .preferredColorScheme(.light)
+        .onAppear {
+            withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: true)) { pulse = true }
+            waitForRecording()
+        }
+    }
+
+    private func waitForRecording() {
+        guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let start = directory.appendingPathComponent("progress-start")
+        if FileManager.default.fileExists(atPath: start.path) {
+            transition(to: 0.75, marker: Color(red: 0, green: 1, blue: 0))
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(600)) {
+                recordReversal(delays: [52, 76, 100][...])
+            }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(40)) {
+                waitForRecording()
+            }
+        }
+    }
+
+    private func recordReversal(delays: ArraySlice<Int>) {
+        guard let delay = delays.first else {
+            marker = .red
+            return
+        }
+        transition(to: 0.25, marker: .blue)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(450)) {
+            transition(to: 0.75, marker: .yellow)
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) {
+                transition(to: 0.25, marker: Color(red: 1, green: 0, blue: 1))
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(450)) {
+                    recordReversal(delays: delays.dropFirst())
+                }
+            }
+        }
+    }
+
+    private func transition(to value: Double, marker: Color) {
+        self.marker = marker
+        self.value = value
+    }
+}
+
+private struct ProgressAccessibilityFixture: View {
+    var body: some View {
+        VStack(spacing: 24) {
+            Shadcn.Progress(value: 0.66, accessibilityLabel: "Download progress")
+            Shadcn.Progress("Upload progress", value: 56, total: 100)
+            Shadcn.Progress("تقدم الرفع", value: 56, total: 100, valueLabel: "٥٦%")
+                .environment(\.layoutDirection, .rightToLeft)
+        }
+        .padding(24)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
+private struct ProgressScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, label, rtl }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let rtl = example == .rtl
+        Group {
+            if example == .default {
+                Shadcn.Progress(value: 0.66)
+            } else {
+                Shadcn.Progress(rtl ? "تقدم الرفع" : "Upload progress", value: 56, total: 100,
+                                valueLabel: rtl ? "٥٦%" : nil)
+                    .font(rtl ? .system(size: 14) : .custom("Geist-Regular", size: 14))
+                    .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+            }
+        }
+        .frame(width: 403.2)
+        .shadcnTheme(theme)
+        .padding([.leading, .top], 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
 private struct StatusInitialScreenshotFixture: View {
-    enum Example { case kbd, skeleton, spinner, progress }
+    enum Example { case kbd, skeleton, spinner }
 
     let example: Example
     @Environment(\.colorScheme) private var scheme
@@ -4331,9 +4453,6 @@ private struct StatusInitialScreenshotFixture: View {
                         Skeleton(animates: false).frame(width: 200, height: 16)
                     }
                 }
-            case .progress:
-                Shadcn.Progress(value: 0.66)
-                    .frame(width: 403.2)
             case .spinner:
                 HStack(spacing: 10) {
                     Spinner(accessibilityLabel: "Processing payment", animates: false)
@@ -4351,7 +4470,7 @@ private struct StatusInitialScreenshotFixture: View {
         .foregroundColor(palette.foreground)
         .shadcnTheme(theme)
         .padding([.leading, .top, .bottom], 24)
-        .padding(.trailing, example == .progress ? 0 : 24)
+        .padding(.trailing, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
