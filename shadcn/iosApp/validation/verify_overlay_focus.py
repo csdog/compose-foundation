@@ -3,8 +3,11 @@
 import argparse
 from functools import partial
 import json
+from pathlib import Path
 import subprocess
 import time
+
+from simulator_audit_process import SimulatorAuditProcess
 
 
 def main():
@@ -14,8 +17,12 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--slots", action="store_true", help="exercise the Dialog and Popover slot APIs")
+    parser.add_argument("--output", type=Path, help="keep simulator evidence for each slot scenario")
     args = parser.parse_args()
+    if args.slots and args.output is None:
+        parser.error("--slots requires --output")
     client = [args.idb, "--companion", args.companion]
+    process = None
 
     def elements(timeout):
         rows = json.loads(
@@ -27,10 +34,14 @@ def main():
         deadline = time.monotonic() + 12
         actual = {}
         while (remaining := deadline - time.monotonic()) > 0:
+            if process is not None:
+                process.require_running()
             try:
                 actual = elements(timeout=min(5, remaining))
             except subprocess.TimeoutExpired:
                 continue
+            if process is not None:
+                process.require_running()
             if set(wanted) <= actual.keys() and set(absent).isdisjoint(actual):
                 return actual
             time.sleep(0.25)
@@ -48,6 +59,9 @@ def main():
         time.sleep(0.65)
 
     def launch(*arguments):
+        if process is not None:
+            process.launch(*arguments)
+            return
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
              *arguments, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
@@ -60,6 +74,7 @@ def main():
         launch("--overlay-slots", *switches)
         trigger, title, done = "Open dialog slots", "Dialog slot content", "Done with dialog slots"
         expect(trigger, "Dialog slot dismissals: 0")
+        process.ready()
         tap(trigger)
         expect(title, done, "Dialog slot close requests: 0", absent=("Close", trigger))
         tap(done)
@@ -73,6 +88,7 @@ def main():
         launch("--overlay-slots")
         trigger, title, close = "Open popover slots", "Popover slot content", "Close popover slots"
         expect(trigger, "Popover slot dismissals: 0")
+        process.ready()
         tap(trigger)
         expect(title, close)
         tap(close)
@@ -94,21 +110,24 @@ def main():
 
     if args.slots:
         cases = [
-            ("System Dialog slots veto a touch dismissal, then close and reopen", partial(dialog_slots, False)),
-            ("Centered Dialog slots veto a touch dismissal, then close and reopen", partial(dialog_slots, True)),
-            ("PopoverTrigger opens, dismisses, and reopens by touch", popover_slots),
+            ("System Dialog slots veto a touch dismissal, then close and reopen", partial(dialog_slots, False), "dialog-system"),
+            ("Centered Dialog slots veto a touch dismissal, then close and reopen", partial(dialog_slots, True), "dialog-centered"),
+            ("PopoverTrigger opens, dismisses, and reopens by touch", popover_slots, "popover"),
         ]
     else:
         # SheetTrigger Space activation uses the separate Full Keyboard Access audit.
-        cases = [("SheetTrigger tap to open and Done tap to dismiss", sheet_trigger)]
+        cases = [("SheetTrigger tap to open and Done tap to dismiss", sheet_trigger, None)]
         for trigger, title, close in (("Sheet", "Audit sheet", "Done"), ("Dialog", "Audit dialog", "Close")):
             for key_name, key_code in (("Return", 40), ("Escape", 41)):
                 cases.append((
                     f"{trigger} {key_name} dismissal after touch opening",
                     partial(dismiss, trigger, title, close, key_code),
+                    None,
                 ))
     failures = []
-    for label, check in cases:
+    for label, check, scenario in cases:
+        if scenario is not None:
+            process = SimulatorAuditProcess(args.device, args.bundle, args.output / scenario)
         try:
             if not args.slots:
                 launch("--overlay-focus")
@@ -117,6 +136,8 @@ def main():
         except (AssertionError, KeyError, subprocess.SubprocessError) as error:
             failures.append(f"{label}: {error}")
             print(f"FAIL: {failures[-1]}", flush=True)
+            if process is not None:
+                process.capture_failure()
         else:
             print(f"PASS: {label}", flush=True)
     if failures:

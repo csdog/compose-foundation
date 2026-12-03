@@ -61,7 +61,7 @@ if [[ "$mode" == fka ]]; then
         verification_args+=(--edge-sheet)
     fi
 elif [[ "$mode" == slots ]]; then
-    verification_args=(--slots)
+    verification_args=(--slots --output "$output")
 fi
 swiftui=shadcn/iosApp
 app="$work/ComposeFoundationAudit.app"
@@ -93,13 +93,9 @@ nc -z 127.0.0.1 "$port"
         --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device" \
         ${verification_args[@]+"${verification_args[@]}"} || result=$?
     if [[ "$mode" == slots ]]; then
-        if xcrun simctl launch --terminate-running-process "$device" "$bundle" \
-            --drawer-slots -AppleLanguages '(en)' -AppleLocale en_US; then
-            "$work/venv/bin/python" "$swiftui/validation/verify_drawer_focus.py" \
-                --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --touch-slots || result=1
-        else
-            result=1
-        fi
+        "$work/venv/bin/python" "$swiftui/validation/verify_drawer_focus.py" \
+            --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --touch-slots \
+            --device "$device" --bundle "$bundle" --output "$output" || result=1
     fi
     exit "$result"
 } 2>&1 | tee "$output/verification.log"

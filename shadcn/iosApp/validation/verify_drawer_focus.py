@@ -2,8 +2,11 @@
 
 import argparse
 import json
+from pathlib import Path
 import subprocess
 import time
+
+from simulator_audit_process import SimulatorAuditProcess
 
 
 def main():
@@ -11,14 +14,24 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--touch-slots", action="store_true", help="Verify the --drawer-slots fixture by touch")
+    parser.add_argument("--device")
+    parser.add_argument("--bundle")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.touch_slots and not (args.device and args.bundle and args.output):
+        parser.error("--touch-slots requires --device, --bundle, and --output")
     client = [args.idb, "--companion", args.companion, "ui"]
+    process = SimulatorAuditProcess(args.device, args.bundle, args.output / "drawer") if args.touch_slots else None
 
     def expect(*present, absent=(), stable_target=None, timeout=4):
         deadline = time.monotonic() + timeout
         last_frame = None
         while True:
+            if process is not None:
+                process.require_running()
             payload = subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=10)
+            if process is not None:
+                process.require_running()
             rows = {row["AXLabel"]: row for row in json.loads(payload) if row.get("AXLabel")}
             if set(present) <= rows.keys() and not rows.keys() & absent:
                 if stable_target is None:
@@ -51,15 +64,23 @@ def main():
         def open_drawer(request_count, dismissal_count):
             counters = (requests.format(request_count), dismissals.format(dismissal_count))
             rows = expect(trigger, *counters, absent=(heading, close), timeout=10)
+            if request_count == 0:
+                process.ready()
             send("tap", *center(rows[trigger]))
             return expect(heading, close, *counters, absent=(trigger,), stable_target=close)
 
-        rows = open_drawer(0, 0)
-        send("tap", *center(rows[close]))
-        rows = expect(heading, close, requests.format(1), dismissals.format(0),
-                      absent=(trigger,), stable_target=close)
-        send("tap", *center(rows[close]))
-        open_drawer(2, 1)
+        try:
+            process.launch("--drawer-slots")
+            rows = open_drawer(0, 0)
+            send("tap", *center(rows[close]))
+            rows = expect(heading, close, requests.format(1), dismissals.format(0),
+                          absent=(trigger,), stable_target=close)
+            send("tap", *center(rows[close]))
+            open_drawer(2, 1)
+        except (AssertionError, KeyError, subprocess.SubprocessError) as error:
+            print(f"FAIL: Drawer touch slots: {error}", flush=True)
+            process.capture_failure()
+            raise SystemExit(1) from None
         print("PASS: DrawerTrigger opens by touch, DrawerClose honors the veto and dismisses once, and the trigger reopens")
         return
 
