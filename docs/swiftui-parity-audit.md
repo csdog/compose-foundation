@@ -85,7 +85,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | select | 原生 Menu 支持单选、占位、选中图标、禁用项和原生分区标题。iOS 模拟器及 macOS 已验证分区、禁用状态、指针选择及无障碍值。Compose 另有尺寸、变体及不同面板位置。 |
 | separator | 横纵向装饰性分隔线可用。边缘颜色和屏幕像素由 SwiftUI/theme 决定。 |
 | sheet | 原生 sheet 支持标题、内容、Done、Escape 和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和关闭后的触发器焦点。Compose 具备 top/end/bottom/start 方位与独立 header/footer/close slots。 |
-| shimmer | 光带只覆盖内容实际绘制的区域，RTL 反向，减少动态效果时直接显示原内容。保留已有启用参数。iOS 夹具使用上游相同文字，关闭光带以便复拍。上游示例采用文字填充，SwiftUI 和 Compose 的覆盖修饰符采用内容合成。可调颜色、宽度和动效时序验证待补。iPhone 浅深色复拍一致。 |
+| shimmer | SwiftUI 候选按视图边界裁剪光带，保留启用参数、2 秒扫动、RTL 路径及减少动态效果开关。iOS 夹具使用上游相同文字，关闭光带以便复拍。上游使用字形填充，这项差异待对齐。候选的动态效果和可调颜色、宽度仍待验收。iPhone 浅深色复拍一致。 |
 | sidebar | 可开关侧栏，宽容器并排、窄容器遮罩。Compose 另有侧栏方位、collapsible/rail 策略、菜单 slots 和键盘快捷键。 |
 | skeleton | 支持静态主题占位圆角。Compose 默认包含 pulse 动画。 |
 | slider | 包装系统 Slider，支持范围和步长。Compose 的轨道、滑块外观、纵向布局和更多手势参数未移植。 |
