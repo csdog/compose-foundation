@@ -60,7 +60,7 @@ jobs:
   standard-sheet-opening:
     name: Record standard Sheet opening on iPhone
     if: >-
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-standard-sheet-ios-opening' && inputs.component == 'sheet-standard-opening-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-standard-sheet-ios-opening' && (inputs.component == 'sheet-standard-opening-audit' || inputs.component == 'sheet-standard-opening-audit-top') && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     runs-on: macos-26
     timeout-minutes: 12
     steps:
@@ -79,7 +79,12 @@ jobs:
             brew install ffmpeg
           fi
       - name: Capture and verify standard Sheet openings
-        run: bash shadcn/iosApp/validation/probe_standard_sheet_opening.sh "$RUNNER_TEMP/standard-sheet-ios-opening"
+        env:
+          TOP_ONLY: ${{ inputs.component == 'sheet-standard-opening-audit-top' }}
+        run: |
+          edges=both
+          if [[ "$TOP_ONLY" == true ]]; then edges=top; fi
+          bash shadcn/iosApp/validation/probe_standard_sheet_opening.sh "$RUNNER_TEMP/standard-sheet-ios-opening" "$edges"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -89,7 +94,7 @@ jobs:
 
   baseline:
     if: >-
-      !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-standard-sheet-ios-opening' && inputs.component == 'sheet-standard-opening-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no') &&
+      !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-standard-sheet-ios-opening' && (inputs.component == 'sheet-standard-opening-audit' || inputs.component == 'sheet-standard-opening-audit-top') && inputs.platform == 'swiftui-ios' && inputs.update == 'no') &&
       (github.event_name != 'pull_request_target' ||
        (github.event.pull_request.merged == true && github.event.pull_request.merge_commit_sha != '' &&
         github.event.pull_request.base.ref == 'main' && github.event.pull_request.base.repo.full_name == github.repository))

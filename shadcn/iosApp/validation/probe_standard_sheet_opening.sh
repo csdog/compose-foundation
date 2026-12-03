@@ -3,6 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
 output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
+edges="${2:-both}"
+case "$edges" in
+  both|top) ;;
+  *) echo "Unsupported standard Sheet opening scope: $edges" >&2; exit 2 ;;
+esac
 scratch="$(mktemp -d)"
 device=
 recording=
@@ -42,7 +47,7 @@ mkdir -p "$documents"
 {
   git rev-parse HEAD
   git hash-object "$sources/FoundationSheet.swift"
-  printf '%s\n' 'Vega light, standard top and bottom opening'
+  printf 'Vega light, standard Sheet opening scope: %s\n' "$edges"
   xcodebuild -version
   xcrun simctl list devices booted
   ffmpeg -version | sed -n '1p'
@@ -80,15 +85,8 @@ launch_closed() {
   wait_for_marker 0 "$destination"
 }
 
-# Warm the existing simulator and the Sheet on the same binary before either recording.
-launch_closed "$scratch/warm-before.png" top
-touch "$documents/open-sheet"
-wait_for_marker 1 "$scratch/warm-open.png"
-
-for edge in top bottom; do
-  destination="$output/$edge"
-  mkdir -p "$destination"
-  launch_closed "$destination/before.png" "$edge"
+start_recording() {
+  local destination="$1" attempt
   xcrun simctl io "$device" recordVideo --codec=h264 "$destination/recording.mov" >"$destination/recording.log" 2>&1 &
   recording=$!
   for attempt in {1..30}; do
@@ -97,15 +95,56 @@ for edge in top bottom; do
     sleep 1
   done
   grep -q 'Recording started' "$destination/recording.log"
-  sleep 1
-  touch "$documents/open-sheet"
-  # Capture the open marker and settled frames without a competing simctl screenshot.
-  # The video report checks the marker and original frame cadence.
-  sleep 1
+}
+
+stop_recording() {
   kill -INT "$recording"
   wait "$recording" || test "$?" -eq 130
   recording=
-  wait_for_marker 1 "$destination/opened.png"
-done
+}
 
-python3 "$swiftui/validation/report_standard_sheet_opening.py" "$output"
+record_opening() {
+  local destination="$1" edge="$2"
+  mkdir -p "$destination"
+  launch_closed "$destination/before.png" "$edge"
+  start_recording "$destination"
+  sleep 1
+  touch "$documents/open-sheet"
+  # Capture the marker and settled frames without a competing still screenshot.
+  sleep 1
+  stop_recording
+  wait_for_marker 1 "$destination/opened.png"
+}
+
+# Warm the simulator and Sheet on the same binary before measuring either edge.
+launch_closed "$scratch/warm-before.png" top
+if [[ "$edges" == top ]]; then
+  start_recording "$scratch"
+  sleep 1
+fi
+touch "$documents/open-sheet"
+if [[ "$edges" == top ]]; then
+  sleep 1
+  stop_recording
+fi
+wait_for_marker 1 "$scratch/warm-open.png"
+
+report="$swiftui/validation/report_standard_sheet_opening.py"
+if [[ "$edges" == both ]]; then
+  record_opening "$output/top" top
+  record_opening "$output/bottom" bottom
+  python3 "$report" "$output"
+  exit
+fi
+
+for attempt in 1 2 3; do
+  destination="$output/top-attempt-$attempt"
+  record_opening "$destination/top" top
+  status=0
+  python3 "$report" "$destination" --edge top || status=$?
+  cp "$destination/standard-sheet-opening.json" "$output/standard-sheet-opening.json"
+  if [[ "$status" -ne 75 || "$attempt" -eq 3 ]]; then
+    exit "$status"
+  fi
+  printf 'Retrying top capture after incomplete source timing (%s/3)\n' "$attempt"
+done

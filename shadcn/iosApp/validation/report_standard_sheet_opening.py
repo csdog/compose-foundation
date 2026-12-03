@@ -21,6 +21,10 @@ class MissingEvidence(ValueError):
     pass
 
 
+class IncompleteTiming(MissingEvidence):
+    pass
+
+
 def frame_times(video, metadata_path):
     metadata = subprocess.check_output(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams",
@@ -33,7 +37,7 @@ def frame_times(video, metadata_path):
         raise MissingEvidence("The probe expects the iPhone 17 Pro at native scale")
     times = [float(frame["pts_time"]) * 1000 for frame in decoded["frames"]]
     if any(first >= second for first, second in zip(times, times[1:])):
-        raise MissingEvidence("Video frame timestamps are not strictly increasing")
+        raise IncompleteTiming("Video frame timestamps are not strictly increasing")
     return times
 
 
@@ -165,7 +169,7 @@ def measure(directory, side):
         raise MissingEvidence("Recording ended before the opening sampling window")
     gaps = [times[i] - times[i - 1] for i in range(trigger, end + 1)]
     if max(gaps) > MAX_FRAME_GAP_MS:
-        raise MissingEvidence(f"Opening frame cadence was insufficient, with a {max(gaps):.1f} ms gap")
+        raise IncompleteTiming(f"Opening frame cadence was insufficient, with a {max(gaps):.1f} ms gap")
 
     # Compare the inner panel edge against its final physical position. The heading
     # is tracked independently and must corroborate the edge while they are both visible.
@@ -205,17 +209,22 @@ def measure(directory, side):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--edge", choices=("both", "top"), default="both")
     args = parser.parse_args()
     result = {}
-    for side in ("top", "bottom"):
+    for side in (("top", "bottom") if args.edge == "both" else ("top",)):
         try:
             result[side] = measure(args.directory / side, side)
+        except IncompleteTiming as error:
+            result[side] = {"status": "unobserved", "reason": str(error), "retryable_timing": True}
         except (OSError, ValueError, subprocess.CalledProcessError) as error:
             result[side] = {"status": "unobserved", "reason": str(error)}
         report = result[side]
         print(f"{report['status'].upper()}: standard Vega Sheet {side} opening "
               f"{report.get('reason', 'showed corroborated panel edge and heading movement')}")
     (args.directory / "standard-sheet-opening.json").write_text(json.dumps(result, indent=2) + "\n")
+    if args.edge == "top" and result["top"].get("retryable_timing"):
+        raise SystemExit(75)
     if any(report["status"] != "passed" for report in result.values()):
         raise SystemExit(1)
 
