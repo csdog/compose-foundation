@@ -88,7 +88,18 @@ nc -z 127.0.0.1 "$port"
 
 {
     printf 'Simulator %s, runtime %s\n' "$model" "$runtime"
+    result=0
     "$work/venv/bin/python" "$swiftui/validation/$verification_script" \
         --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device" \
-        ${verification_args[@]+"${verification_args[@]}"}
+        ${verification_args[@]+"${verification_args[@]}"} || result=$?
+    if [[ "$mode" == slots ]]; then
+        if xcrun simctl launch --terminate-running-process "$device" "$bundle" \
+            --drawer-slots -AppleLanguages '(en)' -AppleLocale en_US; then
+            "$work/venv/bin/python" "$swiftui/validation/verify_drawer_focus.py" \
+                --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --touch-slots || result=1
+        else
+            result=1
+        fi
+    fi
+    exit "$result"
 } 2>&1 | tee "$output/verification.log"

@@ -1,81 +1,24 @@
-name: SwiftUI overlay slot native acceptance
+name: SwiftUI overlay slot iOS touch acceptance
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  presentation-slots:
-    runs-on: macos-15-intel
-    timeout-minutes: 15
+  touch-slots:
+    runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 14
           persist-credentials: false
-      - name: Build native Popover and both overlay revisions
+      - name: Verify native Dialog, Popover and Drawer touch slots
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          swiftui=shadcn/iosApp
-          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-          result="$RUNNER_TEMP/presentation-slots"
-          target="$(uname -m)-apple-macos14.0"
-          for executable in DialogSlotsBefore DialogSlots PopoverSlots; do
-            app="$result/$executable.app"
-            mkdir -p "$app/Contents/MacOS"
-            plist="$app/Contents/Info.plist"
-            plutil -create xml1 "$plist"
-            plutil -insert CFBundleExecutable -string "$executable" "$plist"
-            plutil -insert CFBundleIdentifier -string "com.composefoundation.audit.$executable" "$plist"
-            plutil -insert CFBundlePackageType -string APPL "$plist"
-          done
-          dialog="$result/DialogSlots.app"
-          before="$result/DialogSlotsBefore.app"
-          popover="$result/PopoverSlots.app"
-          git show "68820939:$sources/FoundationDialog.swift" > "$result/FoundationDialogBefore.swift"
-          git show "9133b289:$sources/FoundationSheet.swift" > "$result/FoundationSheetBefore.swift"
-          build_presentation() {
-            xcrun swiftc -swift-version 6 -parse-as-library -target "$target" \
-              "$sources"/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer}.swift \
-              "$1" "$2" "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$3"
-          }
-          build_presentation "$result/FoundationDialogBefore.swift" "$result/FoundationSheetBefore.swift" \
-            "$before/Contents/MacOS/DialogSlotsBefore"
-          build_presentation "$sources/FoundationDialog.swift" "$sources/FoundationSheet.swift" \
-            "$dialog/Contents/MacOS/DialogSlots"
-          xcrun swiftc -swift-version 6 -parse-as-library -target "$target" \
-            "$sources"/Foundation{Theme,Popover}.swift \
-            "$swiftui/validation/MacPopoverFocusAudit.swift" -o "$popover/Contents/MacOS/PopoverSlots"
-      - name: Verify native Popover, Dialog and Sheet focus
-        run: |
-          result="$RUNNER_TEMP/presentation-slots"
-          before="$result/DialogSlotsBefore.app"
-          dialog="$result/DialogSlots.app"
-          popover="$result/PopoverSlots.app"
-          failed=0
-          open -n -W --stdout "$result/dialog-before.log" --stderr "$result/dialog-before.log" "$before" --args dialog-slots || true
-          cat "$result/dialog-before.log" || failed=1
-          grep -Fq "FAIL A rejected backdrop click must leave the Dialog and its current field editor active" "$result/dialog-before.log" || failed=1
-          open -n -W --stdout "$result/dialog-slots.log" --stderr "$result/dialog-slots.log" "$dialog" --args dialog-slots || failed=1
-          cat "$result/dialog-slots.log" || failed=1
-          grep -Fxq "PASS: Dialog slots honor the controlled veto, custom Done, Escape and caller focus restoration" "$result/dialog-slots.log" || failed=1
-          grep -Fxq "PASS: Dialog backdrop veto retains native editing and an accepted click restores focus once" "$result/dialog-slots.log" || failed=1
-          open -n -W --stdout "$result/sheet-before.log" --stderr "$result/sheet-before.log" "$before" \
-            --args sheet-rtl --veto-backdrop-after-editing || true
-          cat "$result/sheet-before.log" || failed=1
-          grep -Fq "FAIL Vetoing the RTL Sheet backdrop must retain its current native field editor" "$result/sheet-before.log" || failed=1
-          open -n -W --stdout "$result/sheet-fixed.log" --stderr "$result/sheet-fixed.log" "$dialog" \
-            --args sheet-rtl --veto-backdrop-after-editing || failed=1
-          cat "$result/sheet-fixed.log" || failed=1
-          grep -Fxq "PASS: RTL Sheet backdrop veto retains native editing and an accepted click restores focus once" "$result/sheet-fixed.log" || failed=1
-          grep -Fxq "PASS: sheet-rtl accepts form input and backdrop dismissal" "$result/sheet-fixed.log" || failed=1
-          open -n -W --stdout "$result/popover-slots.log" --stderr "$result/popover-slots.log" "$popover" --args --trigger-activation || failed=1
-          cat "$result/popover-slots.log" || failed=1
-          grep -Fxq "PASS: Escape dismisses the Popover and the focused trigger reopens it" "$result/popover-slots.log" || failed=1
-          exit "$failed"
-      - name: Keep overlay evidence
+          bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/overlay-slots-ios" slots iphone
+      - name: Keep iOS touch evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-overlay-slots-native
-          path: ${{ runner.temp }}/presentation-slots/*.log
+          name: swiftui-overlay-slots-ios
+          path: ${{ runner.temp }}/overlay-slots-ios/
           retention-days: 7
           if-no-files-found: warn
