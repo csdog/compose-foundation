@@ -5,9 +5,42 @@ import SwiftUI
 private final class PresentationResult: ObservableObject {
     @Published var presented = false
     @Published var name = "Pedro"
+    @Published var deferredTriggerFocus = false
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+
+    func trace(_ event: String) {
+        let responder = NSApp.keyWindow?.firstResponder
+        let respondent = responder.map { String(describing: type(of: $0)) } ?? "none"
+        let fieldEditor = (responder as? NSTextView)?.isFieldEditor == true
+        let time = ProcessInfo.processInfo.systemUptime
+        print("RTL FOCUS \(time) \(event) presented=\(presented) focused=\(triggerFocused) " +
+              "fieldEditor=\(fieldEditor) responder=\(respondent) dismissals=\(dismissals)")
+    }
+}
+
+@available(macOS 14, *)
+private struct BackdropTriggerProbe: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    @ObservedObject var state: PresentationResult
+    let restore: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: isEnabled, initial: true) { _, enabled in
+                state.trace("trigger enabled=\(enabled)")
+                restoreIfReady()
+            }
+            .onChange(of: state.deferredTriggerFocus) { _, _ in restoreIfReady() }
+    }
+
+    private func restoreIfReady() {
+        guard isEnabled, !state.presented, state.deferredTriggerFocus else { return }
+        state.deferredTriggerFocus = false
+        state.trace("enabled trigger requests focus")
+        restore()
+    }
 }
 
 private enum PresentationKind: String {
@@ -91,11 +124,15 @@ private struct PresentationProbe: View {
             Button("Open \(kind.rawValue)") { state.presented = true }
                 .focusable(interactions: [.edit, .activate])
                 .focused($focused)
-                .onChange(of: focused) { _, value in state.triggerFocused = value }
+                .onChange(of: focused) { _, value in
+                    state.triggerFocused = value
+                    state.trace("trigger focus=\(value)")
+                }
                 .onKeyPress(keys: ["d"], phases: .down) { _ in
                     state.presented = true
                     return .handled
                 }
+                .modifier(BackdropTriggerProbe(state: state, restore: { focused = true }))
             Button("Background action") { state.backgroundActivations += 1 }
             Spacer()
         }
@@ -108,7 +145,12 @@ private struct PresentationProbe: View {
 
     private func dismissed() {
         state.dismissals += 1
-        focused = true
+        state.trace("caller onDismiss")
+        if kind == .sheetRTL, state.dismissals == 3, CommandLine.arguments.contains("--live-trigger-focus") {
+            state.deferredTriggerFocus = true
+        } else {
+            focused = true
+        }
     }
 }
 
@@ -180,13 +222,25 @@ struct MacPresentationFocusAudit {
                     fail("The form did not accept typed text at the expected cursor position", state)
                 }
                 let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
+                state.trace("before backdrop")
+                var backdropPhases: [NSEvent.EventType] = []
+                let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+                    if event.windowNumber == window.windowNumber, event.locationInWindow == backdrop {
+                        backdropPhases.append(event.type)
+                        state.trace("backdrop AppKit phase=\(event.type.rawValue) keyWindow=\(window.isKeyWindow)")
+                    }
+                    return event
+                }
+                defer { if let monitor { NSEvent.removeMonitor(monitor) } }
                 click(backdrop, app: app)
                 if kind == .sheetTrailing {
                     click(backdrop, app: app)
                 }
-                guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
-                    fail("The backdrop did not dismiss and restore the trigger", state)
+                guard await waitUntil({ !state.presented && state.dismissals == 3 }),
+                      backdropPhases.contains(.leftMouseDown), backdropPhases.contains(.leftMouseUp) else {
+                    fail("The native backdrop click did not dismiss exactly once", state)
                 }
+                let focusObserved = await waitUntil({ state.triggerFocused })
                 if kind == .sheetTrailing {
                     try? await Task.sleep(for: .milliseconds(300))
                     guard state.dismissals == 3 && state.backgroundActivations == 0 else {
@@ -195,8 +249,10 @@ struct MacPresentationFocusAudit {
                 }
                 press(2, "d", app: app)
                 guard await waitUntil({ state.presented }) else {
-                    fail("The trigger did not receive the keyboard after backdrop dismissal", state)
+                    fail("The trigger did not receive the keyboard after backdrop dismissal, focusObserved=\(focusObserved)", state)
                 }
+                state.trace("native D reopened, previous trigger focus observed=\(focusObserved)")
+                guard focusObserved else { fail("The reopening trigger did not report restored focus", state) }
                 try? await Task.sleep(for: .milliseconds(350))
                 press(53, "\u{1b}", app: app)
                 guard await waitUntil({ !state.presented && state.dismissals == 4 && state.triggerFocused }) else {

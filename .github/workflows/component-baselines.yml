@@ -1,0 +1,64 @@
+name: SwiftUI PR 57 RTL Sheet callback focus comparison
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  rtl-caller-focus:
+    runs-on: macos-15
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compare immediate and enabled-trigger focus on the same product
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          app="$RUNNER_TEMP/SheetCallerFocusAudit.app"
+          output="$RUNNER_TEMP/sheet-caller-focus"
+          mkdir -p "$app/Contents/MacOS" "$output"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string SheetCallerFocusAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.sheet-caller-focus "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          swiftui=shadcn/iosApp
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog,Sheet}.swift \
+            "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/SheetCallerFocusAudit"
+
+          failed=0
+          for trial in ltr-control direct-1 live-1 live-2 direct-2 direct-3 live-3; do
+            kind=sheet-rtl
+            if [[ "$trial" == ltr-control ]]; then kind=sheet-trailing; fi
+            args=("$kind")
+            if [[ "$trial" == live-* ]]; then args+=(--live-trigger-focus); fi
+            log="$output/$trial.log"
+            : > "$log"
+            status=0
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || status=$?
+            cat "$log"
+            if [[ "$status" -eq 0 ]] && grep -Fxq \
+              "PASS: $kind accepts form input, dismisses by backdrop, reopens by keyboard, and closes again" "$log"; then
+              result=pass
+            elif [[ "$trial" == direct-* ]] &&
+              grep -q 'backdrop AppKit phase=1 keyWindow=true' "$log" &&
+              grep -q 'backdrop AppKit phase=2 keyWindow=true' "$log" &&
+              grep -q 'caller onDismiss presented=false.*dismissals=3' "$log" &&
+              grep -Eq '^FAIL The (trigger did not receive the keyboard after backdrop dismissal, focusObserved=false|reopening trigger did not report restored focus)' "$log"; then
+              result=reproduced
+            else
+              result=fail
+              failed=1
+            fi
+            printf 'Sheet caller focus: trial=%s outcome=%s app_status=%s\n' "$trial" "$result" "$status"
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: swiftui-sheet-caller-focus
+          path: ${{ runner.temp }}/sheet-caller-focus
+          retention-days: 7
