@@ -15,6 +15,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
         self.window = window
 
+        if ProcessInfo.processInfo.arguments.contains("--attachment-shimmer-review") {
+            window.overrideUserInterfaceStyle = .light
+            window.rootViewController = UIHostingController(rootView: AttachmentShimmerReviewFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--sheet-animation") {
             window.overrideUserInterfaceStyle = .light
             let marker = UIWindow(windowScene: windowScene)
@@ -329,6 +336,41 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
         }
         try data.write(to: outputDirectory.appendingPathComponent(name + ".png"))
+    }
+}
+
+private struct AttachmentShimmerReviewFixture: View {
+    @State private var tab = 0
+
+    var body: some View {
+        TabView(selection: $tab) {
+            VStack(spacing: 24) {
+                VStack(spacing: 0) {
+                    AttachmentGroup {
+                        ForEach(0..<9) { index in
+                            Color(red: 1, green: Double(index) / 12, blue: 0)
+                                .frame(width: 150, height: 64)
+                        }
+                    }
+                    Color(red: 0.5, green: 0, blue: 1).frame(height: 4)
+                }
+                .frame(width: 240)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Snap tray")
+
+                VStack(spacing: 0) {
+                    Color.gray.frame(height: 48).modifier(Shimmer())
+                    Color(red: 0, green: 1, blue: 1).frame(height: 4)
+                }
+                .frame(width: 180)
+            }
+            .tabItem { Text("Review") }
+            .tag(0)
+
+            Text("Other page")
+                .tabItem { Text("Other") }
+                .tag(1)
+        }
     }
 }
 
