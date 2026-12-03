@@ -1044,6 +1044,7 @@ jobs:
         run: bash shadcn/iosApp/validation/verify_status_motion_macos.sh "$RUNNER_TEMP/status-motion"
 
       - name: Verify Drawer, Dialog and Sheet focus on macOS
+        id: presentation-focus
         if: contains(needs.baseline.outputs.matrix, '"drawer"') || contains(needs.baseline.outputs.matrix, '"dialog"') || contains(needs.baseline.outputs.matrix, '"sheet"')
         timeout-minutes: 4
         run: |
@@ -1060,6 +1061,7 @@ jobs:
             "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Drawer,Dialog,Sheet}.swift \
             "$swiftui/validation/MacPresentationFocusAudit.swift" \
             -o "$app/Contents/MacOS/PresentationFocusAudit"
+          echo 'compiled=true' >> "$GITHUB_OUTPUT"
           for kind in drawer drawer-nova drawer-rhea dialog dialog-centered sheet sheet-trailing sheet-leading sheet-top sheet-bottom; do
             log="$RUNNER_TEMP/presentation-$kind.log"
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind"
@@ -1077,6 +1079,97 @@ jobs:
             cat "$log"
             test "$(grep -c '^PASS:' "$log")" -eq 3
           done
+
+      - name: Diagnose standard Sheet travel against the previous layout
+        id: standard-sheet-distance
+        if: >-
+          !cancelled() && steps.presentation-focus.outputs.compiled == 'true' &&
+          github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/automation/swiftui-standard-sheet-distance-audit' &&
+          inputs.component == 'sheet' && inputs.platform == 'swiftui-ios' && inputs.update != 'publish'
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          evidence="$RUNNER_TEMP/standard-sheet-distance"
+          mkdir -p "$evidence"
+          candidate="$RUNNER_TEMP/PresentationFocusAudit.app"
+          before=d8482e6a18a6e45d5339ed7bbe8ba3d7055d5e0f
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          {
+            git rev-parse HEAD
+            printf 'Control: %s\n' "$before"
+            xcodebuild -version
+          } > "$evidence/environment.txt"
+
+          candidate_log="$evidence/candidate.log"
+          : > "$candidate_log"
+          candidate_status=0
+          open -n -W --stdout "$candidate_log" --stderr "$candidate_log" "$candidate" --args sheet-top --check-standard-sheet-distance || candidate_status=$?
+          cat "$candidate_log"
+
+          if ! git cat-file -e "$before^{commit}"; then
+            git fetch --no-tags --depth=1 origin "$before"
+          fi
+          prior_source="$RUNNER_TEMP/standard-sheet-control-source"
+          mkdir -p "$prior_source"
+          git show "$before:$sources/FoundationSheet.swift" > "$prior_source/FoundationSheet.swift"
+          control="$RUNNER_TEMP/StandardSheetBefore.app"
+          cp -R "$candidate" "$control"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Drawer,Dialog}.swift \
+            "$prior_source/FoundationSheet.swift" "$swiftui/validation/MacPresentationFocusAudit.swift" \
+            -o "$control/Contents/MacOS/PresentationFocusAudit" 2>&1 | tee "$evidence/control-build.log"
+
+          control_log="$evidence/control.log"
+          : > "$control_log"
+          open -n -W --stdout "$control_log" --stderr "$control_log" "$control" --args sheet-top --check-standard-sheet-distance || true
+          cat "$control_log"
+
+          python3 - "$candidate_log" "$candidate_status" "$control_log" <<'PYTHON'
+          import re
+          import sys
+          from pathlib import Path
+
+          candidate = Path(sys.argv[1]).read_text().splitlines()
+          control = Path(sys.argv[3]).read_text().splitlines()
+          passed = "PASS: Standard Sheet top and bottom travel follows the panel height"
+          candidate_ok = (
+              sys.argv[2] == "0" and candidate.count(passed) == 1
+              and not any(line.startswith("FAIL") for line in candidate)
+          )
+
+          # The fixture reports this clause only for phases with sufficient motion samples.
+          # Its upper bound is the measured panel height plus the witness tolerance.
+          result = re.compile(
+              r"(top|bottom) (opening|closing) moved ([0-9.]+) pt instead of ([0-9.]+) pt toward its edge"
+          )
+          failures = [line for line in control if line.startswith("FAIL")]
+          overshoots = [
+              (edge, phase, peak, panel) for failure in failures
+              for edge, phase, peak, panel in result.findall(failure)
+              if float(peak) > float(panel) + 8
+          ]
+          if overshoots:
+              for edge, phase, peak, panel in overshoots:
+                  print(f"Control reproduced excessive travel: {edge} {phase}, {peak} pt for a {panel} pt panel")
+          elif passed in control:
+              print("::error::The prior layout passed the panel-distance check. Excessive travel was not reproduced.")
+          else:
+              print("::error::The prior layout did not provide enough motion evidence to confirm excessive travel.")
+          if not candidate_ok:
+              print("::error::The candidate must pass all standard Sheet motion and dismissal checks.")
+          sys.exit(0 if candidate_ok and overshoots else 1)
+          PYTHON
+
+      - name: Upload standard Sheet travel logs
+        if: >-
+          !cancelled() && (steps.standard-sheet-distance.outcome == 'success' || steps.standard-sheet-distance.outcome == 'failure')
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-macos-standard-sheet-distance
+          path: ${{ runner.temp }}/standard-sheet-distance/
+          retention-days: 7
 
   report:
     name: Component parity report
