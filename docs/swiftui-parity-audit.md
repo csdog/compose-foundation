@@ -330,7 +330,11 @@ macOS 实际窗口验证四个逻辑边的初始关闭焦点、Return、Escape�
 
 ### Sheet 无关闭按钮
 
-边缘 Sheet 使用 `.showCloseButton(false)` 省略默认关闭按钮。系统 Sheet 的 Done 由原来的初始化入口提供。iOS 审计应用已安装时运行 `verify_overlay_focus.py --sheet-no-close --device "$ios_device" --bundle "$bundle_id" --companion "$companion"`，检查可访问树、Return、Escape 及点击遮罩。启用完全键盘控制的 iOS 17 或更高版本再加 `--verify-keyboard-focus`，用 D 键复开。macOS 用现有 `MacPresentationFocusAudit` 应用传入 `sheet-no-close`。VoiceOver 的初始朗读和两指擦除手势需另行实测。
+边缘 Sheet 使用 `.showCloseButton(false)` 省略默认关闭按钮。系统 Sheet 的 Done 由原来的初始化入口提供。iOS 审计应用已安装时运行 `verify_overlay_focus.py --sheet-no-close --device "$ios_device" --bundle "$bundle_id" --companion "$companion"`，检查可访问树、Return、Escape 及点击遮罩。启用完全键盘控制的 iOS 17 或更高版本再加 `--verify-keyboard-focus`，用 D 键复开。
+
+macOS 的 `sheet-no-close` 与其他 `MacPresentationFocusAudit` 用例共享一次编译。夹具先点中打开前的背景按钮，再点同一窗口坐标验证遮罩关闭且后台计数没有增加。焦点验收通过真实 Tab 进入面板，在 AppKit 字段编辑器激活后输入并核对绑定，再按 Escape 验证结束编辑、单次回调及按 D 重开。初始标题焦点以 AppKit 暴露的可访问焦点为准。没有相应节点时，只记录面板键盘焦点的证据。
+
+macOS 作业验证 macOS 15 的运行行为。iOS 14、macOS 11 的 Swift 语法检查只覆盖最低目标源码解析。旧系统的 Escape 路由、VoiceOver 初始朗读以及两指擦除关闭需另行实测。
 
 ### Sheet 上、下、左面板与 RTL
 

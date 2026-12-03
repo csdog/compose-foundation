@@ -151,7 +151,11 @@ private struct PresentationProbe: View {
             trigger.modifier(Sheet(
                 isPresented: $state.presented, title: "No Close Button",
                 description: "Click outside to close.", side: .trailing, onDismiss: dismissed
-            ) { EmptyView() }.showCloseButton(false))
+            ) {
+                TextField("Name", text: $state.name)
+                    .textFieldStyle(.plain)
+                    .frame(height: 44)
+            }.showCloseButton(false))
                 .shadcnTheme(Theme(preset: .nova))
         }
     }
@@ -166,7 +170,7 @@ private struct PresentationProbe: View {
                     state.presented = true
                     return .handled
                 }
-            if kind != .sheetTrailingNova {
+            if kind != .sheetTrailingNova && kind != .sheetNoClose {
                 Button("Background action") { state.backgroundActivations += 1 }
             }
             Spacer()
@@ -174,7 +178,7 @@ private struct PresentationProbe: View {
         .frame(width: 420, height: 330)
         .onAppear { state.reduceMotion = reduceMotion }
         .overlay(alignment: .bottomLeading) {
-            if kind == .sheetTrailingNova {
+            if kind == .sheetTrailingNova || kind == .sheetNoClose {
                 Button("Background action") {
                     state.backgroundActivations += 1
                     state.recordTap("host")
@@ -342,27 +346,59 @@ struct MacPresentationFocusAudit {
 
     @MainActor
     private static func verifySheetWithoutClose(_ state: PresentationResult, in window: NSWindow, app: NSApplication) async {
+        let background = NSPoint(x: 72, y: 34)
+        // Prove this exact mouse-down/up pair hits the background button when the Sheet is absent.
+        click(background, app: app)
+        guard await waitUntil({ state.backgroundActivations == 1 }), !state.presented else {
+            fail("The backdrop test point did not activate the unoccluded background button", state)
+        }
+        print("Sheet no-close background button activated at \(background) before presentation")
+
         state.presented = true
         try? await Task.sleep(for: .milliseconds(350))
+        let focusedElement = (app as? any NSAccessibilityProtocol)?.accessibilityApplicationFocusedUIElement()
+        let focusedNode = focusedElement as? any NSAccessibilityProtocol
+        let focusedName = focusedNode?.accessibilityLabel() ?? (focusedNode?.accessibilityValue() as? String)
+        print("Sheet no-close initial accessibility focus: \(focusedName ?? "not exposed by AppKit")")
         press(36, "\r", app: app)
         try? await Task.sleep(for: .milliseconds(250))
         guard state.presented && state.dismissals == 0 else {
             fail("Return must not activate the omitted close button", state)
         }
+        guard (window.firstResponder as? NSTextView)?.isFieldEditor != true else {
+            fail("The Sheet form was already editing before the keyboard focus probe", state)
+        }
+        press(48, "\t", app: app)
+        guard await waitUntil({ (window.firstResponder as? NSTextView)?.isFieldEditor == true }) else {
+            fail("Tab did not route keyboard focus into the Sheet form", state)
+        }
+        press(0, "a", app: app)
+        guard await waitUntil({ state.name.contains("a") }),
+              (window.firstResponder as? NSTextView)?.isFieldEditor == true,
+              state.backgroundActivations == 1, !state.triggerFocused else {
+            fail("The panel editor did not receive keyboard input while holding focus", state)
+        }
+        print("Sheet no-close Tab activated the panel's AppKit field editor and key input changed its binding")
         press(53, "\u{1b}", app: app)
-        guard await waitUntil({ !state.presented && state.dismissals == 1 && state.triggerFocused && window.isKeyWindow }) else {
-            fail("Escape did not close the Sheet and restore its trigger", state)
+        guard await waitUntil({
+            !state.presented && state.dismissals == 1 && state.triggerFocused && window.isKeyWindow
+                && (window.firstResponder as? NSTextView)?.isFieldEditor != true
+        }) else {
+            fail("Escape while editing did not close once, end editing and restore the trigger", state)
         }
         press(2, "d", app: app)
         guard await waitUntil({ state.presented }) else { fail("The restored trigger did not receive D", state) }
         try? await Task.sleep(for: .milliseconds(350))
-        click(NSPoint(x: 10, y: 10), app: app)
+        click(background, app: app)
         guard await waitUntil({ !state.presented && state.dismissals == 2 && state.triggerFocused }) else {
             fail("Clicking the backdrop did not dismiss once and restore focus", state)
         }
+        guard state.backgroundActivations == 1 else {
+            fail("The backdrop let the click reach the background button", state)
+        }
         press(2, "d", app: app)
-        guard await waitUntil({ state.presented }), state.backgroundActivations == 0 else {
-            fail("Backdrop dismissal did not restore the keyboard route or let a click through", state)
+        guard await waitUntil({ state.presented }), state.dismissals == 2 else {
+            fail("Backdrop dismissal did not restore the keyboard route", state)
         }
         print("PASS: Sheet without a close button preserves Escape, backdrop dismissal and keyboard reopening")
     }
