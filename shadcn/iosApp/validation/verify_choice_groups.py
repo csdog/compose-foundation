@@ -3,6 +3,7 @@
 import argparse
 import json
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -13,30 +14,54 @@ def main():
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--select-keyboard-artifacts", type=Path)
     parser.add_argument("--device", help="Simulator UDID for optional Select keyboard screenshots")
+    parser.add_argument("--wait-for-frontmost", action="store_true", help="Retry the first grouped-choice AX read if the simulator has no frontmost app.")
     args = parser.parse_args()
     if args.select_keyboard_artifacts is not None and not args.device:
         parser.error("--select-keyboard-artifacts needs --device")
     client = [args.idb, "--companion", args.companion]
 
-    def read_rows():
-        return json.loads(subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=10))
+    def read_rows(*, wait_for_frontmost=False):
+        command = [*client, "ui", "describe-all", "--api", "ax"]
+        if not wait_for_frontmost:
+            return json.loads(subprocess.check_output(command, timeout=10))
 
-    def expect(*present, absent=()):
+        attempts = 3
+        no_frontmost = "The simulator's accessibility service named no frontmost application"
+        for attempt in range(1, attempts + 1):
+            print(f"CHOICE_GROUPS_STARTUP AX attempt {attempt}/{attempts}", flush=True)
+            try:
+                output = subprocess.check_output(command, stderr=subprocess.PIPE, text=True, timeout=10)
+            except subprocess.CalledProcessError as error:
+                message = error.stderr.strip()
+                print(f"CHOICE_GROUPS_STARTUP AX attempt {attempt} failed ({error.returncode}): {message}", file=sys.stderr, flush=True)
+                if message != no_frontmost or attempt == attempts:
+                    raise
+                time.sleep(0.5)
+            else:
+                rows = json.loads(output)
+                print(f"CHOICE_GROUPS_STARTUP AX returned {len(rows)} elements", flush=True)
+                return rows
+
+    def expect(*present, absent=(), wait_for_frontmost=False):
         deadline = time.monotonic() + 4
+        rows = read_rows(wait_for_frontmost=wait_for_frontmost)
+        if wait_for_frontmost:
+            deadline = time.monotonic() + 4
         while True:
-            elements = {row["AXLabel"]: row for row in read_rows() if row.get("AXLabel")}
+            elements = {row["AXLabel"]: row for row in rows if row.get("AXLabel")}
             if set(present) <= elements.keys() and not elements.keys() & absent:
                 return elements
             if time.monotonic() >= deadline:
                 raise AssertionError(f"Expected {present}, absent {absent}, got {tuple(elements)}")
             time.sleep(0.12)
+            rows = read_rows()
 
     def send(*command):
         subprocess.run([*client, "ui", *command], check=True, timeout=10)
         time.sleep(0.18)
 
-    def tap(label):
-        frame = expect(label)[label]["frame"]
+    def tap(label, *, wait_for_frontmost=False):
+        frame = expect(label, wait_for_frontmost=wait_for_frontmost)[label]["frame"]
         x = round(frame["x"] + frame["width"] / 2)
         y = round(frame["y"] + frame["height"] / 2)
         send("tap", str(x), str(y))
@@ -124,7 +149,7 @@ def main():
         verify_select_keyboard(args.select_keyboard_artifacts)
         return
 
-    tap("Grouped Combobox")
+    tap("Grouped Combobox", wait_for_frontmost=args.wait_for_frontmost)
     rows = expect("Fruit", "Vegetables", "Apple", "Apricot", "Carrot", absent=("Empty group",))
     assert "Header" in rows["Fruit"]["traits"], rows["Fruit"]
     assert not rows["Apricot"]["enabled"], rows["Apricot"]

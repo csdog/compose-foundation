@@ -77,7 +77,9 @@ if [[ "$scenario" != menu ]]; then
             choice-groups|select-keyboard)
                 launch_args=(--choice-groups-interaction)
                 driver=verify_choice_groups.py
-                if [[ "$fixture" == select-keyboard ]]; then
+                if [[ "$scenario" == choice-groups ]]; then
+                    verification_args+=(--wait-for-frontmost)
+                elif [[ "$fixture" == select-keyboard ]]; then
                     verification_args+=(--select-keyboard-artifacts "$output/select-keyboard" --device "$device")
                 fi
                 ;;
