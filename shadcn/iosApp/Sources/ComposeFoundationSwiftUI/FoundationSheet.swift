@@ -572,27 +572,27 @@ public extension SheetTrigger where Label == Text {
     }
 }
 
-/// A button that dismisses the containing Sheet from its content or footer.
-public struct SheetClose<Label: View>: View {
+/// An icon button that dismisses the containing Sheet from its content or footer.
+public struct SheetClose<Icon: View>: View {
     @Environment(\.sheetCloseAction) private var dismiss
     private let closeLabel: String
-    private let label: Label
+    private let icon: Icon
 
-    public init(accessibilityLabel: String = "Close", @ViewBuilder label: () -> Label) {
+    public init(accessibilityLabel: String = "Close", @ViewBuilder icon: () -> Icon) {
         self.closeLabel = accessibilityLabel
-        self.label = label()
+        self.icon = icon()
     }
 
     public var body: some View {
         Shadcn.Button(variant: .ghost, size: .iconSmall, action: { dismiss?() }) {
-            label
+            icon
         }
         .disabled(dismiss == nil)
         .accessibilityLabel(Text(closeLabel))
     }
 }
 
-public extension SheetClose where Label == Image {
+public extension SheetClose where Icon == Image {
     init(accessibilityLabel: String = "Close") {
         self.init(accessibilityLabel: accessibilityLabel) { Image(systemName: "xmark") }
     }
