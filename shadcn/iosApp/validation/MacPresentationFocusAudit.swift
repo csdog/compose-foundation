@@ -249,10 +249,20 @@ struct MacPresentationFocusAudit {
                     state.presented = false
                 } else {
                     state.recordFocus("posting backdrop click after editing")
-                    click(NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10), app: app)
+                    let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
+                    click(backdrop, app: app)
+                    if kind == .sheetTrailing {
+                        click(backdrop, app: app)
+                    }
                 }
                 guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
                     fail("Dismissal after editing did not restore the trigger", state)
+                }
+                if kind == .sheetTrailing {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard state.dismissals == 3 && state.backgroundActivations == 0 else {
+                        fail("Repeated backdrop taps must dismiss once without activating the background", state)
+                    }
                 }
                 press(2, "d", app: app)
                 guard await waitUntil({ state.presented }) else {

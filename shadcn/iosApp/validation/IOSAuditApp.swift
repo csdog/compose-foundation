@@ -48,7 +48,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--menus-interaction") {
-            window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture())
+            let arguments = ProcessInfo.processInfo.arguments
+            let scope: MenuGroupsInteractionFixture.Scope
+            if arguments.contains("--menus-menubar-only") {
+                scope = .menubar
+            } else if arguments.contains("--menus-navigation-only") {
+                scope = .navigation
+            } else {
+                scope = .both
+            }
+            window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture(
+                rightToLeft: arguments.contains("--menus-rtl"), scope: scope,
+                includesOutsideInput: arguments.contains("--menus-outside-input")
+            ))
             window.makeKeyAndVisible()
             return
         }
@@ -1021,8 +1033,8 @@ private struct ToastScreenshotFixture: View {
         let toasts = FoundationToastState()
         switch example {
         case .defaultVisible: Self.showEvent(in: toasts)
-        case .typesSuccess: toasts.show("Event has been created.", variant: .success, durationMilliseconds: 0)
-        case .typesError: toasts.show("The event could not be created.", variant: .error, durationMilliseconds: 0)
+        case .typesSuccess: toasts.show("", message: "Event has been created.", variant: .success, durationMilliseconds: 0)
+        case .typesError: toasts.show("", message: "The event could not be created.", variant: .error, durationMilliseconds: 0)
         default: break
         }
         _toasts = StateObject(wrappedValue: toasts)
@@ -1057,7 +1069,7 @@ private struct ToastScreenshotFixture: View {
     }
 
     private func typeButton(_ title: String, message: String, variant: FoundationToastVariant? = nil) -> some View {
-        Button(title) { toasts.show(message, variant: variant, durationMilliseconds: 0) }
+        Button(title) { toasts.show("", message: message, variant: variant, durationMilliseconds: 0) }
             .buttonStyle(FoundationButtonStyle(.outline, size: .regular))
     }
 
@@ -1144,26 +1156,14 @@ private struct NavigationMenuScreenshotFixture: View {
     let rightToLeft: Bool
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let groups: [FoundationMenuGroup] = [
-            .init(id: "start", title: rightToLeft ? "البدء" : "Getting started",
-                  actions: [.init(id: "intro", title: rightToLeft ? "مقدمة" : "Introduction") {}]),
-            .init(id: "icons", title: rightToLeft ? "مع أيقونة" : "With Icon",
-                  actions: [.init(id: "resources", title: rightToLeft ? "الموارد" : "Resources") {}]),
-        ]
-        return FoundationNavigationMenu {
-            FoundationMenuGroups(groups: groups, spacing: 16, novaStyle: .novaNavigation)
-            Link(destination: URL(string: "https://ui.shadcn.com/docs")!) {
-                Text(rightToLeft ? "الوثائق" : "Docs")
-                    .foregroundColor(theme.palette(for: scheme).foreground)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PlainButtonStyle())
-        }
+        let theme = FoundationTheme(preset: .nova)
+        FoundationNavigationMenu(items: [
+            .group(.init(id: "start", title: rightToLeft ? "البدء" : "Getting started",
+                         actions: [.init(id: "intro", title: rightToLeft ? "مقدمة" : "Introduction") {}])),
+            .group(.init(id: "icons", title: rightToLeft ? "مع أيقونة" : "With Icon",
+                         actions: [.init(id: "resources", title: rightToLeft ? "الموارد" : "Resources") {}])),
+            .link(id: "docs", title: rightToLeft ? "الوثائق" : "Docs", destination: URL(string: "https://ui.shadcn.com/docs")!),
+        ])
         .frame(width: rightToLeft ? 216 : 320)
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
         .foundationTheme(theme)
