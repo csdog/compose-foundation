@@ -43,10 +43,11 @@ def screen(name):
                    check=True, timeout=15)
 
 
-def tap(label):
-    frame = wait_for(label)
+def tap_tab(x):
+    # iPhone 17 Pro displays the tab labels, even when the HID AX query omits them.
+    # Callers still require the destination page to appear before sampling it.
     subprocess.run(
-        [*client, "tap", str(round(frame["x"] + frame["width"] / 2)), str(round(frame["y"] + frame["height"] / 2))],
+        [*client, "tap", str(x), "836"],
         check=True, timeout=15,
     )
 
@@ -62,9 +63,9 @@ screen("tray-snapped")
 for sample in range(7):
     screen(f"shimmer-first-{sample}")
     time.sleep(0.15)
-tap("Other")
+tap_tab(244)
 wait_for("Other page")
-tap("Review")
+tap_tab(158)
 wait_for("Snap tray")
 for sample in range(7):
     screen(f"shimmer-return-{sample}")
