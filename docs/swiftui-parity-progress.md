@@ -246,3 +246,4 @@
 | Theme 命名候选预设补验 | 从 `f42690a6` 提取实际 Theme、Palette、StylePreset，以 Swift 6 检查八套预设的输入高度、圆角、字体类型、深浅背景角色、自定义圆角与调色板、默认初始化器和 Nova `input.opacity(0.3)` 合成公式。 | 替代 Color／Font 验证属性和计算。Apple 的字体渲染、交互状态保留及主题实时切换仍用原生夹具。 |
 | #39 Desktop 静态限流 | `f77cfc19` 的 CMP Desktop 回归在 Gradle 解析依赖时返回 HTTP 429，截图未生成。 | 等静态工作流结束后单独重跑。 [桌面日志](https://github.com/csdog/compose-foundation/actions/runs/47063031311/job/144103050681) |
 | Sheet RTL 候选关闭生命周期补验 | 从 `9b65793f` 提取 Sheet 的方向向量和完成回调判断，使用 Swift 6 替身检查四个逻辑边缘的 40 pt 位移、系统减少动态效果、快速重开忽略过期事件、关闭完成回调只执行一次。 | Linux 检查逻辑向量与回调。RTL 的物理镜像、动画实际结束、AppKit 遮罩事件顺序仍以原生证据为准。 |
+| #38 动画第二轮全端通过 | SwiftUI iPhone 使用当前公式和正式比较器匹配全部七帧，496 ms 稳定，录屏最大显示间隔 40 ms。Jetpack 重跑也通过，全端动画汇总成功。 | #38 三项 SwiftUI 原生回归均通过。全端静态仍等 CMP iOS 和两项 HTTP 429 的后续重跑。 [iPhone 动画](https://github.com/csdog/compose-foundation/actions/runs/47060185589/job/144100853486) · [动画汇总](https://github.com/csdog/compose-foundation/actions/runs/47060185589/job/144104838813) |
