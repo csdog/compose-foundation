@@ -285,30 +285,32 @@ def main():
     def foreground_name(capture):
         return next((row.get("AXLabel") for row in capture[1] if row.get("type") == "Application"), None)
 
-    def native_control():
-        process = SimulatorAuditProcess(args.device, args.bundle, output / "native-process")
+    def native_control(stock=False):
+        scenario = "stock-native" if stock else "native"
+        process = SimulatorAuditProcess(args.device, args.bundle, output / f"{scenario}-process")
 
         def require_foreground(stage, capture, expected):
             name = foreground_name(capture)
-            print(f"FOREGROUND: native {stage}: {name or 'no AX application'} (PID {process.pid})", flush=True)
+            print(f"FOREGROUND: {scenario} {stage}: {name or 'no AX application'} (PID {process.pid})", flush=True)
             process.require_running()
             if name != expected:
                 raise AssertionError(f"Native Button lost foreground at {stage}: expected {expected!r}, got {name!r}")
 
         try:
-            process.launch("--sheet-trigger-fka")
+            mode = ["--sheet-stock-native-control"] if stock else []
+            process.launch("--sheet-trigger-fka", *mode)
             wait_for("Target", "Neighbor", f"Layout: {layout}", "Target actions: 0", "Neighbor actions: 0", timeout=40)
-            launched = snapshot("native-launch")
+            launched = snapshot(f"{scenario}-launch")
             app_name = foreground_name(launched)
             if not app_name or not {"Target", "Neighbor"} <= {row.get("AXLabel") for row in launched[1]}:
                 raise AssertionError("Native Button launch did not identify its foreground application")
             require_foreground("launch", launched, app_name)
             process.ready()
-            require_foreground("Tab", tab_to_target("native"), app_name)
+            require_foreground("Tab", tab_to_target(scenario), app_name)
             wait_for("Target actions: 0", "Neighbor actions: 0")
-            require_foreground("Space", key(44, "native-space"), app_name)
+            require_foreground("Space", key(44, f"{scenario}-space"), app_name)
             wait_for("Target actions: 1", "Neighbor actions: 0")
-            activated = snapshot("native-activation-confirmed")
+            activated = snapshot(f"{scenario}-activation-confirmed")
             require_foreground("activation", activated, app_name)
             assert {"Target actions: 1", "Neighbor actions: 0"} <= {row.get("AXLabel") for row in activated[1]}, (
                 "Native Button did not retain exactly one Target action and zero Neighbor actions"
@@ -316,7 +318,10 @@ def main():
         except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError):
             process.capture_failure()
             raise
-        print("PASS: hardware Tab and Space activated the plain SwiftUI Button exactly once", flush=True)
+        if stock:
+            print("PASS: hardware Tab and Space activated the stock SwiftUI Button exactly once", flush=True)
+        else:
+            print("PASS: hardware Tab and Space activated the plain SwiftUI Button exactly once", flush=True)
 
     def sheet_trigger():
         launch("sheet-trigger", "Sheet dismissals: 0")
@@ -437,7 +442,17 @@ def main():
         if args.device_class == "ipad":
             subprocess.run([*sim, "terminate", args.device, settings_bundle], check=True, timeout=15)
             print("SETTINGS: terminated the iPad Settings task after confirming Full Keyboard Access", flush=True)
-        native_control()
+        if args.edge_sheet:
+            try:
+                native_control()
+            except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+                print(f"CONTROL: wrapped SwiftUI Button did not calibrate: {error}", flush=True)
+            else:
+                print("CONTROL: wrapped SwiftUI Button calibrated", flush=True)
+            # A visible Tab ring alone cannot qualify the Sheet reopen comparison.
+            native_control(stock=True)
+        else:
+            native_control()
     except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError):
         print("INCONCLUSIVE: Settings or native control did not establish a positive FKA comparison", flush=True)
         raise

@@ -746,6 +746,7 @@ struct SheetTriggerFKAFixture: View {
 
     let usesSheetTrigger: Bool
     var usesEdgeSheet = false
+    var usesStockNativeControls = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var focused: Control?
     @State private var presented = false
@@ -788,7 +789,11 @@ struct SheetTriggerFKAFixture: View {
                 buttons
                 Text("Sheet dismissals: \(dismissals)")
             } else {
-                buttons.defaultFocus($focused, Control.target, priority: .userInitiated)
+                if usesStockNativeControls {
+                    buttons
+                } else {
+                    buttons.defaultFocus($focused, Control.target, priority: .userInitiated)
+                }
                 Text("Target actions: \(targetActions)")
             }
             Text("Neighbor actions: \(neighborActions)")
@@ -813,16 +818,20 @@ struct SheetTriggerFKAFixture: View {
         .frame(width: 320, height: 44, alignment: .leading)
     }
 
+    @ViewBuilder
     private func nativeButton(_ title: String, control: Control, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let button = Button(action: action) {
             Text(title)
                 .padding(.horizontal, 10)
                 .frame(width: 112, height: 44, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
-        .focusable()
-        .focused($focused, equals: control)
+        if usesStockNativeControls && !usesSheetTrigger {
+            button
+        } else {
+            button.focusable().focused($focused, equals: control)
+        }
     }
 }
 #endif

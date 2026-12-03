@@ -199,7 +199,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--sheet-trigger-fka") {
             window.rootViewController = UIHostingController(rootView: SheetTriggerFKAFixture(
                 usesSheetTrigger: ProcessInfo.processInfo.arguments.contains("--sheet-trigger"),
-                usesEdgeSheet: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-edge")
+                usesEdgeSheet: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-edge"),
+                usesStockNativeControls: ProcessInfo.processInfo.arguments.contains("--sheet-stock-native-control")
             ))
             window.makeKeyAndVisible()
             return
