@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 private enum FirstRestoreMode: String {
-    case direct, mounted
+    case direct, mounted, native
 }
 
 @MainActor
@@ -16,6 +16,7 @@ private final class AlertDialogAuditState: ObservableObject {
     var dismissals = 0
     var triggerFocused = false
     var reduceMotion: Bool?
+    var recoveredNativeResponder = false
 
     init(firstRestoreMode: FirstRestoreMode?) {
         self.firstRestoreMode = firstRestoreMode
@@ -80,6 +81,9 @@ private struct AlertDialogAuditFixture: View {
                 state.traceFocus("onDismiss #1 queues a request for the mounted trigger")
                 state.requestsFirstRestore = true
             } else {
+                if state.dismissals == 1 && state.firstRestoreMode == .native {
+                    restoreWindowResponderToContent()
+                }
                 restoreTriggerFocus()
             }
         })
@@ -121,6 +125,18 @@ private struct AlertDialogAuditFixture: View {
         state.traceFocus("dismissal #\(state.dismissals) sets trigger focus (before=\(triggerFocused))")
         triggerFocused = true
         state.traceFocus("dismissal #\(state.dismissals) set trigger focus (after=\(triggerFocused))")
+    }
+
+    private func restoreWindowResponderToContent() {
+        guard let window = NSApp.keyWindow, window.isKeyWindow,
+              window.firstResponder === window,
+              let contentView = window.contentView, contentView.window === window else {
+            state.traceFocus("native handoff not applicable")
+            return
+        }
+        let accepted = window.makeFirstResponder(contentView)
+        state.recoveredNativeResponder = accepted && window.firstResponder != nil && window.firstResponder !== window
+        state.traceFocus("native handoff acceptsContent=\(contentView.acceptsFirstResponder), accepted=\(accepted), recovered=\(state.recoveredNativeResponder)")
     }
 }
 
@@ -205,8 +221,14 @@ enum MacAlertDialogAudit {
         state.traceFocus("sending d with triggerFocused=\(mirrored)")
         await press("d", code: 2, in: window)
         print("FOCUS_RESULT mode=\(mode.rawValue) mirrored=\(mirrored) reopened=\(state.visible) dismissals=\(state.dismissals)")
+        if mode == .native {
+            print("NATIVE_RESPONDER_RESULT recovered=\(state.recoveredNativeResponder)")
+        }
         require(mirrored && state.visible && state.dismissals == 1 && window.isKeyWindow,
                 "The first dismissal must restore both FocusState and functional keyboard focus")
+        if mode == .native {
+            require(state.recoveredNativeResponder, "The native handoff must recover the window's responder before the focus request")
+        }
     }
 
     private static func verifyAnimatedExit(_ state: AlertDialogAuditState, in window: NSWindow) async {

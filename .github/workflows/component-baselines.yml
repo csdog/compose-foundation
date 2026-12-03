@@ -49,6 +49,7 @@ on:
         type: choice
         options:
           - normal-ab
+          - native-ab
           - reduced-direct
           - reduced-ab
           - both-ab
@@ -1026,6 +1027,7 @@ jobs:
           if [[ "$COMPARE_ALERT_DIALOG_FOCUS" == true ]]; then
             case "$ALERT_DIALOG_FOCUS" in
               ""|normal-ab) scenarios=(normal:direct normal:mounted) ;;
+              native-ab) scenarios=(normal:direct normal:native) ;;
               reduced-direct) scenarios=(reduced:direct) ;;
               reduced-ab) scenarios=(reduced:direct reduced:mounted) ;;
               both-ab) scenarios=(normal:direct normal:mounted reduced:direct reduced:mounted) ;;
@@ -1075,6 +1077,9 @@ jobs:
             test "$(grep -c '^PASS:' "$log")" -eq "$expected" || failed=1
             if [[ "$mode" != default ]]; then
               grep -Fxq "FOCUS_RESULT mode=$mode mirrored=true reopened=true dismissals=1" "$log" || failed=1
+            fi
+            if [[ "$mode" == native ]]; then
+              grep -Fxq "NATIVE_RESPONDER_RESULT recovered=true" "$log" || failed=1
             fi
             if [[ "$motion" == reduced ]]; then
               grep -Fxq "PASS: Alert Dialog Reduce Motion restores focus and routes keyboard reopening after Return" "$log" || failed=1
