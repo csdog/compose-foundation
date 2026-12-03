@@ -1,4 +1,4 @@
-name: SwiftUI Calendar cross-month focus comparison
+name: SwiftUI Calendar one-shot focus timing comparison
 
 on: workflow_dispatch
 
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
-      - name: Compare three focus handoffs in one Calendar build
+      - name: Compare immediate and yielded one-shot assignments
         shell: bash
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
@@ -27,14 +27,13 @@ jobs:
             "$sources"/Foundation{Theme,Calendar,CalendarNavigation,CalendarSelection}.swift \
             shadcn/iosApp/validation/MacCalendarAudit.swift -o "$app/Contents/MacOS/CalendarAudit"
           failed=0
-          for mode in cursor target pending; do
-            mode_args=()
-            if [[ "$mode" != cursor ]]; then mode_args+=("--$mode-task"); fi
+          for mode in pending immediate; do
+            mode_args=("--$mode-task")
             for direction in ltr rtl; do
-              for count in one two; do
+              for count in one two two-repeat; do
                 args=(--keyboard "--$direction" "${mode_args[@]}")
                 expected='Calendar keyboard moves focus independently from selection'
-                if [[ "$count" == two ]]; then
+                if [[ "$count" != one ]]; then
                   args+=(--two-months)
                   expected='two-month Calendar keyboard crosses between dates without changing selection until activation'
                 fi
@@ -45,7 +44,8 @@ jobs:
                 cat "$log"
                 if [[ "$open_status" -eq 0 ]] && grep -Fxq "PASS: $(printf "%s" "$direction" | tr a-z A-Z) $expected" "$log"; then
                   result=pass
-                elif [[ "$mode" != pending ]] && grep -Fq 'FAIL: Forward should cross the month boundary and Return should commit: wanted 12/1, got Optional(2026-11-30' "$log"; then
+                elif [[ "$mode" == pending ]] && grep -Eq \
+                  '^FAIL: (Forward should cross the month boundary and Return should commit: wanted 12/1, got Optional\(2026-11-30|Down should move one week and Space should commit: wanted 12/8, got Optional\(2026-12-01)' "$log"; then
                   result=reproduced
                 else
                   result=fail
@@ -64,8 +64,6 @@ jobs:
               if [[ "$open_status" -eq 0 ]] && grep -Fxq \
                 "PASS: $(printf "%s" "$direction" | tr a-z A-Z) external Calendar month changes preserve outside keyboard focus" "$log"; then
                 result=pass
-              elif [[ "$mode" != pending ]] && grep -Fq 'must preserve external focus' "$log"; then
-                result=observed-focus-steal
               else
                 result=fail
                 failed=1

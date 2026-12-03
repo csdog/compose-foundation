@@ -419,7 +419,8 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
         let target = cursor.flatMap { acceptsFocus($0) ? $0 : nil } ?? entry
         #if CALENDAR_FOCUS_TRACE
         let arguments = ProcessInfo.processInfo.arguments
-        let usesPendingFocus = arguments.contains("--pending-task")
+        let usesImmediateFocus = arguments.contains("--immediate-task")
+        let usesPendingFocus = usesImmediateFocus || arguments.contains("--pending-task")
         let eligibleRequest = pendingFocus == target ? pendingFocus : nil
         let focusTaskID = if usesPendingFocus {
             eligibleRequest
@@ -447,7 +448,11 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
                 #endif
                 guard let request, request == target else { return }
                 // The destination becomes focusable on this update, including dates in a newly shown month.
+                #if CALENDAR_FOCUS_TRACE
+                if !usesImmediateFocus { await Task.yield() }
+                #else
                 await Task.yield()
+                #endif
                 guard !Task.isCancelled else { return }
                 #if CALENDAR_FOCUS_TRACE
                 if usesPendingFocus {
