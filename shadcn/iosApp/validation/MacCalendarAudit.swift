@@ -66,6 +66,7 @@ enum MacCalendarAudit {
         let rightToLeft = CommandLine.arguments.contains("--rtl")
         let keyboard = CommandLine.arguments.contains("--keyboard")
         let externalSelectionOnly = CommandLine.arguments.contains("--external-selection")
+        let rapidActivationOnly = CommandLine.arguments.contains("--rapid-activation")
         let monthCount = CommandLine.arguments.contains("--two-months") ? 2 : 1
         require(keyboard || monthCount == 1, "The two-month audit requires --keyboard")
         require(!externalSelectionOnly || (keyboard && monthCount == 1), "The external selection audit requires one month and --keyboard")
@@ -88,7 +89,7 @@ enum MacCalendarAudit {
 
             if keyboard {
                 await verifyKeyboard(state: state, window: window, rightToLeft: rightToLeft,
-                                     externalSelectionOnly: externalSelectionOnly)
+                                     externalSelectionOnly: externalSelectionOnly, rapidActivationOnly: rapidActivationOnly)
                 if monthCount == 2 {
                     print("PASS: \(rightToLeft ? "RTL" : "LTR") two-month Calendar keyboard crosses between dates without changing selection until activation")
                 }
@@ -118,13 +119,14 @@ enum MacCalendarAudit {
     }
 
     private static func verifyKeyboard(
-        state: CalendarAuditState, window: NSWindow, rightToLeft: Bool, externalSelectionOnly: Bool
+        state: CalendarAuditState, window: NSWindow, rightToLeft: Bool, externalSelectionOnly: Bool,
+        rapidActivationOnly: Bool
     ) async {
         let forward: (UInt16, String) = rightToLeft ? (123, "\u{F702}") : (124, "\u{F703}")
         let backward: (UInt16, String) = rightToLeft ? (124, "\u{F703}") : (123, "\u{F702}")
         let enter: (UInt16, String) = (36, "\r")
         let space: (UInt16, String) = (49, " ")
-        func send(_ key: (UInt16, String), modifiers: NSEvent.ModifierFlags = []) async {
+        func send(_ key: (UInt16, String), modifiers: NSEvent.ModifierFlags = [], settle: Bool = true) async {
             #if CALENDAR_FOCUS_TRACE
             let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
             print("CALENDAR input key=\(key.0) keyWindow=\(window.isKeyWindow) firstResponder=\(responder)")
@@ -136,11 +138,24 @@ enum MacCalendarAudit {
                     characters: key.1, charactersIgnoringModifiers: key.1, isARepeat: false, keyCode: key.0
                 ) { NSApp.sendEvent(event) }
             }
-            try? await Task.sleep(for: .milliseconds(180))
+            if settle { try? await Task.sleep(for: .milliseconds(180)) }
         }
         func expect(_ month: Int, _ day: Int, _ scenario: String) {
             require(state.selection == CalendarAuditState.date(month, day),
                     "\(scenario): wanted \(month)/\(day), got \(String(describing: state.selection))")
+        }
+
+        if rapidActivationOnly {
+            await send(forward, settle: false)
+            expect(11, 30, "Rapid navigation must not commit the date")
+            await send(enter)
+            expect(12, 1, "Immediate Return must commit the date requested by the arrow")
+            await send((125, "\u{F701}"), settle: false)
+            expect(12, 1, "Rapid week navigation must not commit the date")
+            await send(space)
+            expect(12, 8, "Immediate Space must commit the date requested by Down")
+            print("PASS: \(rightToLeft ? "RTL" : "LTR") immediate Calendar activation commits the newly requested date")
+            return
         }
 
         if externalSelectionOnly {

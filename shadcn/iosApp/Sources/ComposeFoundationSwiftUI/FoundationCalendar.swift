@@ -92,17 +92,24 @@ public extension Shadcn {
                     FoundationCalendarKeyboardGrid(entry: entry, acceptsFocus: { date in
                         months.contains { calendar.isDate($0, equalTo: date, toGranularity: .month) }
                             && FoundationCalendarSelection.isSelectable(date, calendar: calendar, bounds: bounds)
-                    }) { focus, tabStop, requestFocus in
+                    }) { focus, tabStop, requestFocus, keyboardDate in
                         monthGrid(months, selection: selected, palette: palette) { date, enabled in
                             FoundationCalendarKeyboardDay(date: date, enabled: enabled, focus: focus,
                                                           isTabStop: date == tabStop,
                                                           ring: isNova ? palette.ring : nil, ringSize: dayHighlightSize,
                                                           cornerRadius: max(0, theme.cornerRadius - 2),
-                                                          activate: { activate(date) }) { move in
-                                guard let destination = navigation.focusDestination(from: date, move: move) else { return }
+                                                          activate: {
+                                                              let resolved = keyboardDate(date)
+                                                              #if CALENDAR_FOCUS_TRACE
+                                                              print("CALENDAR activate source=\(date) resolved=\(resolved)")
+                                                              #endif
+                                                              activate(resolved)
+                                                          }) { move in
+                                let source = keyboardDate(date)
+                                guard let destination = navigation.focusDestination(from: source, move: move) else { return }
                                 let anchor = navigation.anchor(containing: destination, from: visibleDate)
                                 #if CALENDAR_FOCUS_TRACE
-                                print("CALENDAR move from=\(date) destination=\(destination) visible=\(visibleDate) anchor=\(anchor)")
+                                print("CALENDAR move from=\(source) destination=\(destination) visible=\(visibleDate) anchor=\(anchor)")
                                 #endif
                                 visibleDate = anchor
                                 requestFocus(destination)
@@ -413,14 +420,17 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
     #endif
     let entry: Date?
     let acceptsFocus: (Date) -> Bool
-    let content: (FocusState<Date?>.Binding, Date?, @escaping (Date) -> Void) -> Content
+    let content: (
+        FocusState<Date?>.Binding, Date?, @escaping (Date) -> Void, @escaping (Date) -> Date
+    ) -> Content
 
     var body: some View {
         let target = cursor.flatMap { acceptsFocus($0) ? $0 : nil } ?? entry
         #if CALENDAR_FOCUS_TRACE
         let arguments = ProcessInfo.processInfo.arguments
         let usesImmediateFocus = arguments.contains("--immediate-task")
-        let usesPendingFocus = usesImmediateFocus || arguments.contains("--pending-task")
+        let routesPendingKeys = arguments.contains("--routed-task")
+        let usesPendingFocus = usesImmediateFocus || routesPendingKeys || arguments.contains("--pending-task")
         let eligibleRequest = pendingFocus == target ? pendingFocus : nil
         let focusTaskID = if usesPendingFocus {
             eligibleRequest
@@ -432,12 +442,17 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
         #else
         let focusTaskID = cursor
         #endif
-        let grid = content($focused, target) { date in
+        let grid = content($focused, target, { date in
             cursor = date
             #if CALENDAR_FOCUS_TRACE
             if usesPendingFocus { pendingFocus = date }
             #endif
-        }
+        }, { date in
+            #if CALENDAR_FOCUS_TRACE
+            if routesPendingKeys { return pendingFocus ?? focused ?? date }
+            #endif
+            return date
+        })
             .defaultFocus($focused, target)
             .task(id: focusTaskID) {
                 #if CALENDAR_FOCUS_TRACE
@@ -457,7 +472,7 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
                 #if CALENDAR_FOCUS_TRACE
                 if usesPendingFocus {
                     guard pendingFocus == request else { return }
-                    pendingFocus = nil
+                    if !routesPendingKeys { pendingFocus = nil }
                 }
                 print("CALENDAR assign focus=\(request)")
                 #endif
@@ -467,6 +482,9 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
         grid
             .onChange(of: focused, initial: true) { old, new in
                 print("CALENDAR focus from=\(String(describing: old)) to=\(String(describing: new))")
+                if routesPendingKeys, let new, pendingFocus == new {
+                    pendingFocus = nil
+                }
             }
             .onChange(of: target, initial: true) { old, new in
                 print("CALENDAR target from=\(String(describing: old)) to=\(String(describing: new))")

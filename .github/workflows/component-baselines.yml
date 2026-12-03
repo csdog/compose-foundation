@@ -1,4 +1,4 @@
-name: SwiftUI Calendar one-shot focus timing comparison
+name: SwiftUI Calendar rapid keyboard focus comparison
 
 on: workflow_dispatch
 
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
-      - name: Compare immediate and yielded one-shot assignments
+      - name: Compare native responder and requested-date keyboard routing
         shell: bash
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
@@ -27,15 +27,19 @@ jobs:
             "$sources"/Foundation{Theme,Calendar,CalendarNavigation,CalendarSelection}.swift \
             shadcn/iosApp/validation/MacCalendarAudit.swift -o "$app/Contents/MacOS/CalendarAudit"
           failed=0
-          for mode in pending immediate; do
+          for mode in pending routed; do
             mode_args=("--$mode-task")
             for direction in ltr rtl; do
-              for count in one two two-repeat; do
+              for count in one two rapid-one rapid-two; do
                 args=(--keyboard "--$direction" "${mode_args[@]}")
                 expected='Calendar keyboard moves focus independently from selection'
-                if [[ "$count" != one ]]; then
+                if [[ "$count" == *two ]]; then
                   args+=(--two-months)
                   expected='two-month Calendar keyboard crosses between dates without changing selection until activation'
+                fi
+                if [[ "$count" == rapid-* ]]; then
+                  args+=(--rapid-activation)
+                  expected='immediate Calendar activation commits the newly requested date'
                 fi
                 log="$RUNNER_TEMP/calendar-keys/$mode-$direction-$count.log"
                 : > "$log"
@@ -45,7 +49,7 @@ jobs:
                 if [[ "$open_status" -eq 0 ]] && grep -Fxq "PASS: $(printf "%s" "$direction" | tr a-z A-Z) $expected" "$log"; then
                   result=pass
                 elif [[ "$mode" == pending ]] && grep -Eq \
-                  '^FAIL: (Forward should cross the month boundary and Return should commit: wanted 12/1, got Optional\(2026-11-30|Down should move one week and Space should commit: wanted 12/8, got Optional\(2026-12-01)' "$log"; then
+                  '^FAIL: (Forward should cross the month boundary|Down should move one week|Immediate Return must commit|Immediate Space must commit)' "$log"; then
                   result=reproduced
                 else
                   result=fail
