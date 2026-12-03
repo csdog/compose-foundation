@@ -10,9 +10,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Verify stock edge Sheet focus on iPad
+      - name: Compare edge and native system Sheet keyboard focus on iPad
         env:
-          FKA_COMPONENT: sheet-edge
+          FKA_COMPONENT: sheet-edge-system
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad
