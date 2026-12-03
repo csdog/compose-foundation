@@ -7,6 +7,7 @@ private final class StyleAuditState: ObservableObject {
     @Published var scheme: ColorScheme = .light
     @Published var name = ""
     @Published var saves = 0
+    @Published var testsRTLControls = false
 }
 
 private struct StyleAuditFixture: View {
@@ -14,7 +15,7 @@ private struct StyleAuditFixture: View {
 
     var body: some View {
         let theme = Theme(preset: state.preset)
-        FoundationCard {
+        Card {
             VStack(spacing: 12) {
                 Input("Display name", text: $state.name)
                     .frame(width: 240)
@@ -23,6 +24,17 @@ private struct StyleAuditFixture: View {
             }
         }
         .frame(width: 480, height: 260)
+        .overlay(alignment: .top) {
+            if state.testsRTLControls {
+                HStack(spacing: 0) {
+                    Button("Use Nova") { state.preset = .nova }
+                        .frame(width: 160, height: 44)
+                    Button("Use dark appearance") { state.scheme = .dark }
+                        .frame(width: 160, height: 44)
+                }
+            }
+        }
+        .environment(\.layoutDirection, state.testsRTLControls ? .rightToLeft : .leftToRight)
         .background(theme.palette(for: state.scheme).background)
         .environment(\.colorScheme, state.scheme)
         .shadcnTheme(theme)
@@ -73,9 +85,71 @@ enum MacStylePresetAudit {
                 }
             }
             print("PASS: Eight style presets in both themes preserve live input and save state")
+            if CommandLine.arguments.contains("--rtl-roles") {
+                state.preset = .vega
+                state.scheme = .light
+                state.testsRTLControls = true
+                try? await Task.sleep(for: .milliseconds(140))
+                await click(x: 320, y: 238, in: window)
+                require(state.preset == .nova && state.scheme == .light,
+                        "In RTL the physical right button switches Vega to Nova")
+                await click(x: 160, y: 238, in: window)
+                require(state.preset == .nova && state.scheme == .dark && state.name == "h" && state.saves == 1,
+                        "In RTL the physical left button switches appearance without resetting the form")
+                verifyRoleColorsInRTL()
+                print("PASS: RTL preset and appearance clicks preserve form state and custom roles")
+            }
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyRoleColorsInRTL() {
+        var palette = Palette.neutralDark
+        palette.background = .black
+        palette.card = .black
+        palette.border = .clear
+        palette.muted = Color(red: 0, green: 0, blue: 1)
+        palette.input = Color(red: 0, green: 1, blue: 0)
+        palette.secondary = Color(red: 1, green: 0, blue: 0)
+
+        let sample = HStack(spacing: 0) {
+            Card {
+                Color.clear.frame(height: 12)
+            } footer: {
+                Color.clear.frame(height: 12)
+            }
+            .frame(width: 96, height: 96)
+            Button {} label: { Color.clear.frame(width: 52, height: 20) }
+                .buttonStyle(Shadcn.ButtonStyle(.outline))
+                .frame(width: 96, height: 96)
+            Button {} label: { Color.clear.frame(width: 52, height: 20) }
+                .buttonStyle(Shadcn.ButtonStyle(.secondary))
+                .frame(width: 96, height: 96)
+        }
+        .background(Color.black)
+        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.colorScheme, .dark)
+        .shadcnTheme(Theme(preset: .nova, dark: palette))
+        let renderer = ImageRenderer(content: sample)
+        renderer.scale = 1
+        guard let image = renderer.cgImage, image.width == 288, image.height == 96 else {
+            require(false, "The RTL color probe must render three fixed-width samples")
+            return
+        }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        func pixel(x: Int, y: Int) -> NSColor? {
+            bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+        }
+        let secondary = pixel(x: 48, y: 48)
+        let outline = pixel(x: 144, y: 48)
+        let footer = (4..<92).compactMap { pixel(x: 240, y: $0) }
+        require(secondary.map { $0.redComponent > 0.8 && $0.greenComponent < 0.1 && $0.blueComponent < 0.1 } == true,
+                "The physical left secondary button must use the red secondary role")
+        require(outline.map { $0.greenComponent > 0.2 && $0.greenComponent < 0.8 && $0.redComponent < 0.1 && $0.blueComponent < 0.1 } == true,
+                "The dark outline fill must use the green input role at partial opacity")
+        require(footer.filter { $0.blueComponent > 0.25 && $0.redComponent < 0.1 && $0.greenComponent < 0.1 }.count >= 12,
+                "The physical right Nova Card footer must use blue muted rather than red secondary")
     }
 
     private static func render(_ view: NSView) -> Data {
