@@ -57,21 +57,6 @@ public struct FoundationPalette: Sendable {
     }
 }
 
-enum FoundationSurface: Sendable {
-    case page, card, cardFooter
-}
-
-private struct FoundationSurfaceKey: EnvironmentKey {
-    static let defaultValue = FoundationSurface.page
-}
-
-extension EnvironmentValues {
-    var foundationSurface: FoundationSurface {
-        get { self[FoundationSurfaceKey.self] }
-        set { self[FoundationSurfaceKey.self] = newValue }
-    }
-}
-
 public enum FoundationStylePreset: String, CaseIterable, Sendable {
     case vega, nova, maia, lyra, mira, luma, sera, rhea
 

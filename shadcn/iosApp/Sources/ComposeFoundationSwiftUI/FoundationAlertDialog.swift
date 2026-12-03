@@ -225,7 +225,6 @@ public struct FoundationAlertDialog: ViewModifier {
                 actions.padding(16)
             }
             .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
-            .environment(\.foundationSurface, .cardFooter)
         }
     }
 

@@ -167,7 +167,6 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
             }
         }
         .foregroundColor(palette.foreground)
-        .environment(\.foundationSurface, .card)
         .background(shape.fill(palette.card))
         .clipShape(shape)
         .overlay(shape.strokeBorder(palette.foreground.opacity(0.10)).allowsHitTesting(false))
@@ -208,7 +207,6 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
                     footer.frame(maxWidth: .infinity, alignment: .trailing).padding(16)
                 }
                 .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
-                .environment(\.foundationSurface, .cardFooter)
                 .layoutPriority(1)
             }
         }
