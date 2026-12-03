@@ -16,11 +16,8 @@ def main():
     simctl = ["xcrun", "simctl"]
     client = [args.idb, "--companion", args.companion]
     subprocess.run(
-        [*simctl, "terminate", args.device, args.bundle],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15,
-    )
-    subprocess.run(
-        [*simctl, "launch", args.device, args.bundle, "--message-scroller-interaction"],
+        [*simctl, "launch", "--terminate-running-process", args.device, args.bundle,
+         "--message-scroller-interaction"],
         check=True, timeout=30,
     )
 
@@ -31,6 +28,7 @@ def main():
         if result.returncode:
             diagnostic = result.stderr + result.stdout
             if waiting_for_app and "accessibility service named no frontmost application" in diagnostic:
+                print("Waiting for the audit app to become frontmost in the accessibility service", flush=True)
                 return {}
             raise RuntimeError(f"Could not read the simulator accessibility tree: {diagnostic.strip()}")
         return {row["AXLabel"]: row["frame"] for row in json.loads(result.stdout) if row.get("AXLabel") and row.get("frame")}
@@ -55,7 +53,8 @@ def main():
         }
 
     def expect(description, predicate, stable_for=0, position=None, waiting_for_app=False):
-        deadline = time.monotonic() + 8
+        # The first accessibility query can spend several seconds loading the platform service.
+        deadline = time.monotonic() + (30 if waiting_for_app else 8)
         stable_since = None
         previous_position = None
         while True:
@@ -114,7 +113,8 @@ def main():
         )
 
     rows = expect(
-        "Initial layout did not follow the latest message", lambda rows: latest(rows, 50), waiting_for_app=True,
+        "Audit app did not expose its initial latest-message layout",
+        lambda rows: latest(rows, 50), waiting_for_app=True,
     )
     rows = pause(rows, 50)
     visible = visible_messages(rows)
