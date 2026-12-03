@@ -375,6 +375,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 closeGutter: cappedHeight < 2 * closeTargetSize ? closeTargetSize : 0,
                 fillsHeight: fullHeight,
                 hasFooter: footer != nil,
+                minimumBodyTarget: closeTargetSize,
                 fill: palette.card
             )
             .frame(minHeight: min(closeTargetSize, cappedHeight), alignment: .top)
@@ -433,14 +434,17 @@ private struct CappedSheetRegions<Header: View, Content: View, Footer: View>: Vi
     let closeGutter: CGFloat
     let fillsHeight: Bool
     let hasFooter: Bool
+    let minimumBodyTarget: CGFloat
     let fill: Color
     @State private var headerHeight: CGFloat?
     @State private var contentHeight: CGFloat?
     @State private var footerHeight: CGFloat?
 
     var body: some View {
-        let room = availableHeight - (headerHeight ?? 0) - (footerHeight ?? 0)
-        let pins: PinnedScrollableViews = room >= 1 ? [.sectionHeaders, .sectionFooters] : []
+        let bodyRoom = availableHeight - (headerHeight ?? 0) - measuredFooterHeight
+        // A short body only needs its intrinsic height. Longer bodies need room for a full action.
+        let minimumBodyHeight = min(contentHeight ?? minimumBodyTarget, minimumBodyTarget)
+        let pins: PinnedScrollableViews = bodyRoom >= minimumBodyHeight ? [.sectionHeaders, .sectionFooters] : []
 
         ScrollView {
             LazyVStack(spacing: 0, pinnedViews: pins) {
@@ -462,7 +466,11 @@ private struct CappedSheetRegions<Header: View, Content: View, Footer: View>: Vi
         guard !fillsHeight, let headerHeight, let contentHeight, !hasFooter || footerHeight != nil else {
             return availableHeight
         }
-        return min(availableHeight, headerHeight + contentHeight + (footerHeight ?? 0))
+        return min(availableHeight, headerHeight + contentHeight + measuredFooterHeight)
+    }
+
+    private var measuredFooterHeight: CGFloat {
+        hasFooter ? footerHeight ?? 0 : 0
     }
 
     private func measured<Section: View>(_ section: Section, height: Binding<CGFloat?>) -> some View {

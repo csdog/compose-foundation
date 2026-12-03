@@ -613,6 +613,7 @@ struct MacPresentationFocusAudit {
         }
         await verifyConstrainedSheetFooter(window: window, state: state, app: app)
         await verifyPinnedSheetResize(kind, window: window, host: host, state: state, app: app)
+        await verifyUncappedSheet(window: window, state: state, app: app)
         print("PASS: \(kind.rawValue) confines footer drawing and preserves Close hit testing and focus")
     }
 
@@ -626,9 +627,9 @@ struct MacPresentationFocusAudit {
         }
         try? await Task.sleep(for: .milliseconds(300))
         guard await waitUntil({
-            state.panelMotionProbe?.window === window && state.panelMotionProbe?.enclosingScrollView != nil
-        }), let footer = state.panelMotionProbe, let scrollView = footer.enclosingScrollView else {
-            fail("The oversized footer must live in the native Sheet scroll view", state)
+            state.sheetDraftProbe?.window === window && state.sheetDraftProbe?.enclosingScrollView != nil
+        }), let scrollView = state.sheetDraftProbe?.enclosingScrollView else {
+            fail("The draft body must provide a native Sheet scroll viewport", state)
         }
         let visibleBefore = scrollView.documentVisibleRect
         guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
@@ -642,7 +643,9 @@ struct MacPresentationFocusAudit {
         }
         let clip = scrollView.contentView
         func visibleFooter() -> NSRect {
-            footer.convert(footer.bounds, to: nil).intersection(clip.convert(clip.bounds, to: nil))
+            guard let footer = state.panelMotionProbe, footer.window === window,
+                  footer.enclosingScrollView === scrollView else { return .zero }
+            return footer.convert(footer.bounds, to: nil).intersection(clip.convert(clip.bounds, to: nil))
         }
         guard await waitUntil({ visibleFooter().height > 20 }) else {
             fail("No usable footer action appeared in the scrolled viewport", state)
@@ -682,10 +685,19 @@ struct MacPresentationFocusAudit {
         }
         let viewportBefore = scroll.documentVisibleRect
         let panelTop = kind.sheetEdge == .top ? host.bounds.maxY : host.bounds.minY + expandedCap
-        guard let draft = state.sheetDraftProbe, draft.window === window else {
-            fail("Could not locate the expanded Sheet draft", state)
+        guard let draft = state.sheetDraftProbe, draft.window === window,
+              let footer = state.panelMotionProbe else {
+            fail("Could not locate the expanded Sheet draft and footer", state)
         }
         let field = draft.convert(draft.bounds, to: nil)
+        let viewport = scroll.contentView.convert(scroll.contentView.bounds, to: nil)
+        // The fixture draft is the body's first row. Remove the standard body inset and add the footer insets.
+        let fixedRegionsHeight = viewport.maxY - field.maxY - 16 + footer.bounds.height + 32
+        let thinCap = fixedRegionsHeight + 8
+        guard constrainedSheetHeight < thinCap, thinCap < viewportBefore.height - 20 else {
+            fail("The measured fixture did not produce a thin positive body viewport", state)
+        }
+        print("Sheet measured fixed regions at \(fixedRegionsHeight) pt and tests a thin \(thinCap) pt cap")
         click(NSPoint(x: field.midX, y: field.midY), app: app)
         guard await waitUntil({ (window.firstResponder as? NSTextView)?.isFieldEditor == true }),
               let editor = window.firstResponder as? NSTextView else {
@@ -695,13 +707,24 @@ struct MacPresentationFocusAudit {
         guard await waitUntil({ state.sheetDraft == "a" }) else { fail("The draft did not accept a", state) }
         let mounts = state.sheetDraftMounts
 
+        state.sheetCap = thinCap
+        guard await waitUntil({
+            abs(scroll.documentVisibleRect.height - thinCap) < 2 && visibleFooterHeight(in: scroll) < 4
+        }), window.firstResponder === editor, state.sheetDraftMounts == mounts else {
+            fail("The 8-point body remainder pinned the footer or replaced the active draft", state)
+        }
+        press(11, "b", app: app)
+        guard await waitUntil({ state.sheetDraft == "ab" }) else {
+            fail("The live draft did not stay editable at the thin positive cap", state)
+        }
+
         state.sheetCap = constrainedSheetHeight
         guard await waitUntil({ scroll.documentVisibleRect.height < viewportBefore.height - 80 }),
               window.firstResponder === editor, state.sheetDraftMounts == mounts else {
             fail("Shrinking the Sheet replaced the draft or lost its native field editor", state)
         }
-        press(11, "b", app: app)
-        guard await waitUntil({ state.sheetDraft == "ab" }) else {
+        press(8, "c", app: app)
+        guard await waitUntil({ state.sheetDraft == "abc" }) else {
             fail("The draft did not keep its local text across the shrink", state)
         }
 
@@ -711,8 +734,8 @@ struct MacPresentationFocusAudit {
         }), window.firstResponder === editor, state.sheetDraftMounts == mounts else {
             fail("Expanding the Sheet replaced the draft or lost its native field editor", state)
         }
-        press(8, "c", app: app)
-        guard await waitUntil({ state.sheetDraft == "abc" }) else {
+        press(2, "d", app: app)
+        guard await waitUntil({ state.sheetDraft == "abcd" }) else {
             fail("The draft did not keep its local text as the footer repinned", state)
         }
         let close = host.convert(NSPoint(x: host.bounds.maxX - 22, y: panelTop - 38), to: nil)
@@ -721,6 +744,40 @@ struct MacPresentationFocusAudit {
             fail("The resized Sheet did not close once and restore focus", state)
         }
         print("Sheet pins the footer before scrolling and retains the live draft and native editor through resize")
+    }
+
+    @MainActor
+    private static func verifyUncappedSheet(window: NSWindow, state: PresentationResult, app: NSApplication) async {
+        // Passing zero leaves the cap unset through the public API. Open a new presentation for this control.
+        state.sheetCap = 0
+        press(2, "d", app: app)
+        guard await waitUntil({ state.presented }) else { fail("Could not open the uncapped Sheet", state) }
+        try? await Task.sleep(for: .milliseconds(300))
+        guard let footer = state.panelMotionProbe, footer.window === window,
+              let scroll = state.sheetDraftProbe?.enclosingScrollView, footer.enclosingScrollView !== scroll else {
+            fail("The uncapped Sheet footer must stay outside the body scroll view", state)
+        }
+        let footerBefore = footer.convert(footer.bounds, to: nil)
+        let bodyBefore = scroll.documentVisibleRect
+        guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                  wheel1: -100, wheel2: 0, wheel3: 0),
+              let event = NSEvent(cgEvent: wheel) else {
+            fail("Could not synthesize the uncapped Sheet wheel event", state)
+        }
+        scroll.scrollWheel(with: event)
+        guard await waitUntil({ abs(scroll.documentVisibleRect.minY - bodyBefore.minY) > 20 }),
+              footer.convert(footer.bounds, to: nil) == footerBefore else {
+            fail("The uncapped Sheet did not scroll its body independently of its footer", state)
+        }
+        click(NSPoint(x: footerBefore.midX, y: footerBefore.midY), app: app)
+        guard await waitUntil({ state.sheetFooterActivations == 2 }), state.presented else {
+            fail("The uncapped Sheet footer action did not remain clickable", state)
+        }
+        press(53, "\u{1b}", app: app)
+        guard await waitUntil({ !state.presented && state.triggerFocused && state.dismissals == 6 }) else {
+            fail("The uncapped Sheet did not close once and return focus", state)
+        }
+        print("Uncapped Sheet body wheel moved independently and the fixed footer accepted a mouse click")
     }
 
     @MainActor
