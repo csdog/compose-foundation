@@ -1,5 +1,11 @@
 import AppKit
+import Darwin
 import SwiftUI
+
+private enum FirstDrawerRestore: String {
+    case direct = "--first-drawer-restore-direct"
+    case mounted = "--first-drawer-restore-mounted"
+}
 
 @MainActor
 private final class PresentationResult: ObservableObject {
@@ -10,6 +16,7 @@ private final class PresentationResult: ObservableObject {
     var dismissals = 0
     var backgroundActivations = 0
     var restoresFocusOnLiveTrigger = false
+    var firstDrawerRestore: FirstDrawerRestore?
     private let start = ProcessInfo.processInfo.systemUptime
     private var focusTrace: [String] = []
 
@@ -18,7 +25,7 @@ private final class PresentationResult: ObservableObject {
         let responderName = responder.map { String(describing: type(of: $0)) } ?? "none"
         let fieldEditor = (responder as? NSTextView)?.isFieldEditor ?? false
         let elapsed = String(format: "%.3f", ProcessInfo.processInfo.systemUptime - start)
-        focusTrace.append("\(elapsed)s \(event), firstResponder=\(responderName), fieldEditor=\(fieldEditor)")
+        focusTrace.append("\(elapsed)s \(event), keyWindow=\(NSApp.keyWindow != nil), firstResponder=\(responderName), fieldEditor=\(fieldEditor)")
     }
 
     func printFocusTrace() {
@@ -158,8 +165,9 @@ private struct PresentationProbe: View {
 
     private func dismissed() {
         state.dismissals += 1
-        if state.restoresFocusOnLiveTrigger && state.dismissals == 3 {
-            state.recordFocus("onDismiss #3 requests focus from live trigger")
+        if (state.restoresFocusOnLiveTrigger && state.dismissals == 3)
+            || (state.firstDrawerRestore == .mounted && state.dismissals == 1) {
+            state.recordFocus("onDismiss #\(state.dismissals) requests focus from live trigger")
             state.pendingTriggerFocus = true
             return
         }
@@ -179,6 +187,9 @@ struct MacPresentationFocusAudit {
         let state = PresentationResult()
         let kind = CommandLine.arguments.dropFirst().first.flatMap(PresentationKind.init(rawValue:)) ?? .drawer
         state.restoresFocusOnLiveTrigger = CommandLine.arguments.contains("--restore-on-live-trigger")
+        if kind == .drawer || kind == .drawerNova {
+            state.firstDrawerRestore = CommandLine.arguments.compactMap(FirstDrawerRestore.init(rawValue:)).first
+        }
         let dismissesProgrammatically = CommandLine.arguments.contains("--dismiss-after-editing")
         let tracesFocus = CommandLine.arguments.contains("--trace-focus")
         let window = NSWindow(
@@ -205,14 +216,34 @@ struct MacPresentationFocusAudit {
             state.presented = true
             try? await Task.sleep(for: .milliseconds(350))
             press(36, "\r", app: app)
-            guard await waitUntil({ !state.presented && state.dismissals == 1 && state.triggerFocused && window.isKeyWindow }) else {
-                fail("Return did not dismiss from initial focus or did not restore the trigger", state)
+            let returnPass = "PASS: \(kind.rawValue) Return dismisses from initial focus and restores the trigger"
+            if let restore = state.firstDrawerRestore {
+                guard await waitUntil({ !state.presented && state.dismissals >= 1 }) else {
+                    fail("Return did not dismiss from initial focus", state)
+                }
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !state.presented && state.dismissals == 1 && window.isKeyWindow else {
+                    fail("Unexpected presentation state or inactive window before sending d", state)
+                }
+                let focusBeforeKey = state.triggerFocused
+                state.recordFocus("sending d, triggerFocused=\(focusBeforeKey)")
+                press(2, "d", app: app)
+                let reopened = await waitUntil { state.presented }
+                print("DRAWER_FOCUS_RESULT kind=\(kind.rawValue) mode=\(restore == .direct ? "direct" : "mounted") mirrored=\(focusBeforeKey) reopened=\(reopened) dismissals=\(state.dismissals)")
+                guard focusBeforeKey && reopened && state.dismissals == 1 && window.isKeyWindow else {
+                    fail("Return did not restore observable and functional trigger focus", state)
+                }
+                print(returnPass)
+            } else {
+                guard await waitUntil({ !state.presented && state.dismissals == 1 && state.triggerFocused && window.isKeyWindow }) else {
+                    fail("Return did not dismiss from initial focus or did not restore the trigger", state)
+                }
+                print(returnPass)
+                try? await Task.sleep(for: .milliseconds(230))
+                guard window.isKeyWindow else { fail("Parent window lost focus before reopening", state) }
+                press(2, "d", app: app)
+                guard await waitUntil({ state.presented }) else { fail("Could not reopen with the focused trigger", state) }
             }
-            print("PASS: \(kind.rawValue) Return dismisses from initial focus and restores the trigger")
-            try? await Task.sleep(for: .milliseconds(230))
-            guard window.isKeyWindow else { fail("Parent window lost focus before reopening", state) }
-            press(2, "d", app: app)
-            guard await waitUntil({ state.presented }) else { fail("Could not reopen with the focused trigger", state) }
             try? await Task.sleep(for: .milliseconds(350))
             if let location = ProcessInfo.processInfo.environment["PRESENTATION_CAPTURE"] {
                 capture(app.keyWindow ?? window, to: location)
@@ -270,6 +301,7 @@ struct MacPresentationFocusAudit {
                 print("PASS: \(kind.rawValue) accepts form input and \(dismissal)")
             }
             if tracesFocus { state.printFocusTrace() }
+            fflush(nil)
             exit(0)
         }
         app.run()
@@ -296,6 +328,7 @@ struct MacPresentationFocusAudit {
     private static func fail(_ message: String, _ state: PresentationResult) -> Never {
         state.printFocusTrace()
         print("FAIL \(message): presented=\(state.presented), triggerFocused=\(state.triggerFocused), dismissals=\(state.dismissals), firstResponder=\(String(describing: NSApp.keyWindow?.firstResponder))")
+        fflush(nil)
         exit(1)
     }
 

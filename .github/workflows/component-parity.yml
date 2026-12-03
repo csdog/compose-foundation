@@ -907,6 +907,7 @@ jobs:
         timeout-minutes: 4
         env:
           REPEAT_CENTERED_DIALOG_AUDIT: ${{ github.event_name == 'workflow_dispatch' && inputs.component == 'dialog' && inputs.platform == 'swiftui-ios' }}
+          COMPARE_DRAWER_FOCUS_RESTORATION: ${{ github.event_name == 'workflow_dispatch' && inputs.component == 'drawer' && inputs.platform == 'swiftui-ios' && inputs.update == 'no' }}
         run: |
           swiftui=shadcn/iosApp
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
@@ -934,6 +935,19 @@ jobs:
           open -n -W --stdout "$log" --stderr "$log" "$app" --args dialog-centered --no-animation || failed=1
           cat "$log"
           test "$(grep -c '^PASS:' "$log")" -eq 3 || failed=1
+          if [[ "$COMPARE_DRAWER_FOCUS_RESTORATION" == true ]]; then
+            for scenario in drawer/direct drawer/mounted drawer-nova/direct drawer/mounted drawer/direct; do
+              kind="${scenario%/*}"
+              mode="${scenario#*/}"
+              log="$(mktemp "$RUNNER_TEMP/drawer-focus-$kind-$mode.XXXXXX")"
+              printf '\nDrawer focus comparison: kind=%s mode=%s\n' "$kind" "$mode"
+              open -n -W --stdout "$log" --stderr "$log" "$app" \
+                --args "$kind" --trace-focus "--first-drawer-restore-$mode" || failed=1
+              cat "$log"
+              test "$(grep -c '^PASS:' "$log")" -eq 2 || failed=1
+              grep -Fxq "DRAWER_FOCUS_RESULT kind=$kind mode=$mode mirrored=true reopened=true dismissals=1" "$log" || failed=1
+            done
+          fi
           if [[ "$REPEAT_CENTERED_DIALOG_AUDIT" == true ]]; then
             modes=(animated no-animation)
             for round in 1 2 3; do
