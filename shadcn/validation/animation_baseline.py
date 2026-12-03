@@ -3,6 +3,7 @@
 import argparse
 from bisect import bisect_left, bisect_right
 from collections import Counter
+from itertools import zip_longest
 import json
 from pathlib import Path
 from statistics import median
@@ -161,10 +162,78 @@ def sheet_panel_top(frame):
                  if median(band[row:row + 3]) >= backdrop + 4), None)
 
 
+def sheet_panel_text(frame):
+    # The system Sheet's body text stays visible when the panel fills the crop.
+    # Use its central ink as a landmark, away from the rounded corners and footer.
+    top = frame.height // 3
+    text = frame.crop((frame.width // 4, top, frame.width * 3 // 4, frame.height * 2 // 3))
+    dark = text.convert("L").point(lambda value: 255 if value < 112 else 0).tobytes()
+    minimum_ink = text.width // 40
+    if not dark:
+        return None
+    rows = [offset for offset in range(0, len(dark), text.width)
+            if dark[offset:offset + text.width].count(255) > minimum_ink]
+    if not rows or rows[0] == 0 or rows[-1] + text.width == len(dark):
+        return None
+    return top + rows[0] // text.width, dark[rows[0]:rows[-1] + text.width]
+
+
+def matching_sheet_text(reference, candidate, width):
+    if candidate is None:
+        return None
+    position, ink = candidate
+    # The first ink row can differ by one pixel due to antialiasing or encoding.
+    blank_row = bytes(width)
+    for correction in (0, 1, -1):
+        expected = blank_row + reference if correction > 0 else reference
+        observed = blank_row + ink if correction < 0 else ink
+        overlap = union = 0
+        for a, b in zip_longest(expected, observed, fillvalue=0):
+            overlap += bool(a and b)
+            union += bool(a or b)
+        if overlap * 10 >= union * 9:
+            return position + correction
+    return None
+
+
+def shifted_sheet_pixels(reference, candidate, shift, threshold):
+    if shift == 0:
+        return changed_pixels(reference, candidate, threshold)
+    width, height = reference.size
+    first = max(0, -shift)
+    last = min(height, height - shift)
+    delta = changed_pixels(reference.crop((0, first, width, last)),
+                           candidate.crop((0, first + shift, width, last + shift)), threshold)
+    # Keep both unpaired border strips in the pixel budget as well.
+    for strip in ((0, 0, width, abs(shift)), (0, height - abs(shift), width, height)):
+        delta += changed_pixels(reference.crop(strip), candidate.crop(strip), threshold)
+    return delta
+
+
+def aligned_clipped_sheet_pixels(reference, neighbors, threshold):
+    text = sheet_panel_text(reference)
+    if text is None:
+        return reference.width * reference.height
+    anchor, ink = text
+    text_width = reference.width * 3 // 4 - reference.width // 4
+    positions = [
+        matching_sheet_text(ink, sheet_panel_text(frame), text_width)
+        if frame.size == reference.size and sheet_panel_top(frame) is None else None
+        for frame in neighbors
+    ]
+    scores = []
+    for index, (before, after) in enumerate(zip(positions, positions[1:])):
+        if before is None or after is None or before == after or not after <= anchor <= before:
+            continue
+        for frame, position in zip(neighbors[index:index + 2], (before, after)):
+            scores.append(shifted_sheet_pixels(reference, frame, position - anchor, threshold))
+    return min(scores, default=reference.width * reference.height)
+
+
 def aligned_sheet_pixels(reference, neighbors, threshold):
     edge = sheet_panel_top(reference)
     if edge is None:
-        return reference.width * reference.height
+        return aligned_clipped_sheet_pixels(reference, neighbors, threshold)
     positions = [(frame, sheet_panel_top(frame)) for frame in neighbors if frame.size == reference.size]
     scores = []
     for (upper, upper_edge), (lower, lower_edge) in zip(positions, positions[1:]):
@@ -302,7 +371,7 @@ def main():
             if score > budget and args.platform == "swiftui-ios" and args.case == "sheet-open":
                 registered_score = aligned_sheet_pixels(expected[index], neighbors, threshold)
                 if registered_score <= budget:
-                    print(f"{name}: panel crossed the reference edge in the time window "
+                    print(f"{name}: panel crossed the reference position in the time window "
                           f"and matched the registered pixels ({registered_score} changed)")
                     score = registered_score
         if name in keyframes and score > budget:

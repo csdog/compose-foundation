@@ -14,6 +14,32 @@ enum SwiftUIAuditFixtures {
     ]
     private static let date = Date(timeIntervalSince1970: 1_750_000_000)
 
+    private struct MessageScrollerInitialFixture: View {
+        var body: some View {
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Scroll State").font(.headline)
+                    MessageScroller(revision: 0, followsLatest: .constant(false)) {
+                        ForEach(1...12, id: \.self) { row in
+                            let isOutgoing = row % 2 == 1
+                            Message(alignment: isOutgoing ? .outgoing : .incoming) {
+                                Bubble(isOutgoing ? .outgoing : .muted) {
+                                    if isOutgoing {
+                                        Text("Check section \(row) of the transcript.")
+                                    } else {
+                                        Text("Section \(row) is ready. Scroll state updates without rerendering the rows.")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .frame(height: 416)
+            }
+            .shadcnTheme(Theme(preset: .rhea))
+        }
+    }
+
     static var cases: [String: () -> AnyView] {
         [
             "accordion": { AnyView(Accordion(options, expanded: .constant(["general"])) { Text($0) }) },
@@ -93,9 +119,7 @@ enum SwiftUIAuditFixtures {
             "marker": { AnyView(Shadcn.Marker("Today", variant: .separator)) },
             "menubar": { AnyView(Menubar { Menu("File") { Button("New") {} } }) },
             "message": { AnyView(Message(alignment: .outgoing, author: "Ada", timestamp: date) { Text("Sent") }) },
-            "message-scroller": { AnyView(MessageScroller(revision: 1, followsLatest: .constant(false)) {
-                ForEach(0..<6) { Text("Message \($0 + 1)") }
-            }.frame(height: 160)) },
+            "message-scroller": { AnyView(MessageScrollerInitialFixture()) },
             "navigation-menu": { AnyView(NavigationMenu {
                 Button("Home") {}
                 Button("Docs") {}

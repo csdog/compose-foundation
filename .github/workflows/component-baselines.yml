@@ -75,15 +75,22 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ env.SOURCE_REVISION }}
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
           persist-credentials: false
       - name: Select capture scope
         id: scope
         env:
           COMPONENT: ${{ inputs.component }}
           CAPTURE_PLATFORM: ${{ inputs.platform }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           ANIMATION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.update == 'publish' && inputs.component == 'sheet' }}
           INCLUDE_ALL_ANIMATION: ${{ github.event_name == 'workflow_dispatch' && inputs.update == 'publish' && inputs.platform == 'all' && (inputs.component == '' || inputs.component == 'sheet') }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            CAPTURE_PLATFORM="$(python3 shadcn/validation/pr_visual_platform.py)"
+            export CAPTURE_PLATFORM
+          fi
           if [[ "$ANIMATION_ONLY" == true ]]; then
             if [[ "$CAPTURE_PLATFORM" != all ]]; then
               echo '::error::Select platform=all to publish the Sheet animation across all six platforms.'
