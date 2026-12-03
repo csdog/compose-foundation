@@ -164,8 +164,9 @@ public struct Toaster: ViewModifier {
 
     public func body(content: Content) -> some View {
         let messages = state.visibleMessages(limit: visibleToasts)
-        let nova = theme.preset == .nova
-        let transition = nova ? NovaToastMotion.transition(towardTop: alignment.vertical == .top) : .opacity
+        let towardTop = alignment.vertical == .top
+        let slidesAtEdge = theme.preset == .nova && (towardTop || alignment.vertical == .bottom)
+        let transition = slidesAtEdge ? NovaToastMotion.transition(towardTop: towardTop) : .opacity
         content.overlay(
             VStack(spacing: 8) {
                 ForEach(messages) { toast in
@@ -183,9 +184,10 @@ public struct Toaster: ViewModifier {
             }
             .frame(maxWidth: 384)
             .padding(16)
-            .modifier(ToastMotionViewport(enabled: nova, alignment: alignment))
+            .modifier(ToastMotionViewport(enabled: slidesAtEdge, alignment: alignment))
             .animation(
-                reduceMotion ? nil : nova ? NovaToastMotion.animation : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
+                reduceMotion ? nil : slidesAtEdge ? NovaToastMotion.animation
+                    : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
                 value: messages.map(\.id)
             ),
             alignment: alignment

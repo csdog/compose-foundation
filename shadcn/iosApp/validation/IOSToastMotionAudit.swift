@@ -37,11 +37,14 @@ final class IOSToastMotionAuditScene: NSObject, UIWindowSceneDelegate {
         self.markers = markers
 
         let arguments = CommandLine.arguments
-        let queued = arguments.contains("--queue") || arguments.contains("--queue-top")
+        let queued = arguments.contains("--queue") || arguments.contains("--queue-top") || arguments.contains("--queue-center")
+        let alignment: Alignment = if arguments.contains("--queue-center") { .center }
+            else if arguments.contains("--queue-top") { .topTrailing }
+            else { .bottomTrailing }
         let captureID = arguments.first { $0.hasPrefix("--capture-id=") }
             .map { String($0.dropFirst("--capture-id=".count)) } ?? "single"
         window.rootViewController = UIHostingController(rootView: ToastMotionFixture(
-            queued: queued, top: arguments.contains("--queue-top"), expectsReducedMotion: arguments.contains("--reduced"),
+            queued: queued, alignment: alignment, expectsReducedMotion: arguments.contains("--reduced"),
             captureID: captureID, signal: signal
         ))
         window.makeKeyAndVisible()
@@ -56,7 +59,7 @@ private struct ToastMotionFixture: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let queued: Bool
-    let top: Bool
+    let alignment: Alignment
     let expectsReducedMotion: Bool
     let captureID: String
     let signal: UIView
@@ -75,7 +78,7 @@ private struct ToastMotionFixture: View {
     var body: some View {
         Group {
             if queued {
-                viewport.modifier(Toaster(state: queue, alignment: top ? .topTrailing : .bottomTrailing))
+                viewport.modifier(Toaster(state: queue, alignment: alignment))
             } else {
                 viewport.modifier(Toast(
                     isPresented: $isPresented, title: "Recorded toast", autoDismiss: false

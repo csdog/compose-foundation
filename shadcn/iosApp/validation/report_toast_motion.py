@@ -86,6 +86,8 @@ def validate(frames, viewport, scenario):
     assert frames[-1]["marker"] == "close" and frames[-1]["card"] is None
     stable = frames[close_index - 1]["card"]
     assert stable and stable[1] - stable[0] >= 120, stable
+    if scenario == "queue-center":
+        assert abs(sum(stable) - sum(viewport)) <= 16, "The settled toast must remain centered"
     light = [frame["card"] for frame in frames if frame["card"]]
     assert all(span[0] >= viewport[0] - 4 and span[1] <= viewport[1] + 4 for span in light), light
 
@@ -97,13 +99,13 @@ def validate(frames, viewport, scenario):
 
     opening = offsets(open_index, close_index)
     closing = offsets(close_index, len(frames))
-    if scenario == "reduced":
+    if scenario in ("queue-center", "reduced"):
         assert all(abs(offset) <= 6 for offset in opening + closing), (opening, closing)
         for index in (open_index, close_index):
             nearby = frames[index - 1:index + 3]
             assert len(nearby) == 4 and all(
                 second["time"] - first["time"] <= 90 for first, second in zip(nearby, nearby[1:])
-            ), "Insufficient recording density to verify Reduce Motion"
+            ), f"Insufficient recording density to verify the stationary {scenario} transition"
     else:
         for phase, offsets_px in (("opening", opening), ("closing", closing)):
             assert max(offsets_px, default=0) >= 18, f"No visible {phase} displacement in recording: {offsets_px}"
