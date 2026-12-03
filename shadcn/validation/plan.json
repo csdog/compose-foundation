@@ -23,7 +23,45 @@
     "swiftui-ios": "automated"
   },
   "components": {
-      "chip": {
+        "attachment": {
+        "title": "Attachment",
+        "variant": "states",
+        "status": "initial",
+        "platforms": [
+          "swiftui-ios"
+        ],
+        "reference": "apps/v4/examples/base/attachment-states.tsx",
+        "shadcnComparisonViewport": {
+          "swiftui-ios": [
+            402,
+            520
+          ]
+        },
+        "shadcnComparisonOrigin": {
+          "swiftui-ios": [
+            159,
+            0
+          ]
+        },
+        "visual": "compare ready, 64 percent upload, processing, failure and complete against Base Rhea",
+        "behavior": "verify horizontal tray scrolling and removal separately; the native remove action does not replace retry",
+        "accessibility": "verify names, progress and the named Remove controls",
+        "motion": "static processing indicator in reduced motion"
+      },
+      "scroll-fade": {
+        "title": "Scroll Fade",
+        "variant": "default",
+        "status": "initial",
+        "platforms": [
+          "swiftui-ios"
+        ],
+        "reference": "apps/v4/examples/base/scroll-fade-demo.tsx",
+        "visual": "compare the twelve-row scroll viewport at the logical start; fading appears only at the hidden edge",
+        "behavior": "verify the reveal value follows the supplied offset and is transparent only where content remains hidden",
+        "accessibility": "verify underlying rows and scrolling stay reachable",
+        "motion": "verify start, middle, end, and horizontal RTL separately"
+      },
+    "chip": {
         "title": "Chip",
         "variant": "variants",
         "status": "initial",

@@ -50,6 +50,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--attachment-group-interaction") {
+            window.rootViewController = UIHostingController(rootView: RheaAttachmentStatesFixture(grouped: true))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--combobox-interaction") {
             window.rootViewController = UIHostingController(rootView: ComboboxInteractionFixture())
             window.makeKeyAndVisible()
@@ -266,6 +272,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
         let outputDirectory = try prepareOutputDirectory()
         let comparisonFixtures: [String: () -> AnyView] = [
+            "attachment": { AnyView(RheaAttachmentStatesFixture()) },
             "sidebar": { AnyView(SidebarInitialScreenshotFixture()) },
             "bubble": { AnyView(RheaConversationFixture(.bubbles)) },
             "message": { AnyView(RheaConversationFixture(.messages)) },
