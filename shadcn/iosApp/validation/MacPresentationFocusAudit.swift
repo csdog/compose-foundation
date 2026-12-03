@@ -60,6 +60,8 @@ private struct SheetTapDelivery {
 
 private enum SheetTapResult: Equatable { case blocked, activated, unobserved }
 
+private let constrainedSheetHeight: CGFloat = 110
+
 private enum PresentationKind: String {
     case drawer, dialog, sheet
     case drawerNova = "drawer-nova"
@@ -71,12 +73,16 @@ private enum PresentationKind: String {
     case sheetTop = "sheet-top"
     case sheetBottom = "sheet-bottom"
     case sheetRTL = "sheet-rtl"
+    case sheetTopConstrained = "sheet-top-constrained"
+    case sheetBottomConstrained = "sheet-bottom-constrained"
+
+    var hasConstrainedSheet: Bool { self == .sheetTopConstrained || self == .sheetBottomConstrained }
 
     var sheetEdge: Edge {
         switch self {
         case .sheetLeading: return .leading
-        case .sheetTop: return .top
-        case .sheetBottom: return .bottom
+        case .sheetTop, .sheetTopConstrained: return .top
+        case .sheetBottom, .sheetBottomConstrained: return .bottom
         default: return .trailing
         }
     }
@@ -142,6 +148,18 @@ private struct PresentationProbe: View {
             }.maximumPanelHeight(kind == .sheetTop || kind == .sheetBottom ? 220 : 330))
             .shadcnTheme(kind == .sheetTrailingNova ? Theme(preset: .nova) : Theme())
             .environment(\.layoutDirection, kind == .sheetRTL ? .rightToLeft : .leftToRight)
+        case .sheetTopConstrained, .sheetBottomConstrained:
+            trigger.modifier(Sheet(
+                isPresented: $state.presented, title: "Account settings",
+                description: "Review your notification and privacy preferences.",
+                side: kind.sheetEdge, onDismiss: dismissed
+            ) {
+                Button("Save preferences") {}
+                    .frame(width: 160, height: 96)
+                    .background(Color(red: 1, green: 0, blue: 1))
+            } content: {
+                content
+            }.maximumPanelHeight(constrainedSheetHeight))
         case .sheet:
             trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
@@ -272,6 +290,9 @@ struct MacPresentationFocusAudit {
             }
             guard state.backgroundActivations == 0 else { fail("Keyboard activated background content", state) }
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
+            if kind.hasConstrainedSheet {
+                await verifyConstrainedSheet(kind, window: window, state: state, app: app)
+            }
             if kind == .sheetTrailingNova {
                 await verifyNovaDismissalHitTesting(state, in: window, app: app)
             }
@@ -502,6 +523,51 @@ struct MacPresentationFocusAudit {
             fail("The reopened centered dialog did not dismiss once and restore its trigger", state)
         }
         print("PASS: Centered Dialog accepts form input, dismisses once on the backdrop and reopens by keyboard")
+    }
+
+    @MainActor
+    private static func verifyConstrainedSheet(
+        _ kind: PresentationKind, window: NSWindow, state: PresentationResult, app: NSApplication
+    ) async {
+        press(2, "d", app: app)
+        guard await waitUntil({ state.presented }), let host = window.contentView else {
+            fail("Could not reopen the constrained Sheet", state)
+        }
+        try? await Task.sleep(for: .milliseconds(300))
+        let bounds = host.bounds
+        let isTop = kind.sheetEdge == .top
+        let panelTop = isTop ? bounds.maxY : bounds.minY + constrainedSheetHeight
+        let panelBottom = panelTop - constrainedSheetHeight
+        let outsideStart = isTop ? bounds.minY : panelTop + 2
+        let outsideEnd = isTop ? panelBottom - 2 : bounds.maxY
+        // The center-left strip crosses the marked footer but excludes its button label.
+        let strip = NSRect(x: bounds.minX + 36, y: outsideStart, width: 16, height: outsideEnd - outsideStart)
+        guard let outside = host.bitmapImageRepForCachingDisplay(in: strip) else {
+            fail("Could not sample outside the constrained Sheet", state)
+        }
+        host.cacheDisplay(in: strip, to: outside)
+        var footerPixels = 0
+        for y in 0..<outside.pixelsHigh {
+            for x in 0..<outside.pixelsWide {
+                if let color = outside.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                   color.redComponent > 0.8, color.greenComponent < 0.2, color.blueComponent > 0.8 {
+                    footerPixels += 1
+                }
+            }
+        }
+        print("Constrained Sheet \(kind.rawValue): cap=\(constrainedSheetHeight) pt, footer pixels outside=\(footerPixels)")
+
+        // Click below the close glyph and within the lower part of the actual 44 pt hit region.
+        let close = host.convert(NSPoint(x: bounds.maxX - 22, y: panelTop - 38), to: nil)
+        click(close, app: app)
+        guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
+            fail("The constrained Sheet's Close target did not dismiss and restore focus", state)
+        }
+        try? await Task.sleep(for: .milliseconds(250))
+        guard state.dismissals == 3, footerPixels == 0 else {
+            fail("The constrained Sheet repeated its callback or rendered the marked footer outside its cap", state)
+        }
+        print("PASS: \(kind.rawValue) confines footer drawing and preserves Close hit testing and focus")
     }
 
     @MainActor
