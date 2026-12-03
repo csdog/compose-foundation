@@ -90,12 +90,13 @@ if [[ "$platform" == swiftui-ios ]]; then
     "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
 fi
 
+capture_status=0
 capture_ios_group() {
   local type="com.apple.CoreSimulator.SimDeviceType.$1"
   shift
   local runtime='com.apple.CoreSimulator.SimRuntime.iOS-26-2'
   local -a audit_components=()
-  local component pass container mobile_output attempt
+  local component pass container mobile_output attempt image
   for component in "$@"; do
     audit_components+=("--audit-component=$component")
   done
@@ -129,10 +130,12 @@ capture_ios_group() {
       if [[ -s "$mobile_output/progress.txt" ]]; then
         printf 'Last audit step: %s\n' "$(cat "$mobile_output/progress.txt")" >&2
       fi
-      if [[ -d "$mobile_output" ]]; then
-        find "$mobile_output" -maxdepth 1 -type f -name '*.png' -print | sort | tail -n 12 >&2
-      fi
-      exit 1
+      for image in "$mobile_output"/*.png; do
+        [[ -f "$image" ]] || continue
+        cp "$image" "$work/$pass/"
+      done
+      capture_status=1
+      break
     fi
     printf '%s\n' "$(cat "$mobile_output/result.txt")" >> "$output/$pass-render.txt"
     cp "$mobile_output"/*.png "$work/$pass/"
@@ -167,7 +170,6 @@ PYTHON
   done <<< "$groups"
 fi
 
-capture_status=0
 for pass in "${passes[@]}"; do
   mkdir -p "$work/$pass"
   case "$platform" in
