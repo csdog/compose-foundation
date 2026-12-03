@@ -500,3 +500,5 @@
 | 注册触发器的首次产品候选未归焦 | `ff6c6064` 在 macOS 15 原生编译并通过真实键盘校准。调用方 `onDismiss` 可以把 Space 路由回独立按钮，但两个 stock 触发器和嵌套外层用例仍在 Escape 后丢焦，继续按 Space 不重开。 | 候选保持诊断分支。下轮先记录触发器登记、归焦请求及 SwiftUI 焦点是否接收，再验证修复。 [原生结果](https://github.com/csdog/compose-foundation/actions/runs/47128362914/job/144330916362) |
 | 命名菜单 iPad 作业改用另一 Apple 镜像 | 原 iPad 作业未获 macOS 26 arm64 runner。诊断分支 `b5154cfc` 仅把 runner 改为已包含同版 Xcode 和 iOS 26.2 模拟器的 macOS 15。 | 已派发同一组 Menubar／Navigation Menu 用例，产品和夹具未改。 [iPad 定向重跑](https://github.com/csdog/compose-foundation/actions/runs/47130579745) |
 | Resizable 与 Sidebar 加入本地 iOS 计划 | `5742c13c` 保留既有初始化器，新增 Resizable 与 Sidebar 共五个采集用例、十张浅深色图。计划覆盖达 63 项。两个 registry 独立导出和最低目标语法通过。 | 独立复核将 Resizable 分隔条邻近点击／嵌套交点和紧凑 Sidebar 背景的键盘 Tab 列为待实测，未派发截图。 |
+| Sheet 归焦的原生排查 | `8309fbbf` 在同一 Intel runner 对照原挂载、Button 上的直接 `FocusState`、显式键盘可聚焦 Button。逐步记录触发器登记、归焦请求和实际 Tab／Space，测试两个正常触发器、调用方覆盖及嵌套宿主。 | 已派发。替代实现只在诊断编译旗标启用，产品结论待原生结果。 [归焦对照](https://github.com/csdog/compose-foundation/actions/runs/47130931909) |
+| Resizable 分隔条邻近命中修正 | 本地 `ddaa9b7e` 保留居中 44 × 44 pt 抓取区，收窄 Nova 分隔线其余区域的命中，并在禁用或无可调空间时允许透传。两轴几何模型和最低目标语法过。 | 原生邻近触控、嵌套相交和禁用场景待验证。Sidebar 产品保持当前实现，紧凑模式背景 Tab 隔离单独验证。 |
