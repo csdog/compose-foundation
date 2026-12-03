@@ -34,6 +34,32 @@ final class ChoiceGroupsUITests: XCTestCase {
     }
 
     @MainActor
+    func testGroupedComboboxKeysSkipDisabledAndEscapePreservesSelection() {
+        let app = launchFixture()
+        let trigger = app.buttons["Grouped Combobox"]
+        trigger.tap()
+        assertComboboxGroups(in: app)
+        let search = searchField(in: app)
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeKey(.downArrow, modifierFlags: [])
+        search.typeKey(.downArrow, modifierFlags: [])
+        search.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(search.waitForNonExistence(timeout: 5))
+        assertChoice("Carrot", displayedAs: "Combobox", trigger: trigger, in: app)
+
+        trigger.tap()
+        assertComboboxGroups(in: app)
+        let reopenedSearch = searchField(in: app)
+        XCTAssertTrue(reopenedSearch.waitForExistence(timeout: 5))
+        reopenedSearch.tap()
+        reopenedSearch.typeKey(.upArrow, modifierFlags: [])
+        reopenedSearch.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(reopenedSearch.waitForNonExistence(timeout: 5))
+        assertChoice("Carrot", displayedAs: "Combobox", trigger: trigger, in: app)
+    }
+
+    @MainActor
     func testGroupedMultiSelectEmptySearchAndRemoval() {
         let app = launchFixture()
         let trigger = app.buttons["Grouped multi-select"]
