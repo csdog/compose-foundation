@@ -7,6 +7,14 @@ case "${1:-}" in
     *) echo "Select iphone or ipad." >&2; exit 2 ;;
 esac
 output="${2:?Pass an artifact directory}"
+scenario="${3:-menu}"
+case "$scenario" in
+    menu) ;;
+    choice-groups) fixtures=(choice-groups) ;;
+    toast-carousel) fixtures=(toast carousel carousel-rtl) ;;
+    choice-toast-carousel) fixtures=(choice-groups toast carousel carousel-rtl) ;;
+    *) echo "Unknown simulator HID scenario: $scenario" >&2; exit 2 ;;
+esac
 mkdir -p "$output"
 
 work="$(mktemp -d)"
@@ -59,6 +67,38 @@ for _ in {1..30}; do
     sleep 1
 done
 nc -z 127.0.0.1 "$port"
+
+if [[ "$scenario" != menu ]]; then
+    failed=0
+    for fixture in "${fixtures[@]}"; do
+        verification_args=(--idb "$work/venv/bin/idb" --companion "127.0.0.1:$port")
+        case "$fixture" in
+            choice-groups)
+                launch_args=(--choice-groups-interaction)
+                driver=verify_choice_groups.py
+                ;;
+            toast)
+                launch_args=(--toast-interaction)
+                driver=verify_toast_queue.py
+                ;;
+            carousel|carousel-rtl)
+                launch_args=(--carousel-interaction)
+                driver=verify_carousel.py
+                if [[ "$fixture" == carousel-rtl ]]; then
+                    launch_args+=(--carousel-rtl)
+                    verification_args+=(--rtl)
+                fi
+                ;;
+        esac
+        {
+            printf 'Simulator %s, runtime %s, fixture %s\n' "$model" "$runtime" "$fixture"
+            xcrun simctl launch --terminate-running-process "$device" "$bundle" "${launch_args[@]}" \
+                -AppleLanguages '(en)' -AppleLocale en_US &&
+                "$work/venv/bin/python" "$swiftui/validation/$driver" "${verification_args[@]}"
+        } 2>&1 | tee "$output/$fixture.log" || failed=1
+    done
+    exit "$failed"
+fi
 
 {
     printf 'Simulator %s, runtime %s, ordinary hardware-keyboard mode\n' "$model" "$runtime"

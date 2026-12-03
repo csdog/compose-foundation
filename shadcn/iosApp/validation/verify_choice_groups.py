@@ -68,6 +68,8 @@ def main():
     tap("Grouped Select")
     rows = expect("Fruit", "Vegetables", "Apple", "Apricot", "Carrot", absent=("Empty group",))
     assert not rows["Apricot"]["enabled"], rows["Apricot"]
+    tap("Apricot")
+    expect("Fruit", "Vegetables", "Apple", "Apricot", "Carrot", absent=("Select: Apricot",))
     tap("Carrot")
     rows = expect("Grouped Select", "Select: Carrot")
     assert rows["Grouped Select"]["AXValue"] == "Carrot", rows["Grouped Select"]
