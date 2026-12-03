@@ -88,7 +88,11 @@ enum MacSheetTriggerFocusAudit {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
             window.makeKeyAndOrderFront(nil)
             guard await waitUntil({ window.isKeyWindow }) else { inconclusive("Audit window did not become key") }
-            print("AppKit Full Keyboard Access enabled: \(app.isFullKeyboardAccessEnabled)")
+            let keyboardNavigation = app.isFullKeyboardAccessEnabled
+            print("AppKit isFullKeyboardAccessEnabled (Keyboard navigation): \(keyboardNavigation)")
+            guard keyboardNavigation else {
+                inconclusive("AppKit did not observe Keyboard navigation enabled before native Tab calibration")
+            }
 
             guard await tab(to: .calibration, app: app, window: window, state: state) else {
                 inconclusive("Native Tab did not produce an observable focus on the stock Button")
