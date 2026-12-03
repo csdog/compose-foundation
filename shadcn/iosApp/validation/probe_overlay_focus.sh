@@ -5,8 +5,8 @@ output="${1:?Pass an artifact directory}"
 mode="${2:-ordinary}"
 device_class="${3:-iphone}"
 case "$mode" in
-    ordinary|fka) ;;
-    *) echo "Select ordinary or fka." >&2; exit 2 ;;
+    ordinary|fka|slots) ;;
+    *) echo "Select ordinary, fka or slots." >&2; exit 2 ;;
 esac
 case "$device_class" in
     iphone) model=iPhone-17-Pro ;;
@@ -60,6 +60,8 @@ if [[ "$mode" == fka ]]; then
     elif [[ "$fka_component" == sheet-edge ]]; then
         verification_args+=(--edge-sheet)
     fi
+elif [[ "$mode" == slots ]]; then
+    verification_args=(--slots)
 fi
 swiftui=shadcn/iosApp
 app="$work/ComposeFoundationAudit.app"

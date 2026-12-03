@@ -13,6 +13,7 @@ def main():
     parser.add_argument("--bundle", required=True)
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
+    parser.add_argument("--slots", action="store_true", help="exercise the Dialog and Popover slot APIs")
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
 
@@ -46,14 +47,38 @@ def main():
         subprocess.run([*client, "ui", "tap", str(x), str(y)], check=True, timeout=10)
         time.sleep(0.65)
 
-    def launch():
+    def launch(*arguments):
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-             "--overlay-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+             *arguments, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
             check=True,
             timeout=15,
         )
-        expect("Open dialog", "Open sheet", "Open sheet by touch")
+
+    def dialog_slots(centered):
+        switches = ["--centered-dialog-slots"] if centered else []
+        launch("--overlay-slots", *switches)
+        trigger, title, done = "Open dialog slots", "Dialog slot content", "Done with dialog slots"
+        expect(trigger, "Dialog slot dismissals: 0")
+        tap(trigger)
+        expect(title, done, "Dialog slot close requests: 0", absent=("Close", trigger))
+        tap(done)
+        expect(title, done, "Dialog slot close requests: 1", absent=(trigger,))
+        tap(done)
+        expect(trigger, "Dialog slot dismissals: 1", absent=(title, done))
+        tap(trigger)
+        expect(title, done, "Dialog slot close requests: 2", absent=(trigger,))
+
+    def popover_slots():
+        launch("--overlay-slots")
+        trigger, title, close = "Open popover slots", "Popover slot content", "Close popover slots"
+        expect(trigger, "Popover slot dismissals: 0")
+        tap(trigger)
+        expect(title, close)
+        tap(close)
+        expect(trigger, "Popover slot dismissals: 1", absent=(title, close))
+        tap(trigger)
+        expect(title, close)
 
     def sheet_trigger():
         tap("Open sheet by touch")
@@ -67,18 +92,27 @@ def main():
         key(key_code)
         expect(f"{trigger} dismissals: 1", f"Trigger focus: {trigger}", absent=(title, close))
 
-    # SheetTrigger Space activation uses the separate Full Keyboard Access audit.
-    cases = [("SheetTrigger tap to open and Done tap to dismiss", sheet_trigger)]
-    for trigger, title, close in (("Sheet", "Audit sheet", "Done"), ("Dialog", "Audit dialog", "Close")):
-        for key_name, key_code in (("Return", 40), ("Escape", 41)):
-            cases.append((
-                f"{trigger} {key_name} dismissal after touch opening",
-                partial(dismiss, trigger, title, close, key_code),
-            ))
+    if args.slots:
+        cases = [
+            ("System Dialog slots veto a touch dismissal, then close and reopen", partial(dialog_slots, False)),
+            ("Centered Dialog slots veto a touch dismissal, then close and reopen", partial(dialog_slots, True)),
+            ("PopoverTrigger opens, dismisses, and reopens by touch", popover_slots),
+        ]
+    else:
+        # SheetTrigger Space activation uses the separate Full Keyboard Access audit.
+        cases = [("SheetTrigger tap to open and Done tap to dismiss", sheet_trigger)]
+        for trigger, title, close in (("Sheet", "Audit sheet", "Done"), ("Dialog", "Audit dialog", "Close")):
+            for key_name, key_code in (("Return", 40), ("Escape", 41)):
+                cases.append((
+                    f"{trigger} {key_name} dismissal after touch opening",
+                    partial(dismiss, trigger, title, close, key_code),
+                ))
     failures = []
     for label, check in cases:
         try:
-            launch()
+            if not args.slots:
+                launch("--overlay-focus")
+                expect("Open dialog", "Open sheet", "Open sheet by touch")
             check()
         except (AssertionError, KeyError, subprocess.SubprocessError) as error:
             failures.append(f"{label}: {error}")
