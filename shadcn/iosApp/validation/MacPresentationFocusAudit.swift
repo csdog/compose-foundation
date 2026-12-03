@@ -4,7 +4,10 @@ import SwiftUI
 
 @MainActor
 private final class PresentationResult: ObservableObject {
-    @Published var presented = false
+    @Published var presented = false {
+        didSet { if oldValue && !presented { didWriteDismissal?() } }
+    }
+    var didWriteDismissal: (() -> Void)?
     @Published var name = "Pedro"
     var triggerFocused = false
     var dismissals = 0
@@ -72,6 +75,18 @@ private enum PresentationKind: String {
     case sheetBottom = "sheet-bottom"
     case sheetRTL = "sheet-rtl"
     case sheetNoClose = "sheet-no-close"
+    #if SHEET_BACKDROP_WINDOW_AB
+    case sheetRTLBackdropControl = "sheet-rtl-backdrop-control"
+    #endif
+
+    var checksBackdropWindow: Bool {
+        if self == .sheetRTL { return true }
+        #if SHEET_BACKDROP_WINDOW_AB
+        return self == .sheetRTLBackdropControl
+        #else
+        return false
+        #endif
+    }
 
     var sheetEdge: Edge {
         switch self {
@@ -143,6 +158,18 @@ private struct PresentationProbe: View {
             }.maximumPanelHeight(kind == .sheetTop || kind == .sheetBottom ? 220 : 330))
             .shadcnTheme(kind == .sheetTrailingNova ? Theme(preset: .nova) : Theme())
             .environment(\.layoutDirection, kind == .sheetRTL ? .rightToLeft : .leftToRight)
+        #if SHEET_BACKDROP_WINDOW_AB
+        case .sheetRTLBackdropControl:
+            trigger.modifier(BackdropControlSheet(
+                isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
+                side: .trailing, onDismiss: dismissed
+            ) {
+                Input("الاسم", text: $state.name)
+                    .shadcnTheme(Theme(preset: .nova))
+            }.maximumPanelHeight(330))
+            .shadcnTheme(Theme())
+            .environment(\.layoutDirection, .rightToLeft)
+        #endif
         case .sheet:
             trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
@@ -237,6 +264,7 @@ struct MacPresentationFocusAudit {
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
         let disablesAnimations = CommandLine.arguments.contains("--no-animation")
         let useNova = CommandLine.arguments.contains("--nova")
+        let verifiesBackdropWindow = CommandLine.arguments.contains("--check-sheet-backdrop-window")
         window.contentView = NSHostingView(rootView: ZStack(alignment: .bottomLeading) {
             if kind == .sheetTrailingNova {
                 Button("Underlying action") {
@@ -262,6 +290,11 @@ struct MacPresentationFocusAudit {
             window.makeKeyAndOrderFront(nil)
             guard await waitUntil({ window.isKeyWindow }) else { fail("Parent window did not become key", state) }
 
+            if verifiesBackdropWindow {
+                guard kind.checksBackdropWindow else { fail("The two-window probe requires an RTL Sheet", state) }
+                await verifySheetBackdropWindow(state, in: window, app: app)
+                exit(0)
+            }
             if kind == .sheetNoClose {
                 await verifySheetWithoutClose(state, in: window, app: app)
                 exit(0)
@@ -352,6 +385,91 @@ struct MacPresentationFocusAudit {
             exit(0)
         }
         app.run()
+    }
+
+    @MainActor
+    private final class SheetBackdropWindowTrace {
+        var receivedMouseUp = false
+        var switchedWhilePresented = false
+        weak var secondaryEditor: NSTextView?
+        var secondaryWasKeyAtDismissal = false
+        var secondaryWasEditingAtDismissal = false
+    }
+
+    @MainActor
+    private static func verifySheetBackdropWindow(
+        _ state: PresentationResult, in window: NSWindow, app: NSApplication
+    ) async {
+        let trace = SheetBackdropWindowTrace()
+        let secondary = NSWindow(contentRect: NSRect(x: window.frame.maxX + 10, y: window.frame.midY,
+                                                     width: 240, height: 100),
+                                 styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        secondary.title = "Other window with native field editor"
+        secondary.isReleasedWhenClosed = false
+        let field = NSTextField(frame: NSRect(x: 16, y: 34, width: 208, height: 24))
+        field.stringValue = "Window B"
+        secondary.contentView?.addSubview(field)
+        defer { secondary.close() }
+
+        state.didWriteDismissal = {
+            trace.secondaryWasKeyAtDismissal = app.keyWindow === secondary
+            if let editor = trace.secondaryEditor {
+                trace.secondaryWasEditingAtDismissal = secondary.firstResponder === editor
+            }
+        }
+        defer { state.didWriteDismissal = nil }
+
+        state.presented = true
+        try? await Task.sleep(for: .milliseconds(320))
+        click(NSPoint(x: 205, y: 225), app: app)
+        guard await waitUntil({ (window.firstResponder as? NSTextView)?.isFieldEditor == true }),
+              state.presented && window.isKeyWindow else {
+            fail("Window A's Sheet field editor did not enter editing", state)
+        }
+
+        let point = NSPoint(x: 410, y: 10)
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
+            guard event.window === window, event.locationInWindow == point, !trace.receivedMouseUp else { return event }
+            trace.receivedMouseUp = true
+            // The monitor sees the real AppKit mouse-up before SwiftUI routes the gesture.
+            // Queue the key-window handoff first, without replacing or swallowing the click.
+            DispatchQueue.main.async {
+                guard state.presented else { return }
+                secondary.makeKeyAndOrderFront(nil)
+                guard secondary.makeFirstResponder(field) else { return }
+                field.selectText(nil)
+                guard app.keyWindow === secondary, let editor = secondary.firstResponder as? NSTextView,
+                      editor.isFieldEditor else { return }
+                trace.switchedWhilePresented = true
+                trace.secondaryEditor = editor
+                editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+            }
+            return event
+        }
+        guard let monitor else { fail("Could not install the local mouse-up monitor", state) }
+        defer { NSEvent.removeMonitor(monitor) }
+
+        click(point, app: app)
+        guard await waitUntil({ !state.presented && state.dismissals >= 1 }) else {
+            fail("Window A did not dismiss from the monitored backdrop click", state)
+        }
+        print("TWO_WINDOW mouseUpA=\(trace.receivedMouseUp) switchedBeforeClose=\(trace.switchedWhilePresented) "
+              + "keyBAtClose=\(trace.secondaryWasKeyAtDismissal) editingBAtClose=\(trace.secondaryWasEditingAtDismissal)")
+        guard trace.receivedMouseUp, trace.switchedWhilePresented, trace.secondaryWasKeyAtDismissal,
+              state.dismissals == 1, state.backgroundActivations == 0 else {
+            fail("The AppKit handoff did not bracket exactly one Sheet dismissal", state)
+        }
+        guard trace.secondaryWasEditingAtDismissal else {
+            fail("Window A backdrop dismissal ended Window B's native field editing", state)
+        }
+        guard let editor = trace.secondaryEditor, app.keyWindow === secondary, secondary.firstResponder === editor else {
+            fail("Window B did not retain its native field editor after the Sheet callback", state)
+        }
+        press(0, "a", app: app)
+        guard await waitUntil({ editor.string == "Window Ba" }), state.dismissals == 1 else {
+            fail("Window B did not accept a real key after the single Sheet dismissal", state)
+        }
+        print("PASS: Sheet backdrop closes Window A without ending Window B's field editing")
     }
 
     @MainActor
