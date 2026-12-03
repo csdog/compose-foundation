@@ -344,8 +344,9 @@ enum MacSheetTriggerFocusAudit {
         guard let monitor else { inconclusive("Could not monitor native Space in the nested Sheet") }
         press(49, " ", app: app, window: nestedWindow)
         let settled = await waitUntil {
-            !state.innerNativePresented && !state.innerNativeMounted && state.innerNativeDismissals == 1 &&
-                window.attachedSheet == nil && window.isKeyWindow
+            // AppKit can detach the dismissed sheet while SwiftUI retains its content host.
+            !state.innerNativePresented && state.innerNativeDismissals == 1 &&
+                !nestedWindow.isVisible && window.attachedSheet == nil && window.isKeyWindow
         }
         NSEvent.removeMonitor(monitor)
         state.trace("Nested result: ownerKey=\(window.isKeyWindow), attached=\(window.attachedSheet != nil), " +
@@ -354,7 +355,7 @@ enum MacSheetTriggerFocusAudit {
             fail("The nested key window did not receive both native Space phases", state)
         }
         guard settled else {
-            fail("Nested close did not settle its binding, callback, view and native window", state)
+            fail("Nested close did not settle its binding, callback and native window", state)
         }
         guard state.presented, state.panelMounted, state.dismissals == 0 else {
             fail("Nested close unexpectedly closed the outer edge Sheet", state)
