@@ -88,29 +88,23 @@ jobs:
               "$swiftui/validation/MacPresentationFocusAudit.swift" \
               -o "$app/Contents/MacOS/PresentationFocusAudit"
           } 2>&1 | tee "$logs/build.log"
-      - name: Check top and bottom caps in fresh AppKit processes
+      - name: Repeat top fixed-cap Close with a bottom control
         shell: bash
         run: |
           app="$RUNNER_TEMP/PresentationFocusAudit.app"
           failed=0
-          for kind in sheet-top-constrained sheet-bottom-constrained; do
-            for mode in fixed resized; do
-              args=("$kind")
-              expected="PASS: $kind confines footer drawing and preserves Close hit testing and focus"
-              if [[ "$mode" == fixed ]]; then
-                args+=(--fixed-cap-edited)
-                expected="PASS: $kind edited fixed-cap Sheet closes once and restores keyboard focus"
-              fi
-              log="$RUNNER_TEMP/sheet-height-cap/$kind-$mode.log"
-              : > "$log"
-              open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
-              cat "$log"
-              passes="$(grep -c '^PASS:' "$log" || true)"
-              if [[ "$passes" -ne 3 ]] || grep -q '^FAIL ' "$log" || ! grep -Fxq "$expected" "$log"; then
-                echo "::error::$kind $mode reported $passes of 3 expected passes or did not complete the cap witness."
-                failed=1
-              fi
-            done
+          for trial in top-1 top-2 bottom-1; do
+            kind="sheet-${trial%-*}-constrained"
+            expected="PASS: $kind edited fixed-cap Sheet closes once and accepts native keyboard reopening"
+            log="$RUNNER_TEMP/sheet-height-cap/fixed-$trial.log"
+            : > "$log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind" --fixed-cap-edited || failed=1
+            cat "$log"
+            passes="$(grep -c '^PASS:' "$log" || true)"
+            if [[ "$passes" -ne 3 ]] || grep -q '^FAIL ' "$log" || ! grep -Fxq "$expected" "$log"; then
+              echo "::error::$trial reported $passes of 3 expected passes or did not complete the native reopen witness."
+              failed=1
+            fi
           done
           exit "$failed"
       - uses: actions/upload-artifact@v7

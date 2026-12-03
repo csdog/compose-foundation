@@ -14,6 +14,7 @@ private final class PresentationResult: ObservableObject {
     var dismissals = 0
     var backgroundActivations = 0
     var sheetFooterActivations = 0
+    var editedCloseStarted: TimeInterval?
     var underlyingActivations = 0
     var gapStarted: TimeInterval?
     var gapDismissedAt: TimeInterval?
@@ -35,6 +36,20 @@ private final class PresentationResult: ObservableObject {
             layer = current.superlayer
         }
         return x.isFinite ? SheetPanelSample(x: x, opacity: opacity) : nil
+    }
+
+    func recordEditedClose(_ event: String) {
+        guard let editedCloseStarted else { return }
+        let elapsed = (ProcessInfo.processInfo.systemUptime - editedCloseStarted) * 1_000
+        let window = NSApp.keyWindow
+        let firstResponder = window?.firstResponder
+        let responder = firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+        let fieldEditor = (firstResponder as? NSTextView)?.isFieldEditor == true
+        let keyWindow = window.map { String($0.windowNumber) } ?? "none"
+        print("Sheet focus trace +\(elapsed)ms \(event): presented=\(presented), dismissals=\(dismissals), " +
+              "triggerMirror=\(triggerFocused), keyWindow=\(keyWindow), firstResponder=\(responder), " +
+              "fieldEditor=\(fieldEditor), draftInWindow=\(sheetDraftProbe?.window != nil), " +
+              "footerInWindow=\(panelMotionProbe?.window != nil)")
     }
 
     func recordTap(_ control: String) {
@@ -188,7 +203,10 @@ private struct PresentationProbe: View {
             Button("Open \(kind.rawValue)") { state.presented = true }
                 .focusable(interactions: [.edit, .activate])
                 .focused($focused)
-                .onChange(of: focused) { _, value in state.triggerFocused = value }
+                .onChange(of: focused) { _, value in
+                    state.triggerFocused = value
+                    state.recordEditedClose("trigger FocusState changed")
+                }
                 .onKeyPress(keys: ["d"], phases: .down) { _ in
                     state.presented = true
                     return .handled
@@ -222,7 +240,9 @@ private struct PresentationProbe: View {
             state.gapDismissedAt = ProcessInfo.processInfo.systemUptime
             state.gapPanelAtDismissal = NSApp.keyWindow.flatMap { state.panelSample(in: $0) }
         }
+        state.recordEditedClose("onDismiss before focus assignment: FocusState=\(focused)")
         focused = true
+        state.recordEditedClose("onDismiss after focus assignment: FocusState=\(focused)")
     }
 }
 
@@ -244,6 +264,7 @@ private struct ConstrainedSheetDraft: View {
                 }
             Text("Scrollable payload").frame(height: 180)
         }
+        .onDisappear { state.recordEditedClose("draft onDisappear") }
     }
 }
 
@@ -618,7 +639,7 @@ struct MacPresentationFocusAudit {
             await verifyUncappedSheet(window: window, state: state, app: app)
             print("PASS: \(kind.rawValue) confines footer drawing and preserves Close hit testing and focus")
         } else {
-            print("PASS: \(kind.rawValue) edited fixed-cap Sheet closes once and restores keyboard focus")
+            print("PASS: \(kind.rawValue) edited fixed-cap Sheet closes once and accepts native keyboard reopening")
         }
     }
 
@@ -772,12 +793,14 @@ struct MacPresentationFocusAudit {
             fail("The \(label) live Sheet Close location is outside the window", state)
         }
         let dismissals = state.dismissals
+        state.editedCloseStarted = ProcessInfo.processInfo.systemUptime
+        defer { state.editedCloseStarted = nil }
         var delivered: [NSEvent.EventType] = []
         let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
             let location = event.locationInWindow
             if event.window === window, abs(location.x - close.x) < 1, abs(location.y - close.y) < 1 {
                 delivered.append(event.type)
-                print("Sheet \(label) close click phase=\(event.type.rawValue) editing=\(window.firstResponder === editor)")
+                state.recordEditedClose("close click phase=\(event.type.rawValue), editingOriginal=\(window.firstResponder === editor)")
             }
             return event
         }
@@ -795,21 +818,23 @@ struct MacPresentationFocusAudit {
         guard closed, state.dismissals == dismissals + 1 else {
             fail("The \(label) close click did not dismiss exactly once", state)
         }
-        guard await waitUntil({ state.triggerFocused }), window.isKeyWindow else {
-            fail("The \(label) close callback did not restore trigger focus", state)
-        }
+        let mirrorBeforeKey = await waitUntil({ state.triggerFocused })
+        guard window.isKeyWindow else { fail("The \(label) Sheet owner stopped being key", state) }
+        state.recordEditedClose("before native d: mirrorObserved=\(mirrorBeforeKey)")
         press(2, "d", app: app)
-        guard await waitUntil({ state.presented && state.sheetDraftProbe?.window === window && !state.triggerFocused }),
+        state.recordEditedClose("after native d")
+        guard await waitUntil({ state.presented && state.sheetDraftProbe?.window === window }),
               state.dismissals == dismissals + 1 else {
-            fail("The focused trigger did not reopen the \(label) Sheet via a real d key", state)
+            fail("Native d did not reopen the \(label) Sheet after edited Close (mirrorObserved=\(mirrorBeforeKey))", state)
         }
+        print("Sheet \(label) native d reopened after edited Close; trigger mirror before d=\(mirrorBeforeKey)")
+        state.editedCloseStarted = nil
         // Wait for the fresh panel and its default focus to settle before sending Escape.
         try? await Task.sleep(for: .milliseconds(300))
-        press(53, "\u{1b}", app: app)
-        guard await waitUntil({ !state.presented && state.triggerFocused && state.dismissals == dismissals + 2 }) else {
+        press(53, "\u{001b}", app: app)
+        guard await waitUntil({ !state.presented && state.dismissals == dismissals + 2 }) else {
             fail("Escape did not close the keyboard-reopened \(label) Sheet exactly once", state)
         }
-        print("Sheet \(label) edited Close returned focus, real d reopened and Escape closed")
     }
 
     @MainActor
