@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.shadcnTheme) private var theme
@@ -432,25 +435,29 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         guard pendingBackdropClose == nil else { return }
         let request = UUID()
         pendingBackdropClose = request
-        // Let AppKit finish routing the click before removing the field editor.
-        DispatchQueue.main.async {
+        let clickWindow = NSApplication.shared.currentEvent.flatMap { event -> NSWindow? in
+            guard event.type == .leftMouseDown || event.type == .leftMouseUp else { return nil }
+            return event.window
+        }
+        // Let AppKit finish routing the click. Only the originating window may end editing.
+        DispatchQueue.main.async { [weak clickWindow] in
             guard pendingBackdropClose == request else { return }
             pendingBackdropClose = nil
             guard isPresented else { return }
-            finishBackdropClose()
+            finishBackdropClose(in: clickWindow)
         }
         #else
-        finishBackdropClose()
+        close()
         #endif
     }
 
-    private func finishBackdropClose() {
-        #if os(macOS)
+    #if os(macOS)
+    private func finishBackdropClose(in window: NSWindow?) {
         if #available(macOS 14, *), let presentation = edgePresentation {
             guard backdropDismissal?.presentation != presentation else { return }
             let attempt = UUID()
             backdropDismissal = (presentation, attempt)
-            foundationEndEditingBeforeBackdropDismissal()
+            foundationEndEditingBeforeBackdropDismissal(in: window)
             withAnimation(edgeAnimation, completionCriteria: .removed, {
                 close()
                 // Let a later accepted close register its own completion if the binding declined.
@@ -461,10 +468,10 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             })
             return
         }
-        #endif
-        foundationEndEditingBeforeBackdropDismissal()
+        foundationEndEditingBeforeBackdropDismissal(in: window)
         close()
     }
+    #endif
 
     private func close() {
         #if os(macOS)
