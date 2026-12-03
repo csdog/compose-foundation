@@ -625,6 +625,7 @@ jobs:
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationToggle.swift" \
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationToggleGroup.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTabsNavigation.swift" \
             "$swiftui/validation/MacToggleInteractionAudit.swift" \
             -o "$app/Contents/MacOS/ToggleAudit"
           log="$RUNNER_TEMP/toggle.log"
