@@ -71,18 +71,28 @@ def main():
     step = 0
     layout = "regular" if args.device_class == "ipad" else "compact"
 
-    def rows():
-        return json.loads(subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=10))
+    def rows(timeout=10):
+        return json.loads(subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=timeout))
 
-    def snapshot(name):
+    def snapshot(name, *, retry_settings_ax=False):
         nonlocal step
         step += 1
-        path = output / f"{step:02d}-{name}"
-        screenshot = path.with_suffix(".png")
-        subprocess.run([*sim, "io", args.device, "screenshot", str(screenshot)], check=True, timeout=15)
-        entries = rows()
-        path.with_suffix(".json").write_text(json.dumps(entries, indent=2), encoding="utf-8")
-        return screenshot, entries
+        suffixes = ("", "-ax-retry") if retry_settings_ax else ("",)
+        for suffix in suffixes:
+            path = output / f"{step:02d}-{name}{suffix}"
+            screenshot = path.with_suffix(".png")
+            subprocess.run([*sim, "io", args.device, "screenshot", str(screenshot)], check=True, timeout=15)
+            try:
+                # SpringBoard's first AX response can exceed the usual timeout under simulator load.
+                entries = rows(timeout=20 if retry_settings_ax else 10)
+            except subprocess.TimeoutExpired:
+                print(f"AX: timed out for {path.name}; retained {screenshot.name}", flush=True)
+                if suffix or not retry_settings_ax:
+                    raise
+                print("AX: retrying the Settings Home Screen snapshot once without UI input", flush=True)
+                continue
+            path.with_suffix(".json").write_text(json.dumps(entries, indent=2), encoding="utf-8")
+            return screenshot, entries
 
     def wait_for(*labels, absent=(), timeout=8):
         deadline = time.monotonic() + timeout
@@ -144,7 +154,7 @@ def main():
 
     def open_settings_from_ipad_home():
         for page in range(1, 4):
-            _, entries = snapshot(f"settings-home-page-{page}")
+            _, entries = snapshot(f"settings-home-page-{page}", retry_settings_ax=True)
             application = next((row for row in entries if row.get("type") == "Application"), None)
             if application and application.get("AXLabel") == "Settings":
                 return
