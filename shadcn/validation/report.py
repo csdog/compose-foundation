@@ -12,7 +12,7 @@ import sys
 from urllib.parse import quote
 
 from PIL import Image, ImageChops, ImageMath
-from baseline_plan import baseline_path, configured_reference, reference_notice, reference_source_url
+from baseline_plan import baseline_path, configured_reference, reference_notice, reference_source_url, screenshot_cases
 from overview import draw_overview
 
 
@@ -71,23 +71,6 @@ def browser_failures(output, component, theme, passes):
             if view not in {"desktop-light", "desktop-dark", "phone-light", "phone-dark"} or view.endswith(theme):
                 return f"浏览器检查失败（{capture}: {name}）"
     return ""
-
-
-def screenshot_cases(plan, platform):
-    for component, config in plan["components"].items():
-        cases = config.get("platformCases", {}).get(platform)
-        if cases is None:
-            cases = [{
-                "variant": config["variant"],
-                "status": config.get("platformStatus", {}).get(platform, config["status"]),
-            }]
-        for case in cases:
-            variant, status = case["variant"], case["status"]
-            for theme in ("light", "dark"):
-                screenshot = Path(component, f"{component}-{variant}-{status}-{theme}.png")
-                capture = (Path(component, variant, status, f"{theme}.png")
-                           if "viewport" in case else Path(component, "initial", f"{theme}.png"))
-                yield component, case, theme, screenshot, capture
 
 
 def copy_image(source, target):

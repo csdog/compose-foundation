@@ -58,6 +58,12 @@ CMP Desktop 的截图采集使用仓库内的 Geist 字体作为默认无衬线�
 
 基准提交应记录用于采集的源码提交、上游示例、渲染环境和审核记录。默认读取基准仓库的 `main`，每次工作流只解析一次 SHA，各平台共用该提交。需要复跑历史版本时，可通过 `baseline.revision` 指定完整 SHA。本地报告也可直接读取基准 Git checkout 的 HEAD。私有基准仓库需要 Actions 能读它的 `COMPONENT_BASELINES_READ_TOKEN`。外部贡献者的 PR 无法读取该 secret，基准需要在允许读取它的工作流环境复验。
 
+在本地核对 SwiftUI iOS 截图覆盖率，传入已检出的基准仓库。命令按计划统计截图路径、基准文件和上游参考，支持用 `--component command,theme` 限定组件。请检出要审计的已发布提交，命令统计的是本地 checkout 中的文件。上游子模块未初始化或版本不符时，截图参考显示为不可核对。命令无需 Pillow，也无需采集截图。
+
+```sh
+python3 shadcn/validation/swiftui_baseline_coverage.py --baselines "$baseline_checkout"
+```
+
 Actions 的 **Summary** 显示各平台的比对结论和所用基准 SHA。日常回归只有失败才上传生成的差异图。更新基准时从各平台的 `component-parity-candidates-*` 附件下载候选图，发布任务按平台写入基准目录。缺少原生基准的日常用例显示待验。手动启用 `require_baselines` 可让该情况报错。本地报告仍会生成 `report.md`、`failures.md` 和 `overview.png`。
 
 手动运行 CI 时，把 `component` 设为 `popover` 即可只采集这一个组件。本地可用同一入口采集、比对、生成差异图和 Markdown 报告。以下例子使用 JDK 21、Xvfb 和 Pillow，从现有 CMP JVM fixture 采集 **展开态**，使用两个独立运行目录验证候选图。桌面采集会裁掉 Roborazzi 画布的透明区域。该 fixture 含触发器和弹层标题、描述，上游完整表单需要单独采集。
