@@ -1,4 +1,4 @@
-name: SwiftUI Calendar rapid keyboard focus comparison
+name: SwiftUI Calendar rapid keys and disabled state
 
 on: workflow_dispatch
 
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
-      - name: Compare native responder and requested-date keyboard routing
+      - name: Compare rapid key routing with an explicit disabled-state guard
         shell: bash
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
@@ -27,7 +27,7 @@ jobs:
             "$sources"/Foundation{Theme,Calendar,CalendarNavigation,CalendarSelection}.swift \
             shadcn/iosApp/validation/MacCalendarAudit.swift -o "$app/Contents/MacOS/CalendarAudit"
           failed=0
-          for mode in pending routed; do
+          for mode in routed guarded; do
             mode_args=("--$mode-task")
             for direction in ltr rtl; do
               for count in one two rapid-one rapid-two; do
@@ -48,8 +48,8 @@ jobs:
                 cat "$log"
                 if [[ "$open_status" -eq 0 ]] && grep -Fxq "PASS: $(printf "%s" "$direction" | tr a-z A-Z) $expected" "$log"; then
                   result=pass
-                elif [[ "$mode" == pending ]] && grep -Eq \
-                  '^FAIL: (Forward should cross the month boundary|Down should move one week|Immediate Return must commit|Immediate Space must commit)' "$log"; then
+                elif [[ "$mode" == routed ]] && grep -Fq \
+                  'FAIL: A disabled grid ignores navigation and activation' "$log"; then
                   result=reproduced
                 else
                   result=fail

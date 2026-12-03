@@ -99,14 +99,14 @@ public extension Shadcn {
                                                           ring: isNova ? palette.ring : nil, ringSize: dayHighlightSize,
                                                           cornerRadius: max(0, theme.cornerRadius - 2),
                                                           activate: {
-                                                              let resolved = keyboardDate(date)
+                                                              guard let resolved = keyboardDate(date) else { return }
                                                               #if CALENDAR_FOCUS_TRACE
                                                               print("CALENDAR activate source=\(date) resolved=\(resolved)")
                                                               #endif
                                                               activate(resolved)
                                                           }) { move in
-                                let source = keyboardDate(date)
-                                guard let destination = navigation.focusDestination(from: source, move: move) else { return }
+                                guard let source = keyboardDate(date),
+                                      let destination = navigation.focusDestination(from: source, move: move) else { return }
                                 let anchor = navigation.anchor(containing: destination, from: visibleDate)
                                 #if CALENDAR_FOCUS_TRACE
                                 print("CALENDAR move from=\(source) destination=\(destination) visible=\(visibleDate) anchor=\(anchor)")
@@ -416,12 +416,14 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
     @FocusState private var focused: Date?
     @State private var cursor: Date?
     #if CALENDAR_FOCUS_TRACE
+    @Environment(\.isEnabled) private var isEnabled
     @State private var pendingFocus: Date?
+    @State private var keyboardEnabled = true
     #endif
     let entry: Date?
     let acceptsFocus: (Date) -> Bool
     let content: (
-        FocusState<Date?>.Binding, Date?, @escaping (Date) -> Void, @escaping (Date) -> Date
+        FocusState<Date?>.Binding, Date?, @escaping (Date) -> Void, @escaping (Date) -> Date?
     ) -> Content
 
     var body: some View {
@@ -429,7 +431,8 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
         #if CALENDAR_FOCUS_TRACE
         let arguments = ProcessInfo.processInfo.arguments
         let usesImmediateFocus = arguments.contains("--immediate-task")
-        let routesPendingKeys = arguments.contains("--routed-task")
+        let guardsDisabledKeys = arguments.contains("--guarded-task")
+        let routesPendingKeys = guardsDisabledKeys || arguments.contains("--routed-task")
         let usesPendingFocus = usesImmediateFocus || routesPendingKeys || arguments.contains("--pending-task")
         let eligibleRequest = pendingFocus == target ? pendingFocus : nil
         let focusTaskID = if usesPendingFocus {
@@ -449,6 +452,10 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
             #endif
         }, { date in
             #if CALENDAR_FOCUS_TRACE
+            if guardsDisabledKeys, !keyboardEnabled {
+                print("CALENDAR ignored keyboard action after the disabled grid update")
+                return nil
+            }
             if routesPendingKeys { return pendingFocus ?? focused ?? date }
             #endif
             return date
@@ -470,6 +477,7 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
                 #endif
                 guard !Task.isCancelled else { return }
                 #if CALENDAR_FOCUS_TRACE
+                if guardsDisabledKeys, !keyboardEnabled { return }
                 if usesPendingFocus {
                     guard pendingFocus == request else { return }
                     if !routesPendingKeys { pendingFocus = nil }
@@ -480,6 +488,11 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
             }
         #if CALENDAR_FOCUS_TRACE
         grid
+            .onChange(of: isEnabled, initial: true) { _, enabled in
+                print("CALENDAR grid environment enabled=\(enabled)")
+                keyboardEnabled = enabled
+                if guardsDisabledKeys, !enabled { pendingFocus = nil }
+            }
             .onChange(of: focused, initial: true) { old, new in
                 print("CALENDAR focus from=\(String(describing: old)) to=\(String(describing: new))")
                 if routesPendingKeys, let new, pendingFocus == new {

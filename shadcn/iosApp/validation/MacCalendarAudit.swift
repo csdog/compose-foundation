@@ -11,6 +11,7 @@ private final class CalendarAuditState: ObservableObject {
     @Published var enabled = true
     var afterFocused = false
     var afterActivations = 0
+    var renderedEnabled: Bool?
 
     static let calendar: Calendar = {
         var value = Calendar(identifier: .gregorian)
@@ -21,6 +22,19 @@ private final class CalendarAuditState: ObservableObject {
 
     static func date(_ month: Int, _ day: Int) -> Date {
         calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
+    }
+}
+
+private struct CalendarEnablementWitness: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let state: CalendarAuditState
+
+    var body: some View {
+        Color.clear
+            .onChange(of: isEnabled, initial: true) { _, enabled in
+                state.renderedEnabled = enabled
+                print("CALENDAR fixture environment enabled=\(enabled)")
+            }
     }
 }
 
@@ -37,6 +51,7 @@ private struct CalendarAuditFixture: View {
                             in: CalendarAuditState.date(11, 4)...CalendarAuditState.date(12, 15),
                             numberOfMonths: monthCount)
                 .frame(width: calendarAuditWidth(monthCount: monthCount))
+                .background(CalendarEnablementWitness(state: state))
                 .disabled(!state.enabled)
             if keyboard {
                 Text("After calendar")
@@ -207,7 +222,11 @@ enum MacCalendarAudit {
         require(state.afterFocused, "Tab should leave the date grid for the next focus target")
         await send((48, "\u{19}"), modifiers: .shift)
         state.enabled = false
-        try? await Task.sleep(for: .milliseconds(180))
+        let deadline = ContinuousClock.now + .seconds(3)
+        while state.renderedEnabled != false, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        require(state.renderedEnabled == false, "The native fixture did not observe the disabled calendar")
         await send(forward)
         await send(enter)
         expect(11, 4, "A disabled grid ignores navigation and activation")
