@@ -123,6 +123,17 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                         standardEdgeOverlay(edge: edge, palette: palette)
                     }
                 }))
+                .overlay(Group {
+                    // Keep the hit region active while the panel and backdrop animate out.
+                    if theme.preset == .nova, novaHostShield, !isPresented {
+                        Rectangle()
+                            .fill(Color.clear)
+                            .contentShape(Rectangle())
+                            .onTapGesture {}
+                            .accessibilityHidden(true)
+                            .transaction { $0.animation = nil }
+                    }
+                })
                 .onAppear {
                     if isPresented { beginEdgePresentation() }
                 }
@@ -245,11 +256,6 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         // Keep the parent present so SwiftUI can run each child's transition.
         GeometryReader { geometry in
             ZStack {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture {}
-                    .allowsHitTesting(novaHostShield && !isPresented)
-                    .accessibilityHidden(true)
                 if isPresented {
                     backdrop
                         .transition(reduceMotion ? .identity : .opacity.animation(.easeInOut(duration: 0.15)))

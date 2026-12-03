@@ -1,12 +1,6 @@
 name: SwiftUI named Nova Sheet exit hit-testing comparison
 
-on:
-  workflow_dispatch:
-    inputs:
-      before:
-        description: Commit with the original named Sheet shield
-        required: true
-        type: string
+on: workflow_dispatch
 
 permissions:
   contents: read
@@ -20,8 +14,6 @@ jobs:
         with:
           fetch-depth: 5
       - name: Compare both shields in the same native AppKit fixture
-        env:
-          BEFORE: ${{ inputs.before }}
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           domain=com.apple.universalaccess
@@ -37,7 +29,7 @@ jobs:
           trap restore EXIT
           defaults write "$domain" "$key" -bool true
           bash shadcn/iosApp/validation/compare_nova_presentation_hit_testing.sh \
-            sheet "$BEFORE" "$RUNNER_TEMP/sheet-exit" --check-hosted-modes
+            sheet HEAD^ "$RUNNER_TEMP/sheet-exit" --check-hosted-modes
       - uses: actions/upload-artifact@v7
         if: always()
         with:
