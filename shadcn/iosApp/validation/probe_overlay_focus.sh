@@ -123,6 +123,10 @@ if [[ "$mode" == components ]]; then
             --capture-drag "$output/carousel-ltr/drag.png" || result=1
         run_component carousel-rtl verify_carousel.py --carousel-interaction --carousel-rtl -- \
             --rtl --capture-drag "$output/carousel-rtl/drag.png" || result=1
+        run_component carousel-nova-ltr verify_carousel.py --carousel-interaction --carousel-nova -- \
+            --capture-drag "$output/carousel-nova-ltr/drag.png" || result=1
+        run_component carousel-nova-rtl verify_carousel.py --carousel-interaction --carousel-nova --carousel-rtl -- \
+            --rtl --capture-drag "$output/carousel-nova-rtl/drag.png" || result=1
         run_component carousel-disabled verify_carousel.py --carousel-interaction --carousel-nova --carousel-disabled -- \
             --disabled || result=1
         run_component theme verify_theme_presets.py --theme-presets -- || result=1
