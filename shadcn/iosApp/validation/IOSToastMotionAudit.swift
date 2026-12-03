@@ -38,9 +38,11 @@ final class IOSToastMotionAuditScene: NSObject, UIWindowSceneDelegate {
 
         let arguments = CommandLine.arguments
         let queued = arguments.contains("--queue") || arguments.contains("--queue-top")
+        let captureID = arguments.first { $0.hasPrefix("--capture-id=") }
+            .map { String($0.dropFirst("--capture-id=".count)) } ?? "single"
         window.rootViewController = UIHostingController(rootView: ToastMotionFixture(
             queued: queued, top: arguments.contains("--queue-top"), expectsReducedMotion: arguments.contains("--reduced"),
-            signal: signal
+            captureID: captureID, signal: signal
         ))
         window.makeKeyAndVisible()
         markers.isHidden = false
@@ -56,6 +58,7 @@ private struct ToastMotionFixture: View {
     let queued: Bool
     let top: Bool
     let expectsReducedMotion: Bool
+    let captureID: String
     let signal: UIView
 
     private var theme: Theme {
@@ -93,11 +96,14 @@ private struct ToastMotionFixture: View {
         do {
             let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                          appropriateFor: nil, create: true)
-            let start = documents.appendingPathComponent("start-toast-motion").path
+            let prefix = "toast-\(captureID)"
+            let start = documents.appendingPathComponent("\(prefix)-start").path
+            let result = documents.appendingPathComponent("\(prefix)-result")
+            try Data("ready\n".utf8).write(to: documents.appendingPathComponent("\(prefix)-ready"), options: .atomic)
             while !FileManager.default.fileExists(atPath: start) {
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
-            let result = documents.appendingPathComponent("toast-motion-result")
+            try Data("started\n".utf8).write(to: documents.appendingPathComponent("\(prefix)-started"), options: .atomic)
             guard reduceMotion == expectsReducedMotion, UIAccessibility.isReduceMotionEnabled == expectsReducedMotion else {
                 try Data("Unexpected Reduce Motion: SwiftUI=\(reduceMotion), UIKit=\(UIAccessibility.isReduceMotionEnabled)".utf8)
                     .write(to: result, options: .atomic)
@@ -120,11 +126,11 @@ private struct ToastMotionFixture: View {
                 isPresented = false
             }
             try Data("\(elapsedMilliseconds)\n".utf8)
-                .write(to: documents.appendingPathComponent("toast-motion-native-ms"), options: .atomic)
+                .write(to: documents.appendingPathComponent("\(prefix)-native-ms"), options: .atomic)
             try await Task.sleep(nanoseconds: 1_000_000_000)
             try Data("complete\n".utf8).write(to: result, options: .atomic)
         } catch {
-            print("Toast motion audit: \(error)")
+            FileHandle.standardError.write(Data("Toast motion audit: \(error)\n".utf8))
         }
     }
 }
