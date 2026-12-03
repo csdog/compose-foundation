@@ -3,11 +3,21 @@ set -euo pipefail
 
 output="${1:?Pass an artifact directory}"
 mode="${2:-ordinary}"
+device_class="${3:-iphone}"
 case "$mode" in
     ordinary|fka) ;;
     *) echo "Select ordinary or fka." >&2; exit 2 ;;
 esac
-model=iPhone-17-Pro
+case "$device_class" in
+    iphone) model=iPhone-17-Pro ;;
+    ipad) model=iPad-mini-A17-Pro ;;
+    *) echo "Select iphone or ipad as the third argument." >&2; exit 2 ;;
+esac
+fka_component="${FKA_COMPONENT:-sheet}"
+if [[ "$fka_component" == sheet-edge && ( "$mode" != fka || "$device_class" != ipad ) ]]; then
+    echo "Use FKA_COMPONENT=sheet-edge with fka ipad." >&2
+    exit 2
+fi
 mkdir -p "$output"
 
 work="$(mktemp -d)"
@@ -44,9 +54,11 @@ verification_args=()
 if [[ "$mode" == fka ]]; then
     "$work/venv/bin/pip" install Pillow==11.3.0
     verification_script=verify_sheet_trigger_fka.py
-    verification_args=(--output "$output/fka")
-    if [[ "${FKA_COMPONENT:-sheet}" == combobox ]]; then
+    verification_args=(--output "$output/fka" --device-class "$device_class")
+    if [[ "$fka_component" == combobox ]]; then
         verification_args+=(--combobox)
+    elif [[ "$fka_component" == sheet-edge ]]; then
+        verification_args+=(--edge-sheet)
     fi
 fi
 swiftui=shadcn/iosApp

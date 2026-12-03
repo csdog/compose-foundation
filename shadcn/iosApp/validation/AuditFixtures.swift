@@ -736,7 +736,16 @@ struct ToastInteractionFixture: View {
 struct SheetTriggerFKAFixture: View {
     private enum Control: Hashable { case target, neighbor }
 
+    private struct PanelLayoutProbe: View {
+        @Environment(\.horizontalSizeClass) private var sizeClass
+
+        var body: some View {
+            Text(sizeClass == .regular ? "Panel layout: regular" : "Panel layout: nonregular")
+        }
+    }
+
     let usesSheetTrigger: Bool
+    var usesEdgeSheet = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var focused: Control?
     @State private var presented = false
@@ -745,7 +754,16 @@ struct SheetTriggerFKAFixture: View {
     @State private var dismissals = 0
 
     var body: some View {
-        if usesSheetTrigger {
+        if usesSheetTrigger && usesEdgeSheet {
+            controls
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .modifier(Sheet(isPresented: $presented, title: "Sheet focus audit", side: .trailing, onDismiss: {
+                    dismissals += 1
+                }) {
+                    Text("Sheet audit content")
+                    PanelLayoutProbe()
+                })
+        } else if usesSheetTrigger {
             controls.modifier(Sheet(isPresented: $presented, title: "Sheet focus audit", onDismiss: {
                 dismissals += 1
             }) {
@@ -753,6 +771,14 @@ struct SheetTriggerFKAFixture: View {
             })
         } else {
             controls
+        }
+    }
+
+    private var layout: String {
+        switch horizontalSizeClass {
+        case .compact: return "compact"
+        case .regular: return "regular"
+        default: return "unknown"
         }
     }
 
@@ -766,7 +792,7 @@ struct SheetTriggerFKAFixture: View {
                 Text("Target actions: \(targetActions)")
             }
             Text("Neighbor actions: \(neighborActions)")
-            Text(horizontalSizeClass == .compact ? "Layout: compact" : "Layout: unknown")
+            Text("Layout: \(layout)")
             Spacer()
         }
         .padding()

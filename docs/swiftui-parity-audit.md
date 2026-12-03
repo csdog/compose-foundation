@@ -776,6 +776,12 @@ done
 
 `SheetTrigger` 冷启动的 Tab 和 Space 激活由完整键盘控制专项覆盖。该专项先在系统设置确认开启，再验证普通 SwiftUI Button 的键盘激活，并用同样的按键打开真实 `SheetTrigger`。关闭 Sheet 后直接按 Space，验证从同一触发器重开。 [复现脚本](https://github.com/csdog/compose-foundation/blob/6502f9929ef07b4e8431e0f3a22a6f7bf7f1915d/shadcn/iosApp/validation/probe_overlay_focus.sh) · [iPhone 验收](https://github.com/csdog/compose-foundation/actions/runs/46615153006/job/142530199125)
 
+在 iPad 上验证边缘 Sheet 时，使用以下命令。脚本先验证系统完整键盘控制和普通按钮，再用 Tab 和 Space 打开侧边 `SheetTrigger`，核对面板位于尾侧及宿主内容退出无障碍树。按 Escape 关闭后直接用 Space 从原触发器复开。两轮关闭各应回调一次。系统设置或普通按钮正对照失败，以及应用挂载前退出，均保留诊断供复跑。边缘 Sheet 的原生键盘结果仍待运行。
+
+```sh
+FKA_COMPONENT=sheet-edge bash shadcn/iosApp/validation/probe_overlay_focus.sh "$audit_output" fka ipad
+```
+
 启动审计应用时传入 `--drawer-focus`，再运行 `validation/verify_drawer_focus.py`。在 iPhone 17 Pro 模拟器开启完全键盘控制后，Return、Escape、点击遮罩和拖动把手均能关闭 Drawer，每次关闭只触发一次回调。测试页通过只在触发器有焦点时处理的 D 键确认焦点已归还。打开时后台动作从无障碍树隐藏，点遮罩时后台动作计数保持为零。
 
 macOS 15.6.1 上，共用关闭按钮接受普通键盘焦点后，Drawer、Dialog 和 Sheet 均通过初始 Return、Escape、单次关闭回调及触发器焦点归还回归。Drawer 的无障碍窗口树直接确认初始焦点位于 Close。窗口鼠标检查确认向上拖动保持打开，向下拖过阈值关闭一次，后台动作计数保持为零。一次短距离快拖也触发了关闭。慢速短拖的回弹和鼠标关闭后的触发器键盘焦点仍待复验。

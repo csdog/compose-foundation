@@ -1,4 +1,4 @@
-"""Compare an iPhone's Full Keyboard Access with a native control and SheetTrigger."""
+"""Compare iOS Full Keyboard Access with a native control and SheetTrigger."""
 
 import argparse
 import json
@@ -54,13 +54,19 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--combobox", action="store_true")
+    parser.add_argument("--device-class", choices=("iphone", "ipad"), default="iphone")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--combobox", action="store_true")
+    scope.add_argument("--edge-sheet", action="store_true")
     args = parser.parse_args()
+    if args.edge_sheet and args.device_class != "ipad":
+        parser.error("--edge-sheet requires --device-class ipad")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     language = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
     output = args.output
     step = 0
+    layout = "regular" if args.device_class == "ipad" else "compact"
 
     def rows():
         return json.loads(subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=10))
@@ -95,7 +101,7 @@ def main():
         subprocess.run([*client, "tap", str(round(x)), str(round(y))], check=True, timeout=15)
         time.sleep(0.6)
 
-    def settings_row(names, *, scroll=False, switch=False):
+    def settings_row(names, *, scroll=False, switch=False, scroll_from=(), sidebar=False):
         for _ in range(10):
             try:
                 entries = rows()
@@ -116,20 +122,29 @@ def main():
                 if 65 < center < screen["height"] - 25:
                     return row
             if scroll:
-                x = round(screen["width"] / 2)
-                top = round(screen["height"] * 0.30)
-                bottom = round(screen["height"] * 0.79)
-                subprocess.run([*client, "swipe", str(x), str(bottom), str(x), str(top), "--duration", "0.35"],
+                x = screen["x"] + screen["width"] / 2
+                if args.device_class == "ipad" and scroll_from:
+                    anchors = [row["frame"] for row in entries if row.get("AXLabel") in scroll_from
+                               and row.get("type") != "Application" and row.get("frame")]
+                    if anchors:
+                        centers = [frame["x"] + frame["width"] / 2 for frame in anchors]
+                        x = min(centers) if sidebar else max(centers)
+                top = round(screen["y"] + screen["height"] * 0.30)
+                bottom = round(screen["y"] + screen["height"] * 0.79)
+                subprocess.run([*client, "swipe", str(round(x)), str(bottom), str(round(x)), str(top), "--duration", "0.35"],
                                check=True, timeout=15)
             time.sleep(0.5)
         raise AssertionError(f"Settings could not locate {names}")
 
     def enable_full_keyboard_access():
         subprocess.run([*sim, "launch", args.device, "com.apple.Preferences", *language], check=True, timeout=60)
-        for names in (("Accessibility",), ("Keyboards & Typing", "Keyboards")):
-            tap(settings_row(names, scroll=True)["frame"])
+        tap(settings_row(("Accessibility",), scroll=True, scroll_from=("Settings", "General"), sidebar=True)["frame"])
+        keyboards = ("Keyboards & Typing", "Keyboards")
+        if args.device_class == "ipad":
+            keyboards += ("Keyboard & Typing", "Keyboard")
+        tap(settings_row(keyboards, scroll=True, scroll_from=("Accessibility",))["frame"])
         title = ("Full Keyboard Access", "Full Keyboard Access, Off", "Full Keyboard Access, On")
-        tap(settings_row(title, scroll=True)["frame"])
+        tap(settings_row(title, scroll=True, scroll_from=keyboards)["frame"])
 
         def is_on(toggle):
             if str(toggle.get("AXValue")).lower() not in ("1", "on", "true"):
@@ -163,10 +178,31 @@ def main():
         raise AssertionError(f"Full Keyboard Access switch did not turn On: {toggle}")
 
     def launch(mode, *labels):
+        edge = mode == "sheet-trigger" and args.edge_sheet
         mode_args = ["--sheet-trigger"] if mode == "sheet-trigger" else []
-        subprocess.run([*sim, "launch", "--terminate-running-process", args.device, args.bundle,
-                        "--sheet-trigger-fka", *mode_args, *language], check=True, timeout=60)
-        wait_for("Target", "Neighbor", "Layout: compact", "Neighbor actions: 0", *labels, timeout=40)
+        launch_args = [*sim, "launch", "--terminate-running-process"]
+        if edge:
+            launch_args.append(f"--stderr={output.resolve() / 'edge-app-stderr.log'}")
+            mode_args.append("--sheet-trigger-edge")
+            print("LAUNCH: waiting for the edge Sheet audit to mount before sending keyboard input", flush=True)
+        started = subprocess.run(
+            [*launch_args, args.device, args.bundle, "--sheet-trigger-fka", *mode_args, *language],
+            capture_output=edge, text=edge, check=not edge, timeout=60,
+        )
+        if edge:
+            (output / "edge-launch.log").write_text(started.stdout + started.stderr)
+            started.check_returncode()
+        try:
+            wait_for("Target", "Neighbor", f"Layout: {layout}", "Neighbor actions: 0", *labels, timeout=40)
+        except (AssertionError, OSError, ValueError, subprocess.SubprocessError):
+            if edge:
+                pid = started.stdout.strip().rpartition(": ")[2]
+                process = "PID unreported"
+                if pid.isdecimal():
+                    probe = subprocess.run(["ps", "-p", pid, "-o", "stat="], capture_output=True, text=True, timeout=5)
+                    process = f"PID {pid} ({probe.stdout.strip() or 'process exited'})"
+                print(f"INCONCLUSIVE: edge Sheet did not mount ({process}); keyboard input was never sent", flush=True)
+            raise
         snapshot(f"{mode}-launch")
 
     def key(code, name):
@@ -232,6 +268,40 @@ def main():
             snapshot("sheet-reopened")
             print("PASS: Space without Tab reopened from the same SheetTrigger after dismissal", flush=True)
 
+    def edge_sheet_trigger():
+        title = "Sheet focus audit"
+        close = "Close"
+        panel_content = "Sheet audit content"
+        panel_layout = "Panel layout: regular"
+        panel_labels = (title, close, panel_content, panel_layout)
+        launch("sheet-trigger", "Sheet dismissals: 0")
+        tab_to_target("edge-sheet-trigger")
+        wait_for("Sheet dismissals: 0", "Neighbor actions: 0", absent=panel_labels)
+
+        for opening in (1, 2):
+            label = "edge-sheet-space" if opening == 1 else "edge-sheet-reopen-space-without-tab"
+            key(44, label)
+            wait_for(*panel_labels, absent=("Target", "Neighbor"))
+            _, entries = snapshot(f"edge-sheet-open-{opening}")
+            screen = next(row["frame"] for row in entries if row.get("type") == "Application")
+            frames = {row.get("AXLabel"): row.get("frame") for row in entries}
+            for name in panel_labels:
+                frame = frames[name]
+                assert frame["x"] + frame["width"] / 2 > screen["x"] + screen["width"] / 2, (
+                    f"Expected {name!r} in the trailing Sheet on regular iPad: {frame}"
+                )
+
+            key(41, f"edge-sheet-escape-{opening}")
+            dismissal = f"Sheet dismissals: {opening}"
+            wait_for("Target", "Neighbor", "Layout: regular", dismissal, "Neighbor actions: 0", absent=panel_labels)
+            capture = snapshot(f"edge-sheet-dismissed-{opening}")
+            counts = [row["AXLabel"] for row in capture[1] if (row.get("AXLabel") or "").startswith("Sheet dismissals:")]
+            assert counts == [dismissal], f"Expected exactly {opening} dismissal callbacks, found {counts}"
+            print(f"FOCUS: iPad edge Sheet after Escape {opening}: {focus_in(capture) or 'no unique highlight'}", flush=True)
+
+        print("PASS: iPad Tab and Space opened the edge Sheet, Escape closed each presentation exactly once, "
+              "and Space without Tab reopened the same trigger", flush=True)
+
     def combobox_trigger():
         subprocess.run([*sim, "launch", "--terminate-running-process", args.device, args.bundle,
                         "--choice-groups-interaction", *language], check=True, timeout=60)
@@ -275,6 +345,8 @@ def main():
         raise
     if args.combobox:
         combobox_trigger()
+    elif args.edge_sheet:
+        edge_sheet_trigger()
     else:
         sheet_trigger()
 
