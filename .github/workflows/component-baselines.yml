@@ -2,38 +2,30 @@ name: Component baselines
 
 on:
   workflow_dispatch:
-    inputs:
-      suite:
-        description: iPhone native interaction suite
-        type: choice
-        options:
-          - components
-          - overlays
-          - all-interactions
-        default: components
 
 permissions:
   contents: read
 
 jobs:
-  ios-components:
-    name: SwiftUI native interaction batch on iPhone
+  iphone-focus:
+    name: Native iPhone System Dialog and Select follow-up
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Verify the selected iPhone interactions
+      - name: Verify System Dialog and calibrated Select keyboard focus
         env:
-          INTERACTION_SUITE: ${{ inputs.suite }}
+          FKA_COMPONENT: select
+          VERIFY_SYSTEM_DIALOG: '1'
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/iphone-components" "$INTERACTION_SUITE" iphone
-      - name: Save native interaction evidence
+          bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/iphone-focus-followup" fka iphone
+      - name: Save iPhone focus evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-iphone-component-interactions
+          name: swiftui-iphone-focus-followup
           retention-days: 7
-          path: ${{ runner.temp }}/iphone-components/
+          path: ${{ runner.temp }}/iphone-focus-followup/

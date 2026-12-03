@@ -96,6 +96,14 @@ for _ in {1..30}; do
 done
 nc -z 127.0.0.1 "$port"
 
+system_dialog_result=0
+if [[ "$mode" == fka && "$fka_component" == select && "${VERIFY_SYSTEM_DIALOG:-0}" == 1 ]]; then
+    "$work/venv/bin/python" "$swiftui/validation/verify_overlay_focus.py" \
+        --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device" \
+        --slots --slot-case dialog-system --output "$output/system-dialog" \
+        2>&1 | tee "$output/system-dialog-verification.log" || system_dialog_result=$?
+fi
+
 overlay_result=0
 if [[ "$mode" == overlays || "$mode" == all-interactions ]]; then
     {
@@ -165,9 +173,11 @@ if [[ "$mode" == components || "$mode" == all-interactions ]]; then
     exit 0
 fi
 
+verification_result=0
 {
     printf 'Simulator %s, runtime %s\n' "$model" "$runtime"
     "$work/venv/bin/python" "$swiftui/validation/$verification_script" \
         --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device" \
         ${verification_args[@]+"${verification_args[@]}"}
-} 2>&1 | tee "$output/verification.log"
+} 2>&1 | tee "$output/verification.log" || verification_result=$?
+exit "$(( system_dialog_result != 0 || verification_result != 0 ))"
