@@ -57,8 +57,8 @@ def main():
     scope.add_argument("--combobox", action="store_true")
     scope.add_argument("--edge-sheet", action="store_true")
     scope.add_argument("--select", action="store_true")
-    scope.add_argument("--settings-only", action="store_true",
-                       help="Verify the system switch for a caller that supplies its own native control.")
+    scope.add_argument("--native-control-only", action="store_true",
+                       help="Verify the system switch and native Button before a separate interaction audit.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
@@ -378,12 +378,12 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     try:
         enable_full_keyboard_access()
-        if args.settings_only:
-            return
         native_control()
     except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError):
         print("INCONCLUSIVE: Settings or native control did not establish a positive FKA comparison", flush=True)
         raise
+    if args.native_control_only:
+        return
     if args.combobox:
         combobox_trigger()
     elif args.edge_sheet:

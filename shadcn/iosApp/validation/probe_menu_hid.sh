@@ -48,6 +48,9 @@ curl --retry 3 --retry-all-errors --max-time 60 -fsSL \
     "$release/$wheel?download=${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}" -o "$work/$wheel"
 printf '%s  %s\n' 'ed8557a4c54ffee53006c1fe63f070cda567949312ab24be56faf987c5a3d04b' "$work/$wheel" | shasum -a 256 -c
 "$work/venv/bin/pip" install "$work/$wheel"
+if [[ "$mode" == full-keyboard-access ]]; then
+    "$work/venv/bin/pip" install Pillow==11.3.0
+fi
 
 swiftui=shadcn/iosApp
 app="$work/ComposeFoundationAudit.app"

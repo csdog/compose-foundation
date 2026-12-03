@@ -250,18 +250,12 @@ def main():
         print(f"CONTROL: cold keyboard activation={activated}, touch activation verified", flush=True)
 
     def require_full_keyboard_access():
-        settings = Path(__file__).with_name("verify_sheet_trigger_fka.py")
+        preflight = Path(__file__).with_name("verify_sheet_trigger_fka.py")
         subprocess.run(
-            [sys.executable, str(settings), "--settings-only", "--device", args.device, "--bundle", args.bundle,
-             "--idb", args.idb, "--companion", args.companion, "--output", str(trace_root / "fka-settings")],
-            check=True, timeout=240,
+            [sys.executable, str(preflight), "--native-control-only", "--device", args.device, "--bundle", args.bundle,
+             "--idb", args.idb, "--companion", args.companion, "--output", str(trace_root / "fka-native-control")],
+            check=True, timeout=360,
         )
-        launch_stock_control()
-        press(43)
-        expect("Stock activations: 0")
-        press(44)
-        expect("Stock activations: 1")
-        print("CONTROL: Full Keyboard Access Tab and Space activated the stock button exactly once", flush=True)
 
     def reopen_with_fka(trigger, rows):
         press(43)
@@ -309,7 +303,7 @@ def main():
         return
 
     if args.full_keyboard_access:
-        trace_folder = trace_root / "fka-stock-control"
+        trace_folder = trace_root / "fka-native-control"
         trace_folder.mkdir(parents=True, exist_ok=True)
         try:
             require_full_keyboard_access()
