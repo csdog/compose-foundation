@@ -75,9 +75,13 @@ enum MacAlertDialogAudit {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let state = AlertDialogAuditState()
+        let rightToLeft = CommandLine.arguments.contains("--rtl")
+        let triggerX: CGFloat = rightToLeft ? 650 : 70
+        let confirmX: CGFloat = rightToLeft ? 225 : 495
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 400),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        let host = NSHostingView(rootView: AlertDialogAuditFixture(state: state))
+        let host = NSHostingView(rootView: AlertDialogAuditFixture(state: state)
+            .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight))
         window.contentView = host
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -89,10 +93,10 @@ enum MacAlertDialogAudit {
             try? await Task.sleep(for: .milliseconds(420))
             require(window.isKeyWindow, "The audit window needs focus")
 
-            await click(x: 70, y: 358, in: window)
+            await click(x: triggerX, y: 358, in: window)
             require(state.visible && state.backgroundClicks == 1, "The trigger opens the modal")
             require(footerUsesMutedRole(in: host), "The Nova footer uses muted when secondary is a different color")
-            await click(x: 70, y: 358, in: window)
+            await click(x: triggerX, y: 358, in: window)
             require(state.visible && state.backgroundClicks == 1, "Outside clicks leave the modal open and block its trigger")
 
             await press("\r", code: 36, in: window)
@@ -107,7 +111,7 @@ enum MacAlertDialogAudit {
             await waitForDismissal(2, after: "Escape", state: state)
             await press("d", code: 2, in: window)
             require(state.visible, "The dialog can reopen from the restored trigger")
-            await click(x: 495, y: 139, in: window)
+            await click(x: confirmX, y: 139, in: window)
             require(!state.visible && state.cancelled == 2 && state.confirmed == 1, "Confirm runs exactly once")
             await waitForDismissal(3, after: "Confirmation", state: state)
             await press("d", code: 2, in: window)
@@ -116,28 +120,36 @@ enum MacAlertDialogAudit {
             await waitForDismissal(4, after: "Programmatic closure", state: state)
             require(state.cancelled == 2 && state.confirmed == 1,
                     "Programmatic closure does not report cancellation or confirmation")
-            print("PASS: Alert Dialog blocks outside clicks and restores focus after Return, Escape, confirmation and programmatic closure")
-            await verifyAnimatedExit(state, in: window)
+            await press("d", code: 2, in: window)
+            require(state.visible && state.dismissals == 4, "The restored trigger reopens after programmatic closure")
+            state.visible = false
+            await waitForDismissal(5, after: "Final programmatic closure", state: state)
+            require(state.cancelled == 2 && state.confirmed == 1,
+                    "The final programmatic closure does not report cancellation or confirmation")
+            print("PASS: Alert Dialog \(rightToLeft ? "RTL" : "LTR") restores focus and routes real keyboard reopening after each dismissal")
+            await verifyAnimatedExit(state, triggerX: triggerX, in: window)
             await verifyInterruptedExit(state, in: window)
-            for preset in [StylePreset.nova, .vega] {
-                let media = NSHostingView(rootView: AlertDialogMediaFixture(preset: preset))
-                window.contentView = media
-                try? await Task.sleep(for: .milliseconds(250))
-                require(mediaUsesExpectedRole(in: media, expectsMuted: preset == .nova),
-                        "The \(preset) media badge did not use its expected theme role")
-                print("PASS: Alert Dialog \(preset) media badge uses its expected theme role")
+            if !rightToLeft {
+                for preset in [StylePreset.nova, .vega] {
+                    let media = NSHostingView(rootView: AlertDialogMediaFixture(preset: preset))
+                    window.contentView = media
+                    try? await Task.sleep(for: .milliseconds(250))
+                    require(mediaUsesExpectedRole(in: media, expectsMuted: preset == .nova),
+                            "The \(preset) media badge did not use its expected theme role")
+                    print("PASS: Alert Dialog \(preset.rawValue) media badge uses its expected theme role")
+                }
             }
             exit(0)
         }
         app.run()
     }
 
-    private static func verifyAnimatedExit(_ state: AlertDialogAuditState, in window: NSWindow) async {
+    private static func verifyAnimatedExit(_ state: AlertDialogAuditState, triggerX: CGFloat, in window: NSWindow) async {
         require(state.reduceMotion == false && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                 "SwiftUI and AppKit must both report normal motion for the animated exit audit")
         let dismissals = state.dismissals
         let clicks = state.backgroundClicks
-        let point = NSPoint(x: 70, y: 358)
+        let point = NSPoint(x: triggerX, y: 358)
 
         state.visible = true
         try? await Task.sleep(for: .milliseconds(240))
