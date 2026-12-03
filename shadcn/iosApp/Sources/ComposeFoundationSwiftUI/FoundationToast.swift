@@ -18,25 +18,41 @@ public struct Toast: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        content.overlay(Group {
-            if isPresented {
-                FoundationToastCard(title: title, message: message) { isPresented = false }
-                    .padding(16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .onAppear {
-                        dismissal?.cancel()
-                        if autoDismiss {
-                            dismissal = Task { @MainActor in
-                                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                                guard !Task.isCancelled else { return }
-                                isPresented = false
-                            }
-                        }
-                    }
-                    .onDisappear { dismissal?.cancel() }
+        let nova = theme.preset == .nova
+        content.overlay(
+            Group {
+                if isPresented {
+                    FoundationToastCard(title: title, message: message) { isPresented = false }
+                        .padding(nova ? 0 : 16)
+                        .transition(nova ? NovaToastMotion.transition() : .move(edge: .bottom).combined(with: .opacity))
+                }
             }
-        }, alignment: .bottom)
-        .animation(reduceMotion ? nil : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15), value: isPresented)
+            .padding(nova ? 16 : 0)
+            .modifier(ToastMotionViewport(enabled: nova, alignment: .bottom)),
+            alignment: .bottom
+        )
+        .animation(
+            reduceMotion ? nil : nova ? NovaToastMotion.animation : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
+            value: isPresented
+        )
+        .onAppear(perform: updateDismissal)
+        .onChange(of: isPresented) { _ in updateDismissal() }
+        .onDisappear { dismissal?.cancel() }
+    }
+
+    private func updateDismissal() {
+        dismissal?.cancel()
+        dismissal = nil
+        guard isPresented, autoDismiss else { return }
+        dismissal = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: 4_000_000_000)
+                guard !Task.isCancelled else { return }
+                isPresented = false
+            } catch {
+                return
+            }
+        }
     }
 }
 
@@ -148,6 +164,8 @@ public struct Toaster: ViewModifier {
 
     public func body(content: Content) -> some View {
         let messages = state.visibleMessages(limit: visibleToasts)
+        let nova = theme.preset == .nova
+        let transition = nova ? NovaToastMotion.transition(towardTop: alignment.vertical == .top) : .opacity
         content.overlay(
             VStack(spacing: 8) {
                 ForEach(messages) { toast in
@@ -160,16 +178,56 @@ public struct Toaster: ViewModifier {
                     ) {
                         state.dismiss(toast.id)
                     }
-                    .transition(.opacity)
+                    .transition(transition)
                 }
             }
             .frame(maxWidth: 384)
             .padding(16)
+            .modifier(ToastMotionViewport(enabled: nova, alignment: alignment))
             .animation(
-                reduceMotion ? nil : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
+                reduceMotion ? nil : nova ? NovaToastMotion.animation : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
                 value: messages.map(\.id)
             ),
             alignment: alignment
+        )
+    }
+}
+
+private struct ToastMotionViewport: ViewModifier {
+    let enabled: Bool
+    let alignment: Alignment
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                .clipped()
+        } else {
+            content
+        }
+    }
+}
+
+private struct NovaToastMotion: GeometryEffect {
+    static var animation: Animation { .timingCurve(0.22, 1, 0.36, 1, duration: 0.5) }
+
+    var progress: CGFloat
+    let direction: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 0, y: size.height * 1.5 * direction * progress))
+    }
+
+    static func transition(towardTop: Bool = false) -> AnyTransition {
+        let direction: CGFloat = towardTop ? -1 : 1
+        return .modifier(
+            active: Self(progress: 1, direction: direction),
+            identity: Self(progress: 0, direction: direction)
         )
     }
 }
