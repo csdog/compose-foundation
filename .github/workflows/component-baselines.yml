@@ -1102,6 +1102,27 @@ jobs:
             xcodebuild -version
           } > "$evidence/environment.txt"
 
+          motion_domain=com.apple.universalaccess
+          motion_key=reduceMotion
+          saved_motion=absent
+          if previous=$(defaults read "$motion_domain" "$motion_key" 2>/dev/null); then
+            test "$(defaults read-type "$motion_domain" "$motion_key")" = 'Type is boolean'
+            case "$previous" in
+              1|true|YES) saved_motion=true ;;
+              0|false|NO) saved_motion=false ;;
+              *) echo "Unexpected Reduce Motion preference stored by the runner" >&2; exit 1 ;;
+            esac
+          fi
+          restore_standard_motion() {
+            if [[ "$saved_motion" == absent ]]; then
+              defaults delete "$motion_domain" "$motion_key"
+            else
+              defaults write "$motion_domain" "$motion_key" -bool "$saved_motion"
+            fi
+          }
+          trap restore_standard_motion EXIT
+          defaults write "$motion_domain" "$motion_key" -bool false
+
           candidate_log="$evidence/candidate.log"
           : > "$candidate_log"
           candidate_status=0
