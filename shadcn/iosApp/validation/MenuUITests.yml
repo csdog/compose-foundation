@@ -27,6 +27,7 @@ targets:
       - CommandUITests.swift
       - CalendarUITests.swift
       - ChartUITests.swift
+      - InputOtpUITests.swift
     dependencies:
       - target: ComposeFoundationAudit
     settings:
