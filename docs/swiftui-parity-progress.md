@@ -543,3 +543,4 @@
 | 限高 Sheet 统一鼠标和键盘投递 | `d7f94329` 回到原型产品，不采用延后关闭方案。固定限高夹具把鼠标与按键放进同一个 AppKit 队列，追踪 D／Escape 两阶段、目标窗口和回调，排除此前立即派发按键与旧鼠标事件混用。 | 已派发 Intel 原生复验。 [统一队列专项](https://github.com/csdog/compose-foundation/actions/runs/47140732924) |
 | 命名合批的归焦与动效准备 | 独立复核确认 `c1b67f2c` 的 Sheet 与通过原生嵌套验证的产品 blob 完全一致，保留 Command 的初始焦点开关及旧系统回退。另与 Shimmer 减少动态效果修复干净组合成本地 `cf216d35`。 | 当前组合仍需完整原生验证。程序化打开前的任意控件归焦不在公开触发器证据内。 |
 | Tabs 当前合批的逻辑复验 | 用 Swift 6 编译并运行 `bff2c87a` 和 `cf216d35` 各自的 Tabs 导航模型及审计用例。两次均通过进入焦点、LTR／RTL 移动、跳过禁用选项、手动和自动激活。 | 本轮是 Linux 逻辑测试。全范围 iOS 截图和同提交 AppKit 检查仍依赖 Apple runner。 [全范围工作流](https://github.com/csdog/compose-foundation/actions/runs/47139504578) |
+| 命名合批的 Sheet 归属模型复验 | 在 `cf216d35` 上用 Swift 6 运行归属模型，验证延迟绑定写入、嵌套来源、拒绝和歧义、重开、宿主及触发器移除。Sheet 和 Shimmer 源码语法检查通过。 | 模型替换了 SwiftUI Binding 及 Transaction，实际 SwiftUI 事务与键盘事件以单独的原生窗口验证为准。 [已通过的 Sheet 原生用例](https://github.com/csdog/compose-foundation/actions/runs/47136316089/job/144359285196) |
