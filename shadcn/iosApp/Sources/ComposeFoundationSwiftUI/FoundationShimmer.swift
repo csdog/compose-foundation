@@ -19,20 +19,21 @@ public struct Shimmer: ViewModifier {
 
 private struct ShimmerBand: View {
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.layoutDirection) private var layoutDirection
     @State private var traversing = false
 
     var body: some View {
         GeometryReader { geometry in
             let highlight = (colorScheme == .dark ? Color.white : Color.black).opacity(0.13)
+            let bandWidth = geometry.size.width * 0.65
 
             LinearGradient(
                 gradient: Gradient(colors: [.clear, highlight, .clear]),
                 startPoint: .leading,
                 endPoint: .trailing
             )
-            .frame(width: geometry.size.width * 0.65)
-            .offset(x: offset(for: geometry.size.width))
+            .frame(width: bandWidth)
+            // SwiftUI mirrors the logical offset in right-to-left layouts.
+            .offset(x: traversing ? geometry.size.width : -bandWidth)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -41,12 +42,5 @@ private struct ShimmerBand: View {
                 traversing = true
             }
         }
-    }
-
-    private func offset(for width: CGFloat) -> CGFloat {
-        if layoutDirection == .rightToLeft {
-            return traversing ? -width * 0.65 : width
-        }
-        return traversing ? width : -width * 0.65
     }
 }
