@@ -892,6 +892,71 @@ struct OverlayFocusInteractionFixture: View {
 }
 
 @available(iOS 17, macOS 14, *)
+struct OverlaySlotInteractionFixture: View {
+    let centeredDialog: Bool
+
+    @State private var dialog = false
+    @State private var dialogRequests = 0
+    @State private var dialogDismissals = 0
+    @State private var popover = false
+    @State private var popoverDismissals = 0
+
+    private var controlledDialog: Binding<Bool> {
+        Binding(get: { dialog }, set: { presented in
+            if presented {
+                dialog = true
+            } else if dialog {
+                dialogRequests += 1
+                if dialogRequests > 1 { dialog = false }
+            }
+        })
+    }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            DialogTrigger("Open dialog slots", isPresented: controlledDialog)
+            PopoverTrigger("Open popover slots", isPresented: $popover)
+                .modifier(Popover(isPresented: $popover, onDismiss: { popoverDismissals += 1 }) {
+                    VStack(spacing: 12) {
+                        Text("Popover slot content").accessibilityAddTraits(.isHeader)
+                        Button("Close popover slots") { popover = false }
+                    }
+                })
+            Text("Dialog slot dismissals: \(dialogDismissals)")
+            Text("Popover slot dismissals: \(popoverDismissals)")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(Dialog(isPresented: controlledDialog, title: "Dialog slot content",
+                         presentation: centeredDialog ? .centered : .sheet,
+                         onDismiss: { dialogDismissals += 1 }) {
+            VStack(spacing: 12) {
+                Text("Dialog slot close requests: \(dialogRequests)")
+                DialogClose("Done with dialog slots")
+            }
+        }.showCloseButton(false))
+    }
+}
+
+struct StandalonePopoverSlotInteractionFixture: View {
+    @State private var isPresented = false
+    @State private var dismissals = 0
+
+    var body: some View {
+        VStack(spacing: 18) {
+            PopoverTrigger("Open popover slots", isPresented: $isPresented)
+                .modifier(Popover(isPresented: $isPresented, onDismiss: { dismissals += 1 }) {
+                    VStack(spacing: 12) {
+                        Text("Popover slot content").accessibilityAddTraits(.isHeader)
+                        Button("Close popover slots") { isPresented = false }
+                    }
+                })
+            Text("Popover slot dismissals: \(dismissals)")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+@available(iOS 17, macOS 14, *)
 struct DrawerFocusInteractionFixture: View {
     @FocusState private var triggerFocused: Bool
     @State private var drawer = false
