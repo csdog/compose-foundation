@@ -440,6 +440,8 @@ macOS 综合回归曾在编辑字段后点击遮罩时观测到居中 Dialog 已
 
 macOS 另用禁用动画的事务复验居中 Dialog。Return、Escape 和点遮罩都能关闭并归还焦点。[无动画回归](https://github.com/csdog/compose-foundation/actions/runs/46115520513/job/140888498979)
 
+iPhone 模拟器在普通 Nova Dialog 收起时通过触控打开。展开期间，触点落在宿主按钮的位置时只关闭遮罩，宿主按钮计数仍为零。关闭后再次点击同一位置可以触发宿主动作，触发器也可再次打开面板。通过面板 Close 关闭后，宿主动作再次可用。Command Dialog 另通过 7 项 iOS 交互测试，包括关闭后重新打开与中断退场后的搜索焦点。普通 Dialog 的 iOS 打开与关闭分支、Command Dialog 的 iOS 源码均与 Calendar 合并候选核对。[普通 Dialog 触控](https://github.com/csdog/compose-foundation/actions/runs/46806420157/job/143205491900) · [Command Dialog 测试](https://github.com/csdog/compose-foundation/actions/runs/46797817469/job/143176274029)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
