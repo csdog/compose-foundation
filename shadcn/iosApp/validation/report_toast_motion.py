@@ -62,17 +62,50 @@ def viewport_bounds(column):
     return None
 
 
-def measured_frames(video):
+def is_magenta(red, green, blue):
+    return min(red, blue) - green > 110
+
+
+def card_runs(column):
+    runs = []
+    start = 0
+    for matches, pixels in groupby(rgb(column), key=lambda pixel: is_magenta(*pixel)):
+        end = start + sum(1 for _ in pixels)
+        if matches and end - start >= 12:
+            runs.append([start, end])
+        start = end
+    return runs
+
+
+def cyan_bounds(pixels, width, top):
+    stride = width * 3
+    rows = [
+        top + offset // stride
+        for offset in range(0, len(pixels), stride)
+        if sum(red < 90 and min(green, blue) > 145
+               for red, green, blue in rgb(pixels[offset:offset + stride])) >= 3
+    ]
+    return [rows[0], rows[-1] + 1] if len(rows) >= 4 else None
+
+
+def measured_frames(video, stack_middle=False):
     times = read_times(video)
     markers = samples(video, "1:1:24:216", len(times), 3)
     columns = samples(video, f"1:{HEIGHT}:{WIDTH // 2}:0", len(times), 3 * HEIGHT)
     frames = [
         {"time": time, "marker": color(marker),
-         "card": span(column, lambda red, green, blue: min(red, blue) - green > 110)}
+         "card": span(column, is_magenta)}
         for time, marker, column in zip(times, markers, columns)
     ]
     viewport = next((bounds for frame, column in zip(frames, columns) if frame["marker"] == "idle"
                      and (bounds := viewport_bounds(column)) is not None), None)
+    if stack_middle and viewport:
+        # The leading icon starts 32pt inside the centered 350pt fixture.
+        left, width = (WIDTH - 350 * 3) // 2 + 32 * 3 - 4, 56
+        top, bottom = viewport[0] - 4, viewport[1] + 4
+        tags = samples(video, f"{width}:{bottom - top}:{left}:{top}", len(times), 3 * width * (bottom - top))
+        for frame, column, tag in zip(frames, columns, tags):
+            frame.update(cards=card_runs(column), middleTag=cyan_bounds(tag, width, top))
     return frames, viewport
 
 
@@ -113,13 +146,64 @@ def validate(frames, viewport, scenario):
     return opening, closing
 
 
+def diagnose_middle_exit(frames, viewport):
+    evidence = {"status": "inconclusive"}
+    close = next((index for index, frame in enumerate(frames) if frame["marker"] == "close"), 0)
+    if not viewport or not close:
+        return evidence | {"reason": "No verified viewport or dismissal marker"}
+    before, after = frames[close - 1], frames[-1]
+    tagged = [index for index in range(close, len(frames)) if frames[index]["middleTag"]]
+    if not tagged:
+        return evidence | {"reason": "Middle tag could not be tracked after dismissal"}
+    last = tagged[-1]
+    absent = last + 1 if last + 1 < len(frames) else None
+    evidence.update(lastVisibleFrame=last, firstAbsentFrame=absent)
+    edge = viewport[1]
+    inset = edge - 16 * 3
+    if (len(before["cards"]) != 3 or not before["middleTag"] or len(after["cards"]) != 2
+            or after["marker"] != "close" or any(end > inset + 4 for _, end in after["cards"])):
+        return evidence | {"reason": "Could not verify the initial stack and both surviving cards"}
+    middle_top, middle_bottom = before["cards"][1]
+    if not middle_top <= before["middleTag"][0] <= before["middleTag"][1] <= middle_bottom:
+        return evidence | {"reason": "The cyan tag did not identify the settled middle card"}
+    nearby = frames[last - 2:last + 2]
+    if (last < close + 2 or len(nearby) != 4 or after["time"] - frames[last]["time"] < 200
+            or any(second["time"] - first["time"] > 80 for first, second in zip(nearby, nearby[1:]))):
+        return evidence | {"reason": "Insufficient recording density around the last visible middle tag"}
+    bounds = [frame["middleTag"] for frame in nearby[:3]]
+    elapsed = frames[last]["time"] - frames[close]["time"]
+    evidence.update(lastVisibleTag=bounds[-1], lastVisibleMilliseconds=elapsed)
+    if (360 <= elapsed <= 650 and all(bound and inset + 6 <= bound[0] <= bound[1] <= edge - 6 for bound in bounds)
+            and max(bound[0] for bound in bounds) - min(bound[0] for bound in bounds) <= 6):
+        return evidence | {"status": "visible-tag-disappeared-inside-viewport"}
+    return evidence | {"reason": "The recording does not distinguish clipping or occlusion from removal"}
+
+
+def save_middle_frames(video, directory, diagnosis):
+    for key, name in (("lastVisibleFrame", "last-visible"), ("firstAbsentFrame", "first-absent")):
+        index = diagnosis.get(key)
+        if index is not None:
+            subprocess.run([
+                "ffmpeg", "-nostdin", "-v", "error", "-i", video, "-vf", f"select=eq(n\\,{index})",
+                "-frames:v", "1", "-y", directory / f"middle-{name}.png",
+            ], check=True, timeout=30)
+
+
 def main():
     directory, scenario = Path(sys.argv[1]), sys.argv[2]
-    frames, viewport = measured_frames(directory / "recording.mov")
+    video = directory / "recording.mov"
+    frames, viewport = measured_frames(video, stack_middle=scenario == "stack-middle")
     timing = directory / "native-marker-ms.txt"
     native_ms = float(timing.read_text()) if timing.is_file() else None
     evidence = {"viewport": viewport, "nativeMarkerIntervalMs": native_ms, "frames": frames}
+    if scenario == "stack-middle":
+        evidence["middleExit"] = diagnose_middle_exit(frames, viewport)
     (directory / "frames.json").write_text(json.dumps(evidence, indent=2))
+    if scenario == "stack-middle":
+        diagnosis = evidence["middleExit"]
+        save_middle_frames(video, directory, diagnosis)
+        print(f"{scenario}: {diagnosis['status']}. {diagnosis.get('reason', '')}".strip(), flush=True)
+        return
     if native_ms is not None:
         print(f"{scenario}: native marker interval was {native_ms:.1f} ms", flush=True)
     opening, closing = validate(frames, viewport, scenario)

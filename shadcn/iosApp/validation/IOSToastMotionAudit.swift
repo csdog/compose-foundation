@@ -37,14 +37,17 @@ final class IOSToastMotionAuditScene: NSObject, UIWindowSceneDelegate {
         self.markers = markers
 
         let arguments = CommandLine.arguments
-        let queued = arguments.contains("--queue") || arguments.contains("--queue-top") || arguments.contains("--queue-center")
+        let stackMiddle = arguments.contains("--stack-middle")
+        let queued = stackMiddle || arguments.contains("--queue") || arguments.contains("--queue-top")
+            || arguments.contains("--queue-center")
         let alignment: Alignment = if arguments.contains("--queue-center") { .center }
             else if arguments.contains("--queue-top") { .topTrailing }
             else { .bottomTrailing }
         let captureID = arguments.first { $0.hasPrefix("--capture-id=") }
             .map { String($0.dropFirst("--capture-id=".count)) } ?? "single"
         window.rootViewController = UIHostingController(rootView: ToastMotionFixture(
-            queued: queued, alignment: alignment, expectsReducedMotion: arguments.contains("--reduced"),
+            queued: queued, stackMiddle: stackMiddle, alignment: alignment,
+            expectsReducedMotion: arguments.contains("--reduced"),
             captureID: captureID, signal: signal
         ))
         window.makeKeyAndVisible()
@@ -59,6 +62,7 @@ private struct ToastMotionFixture: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let queued: Bool
+    let stackMiddle: Bool
     let alignment: Alignment
     let expectsReducedMotion: Bool
     let captureID: String
@@ -67,6 +71,7 @@ private struct ToastMotionFixture: View {
     private var theme: Theme {
         var palette = Palette.neutralLight
         palette.card = Color(red: 1, green: 0, blue: 1)
+        if stackMiddle { palette.destructive = Color(red: 0, green: 1, blue: 1) }
         return Theme(preset: .nova, light: palette)
     }
 
@@ -114,16 +119,25 @@ private struct ToastMotionFixture: View {
             }
             let opened = CACurrentMediaTime()
             signal.backgroundColor = .green
-            if queued {
+            let dismissTarget: UUID?
+            if stackMiddle {
+                queue.show("First", durationMilliseconds: 0)
+                dismissTarget = queue.show("Middle", message: "Recorded target", variant: .error, durationMilliseconds: 0)
+                queue.show("Last", durationMilliseconds: 0)
+            } else if queued {
                 queue.show("Recorded toast", durationMilliseconds: 0)
+                dismissTarget = nil
             } else {
                 isPresented = true
+                dismissTarget = nil
             }
             try await Task.sleep(nanoseconds: 1_000_000_000)
 
             let elapsedMilliseconds = (CACurrentMediaTime() - opened) * 1000
             signal.backgroundColor = .blue
-            if queued {
+            if let dismissTarget {
+                queue.dismiss(dismissTarget)
+            } else if queued {
                 queue.dismissAll()
             } else {
                 isPresented = false
