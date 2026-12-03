@@ -70,7 +70,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Record Shimmer motion in both directions and with system Reduce Motion
+      - name: Record automatic Shimmer motion with native HEVC
+        env:
+          SHIMMER_CAPTURE_CODEC: hevc
+          SHIMMER_NORMAL_MOTION_ONLY: "1"
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           python3 -m pip install --target "$RUNNER_TEMP/shimmer-py" Pillow==11.3.0

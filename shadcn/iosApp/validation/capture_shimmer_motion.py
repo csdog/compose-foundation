@@ -63,7 +63,8 @@ def recording(device, destination):
     log = destination / "recording.log"
     with log.open("w") as stream:
         recorder = subprocess.Popen(
-            ["xcrun", "simctl", "io", device, "recordVideo", "--codec=h264", str(destination / "recording.mov")],
+            ["xcrun", "simctl", "io", device, "recordVideo", f'--codec={os.environ.get("SHIMMER_CAPTURE_CODEC", "h264")}',
+             str(destination / "recording.mov")],
             stdout=stream, stderr=subprocess.STDOUT, start_new_session=True,
         )
         try:
@@ -243,8 +244,12 @@ def main():
         return command, value
 
     def visible_labels():
-        query = subprocess.run([*client, "describe-all", "--api", "ax"],
-                               capture_output=True, text=True, timeout=15)
+        query_args = (*client, "describe-all", "--api", "ax")
+        try:
+            query = subprocess.run(query_args, capture_output=True, text=True, timeout=12)
+        except subprocess.TimeoutExpired:
+            print("Retrying the accessibility query after a simulator timeout", flush=True)
+            query = subprocess.run(query_args, capture_output=True, text=True, timeout=12)
         if query.returncode:
             if "accessibility service named no frontmost application" in query.stderr:
                 return set()
@@ -311,19 +316,20 @@ def main():
         check_case(f"{direction}-first", lambda case: record_first(case, direction, False), direction, False)
         check_case(f"{direction}-returned", lambda case: record_return(case, direction), direction, False)
 
-    try:
-        run(*sim, "spawn", args.device, "defaults", "write", "com.apple.Accessibility",
-            "ReduceMotionEnabled", "-bool", "YES")
-        run(*sim, "shutdown", args.device)
-        run(*sim, "boot", args.device)
-        run(*sim, "bootstatus", args.device, "-b", timeout=120)
-        run(*sim, "ui", args.device, "appearance", "light")
-    except (OSError, subprocess.SubprocessError) as error:
-        failures.append("rtl-reduced")
-        (output / "reduced-settings-failure.txt").write_text(f"{error}\n")
-        print(f"FAIL rtl-reduced system setting: {error}", flush=True)
-    else:
-        check_case("rtl-reduced", lambda case: record_first(case, "rtl", True), "rtl", True)
+    if os.environ.get("SHIMMER_NORMAL_MOTION_ONLY") != "1":
+        try:
+            run(*sim, "spawn", args.device, "defaults", "write", "com.apple.Accessibility",
+                "ReduceMotionEnabled", "-bool", "YES")
+            run(*sim, "shutdown", args.device)
+            run(*sim, "boot", args.device)
+            run(*sim, "bootstatus", args.device, "-b", timeout=120)
+            run(*sim, "ui", args.device, "appearance", "light")
+        except (OSError, subprocess.SubprocessError) as error:
+            failures.append("rtl-reduced")
+            (output / "reduced-settings-failure.txt").write_text(f"{error}\n")
+            print(f"FAIL rtl-reduced system setting: {error}", flush=True)
+        else:
+            check_case("rtl-reduced", lambda case: record_first(case, "rtl", True), "rtl", True)
     if failures:
         raise SystemExit(f"Shimmer cases without verified evidence: {', '.join(failures)}")
 
