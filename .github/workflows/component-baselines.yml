@@ -116,7 +116,9 @@ jobs:
             "$swiftui/validation/MacStylePresetAudit.swift" -o "$app/Contents/MacOS/StylePresetAudit"
           log="$RUNNER_TEMP/style.log"
           args=()
-          if [[ "$THEME_RTL_ROLE_PROBE" == true ]]; then args+=(--args --rtl-roles); fi
+          if [[ "$THEME_RTL_ROLE_PROBE" == true ]]; then
+            args+=(--args --rtl-roles --role-pixels "$RUNNER_TEMP/style-role-swatches.png")
+          fi
           status=0
           open -n -W --stdout "$log" --stderr "$log" "$app" "${args[@]}" || status=$?
           cat "$log"
@@ -129,7 +131,9 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: theme-preset-role-macos
-          path: ${{ runner.temp }}/style.log
+          path: |
+            ${{ runner.temp }}/style.log
+            ${{ runner.temp }}/style-role-swatches.png
           retention-days: 7
           if-no-files-found: ignore
 

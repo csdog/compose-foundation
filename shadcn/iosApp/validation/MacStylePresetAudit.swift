@@ -96,7 +96,7 @@ enum MacStylePresetAudit {
                 await click(x: 160, y: 238, in: window)
                 require(state.preset == .nova && state.scheme == .dark && state.name == "h" && state.saves == 1,
                         "In RTL the physical left button switches appearance without resetting the form")
-                verifyRoleColorsInRTL()
+                await verifyRoleColorsInRTL(in: window)
                 print("PASS: RTL preset and appearance clicks preserve form state and custom roles")
             }
             exit(0)
@@ -104,7 +104,7 @@ enum MacStylePresetAudit {
         app.run()
     }
 
-    private static func verifyRoleColorsInRTL() {
+    private static func verifyRoleColorsInRTL(in window: NSWindow) async {
         var palette = Palette.neutralDark
         palette.background = .black
         palette.card = .black
@@ -127,28 +127,59 @@ enum MacStylePresetAudit {
                 .buttonStyle(Shadcn.ButtonStyle(.secondary))
                 .frame(width: 96, height: 96)
         }
+        .frame(width: 288, height: 96)
         .background(Color.black)
         .environment(\.layoutDirection, .rightToLeft)
         .environment(\.colorScheme, .dark)
         .shadcnTheme(Theme(preset: .nova, dark: palette))
-        let renderer = ImageRenderer(content: sample)
-        renderer.scale = 1
-        guard let image = renderer.cgImage, image.width == 288, image.height == 96 else {
-            require(false, "The RTL color probe must render three fixed-width samples")
+        // Use the same live AppKit layout and bitmap path as the preset checks above.
+        let host = NSHostingView(rootView: sample)
+        window.contentView = host
+        window.setContentSize(NSSize(width: 288, height: 96))
+        try? await Task.sleep(for: .milliseconds(200))
+        let png = render(host)
+        let arguments = CommandLine.arguments
+        if let flag = arguments.firstIndex(of: "--role-pixels"), flag + 1 < arguments.count {
+            do {
+                try png.write(to: URL(fileURLWithPath: arguments[flag + 1]), options: .atomic)
+            } catch {
+                require(false, "Could not save native role pixels: \(error.localizedDescription)")
+            }
+        }
+        guard let bitmap = NSBitmapImageRep(data: png),
+              bitmap.pixelsWide >= 288, bitmap.pixelsHigh >= 96,
+              bitmap.pixelsWide * 96 == bitmap.pixelsHigh * 288 else {
+            require(false, "The live RTL color probe must capture three fixed-width samples")
             return
         }
-        let bitmap = NSBitmapImageRep(cgImage: image)
         func pixel(x: Int, y: Int) -> NSColor? {
-            bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+            bitmap.colorAt(x: x * bitmap.pixelsWide / 288, y: y * bitmap.pixelsHigh / 96)?
+                .usingColorSpace(.sRGB)
         }
-        let secondary = pixel(x: 48, y: 48)
-        let outline = pixel(x: 144, y: 48)
-        let footer = (4..<92).compactMap { pixel(x: 240, y: $0) }
+        func describe(_ color: NSColor?) -> String {
+            guard let color else { return "unavailable" }
+            return String(format: "%.3f/%.3f/%.3f", color.redComponent, color.greenComponent, color.blueComponent)
+        }
+        func footerPixels(x: Int) -> [NSColor] {
+            (4..<92).compactMap { pixel(x: x, y: $0) }
+        }
+        func isMutedBlue(_ color: NSColor) -> Bool {
+            color.blueComponent > 0.25 && color.blueComponent < 0.9
+                && color.redComponent < 0.1 && color.greenComponent < 0.1
+        }
+        let positions = [48, 144, 240]
+        let centers = positions.map { pixel(x: $0, y: 48) }
+        let blueRows = positions.map { footerPixels(x: $0).filter(isMutedBlue) }
+        let blueCounts = blueRows.map(\.count)
+        let blueSamples = blueRows.map { $0.max { lhs, rhs in lhs.blueComponent < rhs.blueComponent } }
+        print("RTL roles \(bitmap.pixelsWide)x\(bitmap.pixelsHigh), physical left/center/right sRGB: \(centers.map(describe))")
+        print("RTL roles physical left/center/right partial-blue rows: \(blueCounts), samples: \(blueSamples.map(describe))")
+        let (secondary, outline) = (centers[0], centers[1])
         require(secondary.map { $0.redComponent > 0.8 && $0.greenComponent < 0.1 && $0.blueComponent < 0.1 } == true,
                 "The physical left secondary button must use the red secondary role")
         require(outline.map { $0.greenComponent > 0.2 && $0.greenComponent < 0.8 && $0.redComponent < 0.1 && $0.blueComponent < 0.1 } == true,
                 "The dark outline fill must use the green input role at partial opacity")
-        require(footer.filter { $0.blueComponent > 0.25 && $0.redComponent < 0.1 && $0.greenComponent < 0.1 }.count >= 12,
+        require(blueCounts[2] >= 12,
                 "The physical right Nova Card footer must use blue muted rather than red secondary")
     }
 
