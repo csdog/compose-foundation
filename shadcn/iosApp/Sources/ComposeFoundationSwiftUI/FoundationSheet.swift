@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS) && SHEET_CAP_MOUSE_CLOSE_AUDIT
+import AppKit
+#endif
 
 public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.shadcnTheme) private var theme
@@ -9,6 +12,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
     @State private var edgePresentation: UUID?
+    #if os(macOS) && SHEET_CAP_MOUSE_CLOSE_AUDIT
+    @State private var auditMouseClose = SheetMouseCloseAuditState()
+    #endif
     @State private var novaHostShield = false
     @State private var novaShieldRelease: Task<Void, Never>?
     #if os(macOS)
@@ -114,6 +120,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 .onChange(of: isPresented) { presented in
                     if presented { beginEdgePresentation() }
                 }
+                #if os(macOS) && SHEET_CAP_MOUSE_CLOSE_AUDIT
+                .onDisappear { auditMouseClose.pending = nil }
+                #endif
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -314,7 +323,12 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
             .accessibilityAddTraits(.isHeader)
-        let closeControl = Button(action: close) {
+        #if os(macOS) && SHEET_CAP_MOUSE_CLOSE_AUDIT
+        let closeAction = closeFromAuditButton
+        #else
+        let closeAction = close
+        #endif
+        let closeControl = Button(action: closeAction) {
             Image(systemName: "xmark")
                 .font(.system(size: 12))
                 .frame(width: closeTargetSize, height: closeTargetSize)
@@ -421,10 +435,49 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         close()
     }
 
+    #if os(macOS) && SHEET_CAP_MOUSE_CLOSE_AUDIT
+    private func closeFromAuditButton() {
+        guard CommandLine.arguments.contains("--defer-mouse-close"),
+              let event = NSApp.currentEvent,
+              event.type == .leftMouseDown || event.type == .leftMouseUp else {
+            close()
+            return
+        }
+        guard isPresented, let presentation = edgePresentation, let window = event.window,
+              window.isKeyWindow, let host = window.contentView else {
+            print("SHEET_CAP_MOUSE_CLOSE was not queued: missing live presentation or originating key window")
+            return
+        }
+        guard auditMouseClose.pending != presentation else { return }
+        auditMouseClose.pending = presentation
+        let started = ProcessInfo.processInfo.systemUptime
+        print("SHEET_CAP_MOUSE_CLOSE queued presentation=\(presentation) window=\(window.windowNumber) phase=\(event.type.rawValue)")
+        DispatchQueue.main.async { [weak window, weak host] in
+            guard auditMouseClose.pending == presentation else { return }
+            auditMouseClose.pending = nil
+            guard isPresented, edgePresentation == presentation, let window, let host,
+                  window.isKeyWindow, window.contentView === host else {
+                print("SHEET_CAP_MOUSE_CLOSE cancelled after mouse routing presentation=\(presentation)")
+                return
+            }
+            let elapsed = (ProcessInfo.processInfo.systemUptime - started) * 1_000
+            print("SHEET_CAP_MOUSE_CLOSE committed presentation=\(presentation) elapsed=\(elapsed)ms")
+            close()
+        }
+    }
+    #endif
+
     private func close() {
         isPresented = false
     }
 }
+
+#if os(macOS) && SHEET_CAP_MOUSE_CLOSE_AUDIT
+@MainActor
+private final class SheetMouseCloseAuditState {
+    var pending: UUID?
+}
+#endif
 
 private struct CappedSheetRegions<Header: View, Content: View, Footer: View>: View {
     let header: Header

@@ -84,11 +84,12 @@ jobs:
             plutil -insert CFBundleIdentifier -string com.composefoundation.presentation-focus-audit "$plist"
             plutil -insert CFBundlePackageType -string APPL "$plist"
             xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+              -D SHEET_CAP_MOUSE_CLOSE_AUDIT \
               "$sources"/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog,Sheet}.swift \
               "$swiftui/validation/MacPresentationFocusAudit.swift" \
               -o "$app/Contents/MacOS/PresentationFocusAudit"
           } 2>&1 | tee "$logs/build.log"
-      - name: Repeat top fixed-cap Close with a bottom control
+      - name: Compare direct and deferred fixed-cap mouse Close
         shell: bash
         run: |
           app="$RUNNER_TEMP/PresentationFocusAudit.app"
@@ -96,15 +97,25 @@ jobs:
           for trial in top-1 top-2 bottom-1; do
             kind="sheet-${trial%-*}-constrained"
             expected="PASS: $kind edited fixed-cap Sheet closes once and accepts native keyboard reopening"
-            log="$RUNNER_TEMP/sheet-height-cap/fixed-$trial.log"
-            : > "$log"
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind" --fixed-cap-edited || failed=1
-            cat "$log"
-            passes="$(grep -c '^PASS:' "$log" || true)"
-            if [[ "$passes" -ne 3 ]] || grep -q '^FAIL ' "$log" || ! grep -Fxq "$expected" "$log"; then
-              echo "::error::$trial reported $passes of 3 expected passes or did not complete the native reopen witness."
-              failed=1
-            fi
+            for variant in direct deferred; do
+              args=("$kind" --fixed-cap-edited)
+              if [[ "$variant" == deferred ]]; then args+=(--defer-mouse-close); fi
+              log="$RUNNER_TEMP/sheet-height-cap/$variant-$trial.log"
+              : > "$log"
+              printf 'Sheet fixed cap variant=%s trial=%s\n' "$variant" "$trial"
+              opened=0
+              open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || opened=$?
+              cat "$log"
+              passes="$(grep -c '^PASS:' "$log" || true)"
+              commits="$(grep -c '^SHEET_CAP_MOUSE_CLOSE committed' "$log" || true)"
+              expected_commits=0
+              if [[ "$variant" == deferred ]]; then expected_commits=2; fi
+              if [[ "$opened" -ne 0 || "$passes" -ne 3 || "$commits" -ne "$expected_commits" ]] ||
+                  grep -q '^FAIL ' "$log" || ! grep -Fxq "$expected" "$log"; then
+                echo "::error::$variant $trial reported $passes of 3 expected passes and $commits of $expected_commits queued Close commits."
+                failed=1
+              fi
+            done
           done
           exit "$failed"
       - uses: actions/upload-artifact@v7
