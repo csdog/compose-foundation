@@ -66,7 +66,7 @@ public struct FoundationTextarea: View {
 
     private func novaFill(_ palette: FoundationPalette) -> Color {
         if !isEnabled { return palette.input.opacity(colorScheme == .dark ? 0.8 : 0.5) }
-        return colorScheme == .dark ? palette.input.opacity(0.3) : .clear
+        return colorScheme == .dark ? palette.novaDarkOutlineFill : .clear
     }
 
     private func novaBorder(_ palette: FoundationPalette) -> Color {

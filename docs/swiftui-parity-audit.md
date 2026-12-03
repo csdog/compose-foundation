@@ -96,6 +96,8 @@ iPhone 17 Pro（iOS 26.2）的六张深浅色截图与复拍逐字节一致，�
 
 Alert 在 iPad mini（iPadOS 26.2）以 720 × 520 画布容纳 448 pt 宽的参考布局。Card 在 iPhone 17 Pro（iOS 26.2）以 402 × 520 画布采集。两种主题共八张新图，复拍逐字节一致，原有 100 张图也与上一轮逐字节一致。macOS 实际窗口通过 AppKit 鼠标事件验证卡片正文和底部的控件可以独立操作，且禁用底部按钮后正文仍能响应。Alert 操作区和 RTL、Card 边缘布局、iOS 触控、硬件键盘及 VoiceOver 待单独验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46039710034/artifacts/15220152607) · [macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46039710034/job/140644135876)
 
+macOS 15.8.2 再次验证 Nova Card 的正文和页脚按钮可独立操作。默认和自定义深浅色用于核对页脚的 `muted.opacity(0.5)`，自定义主题分别给 `muted`、`secondary`、`input` 设置不同颜色。深色正文与页脚的描边填充都按 `input.opacity(0.3)` 叠加在相应背景上，并通过 sRGB 色块比对。完整 iOS 截图仍由组件回归核对。[主题色原生作业](https://github.com/csdog/compose-foundation/actions/runs/47018944904/job/143955471908)
+
 ### Accordion 默认、禁用、多开与 RTL
 
 对照 shadcn Base UI / Nova 默认示例的配送及退货展开状态，以及 `accordion-disabled.tsx`、`accordion-multiple.tsx` 和 `accordion-rtl.tsx`。Nova 的整行标题可以操作，使用 14 pt 字号、末尾方向箭头和项目之间的分隔线。标题提供按钮和标题语义，并报告已展开或已收起。保留原有 `expanded` 绑定和 `allowsMultiple` 参数。
@@ -248,6 +250,8 @@ iPad mini（A17 Pro，iOS 26.2）以 720 × 520 画布拍摄开合的四张深�
 
 macOS 实际窗口复跑原版 Drawer、Nova Drawer、Rhea Drawer、Dialog 和 Sheet。五种面板均通过初始 Return、Escape、单次回调和触发器焦点归还。Drawer 回调在关闭及背景更新后执行，触发器可再次从键盘打开面板。新版布局的触控拖动和 VoiceOver 待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46073531801/job/140755923260)
 
+macOS 15.8.2 专项用相同 Drawer 产品源码分别验证直接归还焦点和触发器重新启用后归还焦点。直接路径重复三次，旧版 Drawer 与 Nova 对照均通过 Return 关闭、真实按键重开及 Escape 再次关闭。保留原有 Drawer 实现和常规回归断言。[焦点对照](https://github.com/csdog/compose-foundation/actions/runs/47009569363/job/143923605188)
+
 ### Dialog 居中面板、表单与固定页脚
 
 对照 shadcn Base UI / Nova 的 `dialog-demo.tsx`。编辑资料示例使用 `FoundationField` 和 `FoundationInput`，保留已有 Name、Username、Cancel 和 Save changes 内容。`presentation: .centered` 在填满呈现区域的容器上启用遮罩、居中面板和可选固定页脚。内容超出时单独滚动，原初始化器继续走系统 sheet。居中面板初始关闭焦点复用已有的呈现组件逻辑。
@@ -295,6 +299,14 @@ macOS 实际窗口中点击 RTL Sheet 的 `FoundationInput`，从 `Pedro` 末尾
 iPad mini（A17 Pro，iOS 26.2）以 720 × 520 采集默认选中、基础月历和月份年份标题的深浅色截图。6 张候选图复拍逐字节一致。日历卡片的逻辑尺寸约为 324 × 320 pt，行高保留 44 pt 触控区。shadcn 参考卡片约为 214 × 261 CSS px。实际图和参考图的画布底色一致，浅色为 `#FFFFFF`，深色为 `#0A0A0A`。审计应用以 iOS 14 模拟器部署目标编译。[iOS 截图和对照报告](https://github.com/csdog/compose-foundation/actions/runs/46083621121/artifacts/15238467407)
 
 macOS 实际窗口中点击禁用日期，绑定保持原值。有效日期更新绑定，翻到有效月份后可继续选日期，到达日期上限所在月份后停止翻页。状态回归同时覆盖跨月选区、月份年份导航、周起始日和首尾周。完整 SwiftUI 包在 macOS 构建通过。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46083621121/job/140788138648)
+
+#### Calendar 月份和年份菜单
+
+Nova 的月份、年份触发器采用 6 pt 间距和末尾指示图标，iOS 保留至少 44 pt 高的触控区。选项由原生单选菜单呈现，当前月份和年份对应各菜单的选择值。切换菜单只移动可见月份，日期区间绑定及边界沿用原有规则。样式以基准仓库的官方预览截图为准。固定源码的 Nova CSS 声明了触发器边框，已采集的官方预览使用无边框外观。[固定源码](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/examples/base/calendar-caption.tsx) · [官方示例](https://ui.shadcn.com/examples/base/calendar-caption)
+
+iPad mini（A17 Pro，iOS 26.2）复拍五个用例的 10 张深浅色图，均逐字节一致。基础月历和双月区间的四张图与上轮像素相同，其余六张的变化仅位于月份、年份标题。macOS Swift Package 编译和 LTR/RTL 日期导航回归通过。[截图与 shadcn 差异](https://github.com/csdog/compose-foundation/actions/runs/46111415465/artifacts/15249971385) · [macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/46111415465/job/140875608206)
+
+iPhone 17 Pro（iOS 26.2）的 XCUITest 验证了触发器名称及当前值、菜单当前项的选中语义、月份和年份的触控切换、日期区间绑定保留，以及边界外选项不可用。两个展开态保留 iOS 系统菜单样式。实际 VoiceOver 朗读仍待验收。[iOS 交互回归](https://github.com/csdog/compose-foundation/actions/runs/46111945303/job/140877342187) · [月份和年份展开截图](https://github.com/csdog/compose-foundation/actions/runs/46111945303/artifacts/15250770536)
 
 ### Calendar Nova 双月区间与阿拉伯语 RTL
 
@@ -436,6 +448,14 @@ iPad mini（A17 Pro，iOS 26.2）的 16 张深浅色截图均与复拍逐字节�
 
 快捷键展开图约 80% 的差异像素来自遮罩下的一档灰度差。浅色背景为 SwiftUI `#E6E6E6`、shadcn `#E5E5E5`，深色为 `#090909`、`#080808`。面板与搜索框取样色在两端一致。
 
+### 居中 Dialog 点遮罩后的焦点归还
+
+macOS 综合回归曾在编辑字段后点击遮罩时观测到居中 Dialog 已关闭且关闭回调已执行，但触发器未重新聚焦。iOS 17 和 macOS 14 起，普通居中 Dialog 和 Command Dialog 共用退场完成后的关闭回调。macOS 实际窗口验证了点击遮罩后用原触发器重新打开并以 Escape 关闭，系统 Dialog、Drawer 及四边 Sheet 回归通过。iOS 的 Dialog 展开、收起和深浅色四张截图复拍一致，像素与上轮相同。[原失败日志](https://github.com/csdog/compose-foundation/actions/runs/46114324112/job/140884631765) · [修复后的 macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/46114621547/job/140885580394) · [iOS 截图报告](https://github.com/csdog/compose-foundation/actions/runs/46114621547/artifacts/15251183091)
+
+macOS 另用禁用动画的事务复验居中 Dialog。Return、Escape 和点遮罩都能关闭并归还焦点。[无动画回归](https://github.com/csdog/compose-foundation/actions/runs/46115520513/job/140888498979)
+
+iPhone 模拟器在普通 Nova Dialog 收起时通过触控打开。展开期间，触点落在宿主按钮的位置时只关闭遮罩，宿主按钮计数仍为零。关闭后再次点击同一位置可以触发宿主动作，触发器也可再次打开面板。通过面板 Close 关闭后，宿主动作再次可用。Command Dialog 另通过 7 项 iOS 交互测试，包括关闭后重新打开与中断退场后的搜索焦点。普通 Dialog 的 iOS 打开与关闭分支、Command Dialog 的 iOS 源码均与 Calendar 合并候选核对。[普通 Dialog 触控](https://github.com/csdog/compose-foundation/actions/runs/46806420157/job/143205491900) · [Command Dialog 测试](https://github.com/csdog/compose-foundation/actions/runs/46797817469/job/143176274029)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
@@ -451,7 +471,7 @@ iPad mini（A17 Pro，iOS 26.2）的 16 张深浅色截图均与复拍逐字节�
 | bubble | 支持 incoming、outgoing、muted 内容气泡。缺少气泡组及定位在气泡边缘的 reactions。 |
 | button | 六种颜色变体、禁用、按压反馈和内容 slot。Compose 另有尺寸、图标位置、焦点环和多种按压动画。 |
 | button-group | 支持纵向和横向布局。iOS 18、macOS 15 起，Nova 的 FoundationButtonStyle 子项合并相邻圆角和边框。分隔符、文本项及子项焦点层级仍待对齐。 |
-| calendar | 支持本地化单月和连续多月、单选、区间、多选及月份年份菜单。Nova 已接入单月和双月区间截图，以及阿拉伯语 RTL。月份年份菜单开合和 VoiceOver 的 Nova 验收待补。 |
+| calendar | 支持本地化单月和连续多月、单选、区间、多选及月份年份菜单。Nova 已验收单月、双月区间、RTL 截图，以及 iPhone 上菜单当前值、选中项和触控切换。实际 VoiceOver 朗读待验收。 |
 | card | 支持主题背景、边框、常规与紧凑尺寸，以及独立的底部操作区。头部、图片与关联操作可通过内容构建器组合。边缘贴图和 RTL 尚待对照。 |
 | carousel | 当前页和相邻页随横向拖动移动，松手后吸附。支持 RTL、底部或侧边翻页、页码无障碍调节和减少动态效果。Nova 已接入默认与 RTL 初始态截图。纵向、部分页宽及分页圆点待对齐。 |
 | chart | 支持柱形、折线、面积、多序列和选点摘要。Compose 的独立图例、工具提示、序列主题配置和 indicator 选项未移植。 |
@@ -460,7 +480,7 @@ iPad mini（A17 Pro，iOS 26.2）的 16 张深浅色截图均与复拍逐字节�
 | code-block | 支持横向滚动、语言标签和行号。缺少复制按钮、行状态、页脚和操作栏。 |
 | collapsible | 保留原生 DisclosureGroup，支持可单独摆放的按钮和内容 slots、共享展开状态和自定义标签。展开动画由调用方决定。 |
 | combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。Nova 已接入默认、分组和禁用初始态对照。此前已验证分组导航、隐藏空组、多选、软键盘提交和 VoiceOver 朗读。Nova 展开面板的 iOS 截图和定位待验收。 |
-| command | 支持 Nova 搜索、分组、空态、禁用项、方向键高亮、加载状态、固定页脚和原生逐项快捷键。Command Dialog 支持绑定呈现和搜索焦点，macOS 已验证关闭后归还焦点。实际 VoiceOver 仍待验收。 |
+| command | 支持 Nova 搜索、分组、空态、禁用项、方向键高亮、加载状态、固定页脚和原生逐项快捷键。Command Dialog 支持绑定呈现和搜索焦点，macOS 已验证关闭后归还焦点。固定上游 Command 没有独立页脚，SwiftUI 的扩展 Nova 页脚遵循 `muted.opacity(0.5)`。同一 macOS 15.8.2 runner 上，旧实现的自定义浅色页脚采样为蓝色 `[23, 23, 151]`，目标为红色 `[151, 23, 23]`。新实现通过默认和自定义的深浅色核对。实际 VoiceOver 仍待验收。 [页脚原生对照](https://github.com/csdog/compose-foundation/actions/runs/47022061735/job/143965972916) |
 | context-menu | Nova 可选虚线触发区，iOS 原生长按和 macOS 右键已验。普通项、禁用项、子菜单及外点关闭已有实测，macOS 已验证方向键跳过禁用项。展开样式、iOS 键盘及 VoiceOver 待对齐或验收。 |
 | dialog | 支持系统 sheet 及带遮罩的可选居中面板、滚动内容和固定页脚。默认编辑资料示例覆盖深浅色。其他变体、iOS 居中版触控、键盘焦点和 VoiceOver 待验收。 |
 | drawer | 支持原有底部面板，以及 Nova、Rhea 的说明文字、可滚动内容和固定页脚。原布局已验收关闭焦点、Return、Escape、向下拖动和焦点归还。侧边面板、吸附点、嵌套面板和无模态示例待对齐。 |
