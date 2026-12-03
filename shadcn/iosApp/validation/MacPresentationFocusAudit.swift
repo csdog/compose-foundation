@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 private final class PresentationResult: ObservableObject {
     @Published var presented = false
+    @Published var name = "Pedro"
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
@@ -13,12 +14,15 @@ private enum PresentationKind: String {
     case drawer, dialog, sheet
     case drawerNova = "drawer-nova"
     case drawerRhea = "drawer-rhea"
+    case dialogCentered = "dialog-centered"
 }
 
 @available(macOS 14, *)
 private struct PresentationProbe: View {
+    @Environment(\.shadcnTheme) private var theme
     @ObservedObject var state: PresentationResult
     let kind: PresentationKind
+    let useNova: Bool
     @FocusState private var focused: Bool
 
     @ViewBuilder var body: some View {
@@ -39,6 +43,16 @@ private struct PresentationProbe: View {
             trigger.modifier(Dialog(isPresented: $state.presented, title: "Audit dialog", onDismiss: dismissed) {
                 content
             })
+        case .dialogCentered:
+            trigger.modifier(Dialog(
+                isPresented: $state.presented, title: "Audit dialog", description: "A centered layout",
+                presentation: .centered, onDismiss: dismissed
+            ) {
+                TextField("Name", text: $state.name)
+                    .textFieldStyle(.plain)
+                    .frame(height: 44)
+            })
+            .shadcnTheme(useNova ? Theme(preset: .nova) : theme)
         case .sheet:
             trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
@@ -86,7 +100,12 @@ struct MacPresentationFocusAudit {
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
-        window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind))
+        let disablesAnimations = CommandLine.arguments.contains("--no-animation")
+        let useNova = CommandLine.arguments.contains("--nova")
+        window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind, useNova: useNova)
+            .transaction { transaction in
+                if disablesAnimations { transaction.disablesAnimations = true }
+            })
         window.center()
         app.activate()
         window.makeKeyAndOrderFront(nil)
@@ -119,6 +138,35 @@ struct MacPresentationFocusAudit {
             }
             guard state.backgroundActivations == 0 else { fail("Keyboard activated background content", state) }
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
+            if kind == .dialogCentered {
+                press(2, "d", app: app)
+                guard await waitUntil({ state.presented }) else { fail("Could not reopen the centered dialog", state) }
+                try? await Task.sleep(for: .milliseconds(300))
+                click(NSPoint(x: 85, y: 134), app: app)
+                try? await Task.sleep(for: .milliseconds(120))
+                press(0, "a", app: app)
+                guard await waitUntil({ state.presented && state.name.contains("a") }) else {
+                    fail("The centered form did not accept typed text", state)
+                }
+                guard (window.firstResponder as? NSTextView)?.isFieldEditor == true else {
+                    fail("The centered form must hold its AppKit field editor before the backdrop click", state)
+                }
+                click(NSPoint(x: 10, y: 10), app: app)
+                guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused && window.isKeyWindow }) else {
+                    fail("The centered backdrop did not dismiss and restore the trigger", state)
+                }
+                press(2, "d", app: app)
+                guard await waitUntil({ state.presented && state.dismissals == 3 }) else {
+                    fail("The trigger did not receive its key after backdrop dismissal", state)
+                }
+                try? await Task.sleep(for: .milliseconds(350))
+                press(53, "\u{1b}", app: app)
+                guard await waitUntil({ !state.presented && state.dismissals == 4 && state.triggerFocused }),
+                      state.backgroundActivations == 0 else {
+                    fail("The reopened centered dialog did not dismiss once and restore its trigger", state)
+                }
+                print("PASS: Centered Dialog accepts form input, dismisses once on the backdrop and reopens by keyboard")
+            }
             exit(0)
         }
         app.run()
@@ -145,6 +193,20 @@ struct MacPresentationFocusAudit {
     private static func fail(_ message: String, _ state: PresentationResult) -> Never {
         print("FAIL \(message): presented=\(state.presented), triggerFocused=\(state.triggerFocused), dismissals=\(state.dismissals)")
         exit(1)
+    }
+
+    @MainActor
+    private static func click(_ point: NSPoint, app: NSApplication) {
+        guard let window = app.keyWindow else { return }
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            ) {
+                app.postEvent(event, atStart: false)
+            }
+        }
     }
 
     @MainActor
