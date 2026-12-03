@@ -88,7 +88,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--menus-interaction") {
-            window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture())
+            let arguments = ProcessInfo.processInfo.arguments
+            let scope: MenuGroupsInteractionFixture.Scope
+            if arguments.contains("--menus-menubar-only") {
+                scope = .menubar
+            } else if arguments.contains("--menus-navigation-only") {
+                scope = .navigation
+            } else {
+                scope = .both
+            }
+            window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture(
+                rightToLeft: arguments.contains("--menus-rtl"), scope: scope,
+                includesOutsideInput: arguments.contains("--menus-outside-input")
+            ))
             window.makeKeyAndVisible()
             return
         }
