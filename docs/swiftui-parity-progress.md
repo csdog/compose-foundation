@@ -497,3 +497,4 @@
 | #38 CMP Desktop 再次被 Maven 限流 | 定向重试的 Desktop 作业仍在下载依赖时收到 HTTP 429。 | 停止重复重试这个 Desktop 作业，保留 SwiftUI 双端通过证据。 [第二次 Desktop 日志](https://github.com/csdog/compose-foundation/actions/runs/47118392732/job/144332596595) |
 | 当前命名 Calendar 原生 Review | `34a60697` 的独立复核通过。已派发单组件 Review，复用 iPhone `CalendarUITests` 及同一 macOS 应用的 LTR／RTL 鼠标和键盘路径。 | 完全键盘访问、真实 VoiceOver 和原生跨双月焦点仍需独立证据。 [Calendar 专项](https://github.com/csdog/compose-foundation/actions/runs/47129492444) |
 | Questionnaire／Stepper iPhone 行为专项 | `37863b51` 一次构建验收同实例的自由输入、校验和答卷重置，以及 LTR／RTL Stepper 滚动到末项、选择和禁用项不激活。 | 替身验证确认实际断言会在上述错误行为时失败，Apple 原生结果仍待确认。 [行为专项](https://github.com/csdog/compose-foundation/actions/runs/47129645942) |
+| 注册触发器的首次产品候选未归焦 | `ff6c6064` 在 macOS 15 原生编译并通过真实键盘校准。调用方 `onDismiss` 可以把 Space 路由回独立按钮，但两个 stock 触发器和嵌套外层用例仍在 Escape 后丢焦，继续按 Space 不重开。 | 候选保持诊断分支。下轮先记录触发器登记、归焦请求及 SwiftUI 焦点是否接收，再验证修复。 [原生结果](https://github.com/csdog/compose-foundation/actions/runs/47128362914/job/144330916362) |
