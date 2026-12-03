@@ -31,6 +31,19 @@ device="$(xcrun simctl create 'SwiftUI grouped choice UI audit' \
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
 { git rev-parse HEAD; xcodebuild -version; xcrun simctl list devices booted; } > "$output/environment.txt"
+if [[ "${2:-}" == --direct-hid ]]; then
+    bundle=com.toutiaoyan.compose.foundation.audit
+    xcodebuild build -project "$fixture/ComposeFoundationAudit.xcodeproj" \
+        -scheme ChoiceGroupsAudit -destination "platform=iOS Simulator,id=$device" \
+        -derivedDataPath "$work/build" \
+        'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) CHOICE_KEY_TRACE' \
+        CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$output/choice-build.log"
+    xcrun simctl install "$device" "$work/build/Build/Products/Debug-iphonesimulator/ComposeFoundationAudit.app"
+    xcrun simctl launch "$device" "$bundle" --choice-groups-interaction
+    bash "$swiftui/validation/with_simulator_hid.sh" "$device" "$output" \
+        "$swiftui/validation/verify_choice_direct_hid.py" "$bundle"
+    exit 0
+fi
 xcodebuild test -project "$fixture/ComposeFoundationAudit.xcodeproj" \
     -scheme ChoiceGroupsAudit -destination "platform=iOS Simulator,id=$device" \
     -derivedDataPath "$work/build" \

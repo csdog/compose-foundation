@@ -669,8 +669,8 @@ struct ChoiceGroupsInteractionFixture: View {
     ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Combobox("Grouped Combobox", groups: groups, selection: $combo)
+        let content = VStack(alignment: .leading, spacing: 14) {
+            singleChoice
             Combobox("Grouped multi-select", groups: groups, selection: $multi)
             Select("Grouped Select", groups: groups, selection: $selected)
             Text("Combobox: \(combo ?? "none")")
@@ -679,6 +679,27 @@ struct ChoiceGroupsInteractionFixture: View {
         }
         .frame(maxWidth: 320)
         .padding()
+        #if os(iOS) && CHOICE_KEY_TRACE
+        content.onChange(of: combo) { value in
+            ChoiceKeyTrace.record("fixture single choice=\(value ?? "none")")
+        }
+        #else
+        content
+        #endif
+    }
+
+    private var singleChoice: some View {
+        let picker = Combobox("Grouped Combobox", groups: groups, selection: $combo)
+        #if os(iOS) && CHOICE_KEY_TRACE
+        return picker.background(GeometryReader { geometry in
+            Color.clear.onAppear {
+                let frame = geometry.frame(in: .global)
+                ChoiceKeyTrace.record("fixture trigger center=\(frame.midX),\(frame.midY)")
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true))
+        #else
+        return picker
+        #endif
     }
 }
 

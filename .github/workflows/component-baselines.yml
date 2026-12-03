@@ -1,4 +1,4 @@
-name: SwiftUI grouped choices touch and keys
+name: SwiftUI grouped Combobox direct simulator HID
 
 on: workflow_dispatch
 
@@ -11,14 +11,14 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-      - name: Verify grouped choices in the iPhone simulator
+      - name: Verify grouped Combobox using direct key events
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-          bash shadcn/iosApp/validation/probe_choice_groups_xctest.sh "$RUNNER_TEMP/grouped-choices"
+          bash shadcn/iosApp/validation/probe_choice_groups_xctest.sh "$RUNNER_TEMP/grouped-choices" --direct-hid
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: swiftui-grouped-choices-touch-and-keys
+          name: swiftui-grouped-choices-direct-hid
           path: ${{ runner.temp }}/grouped-choices
           retention-days: 7

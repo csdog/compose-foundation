@@ -10,6 +10,9 @@ final class FoundationSearchTextField: UITextField, UITextFieldDelegate {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        #if CHOICE_KEY_TRACE
+        ChoiceKeyTrace.record("search attached=\(window != nil)")
+        #endif
         guard activatesOnAttach, window != nil, !UIAccessibility.isVoiceOverRunning else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, window != nil else { return }
