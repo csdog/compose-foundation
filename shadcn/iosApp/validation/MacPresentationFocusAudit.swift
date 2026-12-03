@@ -2,6 +2,21 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
+private enum DialogNativeControl: String, Hashable {
+    case calibration, trigger
+}
+
+private struct DialogNativeControlKey: FocusedValueKey {
+    typealias Value = DialogNativeControl
+}
+
+private extension FocusedValues {
+    var dialogNativeControl: DialogNativeControl? {
+        get { self[DialogNativeControlKey.self] }
+        set { self[DialogNativeControlKey.self] = newValue }
+    }
+}
+
 @MainActor
 private final class PresentationResult: ObservableObject {
     @Published var presented = false
@@ -11,6 +26,10 @@ private final class PresentationResult: ObservableObject {
     var dismissals = 0
     var dialogCloseRequests = 0
     var rejectsDialogClose = true
+    var verifiesNativeDialogTrigger = false
+    var dialogNativeFocusedControl: DialogNativeControl?
+    var dialogCalibrationActions = 0
+    var dialogOpenRequests = 0
     weak var dialogTriggerView: NSView?
     weak var dialogDoneView: NSView?
     weak var dialogFieldView: NSView?
@@ -155,6 +174,7 @@ private struct PresentationProbe: View {
     @ObservedObject var state: PresentationResult
     let kind: PresentationKind
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusedValue(\.dialogNativeControl) private var dialogNativeControl
     @FocusState private var focused: Bool
 
     @ViewBuilder var body: some View {
@@ -190,14 +210,12 @@ private struct PresentationProbe: View {
                 if !value {
                     state.dialogCloseRequests += 1
                     guard !state.rejectsDialogClose else { return }
+                } else if !state.presented {
+                    state.dialogOpenRequests += 1
                 }
                 state.presented = value
             })
-            DialogTrigger("Open dialog", isPresented: presented)
-                .focusable(interactions: [.edit, .activate])
-                .focused($focused)
-                .onChange(of: focused) { _, value in state.triggerFocused = value }
-                .background(DialogControlWitness { state.dialogTriggerView = $0 })
+            dialogSlotTriggers(presented)
                 .frame(width: 420, height: 330)
                 .modifier(Dialog(
                     isPresented: presented, title: "Edit profile", presentation: .centered,
@@ -240,6 +258,29 @@ private struct PresentationProbe: View {
             trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
             })
+        }
+    }
+
+    @ViewBuilder
+    private func dialogSlotTriggers(_ presented: Binding<Bool>) -> some View {
+        let trigger = DialogTrigger("Open dialog", isPresented: presented)
+        if state.verifiesNativeDialogTrigger {
+            HStack(spacing: 20) {
+                Button("Keyboard control") { state.dialogCalibrationActions += 1 }
+                    .focusedValue(\.dialogNativeControl, .calibration)
+                // Observe and restore focus on the native Button without adding an outer focus target.
+                trigger.focused($focused)
+                    .focusedValue(\.dialogNativeControl, .trigger)
+            }
+            .onChange(of: dialogNativeControl, initial: true) { _, value in
+                state.dialogNativeFocusedControl = value
+                state.recordFocus("native Dialog focus changed to \(value?.rawValue ?? "none")")
+            }
+        } else {
+            trigger.focusable(interactions: [.edit, .activate])
+                .focused($focused)
+                .onChange(of: focused) { _, value in state.triggerFocused = value }
+                .background(DialogControlWitness { state.dialogTriggerView = $0 })
         }
     }
 
@@ -340,6 +381,7 @@ struct MacPresentationFocusAudit {
         let dismissesProgrammatically = CommandLine.arguments.contains("--dismiss-after-editing")
         let tracesFocus = CommandLine.arguments.contains("--trace-focus")
         state.verifiesSheetBackdropVeto = kind == .sheetRTL && CommandLine.arguments.contains("--veto-backdrop-after-editing")
+        state.verifiesNativeDialogTrigger = kind == .dialogSlots && CommandLine.arguments.contains("--dialog-native-trigger")
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
@@ -372,7 +414,12 @@ struct MacPresentationFocusAudit {
             guard await waitUntil({ window.isKeyWindow }) else { fail("Parent window did not become key", state) }
 
             if kind == .dialogSlots {
-                await verifyDialogSlots(state, window: window, app: app)
+                if state.verifiesNativeDialogTrigger {
+                    await verifyNativeDialogTrigger(state, window: window, app: app)
+                } else {
+                    await verifyDialogSlots(state, window: window, app: app)
+                }
+                if tracesFocus { state.printFocusTrace() }
                 exit(0)
             }
 
@@ -650,21 +697,12 @@ struct MacPresentationFocusAudit {
 
     @MainActor
     private static func verifyDialogSlots(_ state: PresentationResult, window: NSWindow, app: NSApplication) async {
-        let verifyNativeActivation = CommandLine.arguments.contains("--dialog-native-trigger")
         func clickControl(_ control: NSView?) {
             guard let control, control.window === window, !control.bounds.isEmpty else {
                 fail("The Dialog slot did not supply a mounted hit target", state)
             }
             let center = NSPoint(x: control.bounds.midX, y: control.bounds.midY)
             click(control.convert(center, to: nil), app: app)
-        }
-
-        func reopenDialog() {
-            if verifyNativeActivation {
-                press(49, " ", app: app)
-            } else {
-                clickControl(state.dialogTriggerView)
-            }
         }
 
         clickControl(state.dialogTriggerView)
@@ -687,7 +725,7 @@ struct MacPresentationFocusAudit {
               state.dialogCloseRequests == 3, window.isKeyWindow else {
             fail("Custom Done did not close once and let the caller restore trigger focus", state)
         }
-        reopenDialog()
+        clickControl(state.dialogTriggerView)
         guard await waitUntil({ state.presented && state.dialogDoneView?.window === window }) else {
             fail("The Dialog did not reopen using the caller-restored trigger", state)
         }
@@ -700,7 +738,7 @@ struct MacPresentationFocusAudit {
         print("PASS: Dialog slots honor the controlled veto, custom Done, Escape and caller focus state")
 
         state.rejectsDialogClose = true
-        reopenDialog()
+        clickControl(state.dialogTriggerView)
         guard await waitUntil({ state.presented && state.dialogFieldView?.window === window }) else {
             fail("The Dialog did not reopen for the backdrop editing check", state)
         }
@@ -742,8 +780,68 @@ struct MacPresentationFocusAudit {
     }
 
     @MainActor
-    private static func waitUntil(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<150 {
+    private static func verifyNativeDialogTrigger(_ state: PresentationResult, window: NSWindow, app: NSApplication) async {
+        func inconclusive(_ message: String) -> Never {
+            state.printFocusTrace()
+            print("INCONCLUSIVE: \(message)")
+            exit(2)
+        }
+
+        func tab(to target: DialogNativeControl) async -> Bool {
+            for _ in 0..<8 {
+                press(48, "\t", app: app, queued: true)
+                if await waitUntil(attempts: 10, { state.dialogNativeFocusedControl == target }) { return true }
+            }
+            return false
+        }
+
+        let keyboardNavigation = app.isFullKeyboardAccessEnabled
+        print("AppKit isFullKeyboardAccessEnabled (Keyboard navigation): \(keyboardNavigation)")
+        guard keyboardNavigation else {
+            inconclusive("AppKit did not observe Keyboard navigation enabled")
+        }
+        guard await tab(to: .calibration) else {
+            inconclusive("Native Tab could not reach the independent SwiftUI Button")
+        }
+        press(49, " ", app: app, queued: true)
+        guard await waitUntil({ state.dialogCalibrationActions == 1 }), !state.presented, state.dialogOpenRequests == 0 else {
+            inconclusive("Native Space did not activate the independent SwiftUI Button exactly once")
+        }
+        print("PASS: Native Dialog calibration Tab and Space activate the independent SwiftUI Button once")
+
+        guard await tab(to: .trigger) else {
+            fail("Calibrated native Tab could not reach DialogTrigger", state)
+        }
+        state.rejectsDialogClose = false
+        press(49, " ", app: app, queued: true)
+        guard await waitUntil({ state.presented && state.dialogDoneView?.window === window }),
+              state.dialogOpenRequests == 1, state.dialogCalibrationActions == 1,
+              let done = state.dialogDoneView, !done.bounds.isEmpty else {
+            fail("Native Space did not open the Dialog from DialogTrigger exactly once", state)
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        click(done.convert(NSPoint(x: done.bounds.midX, y: done.bounds.midY), to: nil), app: app)
+        guard await waitUntil({ !state.presented && state.dismissals == 1 && state.dialogNativeFocusedControl == .trigger }),
+              state.dialogCloseRequests == 1, window.isKeyWindow else {
+            fail("Done did not close once and return native focus to DialogTrigger", state)
+        }
+        press(49, " ", app: app, queued: true)
+        guard await waitUntil({ state.presented && state.dialogDoneView?.window === window }),
+              state.dialogOpenRequests == 2, state.dialogCalibrationActions == 1 else {
+            fail("Native Space did not reopen the Dialog from restored focus without another Tab", state)
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        press(53, "\u{1b}", app: app, queued: true)
+        guard await waitUntil({ !state.presented && state.dismissals == 2 && state.dialogNativeFocusedControl == .trigger }),
+              state.dialogCloseRequests == 2, window.isKeyWindow else {
+            fail("Escape did not close once and return native focus to DialogTrigger", state)
+        }
+        print("PASS: Native DialogTrigger opens with Space and reopens after Done returns focus without another Tab")
+    }
+
+    @MainActor
+    private static func waitUntil(attempts: Int = 150, _ condition: () -> Bool) async -> Bool {
+        for _ in 0..<attempts {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(15))
         }
@@ -772,7 +870,7 @@ struct MacPresentationFocusAudit {
     }
 
     @MainActor
-    private static func press(_ code: UInt16, _ characters: String, app: NSApplication) {
+    private static func press(_ code: UInt16, _ characters: String, app: NSApplication, queued: Bool = false) {
         guard let window = app.keyWindow else { return }
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
@@ -780,7 +878,11 @@ struct MacPresentationFocusAudit {
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                 characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
             ) else { return }
-            app.sendEvent(event)
+            if queued {
+                app.postEvent(event, atStart: false)
+            } else {
+                app.sendEvent(event)
+            }
         }
     }
 }
