@@ -38,7 +38,7 @@ public struct FoundationCard<Content: View>: View {
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.cardCornerRadius)
         let inset = padding * (theme.preset?.metrics.cardPadding ?? 16) / 16 * (size == .small ? 0.75 : 1)
-        let footerFill = theme.preset == .nova ? palette.novaCardFooterFill(for: colorScheme) : palette.secondary.opacity(0.5)
+        let footerFill = (theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5)
 
         if let footer {
             VStack(alignment: .leading, spacing: 0) {

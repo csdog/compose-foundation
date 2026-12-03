@@ -130,7 +130,7 @@ public struct FoundationButtonStyle: ButtonStyle {
             .frame(minWidth: position == nil ? nil : 44)
             .background(Group {
                 if darkNovaOutline {
-                    shape.inset(by: position == nil ? 1 : 0).fill(palette.novaDarkOutlineFill(in: surface))
+                    shape.inset(by: position == nil ? 1 : 0).fill(palette.novaDarkOutlineFill)
                 } else {
                     shape.fill(outlineBackground)
                 }
