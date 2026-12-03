@@ -11,7 +11,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
-      - name: Verify grouped Combobox using direct key events
+      - name: Verify automatic search focus and grouped Combobox key events
+        env:
+          CHOICE_HID_REQUIRE_AUTO_FOCUS: "1"
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi

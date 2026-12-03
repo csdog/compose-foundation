@@ -1,6 +1,7 @@
 """Send simulator HID through the grouped Combobox fixture without AX queries."""
 
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -45,7 +46,8 @@ def main():
         start = len(read_trace())
         send("tap", x, y)
         field_center = wait_for("search center=", start)
-        send("tap", *coordinates(field_center))
+        if os.environ.get("CHOICE_HID_REQUIRE_AUTO_FOCUS") != "1":
+            send("tap", *coordinates(field_center))
         wait_for("search editing began", start)
 
     coords = wait_for("fixture trigger center=")
