@@ -142,7 +142,12 @@ enum SwiftUIAuditFixtures {
                 TriStateCheckbox(state: .constant(.unchecked)) { Text("Verification pending") }
                     .disabled(true)
             }) },
-            "chip": { AnyView(Chip("Selected", isSelected: .constant(true))) },
+            "chip": { AnyView(VStack(alignment: .leading) {
+                Chip("Default", isSelected: .constant(false), variant: .default)
+                Chip("Selected", isSelected: .constant(true), variant: .selected)
+                Chip("Outline", isSelected: .constant(true), variant: .outline)
+                Chip("Disabled", isSelected: .constant(false), variant: .outline).disabled(true)
+            }) },
             "code-block": {
                 AnyView(CodeBlock("""
                     {
@@ -246,9 +251,26 @@ enum SwiftUIAuditFixtures {
             "toggle": { AnyView(Shadcn.Toggle(isOn: .constant(true)) { Text("Bold") }) },
             "toggle-group": { AnyView(ToggleGroup(options, selection: .constant(["advanced"]))) },
             "tooltip": { AnyView(Text("Tooltip target").modifier(Tooltip("A hint"))) },
-            "trace": { AnyView(Trace("Index documents", status: .succeeded, isExpanded: .constant(true)) {
-                Text("12 indexed")
-            }) }
+            "trace": {
+                AnyView(Trace {
+                    TraceLine {
+                        TraceIcon { Image(systemName: "checkmark.circle") }
+                        TraceTitle("Ran pnpm install")
+                    }
+                    TraceLine(status: .error) {
+                        TraceIcon { Image(systemName: "exclamationmark.circle") }
+                        TraceTitle("Failed to run pnpm lint")
+                    }
+                    TraceLine(status: .running) {
+                        TraceIcon { Image(systemName: "arrow.clockwise") }
+                        TraceTitle("Running pnpm build")
+                    }
+                    TraceLine(status: .pending) {
+                        TraceIcon { Image(systemName: "circle") }
+                        TraceTitle("Run pnpm test")
+                    }
+                }.shadcnTheme(Theme(preset: .rhea)))
+            }
         ]
     }
 

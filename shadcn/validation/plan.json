@@ -23,6 +23,32 @@
     "swiftui-ios": "automated"
   },
   "components": {
+      "chip": {
+        "title": "Chip",
+        "variant": "variants",
+        "status": "initial",
+        "platforms": [
+          "swiftui-ios"
+        ],
+        "reference": null,
+        "visual": "review default, selected, outlined and disabled chips using theme colors",
+        "behavior": "activate via touch and hardware keyboard; verify disabled state blocks activation",
+        "accessibility": "verify the accessible name, button role, selected state and disabled state",
+        "motion": "review native press feedback"
+      },
+      "trace": {
+        "title": "Trace",
+        "variant": "status",
+        "status": "initial",
+        "platforms": [
+          "swiftui-ios"
+        ],
+        "reference": "apps/v4/examples/base/trace-status.tsx",
+        "visual": "compare the four status lines with the Base Rhea example and native symbol shapes",
+        "behavior": "review ordered trace lines and verify the existing native disclosure separately",
+        "accessibility": "verify the trace text is exposed in order and decorative symbols are hidden",
+        "motion": "static screenshot; running indicator motion is outside this case"
+      },
     "resizable": {
       "title": "Resizable",
       "variant": "default",
