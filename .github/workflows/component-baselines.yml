@@ -10,10 +10,10 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Verify native Dialog, Popover and Drawer touch slots
+      - name: Compare native overlay launches and touch interactions
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/overlay-slots-ios" slots iphone
+          bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/overlay-slots-ios" slots-ab iphone
       - name: Keep iOS touch evidence
         if: always()
         uses: actions/upload-artifact@v7
