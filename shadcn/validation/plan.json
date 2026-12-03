@@ -87,6 +87,32 @@
         "accessibility": "verify the trace text is exposed in order and decorative symbols are hidden",
         "motion": "static screenshot; running indicator motion is outside this case"
       },
+    "message-scroller": {
+      "title": "Message Scroller",
+      "variant": "state",
+      "status": "initial",
+      "platforms": [
+        "swiftui-ios"
+      ],
+      "reference": "apps/v4/examples/base/message-scroller-state.tsx",
+      "visual": "compare the opening transcript at the start and the jump control; the web-only status overlay is outside this case",
+      "behavior": "verify that appending preserves the reading position and returning to the end resumes following",
+      "accessibility": "verify transcript order and the Jump to latest message control",
+      "motion": "verify genuine user scrolling and append separately from the static capture"
+    },
+    "shimmer": {
+      "title": "Shimmer",
+      "variant": "default",
+      "status": "initial",
+      "platforms": [
+        "swiftui-ios"
+      ],
+      "reference": "apps/v4/examples/base/shimmer-demo.tsx",
+      "visual": "review the same text with the band disabled; the reference uses example-defined text fill",
+      "behavior": "verify enabling and disabling the modifier preserves underlying controls and state",
+      "accessibility": "verify the text is read once without the decorative overlay",
+      "motion": "separately verify glyph clipping, sweep direction, and removal under reduced motion"
+    },
     "resizable": {
       "title": "Resizable",
       "variant": "default",

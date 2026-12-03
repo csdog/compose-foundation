@@ -2,6 +2,18 @@ import SwiftUI
 
 @MainActor
 enum SwiftUIAuditFixtures {
+    private struct ShimmerTextFixture: View {
+        @Environment(\.shadcnTheme) private var theme
+        @Environment(\.colorScheme) private var scheme
+
+        var body: some View {
+            Text("Generating response…")
+                .font(theme.font(.subheadline))
+                .foregroundColor(theme.palette(for: scheme).mutedForeground)
+                .modifier(Shimmer(active: false))
+        }
+    }
+
     private struct ScrollFadeInitialFixture: View {
         @Environment(\.shadcnTheme) private var theme
         @Environment(\.colorScheme) private var scheme
@@ -126,6 +138,32 @@ enum SwiftUIAuditFixtures {
         }
     }
 
+    private struct MessageScrollerInitialFixture: View {
+        var body: some View {
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Scroll State").font(.headline)
+                    MessageScroller(revision: 0, followsLatest: .constant(false)) {
+                        ForEach(1...12, id: \.self) { row in
+                            let isOutgoing = row % 2 == 1
+                            Message(alignment: isOutgoing ? .outgoing : .incoming) {
+                                Bubble(isOutgoing ? .outgoing : .muted) {
+                                    if isOutgoing {
+                                        Text("Check section \(row) of the transcript.")
+                                    } else {
+                                        Text("Section \(row) is ready. Scroll state updates without rerendering the rows.")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .frame(height: 416)
+            }
+            .shadcnTheme(Theme(preset: .rhea))
+        }
+    }
+
     static var cases: [String: () -> AnyView] {
         [
             "accordion": { AnyView(Accordion(options, expanded: .constant(["general"])) { Text($0) }) },
@@ -230,9 +268,7 @@ enum SwiftUIAuditFixtures {
             "marker": { AnyView(RheaMarkerSeparatorFixture()) },
             "menubar": { AnyView(Menubar { Menu("File") { Button("New") {} } }) },
             "message": { AnyView(RheaConversationFixture(.messages)) },
-            "message-scroller": { AnyView(MessageScroller(revision: 1, followsLatest: .constant(false)) {
-                ForEach(0..<6) { Text("Message \($0 + 1)") }
-            }.frame(height: 160)) },
+            "message-scroller": { AnyView(MessageScrollerInitialFixture()) },
             "navigation-menu": { AnyView(NavigationMenu {
                 Button("Home") {}
                 Button("Docs") {}
@@ -255,7 +291,7 @@ enum SwiftUIAuditFixtures {
             "sheet": { AnyView(Button("Show sheet") {}.modifier(Sheet(isPresented: .constant(false), title: "Edit") {
                 Text("Sheet content")
             })) },
-            "shimmer": { AnyView(Rectangle().fill(.gray).frame(height: 50).modifier(Shimmer())) },
+            "shimmer": { AnyView(ShimmerTextFixture()) },
             "sidebar": { AnyView(Sidebar(isOpen: .constant(true)) { Text("Navigation") }
                 content: { Text("Main") }.frame(height: 200)) },
             "skeleton": { AnyView(Skeleton().frame(height: 28)) },
