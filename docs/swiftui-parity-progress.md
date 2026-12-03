@@ -105,3 +105,4 @@
 | Alert Dialog 媒体颜色 | 在同一次 macOS 运行中，窗口缓存和单独渲染分别测得 Nova 的 `muted` 测试色 1387 和 1385 个像素、Vega 的 `secondary` 测试色 1427 和 1425 个像素。两套主题均未命中另一套的测试色。 [原生对照](https://github.com/csdog/compose-foundation/actions/runs/47008817889/job/143921030594) | 常规回归随引入该测试的分支更新。 |
 | Progress 本地报告 | 合并候选 `27a781a3` 的真实报告 CLI 在 Compose iOS 默认只采集 Button、Tabs 和 Popover，显式选择 Progress 会在启动采集前报错。SwiftUI 报告仍枚举 Progress 六个深浅色用例和 Message Scroller 两个用例。本地用桩提供 PNG 核对了路由与报告枚举。 | macOS 反转原生复验。 |
 | Badge 与 Separator 的共享动画回归 | PR #8 的 head `953bb49f` 与 main `6872f126` 的合并树在 iPhone 模拟器上严格比对已发布 Sheet 动效。七个关键帧通过，稳定于 480 ms，开场录屏最大帧间隔为 36.667 ms。 [原生作业](https://github.com/csdog/compose-foundation/actions/runs/47009851024/job/143925175646) | 当前提交的静态截图、Apple 测试和审批。 |
+| Nova Card 主题色回归 | 本地候选 `980b2546` 扩展现有 AppKit Card 验收。默认和自定义深浅色的页脚与按公式合成的色块对照，深色另外核对正文和页脚上的描边按钮。自定义 `muted`、`secondary` 与 `input` 使用不同颜色，能区分实际读取的角色。macOS 11 目标的 Swift 语法检查通过。 | Apple runner 原生取样，随 Calendar 栈的主题修复合批验收。 |
