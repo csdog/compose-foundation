@@ -242,6 +242,10 @@ iPad mini（A17 Pro，iOS 26.2）以 720 × 520 画布采集 22 张深浅色图�
 
 macOS 实际窗口验证初始 Return 执行取消、Escape 关闭、确认以及外部绑定关闭。每次关闭后，触发器重新收到用于打开面板的键盘事件。回归还通过了遮罩拦截及确认和取消回调次数检查。iOS 触控、iOS 键盘焦点恢复和 VoiceOver 待验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46071762772/job/140750197594)
 
+### Nova Alert Dialog 快速重开
+
+iPhone 17 Pro（iOS 26.2）复验在第一次关闭后 70.6 毫秒重开，采到中间退场帧和完全重开的面板。最终关闭后约 98.3 毫秒，录像中的媒体已消失，后续帧保持关闭。排除系统栏和诊断标记后，开场前与最终关闭的截图逐像素一致，第一次稳定展开与重开后的截图也一致。最终关闭回调执行一次。 [原生实录与轨迹](https://github.com/csdog/compose-foundation/actions/runs/46635357154/artifacts/15482675301)
+
 ### Drawer 底部面板与固定页脚
 
 对照 shadcn 的 `drawer-demo.tsx`。该发布示例使用 Base UI / Rhea，配送卡片保留五个时段、默认选择、确认和取消。新增带说明文字的初始化器将关闭操作放在固定页脚，内容超出时单独滚动。Rhea 使用内缩圆角面板，Nova 使用贴底面板。原初始化器继续提供原有布局。两种布局复用关闭焦点、向下拖动阈值和减少动态效果设置。

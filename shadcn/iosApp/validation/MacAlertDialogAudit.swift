@@ -73,28 +73,40 @@ enum MacAlertDialogAudit {
             await press("\r", code: 36, in: window)
             require(!state.visible && state.cancelled == 1 && state.confirmed == 0, "Initial Return activates Cancel")
 
-            require(state.dismissals == 1 && state.triggerFocused, "Return restores trigger focus after cancellation")
+            await waitForDismissal(1, after: "Return", state: state)
             await press("d", code: 2, in: window)
             require(state.visible, "The restored trigger receives the keyboard event and reopens the dialog")
             await press("\u{1b}", code: 53, in: window)
             require(!state.visible && state.cancelled == 2 && state.confirmed == 0, "Escape cancels exactly once")
 
-            require(state.dismissals == 2 && state.triggerFocused, "Escape restores trigger focus")
+            await waitForDismissal(2, after: "Escape", state: state)
             await press("d", code: 2, in: window)
             require(state.visible, "The dialog can reopen from the restored trigger")
             await click(x: 495, y: 139, in: window)
             require(!state.visible && state.cancelled == 2 && state.confirmed == 1, "Confirm runs exactly once")
-            require(state.dismissals == 3 && state.triggerFocused, "Confirmation restores trigger focus")
+            await waitForDismissal(3, after: "Confirmation", state: state)
             await press("d", code: 2, in: window)
             require(state.visible, "The restored trigger can reopen the dialog after confirmation")
             state.visible = false
-            try? await Task.sleep(for: .milliseconds(200))
-            require(state.dismissals == 4 && state.triggerFocused && state.cancelled == 2 && state.confirmed == 1,
-                    "Programmatic closure only reports dismissal and restores trigger focus")
+            await waitForDismissal(4, after: "Programmatic closure", state: state)
+            require(state.cancelled == 2 && state.confirmed == 1,
+                    "Programmatic closure does not report cancellation or confirmation")
             print("PASS: Alert Dialog blocks outside clicks and restores focus after Return, Escape, confirmation and programmatic closure")
             exit(0)
         }
         app.run()
+    }
+
+    private static func waitForDismissal(_ count: Int, after action: String, state: AlertDialogAuditState) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + .seconds(1)
+        while state.dismissals <= count, clock.now < deadline {
+            if state.dismissals == count, state.triggerFocused { return }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        require(state.dismissals == count && state.triggerFocused,
+                "\(action) restores trigger focus after dismissal \(count): " +
+                "dismissals=\(state.dismissals), triggerFocused=\(state.triggerFocused)")
     }
 
     private static func click(x: CGFloat, y: CGFloat, in window: NSWindow) async {

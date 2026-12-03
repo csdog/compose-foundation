@@ -904,6 +904,11 @@ jobs:
           cat "$log"
           grep -q '^PASS:' "$log"
 
+      - name: Verify Alert Dialog exit animation and focus on macOS
+        if: contains(needs.baseline.outputs.matrix, '"alert-dialog"')
+        timeout-minutes: 3
+        run: bash shadcn/iosApp/validation/verify_alert_dialog_exit_macos.sh "$RUNNER_TEMP/alert-dialog-exit" hosted-modes
+
       - name: Verify Drawer, Dialog and Sheet focus on macOS
         if: contains(needs.baseline.outputs.matrix, '"drawer"') || contains(needs.baseline.outputs.matrix, '"dialog"') || contains(needs.baseline.outputs.matrix, '"sheet"')
         timeout-minutes: 4

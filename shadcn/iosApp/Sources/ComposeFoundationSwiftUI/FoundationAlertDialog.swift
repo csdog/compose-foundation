@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct FoundationAlertDialog: ViewModifier {
     public enum Size: Sendable {
@@ -10,7 +13,14 @@ public struct FoundationAlertDialog: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Binding private var isPresented: Bool
+    @State private var retainsNovaOverlay = false
+    @State private var presentationID = UUID()
+    @State private var releaseNovaOverlay: Task<Void, Never>?
+    #if os(macOS)
+    @State private var focusHost = AlertDialogFocusHost()
+    #endif
 
+    private let styledDuration = 0.10
     private let title: String
     private let message: String
     private let confirmTitle: String
@@ -97,33 +107,36 @@ public struct FoundationAlertDialog: ViewModifier {
     @ViewBuilder
     public func body(content: Content) -> some View {
         if let size {
-            content
-                .disabled(isPresented)
-                .allowsHitTesting(!isPresented)
-                .accessibilityHidden(isPresented)
+            animateStyled(content
+                .disabled(blocksBackground)
+                .allowsHitTesting(!blocksBackground)
+                .accessibilityHidden(blocksBackground)
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
-                .overlay(Group {
-                    if isPresented {
-                        GeometryReader { geometry in
-                            let wide = size == .regular && geometry.size.width >= 640
-                            ZStack {
-                                Color.black.opacity(0.10).accessibilityHidden(true)
-                                panel(wide: wide, equalActions: size == .small)
-                                    .frame(width: min(wide ? 384 : 320, max(1, geometry.size.width - 32)))
-                                    .padding(.vertical, 16)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        .transition(.opacity)
-                    }
-                })
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: isPresented)
-                .onChange(of: isPresented) { presented in
-                    guard !presented, let panelDismissal else { return }
+                .overlay(styledOverlay(size)))
+                .overlay(novaExitShield)
+                .background(focusAnchor)
+                .onAppear { retainsNovaOverlay = theme.preset == .nova && isPresented }
+                .onChange(of: isPresented, perform: updatePresentation)
+                .onChange(of: theme.preset) { preset in
+                    releaseNovaOverlay?.cancel()
+                    retainsNovaOverlay = preset == .nova && isPresented
+                }
+                .onChange(of: blocksBackground) { blocked in
+                    guard !blocked, let panelDismissal else { return }
+                    let dismissed = presentationID
                     DispatchQueue.main.async {
-                        if !isPresented { panelDismissal() }
+                        guard presentationID == dismissed, !isPresented, !retainsNovaOverlay else { return }
+                        #if os(macOS)
+                        focusHost.restoreContentResponderIfNeeded()
+                        #endif
+                        panelDismissal()
                     }
+                }
+                .onDisappear {
+                    releaseNovaOverlay?.cancel()
+                    retainsNovaOverlay = false
+                    presentationID = UUID()
                 }
         } else {
             content.alert(isPresented: $isPresented) {
@@ -140,7 +153,146 @@ public struct FoundationAlertDialog: ViewModifier {
         }
     }
 
-    private func panel(wide: Bool, equalActions: Bool) -> some View {
+    @ViewBuilder
+    private var focusAnchor: some View {
+        #if os(macOS)
+        if usesNativePanelFocus || panelDismissal != nil {
+            AlertDialogFocusAnchor(host: focusHost)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        #else
+        EmptyView()
+        #endif
+    }
+
+    #if os(macOS)
+    private var usesNativePanelFocus: Bool {
+        if #available(macOS 14, *) { return theme.preset == .nova }
+        return false
+    }
+    #endif
+
+    private var styledAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return theme.preset == .nova
+            ? .timingCurve(0.25, 0.1, 0.25, 1, duration: styledDuration)
+            : .easeOut(duration: styledDuration)
+    }
+
+    private var blocksBackground: Bool {
+        isPresented || (theme.preset == .nova && retainsNovaOverlay)
+    }
+
+    @ViewBuilder
+    private func animateStyled<Panel: View>(_ panel: Panel) -> some View {
+        let animated = panel.animation(styledAnimation, value: isPresented)
+        if #available(iOS 17, macOS 14, *) {
+            animated.transaction(value: isPresented) { transaction in
+                guard theme.preset == .nova, !isPresented, retainsNovaOverlay else { return }
+                let dismissed = presentationID
+                transaction.addAnimationCompletion(criteria: .removed) {
+                    DispatchQueue.main.async {
+                        guard presentationID == dismissed, !isPresented else { return }
+                        retainsNovaOverlay = false
+                    }
+                }
+            }
+        } else {
+            animated
+        }
+    }
+
+    @ViewBuilder
+    private func styledOverlay(_ size: Size) -> some View {
+        if theme.preset == .nova {
+            GeometryReader { geometry in
+                // Keep the scrim and panel as separate transitions in a persistent stack.
+                ZStack {
+                    if isPresented || retainsNovaOverlay {
+                        backdrop
+                            .opacity(isPresented ? 1 : 0)
+                            .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                            .zIndex(1)
+                        positionedPanel(size, availableSize: geometry.size)
+                            .scaleEffect(isPresented ? 1 : 0.95)
+                            .opacity(isPresented ? 1 : 0)
+                            .allowsHitTesting(isPresented)
+                            .accessibilityHidden(!isPresented)
+                            .transition(.asymmetric(insertion: .scale(scale: 0.95).combined(with: .opacity),
+                                                    removal: .identity))
+                            .zIndex(2)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else if isPresented {
+            GeometryReader { geometry in
+                ZStack {
+                    backdrop
+                    positionedPanel(size, availableSize: geometry.size)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .transition(.opacity)
+        }
+    }
+
+    private func updatePresentation(_ presented: Bool) {
+        releaseNovaOverlay?.cancel()
+        if presented {
+            #if os(macOS)
+            if usesNativePanelFocus && retainsNovaOverlay {
+                // An interrupted exit retains the panel. Recover its host before the Cancel focus task resumes.
+                focusHost.restoreContentResponderIfNeeded()
+            }
+            #endif
+            presentationID = UUID()
+            retainsNovaOverlay = theme.preset == .nova
+            return
+        }
+        guard theme.preset == .nova else { return }
+        if #available(iOS 17, macOS 14, *) { return }
+        if reduceMotion {
+            retainsNovaOverlay = false
+            return
+        }
+        // Older SwiftUI releases don't expose a transaction animation completion.
+        let dismissed = presentationID
+        releaseNovaOverlay = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: UInt64(styledDuration * 1_000_000_000)) }
+            catch { return }
+            guard !Task.isCancelled, presentationID == dismissed, !isPresented else { return }
+            retainsNovaOverlay = false
+        }
+    }
+
+    private var novaExitShield: some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture {}
+            .allowsHitTesting(!isPresented && blocksBackground)
+            .accessibilityHidden(true)
+            .transaction { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+    }
+
+    private var backdrop: some View {
+        Color.black.opacity(0.10).accessibilityHidden(true)
+    }
+
+    private func positionedPanel(_ size: Size, availableSize: CGSize) -> some View {
+        let wide = size == .regular && availableSize.width >= 640
+        let padding: CGFloat = 16
+        return panel(wide: wide, equalActions: size == .small, availableHeight: max(1, availableSize.height - 2 * padding))
+            .frame(width: min(wide ? 384 : 320, max(1, availableSize.width - 32)))
+            .padding(.vertical, padding)
+    }
+
+    private func panel(wide: Bool, equalActions: Bool, availableHeight: CGFloat) -> some View {
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.popoverCornerRadius + 2)
         let heading = Text(title)
@@ -157,16 +309,16 @@ public struct FoundationAlertDialog: ViewModifier {
         return VStack(spacing: 0) {
             if #available(iOS 17, macOS 14, *) {
                 FoundationAlertDialogFocus(
-                    heading: heading, cancel: cancel, dismiss: { finish(with: onCancel) }
+                    heading: heading, cancel: cancel, isPresented: isPresented, dismiss: { finish(with: onCancel) }
                 ) { heading, cancel in
                     sections(heading: heading, actions: footer(cancel: cancel, confirm: confirm,
                                                                 wide: wide, equalActions: equalActions),
-                             palette: palette, wide: wide)
+                             palette: palette, wide: wide, availableHeight: availableHeight)
                 }
             } else {
                 sections(heading: heading, actions: footer(cancel: cancel, confirm: confirm,
                                                             wide: wide, equalActions: equalActions),
-                         palette: palette, wide: wide)
+                         palette: palette, wide: wide, availableHeight: availableHeight)
             }
         }
         .foregroundColor(palette.foreground)
@@ -177,55 +329,57 @@ public struct FoundationAlertDialog: ViewModifier {
         .accessibilityAction(.escape) { finish(with: onCancel) }
     }
 
+    @ViewBuilder
     private func sections<Heading: View, Actions: View>(
-        heading: Heading, actions: Actions, palette: FoundationPalette, wide: Bool
+        heading: Heading, actions: Actions, palette: FoundationPalette, wide: Bool, availableHeight: CGFloat
     ) -> some View {
-        VStack(spacing: 0) {
-            let copy = VStack(alignment: wide ? .leading : .center, spacing: 6) {
-                heading
-                Text(message)
-                    .font(theme.font(.subheadline))
-                    .foregroundColor(palette.mutedForeground)
-                    .multilineTextAlignment(wide ? .leading : .center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            let header = Group {
-                if let media {
-                    let badge = media
-                        .frame(width: 40, height: 40)
-                        .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.secondary))
-                    if wide {
-                        HStack(alignment: .top, spacing: 16) {
-                            badge
-                            copy
-                        }
-                    } else {
-                        VStack(spacing: 12) {
-                            badge
-                            copy
-                        }
+        let copy = VStack(alignment: wide ? .leading : .center, spacing: 6) {
+            heading
+            Text(message)
+                .font(theme.font(.subheadline))
+                .foregroundColor(palette.mutedForeground)
+                .multilineTextAlignment(wide ? .leading : .center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        let header = Group {
+            if let media {
+                let badge = media
+                    .frame(width: 40, height: 40)
+                    .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.secondary))
+                if wide {
+                    HStack(alignment: .top, spacing: 16) {
+                        badge
+                        copy
                     }
                 } else {
-                    copy
+                    VStack(spacing: 12) {
+                        badge
+                        copy
+                    }
                 }
+            } else {
+                copy
             }
-            .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
-            .padding(16)
-            if #available(iOS 16, macOS 13, *) {
+        }
+        .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
+        .padding(16)
+        let footer = VStack(spacing: 0) {
+            Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
+            actions.padding(16)
+        }
+        .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
+        .environment(\.foundationSurface, .cardFooter)
+
+        if #available(iOS 16, macOS 13, *) {
+            VStack(spacing: 0) {
                 ViewThatFits(in: .vertical) {
                     header
                     ScrollView { header }
                 }
-            } else {
-                header
+                footer
             }
-
-            VStack(spacing: 0) {
-                Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
-                actions.padding(16)
-            }
-            .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
-            .environment(\.foundationSurface, .cardFooter)
+        } else {
+            LegacyAlertDialogSections(header: header, footer: footer, availableHeight: availableHeight)
         }
     }
 
@@ -271,6 +425,80 @@ public struct FoundationAlertDialog: ViewModifier {
     }
 }
 
+private struct LegacyAlertDialogSections<Header: View, Footer: View>: View {
+    let header: Header
+    let footer: Footer
+    let availableHeight: CGFloat
+    @State private var headerHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
+
+    @ViewBuilder
+    var body: some View {
+        let header = measured(header, height: $headerHeight)
+        let footer = measured(footer, height: $footerHeight)
+        let headerRoom = availableHeight - footerHeight
+
+        if headerRoom < 1 {
+            // The actions alone may exceed a very short window. They must remain reachable.
+            ScrollView {
+                VStack(spacing: 0) {
+                    header
+                    footer
+                }
+            }
+            .frame(height: availableHeight)
+        } else {
+            VStack(spacing: 0) {
+                if headerHeight > headerRoom {
+                    ScrollView { header }
+                        .frame(height: headerRoom)
+                } else {
+                    header
+                }
+                footer
+            }
+        }
+    }
+
+    private func measured<SectionView: View>(_ view: SectionView, height: Binding<CGFloat>) -> some View {
+        view.fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { geometry in
+                Color.clear
+                    .onAppear { height.wrappedValue = geometry.size.height }
+                    .onChange(of: geometry.size.height) { height.wrappedValue = $0 }
+            })
+    }
+}
+
+#if os(macOS)
+private final class AlertDialogFocusHost {
+    weak var view: NSView?
+
+    @MainActor
+    func restoreContentResponderIfNeeded() {
+        // When the panel's focused view disappears, AppKit can leave the window itself as first responder.
+        // Reconnect SwiftUI's responder chain before the caller requests focus.
+        guard let window = view?.window, window.isKeyWindow, window.firstResponder === window,
+              let content = window.contentView, content.window === window else { return }
+        window.makeFirstResponder(content)
+    }
+}
+
+private struct AlertDialogFocusAnchor: NSViewRepresentable {
+    let host: AlertDialogFocusHost
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        host.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        host.view = view
+    }
+}
+#endif
+
 @available(iOS 17, macOS 14, *)
 private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: View>: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -279,6 +507,7 @@ private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: V
 
     let heading: Heading
     let cancel: Cancel
+    let isPresented: Bool
     let dismiss: () -> Void
     @ViewBuilder let layout: (AnyView, AnyView) -> Layout
 
@@ -291,18 +520,23 @@ private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: V
         layout(
             AnyView(heading.accessibilityFocused($headingFocused)),
             AnyView(cancel
-                .focusable(interactions: interactions)
+                .focusable(isPresented, interactions: interactions)
                 .focused($cancelFocused)
                 .onKeyPress(keys: [.return, .space, .escape], phases: .down) { press in
-                    guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
+                    guard isPresented, press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
                         return .ignored
                     }
                     dismiss()
                     return .handled
                 })
         )
-        .defaultFocus($cancelFocused, !voiceOverEnabled)
-        .task {
+        .defaultFocus($cancelFocused, isPresented && !voiceOverEnabled)
+        .task(id: isPresented) {
+            guard isPresented else {
+                cancelFocused = false
+                headingFocused = false
+                return
+            }
             await Task.yield()
             guard !Task.isCancelled else { return }
             if voiceOverEnabled {
