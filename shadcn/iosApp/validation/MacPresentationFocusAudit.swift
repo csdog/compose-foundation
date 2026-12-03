@@ -9,6 +9,8 @@ private final class PresentationResult: ObservableObject {
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    var centeredFieldVisible = false
+    weak var backgroundActionView: NSView?
     var restoresFocusOnLiveTrigger = false
     private let start = ProcessInfo.processInfo.systemUptime
     private var focusTrace: [String] = []
@@ -77,9 +79,30 @@ private enum PresentationKind: String {
 }
 
 @available(macOS 14, *)
+private struct BackgroundActionAnchor: NSViewRepresentable {
+    let state: PresentationResult
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NoninteractiveAnchor()
+        state.backgroundActionView = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        state.backgroundActionView = view
+    }
+
+    private final class NoninteractiveAnchor: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+@available(macOS 14, *)
 private struct PresentationProbe: View {
+    @Environment(\.foundationTheme) private var theme
     @ObservedObject var state: PresentationResult
     let kind: PresentationKind
+    let verifiesBackgroundHitTesting: Bool
     @FocusState private var focused: Bool
 
     @ViewBuilder var body: some View {
@@ -108,8 +131,13 @@ private struct PresentationProbe: View {
                 TextField("Name", text: $state.name)
                     .textFieldStyle(.plain)
                     .frame(height: 44)
-                    .onDisappear { state.recordFocus("dialog field disappeared") }
+                    .onAppear { state.centeredFieldVisible = true }
+                    .onDisappear {
+                        state.centeredFieldVisible = false
+                        state.recordFocus("dialog field disappeared")
+                    }
             })
+            .foundationTheme(verifiesBackgroundHitTesting ? FoundationTheme(preset: .nova) : theme)
         case .sheetTrailing, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
             trigger.modifier(FoundationSheet(
                 isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
@@ -147,6 +175,13 @@ private struct PresentationProbe: View {
                 }
                 .modifier(TriggerFocusProbe(state: state) { focused = true })
             Button("Background action") { state.backgroundActivations += 1 }
+                .background {
+                    if verifiesBackgroundHitTesting {
+                        BackgroundActionAnchor(state: state)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
             Spacer()
         }
         .frame(width: 420, height: 330)
@@ -181,13 +216,19 @@ struct MacPresentationFocusAudit {
         state.restoresFocusOnLiveTrigger = CommandLine.arguments.contains("--restore-on-live-trigger")
         let dismissesProgrammatically = CommandLine.arguments.contains("--dismiss-after-editing")
         let tracesFocus = CommandLine.arguments.contains("--trace-focus")
+        let verifiesBackgroundHitTesting = CommandLine.arguments.contains("--check-centered-background-hit-testing")
+        guard !verifiesBackgroundHitTesting || kind == .dialogCentered else {
+            fail("Background hit testing requires dialog-centered", state)
+        }
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
         let disablesAnimations = CommandLine.arguments.contains("--no-animation")
-        window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind)
+        window.contentView = NSHostingView(rootView: PresentationProbe(
+            state: state, kind: kind, verifiesBackgroundHitTesting: verifiesBackgroundHitTesting
+        )
             .transaction { transaction in
                 if disablesAnimations { transaction.disablesAnimations = true }
             })
@@ -201,6 +242,12 @@ struct MacPresentationFocusAudit {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
             window.makeKeyAndOrderFront(nil)
             guard await waitUntil({ window.isKeyWindow }) else { fail("Parent window did not become key", state) }
+
+            if verifiesBackgroundHitTesting {
+                await verifyCenteredBackgroundHitTesting(state, in: window, app: app)
+                if tracesFocus { state.printFocusTrace() }
+                exit(0)
+            }
 
             state.presented = true
             try? await Task.sleep(for: .milliseconds(350))
@@ -276,6 +323,76 @@ struct MacPresentationFocusAudit {
     }
 
     @MainActor
+    private static func verifyCenteredBackgroundHitTesting(
+        _ state: PresentationResult, in window: NSWindow, app: NSApplication
+    ) async {
+        guard await waitUntil({ backgroundActionPoint(state, in: window) != nil }),
+              let point = backgroundActionPoint(state, in: window) else {
+            fail("Could not locate the Background action in the audit window", state)
+        }
+        print("Nova Dialog background action in window coordinates: \(point)")
+
+        click(point, app: app)
+        guard await waitUntil({ state.backgroundActivations == 1 && !state.presented && state.dismissals == 0 }) else {
+            fail("The measured point did not activate the initially unshielded Background action", state)
+        }
+
+        state.presented = true
+        guard await waitUntil({ state.presented && state.centeredFieldVisible && window.isKeyWindow }) else {
+            fail("The centered Nova Dialog did not open", state)
+        }
+        guard backgroundActionPoint(state, in: window) == point else {
+            fail("The open Dialog changed the Background action's measured window point", state)
+        }
+        click(point, app: app)
+        guard await waitUntil({
+            !state.presented && !state.centeredFieldVisible && state.dismissals == 1
+                && state.backgroundActivations == 1 && state.triggerFocused && window.isKeyWindow
+        }) else {
+            fail("The backdrop did not close once without activating the covered Background action", state)
+        }
+
+        guard backgroundActionPoint(state, in: window) == point else {
+            fail("Background action no longer occupies the original click point", state)
+        }
+        click(point, app: app)
+        guard await waitUntil({
+            state.backgroundActivations == 2 && !state.presented && state.dismissals == 1 && window.isKeyWindow
+        }) else {
+            fail("The same point did not activate the Background action exactly once after dismissal", state)
+        }
+
+        // A mouse click on another control may move focus. If it did, use keyboard navigation to return.
+        if !state.triggerFocused {
+            press(48, "\t", app: app)
+            guard await waitUntil({ state.triggerFocused && window.isKeyWindow }) else {
+                fail("Tab did not return focus from the Background action to the dialog trigger", state)
+            }
+        }
+        press(2, "d", app: app)
+        guard await waitUntil({ state.presented && state.centeredFieldVisible && window.isKeyWindow }) else {
+            fail("The original trigger did not reopen Nova Dialog by keyboard", state)
+        }
+        press(53, "\u{1b}", app: app)
+        guard await waitUntil({
+            !state.presented && !state.centeredFieldVisible && state.dismissals == 2
+                && state.backgroundActivations == 2 && state.triggerFocused && window.isKeyWindow
+        }) else {
+            fail("The reopened Nova Dialog did not close and restore focus once", state)
+        }
+        print("PASS: Nova Dialog backdrop protects the background only while open and allows keyboard reopening")
+    }
+
+    @MainActor
+    private static func backgroundActionPoint(_ state: PresentationResult, in window: NSWindow) -> NSPoint? {
+        guard let view = state.backgroundActionView, view.window === window, !view.bounds.isEmpty,
+              let host = window.contentView else { return nil }
+        let center = NSPoint(x: view.bounds.midX, y: view.bounds.midY)
+        let point = view.convert(center, to: nil)
+        return host.convert(host.bounds, to: nil).contains(point) ? point : nil
+    }
+
+    @MainActor
     private static func capture(_ window: NSWindow, to path: String) {
         guard let host = window.contentView,
               let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
@@ -295,7 +412,7 @@ struct MacPresentationFocusAudit {
     @MainActor
     private static func fail(_ message: String, _ state: PresentationResult) -> Never {
         state.printFocusTrace()
-        print("FAIL \(message): presented=\(state.presented), triggerFocused=\(state.triggerFocused), dismissals=\(state.dismissals), firstResponder=\(String(describing: NSApp.keyWindow?.firstResponder))")
+        print("FAIL \(message): presented=\(state.presented), triggerFocused=\(state.triggerFocused), dismissals=\(state.dismissals), backgroundActivations=\(state.backgroundActivations), firstResponder=\(String(describing: NSApp.keyWindow?.firstResponder))")
         exit(1)
     }
 
