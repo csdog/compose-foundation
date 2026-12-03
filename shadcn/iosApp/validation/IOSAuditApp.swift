@@ -289,9 +289,10 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             ],
         ]
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
-        let useComparisonFixtures = (names.contains("hover-card")
+        let hasParityResources = Bundle.main.url(forResource: "parity-plan", withExtension: "json") != nil
+            || Bundle.main.url(forResource: "geist_medium", withExtension: "ttf") != nil
+        let useComparisonFixtures = hasParityResources && (names.contains("hover-card")
             || !names.isDisjoint(with: Set(comparisonFixtures.keys).union(variantFixtures.keys)))
-            && Bundle.main.url(forResource: "geist_medium", withExtension: "ttf") != nil
         if useComparisonFixtures || !popoverCases.isEmpty {
             try registerParityFonts()
         }
