@@ -9,9 +9,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 8
+          fetch-depth: 14
           persist-credentials: false
-      - name: Build native Popover and both Dialog revisions
+      - name: Build native Popover and both overlay revisions
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           swiftui=shadcn/iosApp
@@ -31,17 +31,20 @@ jobs:
           before="$result/DialogSlotsBefore.app"
           popover="$result/PopoverSlots.app"
           git show "68820939:$sources/FoundationDialog.swift" > "$result/FoundationDialogBefore.swift"
-          build_dialog() {
+          git show "9133b289:$sources/FoundationSheet.swift" > "$result/FoundationSheetBefore.swift"
+          build_presentation() {
             xcrun swiftc -swift-version 6 -parse-as-library -target "$target" \
-              "$sources"/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Sheet}.swift \
-              "$1" "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$2"
+              "$sources"/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer}.swift \
+              "$1" "$2" "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$3"
           }
-          build_dialog "$result/FoundationDialogBefore.swift" "$before/Contents/MacOS/DialogSlotsBefore"
-          build_dialog "$sources/FoundationDialog.swift" "$dialog/Contents/MacOS/DialogSlots"
+          build_presentation "$result/FoundationDialogBefore.swift" "$result/FoundationSheetBefore.swift" \
+            "$before/Contents/MacOS/DialogSlotsBefore"
+          build_presentation "$sources/FoundationDialog.swift" "$sources/FoundationSheet.swift" \
+            "$dialog/Contents/MacOS/DialogSlots"
           xcrun swiftc -swift-version 6 -parse-as-library -target "$target" \
             "$sources"/Foundation{Theme,Popover}.swift \
             "$swiftui/validation/MacPopoverFocusAudit.swift" -o "$popover/Contents/MacOS/PopoverSlots"
-      - name: Verify native Popover and Dialog slots
+      - name: Verify native Popover, Dialog and Sheet focus
         run: |
           result="$RUNNER_TEMP/presentation-slots"
           before="$result/DialogSlotsBefore.app"
@@ -55,6 +58,15 @@ jobs:
           cat "$result/dialog-slots.log" || failed=1
           grep -Fxq "PASS: Dialog slots honor the controlled veto, custom Done, Escape and caller focus restoration" "$result/dialog-slots.log" || failed=1
           grep -Fxq "PASS: Dialog backdrop veto retains native editing and an accepted click restores focus once" "$result/dialog-slots.log" || failed=1
+          open -n -W --stdout "$result/sheet-before.log" --stderr "$result/sheet-before.log" "$before" \
+            --args sheet-rtl --veto-backdrop-after-editing || true
+          cat "$result/sheet-before.log" || failed=1
+          grep -Fq "FAIL Vetoing the RTL Sheet backdrop must retain its current native field editor" "$result/sheet-before.log" || failed=1
+          open -n -W --stdout "$result/sheet-fixed.log" --stderr "$result/sheet-fixed.log" "$dialog" \
+            --args sheet-rtl --veto-backdrop-after-editing || failed=1
+          cat "$result/sheet-fixed.log" || failed=1
+          grep -Fxq "PASS: RTL Sheet backdrop veto retains native editing and an accepted click restores focus once" "$result/sheet-fixed.log" || failed=1
+          grep -Fxq "PASS: sheet-rtl accepts form input and backdrop dismissal" "$result/sheet-fixed.log" || failed=1
           open -n -W --stdout "$result/popover-slots.log" --stderr "$result/popover-slots.log" "$popover" --args --trigger-activation || failed=1
           cat "$result/popover-slots.log" || failed=1
           grep -Fxq "PASS: Escape dismisses the Popover and the focused trigger reopens it" "$result/popover-slots.log" || failed=1
