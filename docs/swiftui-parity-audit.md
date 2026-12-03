@@ -333,7 +333,7 @@ macOS 实际窗口复跑原版 Drawer、Nova Drawer、Rhea Drawer、Dialog 和 S
 
 ### Dialog 居中面板、表单与固定页脚
 
-对照 shadcn Base UI / Nova 的 `dialog-demo.tsx`。编辑资料示例使用 `FoundationField` 和 `FoundationInput`，保留已有 Name、Username、Cancel 和 Save changes 内容。`presentation: .centered` 在填满呈现区域的容器上启用遮罩、居中面板和可选固定页脚。内容超出时单独滚动，原初始化器继续走系统 sheet。居中面板初始关闭焦点复用已有的呈现组件逻辑。
+对照 shadcn Base UI / Nova 的 `dialog-demo.tsx`。编辑资料示例使用 `Field` 和 `Input`，保留已有 Name、Username、Cancel 和 Save changes 内容。`presentation: .centered` 在填满呈现区域的容器上启用遮罩、居中面板和可选固定页脚。内容超出时单独滚动，原初始化器继续走系统 sheet。居中面板初始关闭焦点复用已有的呈现组件逻辑。
 
 iPad mini（A17 Pro，iOS 26.2）以 720 × 520 画布拍摄开合的四张深浅色图，复拍逐字节一致。两种主题的面板和页脚填色取样与参考一致。SwiftUI 的两个输入框和页脚按钮保留 44 pt 操作区，面板比参考高约 37–39 pt。Web 展开图显示 Name 输入框焦点环，SwiftUI 初始焦点放在关闭按钮。[截图与差异报告](https://github.com/csdog/compose-foundation/actions/runs/46075322227/artifacts/15235260515)
 
@@ -369,7 +369,7 @@ iPad mini（A17 Pro，iOS 26.2）的 16 张 Sheet 图复拍逐字节一致。两
 
 独立 Input 用例的六张深浅色图复拍逐字节一致，四张原英文图与此前一致。阿拉伯语密码占位文字与参考图的横向边界最多相差 1 pt。SwiftUI 将占位串显示为 `sk-...`，浏览器显示为 `...-sk`，两端短横线和省略号采用各自的双向排版结果。[Input 截图与差异报告](https://github.com/csdog/compose-foundation/actions/runs/46081746716/artifacts/15237403782)
 
-macOS 实际窗口中点击 RTL Sheet 的 `FoundationInput`，从 `Pedro` 末尾向左移动光标后输入 `a`，绑定值为 `Pedrao`。点击遮罩关闭后焦点归还，其他呈现组件的回归通过。该 macOS runner 使用系统原有对齐策略，iOS 截图用于验收新策略。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46080927172/job/140779538561)
+早期 macOS 实际窗口中点击 RTL Sheet 的 `FoundationInput`，从 `Pedro` 末尾向左移动光标后输入 `a`，绑定值为 `Pedrao`。点击遮罩关闭后焦点归还，其他呈现组件的回归通过。该 macOS runner 使用系统原有对齐策略，iOS 截图用于验收新策略。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46080927172/job/140779538561)
 
 ### Calendar Nova 单月、当天和月份年份标题
 
@@ -800,7 +800,7 @@ for kind in drawer dialog sheet; do
 done
 ```
 
-启动 iOS 审计应用时传入 `--popover-interaction` 可打开 Popover 测试页。在 iPhone 17 Pro 模拟器上，已确认无箭头面板显示在触发器下方，无障碍树包含内容和关闭按钮。点击关闭按钮、点击面板外部或发送硬件 Escape 后，触发器重新出现在无障碍树中。macOS 实现已通过类型检查。
+启动 iOS 审计应用时传入 `--popover-interaction` 可打开 Popover 测试页。在 iPhone 17 Pro 模拟器上，已确认无箭头面板显示在触发器下方，无障碍树包含内容和关闭按钮。点击关闭按钮、点击面板外部或发送硬件 Escape 后，触发器重新出现在无障碍树中。当前命名版 macOS 使用原生窗口复验了 Escape 关闭、焦点归还和原触发器键盘复开。 [macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/47150113853/job/144409091621)
 
 启动 iOS 审计应用时传入 `--popover-focus`，再运行 `validation/verify_popover_focus.py`。在开启完全键盘控制的 iPhone 17 Pro 模拟器上，面板内的 `FocusState` 获取初始焦点，Return、Escape、点外侧和点关闭按钮均各触发一次 `onDismiss`。测试页用仅由已聚焦触发器处理的 P 键复验重新打开。macOS 15.6.1 修复了子面板显示后仍未取得键盘焦点的问题。独立 AppKit 测试通过实际窗口派发按键事件，验证了面板和内容取得初始焦点、Escape 和 Return 各触发一次关闭回调、父窗口及原触发器恢复焦点，以及按 P 重新打开。macOS VoiceOver 播报待验。
 
@@ -829,7 +829,7 @@ grep '^PASS' "$audit_dir/escape.log" && grep '^PASS' "$audit_dir/return.log"
 Calendar 和 Checkbox 的状态回归可单独运行。测试覆盖禁止选择范围外日期、反向区间、跨夏令时区间、完成后的重选、同日多选去除和三态激活。
 两项新状态已在 iPhone 17 Pro 模拟器和 macOS 的深浅色样例中复验。单独安装 Calendar 或 Checkbox 后，均可通过 iOS 14 模拟器目标类型检查。
 
-启动 iOS 审计应用时传入 `--calendar-navigation`，再运行 `validation/verify_calendar_navigation.py`。已通过 iPhone 17 Pro 模拟器触控验证纵向双月、跨月选区、月份和年份菜单、边界外日期及翻页禁用。macOS 上运行了导航状态回归，并在 740 pt 容器中检查了浅色和深色的并排双月渲染。
+启动 iOS 审计应用时传入 `--calendar-navigation`，再运行 `validation/verify_calendar_navigation.py`。已通过 iPhone 17 Pro 模拟器触控验证纵向双月、跨月选区、月份和年份菜单、边界外日期及翻页禁用。macOS 上运行了导航状态回归，并在 740 pt 容器中检查了浅色和深色的并排双月渲染。当前命名版另通过 18 组原生按键用例，包含切月过程中的焦点交接、快速提交与外部更改。 [macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/47176969804/job/144505394139)
 
 启动 iOS 审计应用时传入 `--carousel-interaction`，再运行 `validation/verify_carousel.py`。加入 `--carousel-rtl` 启动参数并给脚本传入 `--rtl` 可验收 RTL。iPhone 17 Pro 模拟器上，两种方向均确认页面在绑定改变前就随手势移动，短拖和到达边界时不翻页，按钮和外部绑定可翻页，未选中的页面不进入无障碍树，纵向滑动仍可滚动父视图。
 
