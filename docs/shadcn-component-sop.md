@@ -143,14 +143,9 @@ xcrun swiftc -parse-as-library -swift-version 6 \
 
 audit_app="$audit/ComposeFoundationAudit.app"
 bundle_id=com.toutiaoyan.compose.foundation.audit
-sim_sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
-mkdir -p "$audit_app" "$audit/ios"
-cp "$swiftui/validation/IOSAuditInfo.plist" "$audit_app/Info.plist"
+mkdir -p "$audit/ios"
+bash "$swiftui/validation/build_ios_audit_app.sh" "$audit_app"
 cp "$audit/registry/swiftui/registry.json" "$audit_app/registry.json"
-xcrun --sdk iphonesimulator swiftc -sdk "$sim_sdk" \
-  -parse-as-library -swift-version 6 -target "$(uname -m)-apple-ios14.0-simulator" \
-  "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
-  "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$audit_app/ComposeFoundationAudit"
 xcrun simctl install "$ios_device" "$audit_app"
 xcrun simctl launch --terminate-running-process "$ios_device" "$bundle_id"
 ```
