@@ -114,7 +114,10 @@ def main():
                 continue
             for row in entries:
                 frame = row.get("frame")
-                if row.get("AXLabel") not in names or not frame or frame["height"] <= 0:
+                label = row.get("AXLabel") or ""
+                if not any(label == name or label.startswith(f"{name}, ") for name in names):
+                    continue
+                if not frame or frame["height"] <= 0:
                     continue
                 if switch and row.get("type", "").lower() not in ("switch", "checkbox"):
                     continue
@@ -143,7 +146,23 @@ def main():
         except subprocess.TimeoutExpired:
             print("Settings launch timed out after simulator boot. Retrying once.", flush=True)
             subprocess.run(launch_settings, check=True, timeout=60)
-        tap(settings_row(("Accessibility",), scroll=True, scroll_from=("Settings", "General"), sidebar=True)["frame"])
+        if args.device_class == "ipad":
+            try:
+                tap(settings_row(("Accessibility",))["frame"])
+            except AssertionError:
+                # On the pinned iPad mini, iOS 26.2 can expose only the Settings detail pane.
+                # The sidebar row is visible on the initial General screen. The next lookup
+                # must still find the Accessibility keyboard settings and verify the switch.
+                _, entries = snapshot("settings-ipad-sidebar-fallback")
+                screen = next(row["frame"] for row in entries if row.get("type") == "Application")
+                tap({
+                    "x": screen["x"] + screen["width"] * 0.17,
+                    "y": screen["y"] + screen["height"] * 0.31,
+                    "width": 0,
+                    "height": 0,
+                })
+        else:
+            tap(settings_row(("Accessibility",), scroll=True, scroll_from=("Settings", "General"), sidebar=True)["frame"])
         keyboards = ("Keyboards & Typing", "Keyboards")
         if args.device_class == "ipad":
             keyboards += ("Keyboard & Typing", "Keyboard")
