@@ -12,6 +12,8 @@ private final class CalendarAuditState: ObservableObject {
     var afterFocused = false
     var afterActivations = 0
     var renderedEnabled: Bool?
+    var rejectsSelection = false
+    var rejectedWrites = 0
 
     static let calendar: Calendar = {
         var value = Calendar(identifier: .gregorian)
@@ -44,11 +46,21 @@ private struct CalendarAuditFixture: View {
     let rightToLeft: Bool
     let keyboard: Bool
     let monthCount: Int
+    let bounded: Bool
+    let controlled: Bool
+
+    private var selection: Binding<Date?> {
+        guard controlled else { return $state.selection }
+        return Binding(get: { state.selection }, set: { value in
+            if state.rejectsSelection { state.rejectedWrites += 1 }
+            else { state.selection = value }
+        })
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            Shadcn.Calendar(selection: $state.selection,
-                            in: CalendarAuditState.date(11, 4)...CalendarAuditState.date(12, 15),
+            Shadcn.Calendar(selection: selection,
+                            in: bounded ? CalendarAuditState.date(11, 4)...CalendarAuditState.date(12, 15) : nil,
                             numberOfMonths: monthCount)
                 .frame(width: calendarAuditWidth(monthCount: monthCount))
                 .background(CalendarEnablementWitness(state: state))
@@ -83,7 +95,9 @@ enum MacCalendarAudit {
         let externalSelectionOnly = CommandLine.arguments.contains("--external-selection")
         let rapidActivationOnly = CommandLine.arguments.contains("--rapid-activation")
         let rapidExitOnly = CommandLine.arguments.contains("--rapid-exit")
+        let rejectSelection = CommandLine.arguments.contains("--reject-selection")
         let monthCount = CommandLine.arguments.contains("--two-months") ? 2 : 1
+        let bounded = !CommandLine.arguments.contains("--unbounded")
         require(keyboard || monthCount == 1, "The two-month audit requires --keyboard")
         require(!externalSelectionOnly || (keyboard && monthCount == 1), "The external selection audit requires one month and --keyboard")
         if keyboard { state.selection = CalendarAuditState.date(11, externalSelectionOnly ? 29 : 30) }
@@ -92,7 +106,8 @@ enum MacCalendarAudit {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: windowWidth, height: 390),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: CalendarAuditFixture(state: state, rightToLeft: rightToLeft,
-                                                                         keyboard: keyboard, monthCount: monthCount))
+                                                                         keyboard: keyboard, monthCount: monthCount,
+                                                                         bounded: bounded, controlled: rejectSelection))
         window.center()
         window.makeKeyAndOrderFront(nil)
 
@@ -106,7 +121,7 @@ enum MacCalendarAudit {
             if keyboard {
                 await verifyKeyboard(state: state, window: window, rightToLeft: rightToLeft,
                                      externalSelectionOnly: externalSelectionOnly, rapidActivationOnly: rapidActivationOnly,
-                                     rapidExitOnly: rapidExitOnly)
+                                     rapidExitOnly: rapidExitOnly, rejectSelection: rejectSelection)
                 if monthCount == 2 {
                     print("PASS: \(rightToLeft ? "RTL" : "LTR") two-month Calendar keyboard crosses between dates without changing selection until activation")
                 }
@@ -137,7 +152,7 @@ enum MacCalendarAudit {
 
     private static func verifyKeyboard(
         state: CalendarAuditState, window: NSWindow, rightToLeft: Bool, externalSelectionOnly: Bool,
-        rapidActivationOnly: Bool, rapidExitOnly: Bool
+        rapidActivationOnly: Bool, rapidExitOnly: Bool, rejectSelection: Bool
     ) async {
         let forward: (UInt16, String) = rightToLeft ? (123, "\u{F702}") : (124, "\u{F703}")
         let backward: (UInt16, String) = rightToLeft ? (124, "\u{F703}") : (123, "\u{F702}")
@@ -156,6 +171,29 @@ enum MacCalendarAudit {
         func expect(_ month: Int, _ day: Int, _ scenario: String) {
             require(state.selection == CalendarAuditState.date(month, day),
                     "\(scenario): wanted \(month)/\(day), got \(String(describing: state.selection))")
+        }
+
+        if rejectSelection {
+            state.rejectsSelection = true
+            await send(forward, settle: false)
+            await send(enter)
+            expect(11, 30, "The caller may reject keyboard selection")
+            require(state.rejectedWrites == 1, "The rejected date must be written exactly once")
+            await send((48, "\t"))
+            require(state.afterFocused, "Tab must reach the outside control after a rejected selection")
+            state.selection = CalendarAuditState.date(11, 12)
+            try? await Task.sleep(for: .milliseconds(180))
+            state.selection = CalendarAuditState.date(12, 1)
+            try? await Task.sleep(for: .milliseconds(180))
+            require(state.afterFocused, "External selection must preserve outside focus")
+            state.rejectsSelection = false
+            await send((48, "\u{19}"), modifiers: .shift)
+            require(!state.afterFocused, "Shift-Tab must return from the outside control")
+            await send(forward)
+            await send(enter)
+            expect(12, 2, "External selection must move the viewport even if it matches a rejected date")
+            print("PASS: \(rightToLeft ? "RTL" : "LTR") a rejected Calendar selection does not block a later external month update")
+            return
         }
 
         if rapidActivationOnly {

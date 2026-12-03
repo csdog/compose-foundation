@@ -9,8 +9,13 @@ public extension Shadcn {
         @ScaledMetric(relativeTo: .subheadline) private var cellTextSize: CGFloat = 14
         @ScaledMetric(relativeTo: .caption) private var weekdayTextSize: CGFloat = 12
         @State private var visibleDate: Date
-        @State private var lastLocalSelection: FoundationCalendarSelection?
+        @State private var selectionWrite: SelectionWrite?
         @State private var keyboardFocusRevision: UInt = 0
+
+        private struct SelectionWrite {
+            let id = UUID()
+            let value: FoundationCalendarSelection
+        }
 
         private let selection: FoundationCalendarBinding
         private let bounds: ClosedRange<Date>?
@@ -118,11 +123,18 @@ public extension Shadcn {
             .background(shape.fill(isNova ? palette.background : palette.card))
             .overlay(shape.strokeBorder(isNova ? palette.border : Color.clear).allowsHitTesting(false))
             .foundationOnChange(of: selected) { value in
-                let initiatedHere = value == lastLocalSelection
-                lastLocalSelection = nil
+                let initiatedHere = value == selectionWrite?.value
+                selectionWrite = nil
                 if !initiatedHere {
                     keyboardFocusRevision &+= 1
                     if let date = value.navigationDate { visibleDate = navigation.anchor(for: date) }
+                }
+            }
+            .foundationOnChange(of: selectionWrite?.id) { request in
+                guard let request else { return }
+                // A controlled binding may reject the write. Keep its expected echo only through this update.
+                DispatchQueue.main.async {
+                    if selectionWrite?.id == request { selectionWrite = nil }
                 }
             }
             .foundationOnChange(of: bounds) { _ in showMonth(navigation.anchor(for: visibleDate)) }
@@ -368,8 +380,9 @@ public extension Shadcn {
             let previous = selection.value
             let next = previous.selecting(date, calendar: calendar, bounds: bounds)
             if next != previous {
+                // SwiftUI can acknowledge a binding write in the next render.
+                selectionWrite = SelectionWrite(value: next)
                 selection.write(next)
-                lastLocalSelection = selection.value == next ? next : nil
             }
         }
 

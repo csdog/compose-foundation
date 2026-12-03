@@ -34,19 +34,21 @@ jobs:
           failed=0
           for direction in ltr rtl; do
             label=$(printf '%s' "$direction" | tr a-z A-Z)
-            for scenario in pointer one two rapid-one rapid-two external rapid-exit; do
+            for scenario in pointer one two rapid-one rapid-two rapid-unbounded external rapid-exit rejected; do
               args=("--$direction")
               case "$scenario" in
                 pointer) expected='Calendar rejects disabled days, accepts selection, and stops at the month boundary' ;;
                 one) args+=(--keyboard); expected='Calendar keyboard moves focus independently from selection' ;;
                 two) args+=(--keyboard --two-months); expected='two-month Calendar keyboard crosses between dates without changing selection until activation' ;;
-                rapid-one|rapid-two)
+                rapid-one|rapid-two|rapid-unbounded)
                   args+=(--keyboard --rapid-activation)
-                  if [[ "$scenario" == rapid-two ]]; then args+=(--two-months); fi
+                  if [[ "$scenario" != rapid-one ]]; then args+=(--two-months); fi
+                  if [[ "$scenario" == rapid-unbounded ]]; then args+=(--unbounded); fi
                   expected='immediate Calendar activation commits the newly requested date'
                   ;;
                 rapid-exit) args+=(--keyboard --rapid-exit); expected='Tab cancels an uncompleted Calendar focus handoff' ;;
                 external) args+=(--keyboard --external-selection); expected='external Calendar month changes preserve outside keyboard focus' ;;
+                rejected) args+=(--keyboard --reject-selection); expected='a rejected Calendar selection does not block a later external month update' ;;
               esac
               log="$output/$direction-$scenario.log"
               : > "$log"
