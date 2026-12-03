@@ -61,7 +61,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.component == 'drawer-focus-macos' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     name: Verify native Drawer focus and exit input on macOS
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
