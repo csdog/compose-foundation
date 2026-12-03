@@ -138,6 +138,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
         Task { @MainActor in
             do {
+                if ProcessInfo.processInfo.arguments.contains("--disabled-indicator-compositing") {
+                    let output = try prepareOutputDirectory()
+                    let result = try await DisabledIndicatorCompositingProbe.run(in: root, output: output)
+                    try saveSummary(result)
+                    return
+                }
                 let count = try await captureFixtures(in: root, window: window)
                 try saveSummary("PASS \(count) iOS screenshots")
             } catch {
@@ -1357,6 +1363,248 @@ private enum SwitchDisabledAppearanceProbe {
 
     private static func failure(_ message: String) -> CocoaError {
         CocoaError(.validationMissingMandatoryProperty, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+}
+
+@MainActor
+private final class DisabledIndicatorCompositingState: ObservableObject {
+    enum Phase: String, CaseIterable {
+        case enabled, individuallyDisabled, ancestorDisabled, restored
+    }
+
+    @Published var phase = Phase.enabled
+}
+
+private struct DisabledIndicatorCompositingFixture: View {
+    @ObservedObject var state: DisabledIndicatorCompositingState
+    static let rowHeight = 44
+    static let swatchWidth = 44
+    static let width = swatchWidth * 3
+    static let height = rowHeight * 4
+
+    private let fill = Color(.sRGB, red: 0, green: 0, blue: 1)
+    private let mark = Color(.sRGB, red: 1, green: 0, blue: 0)
+    private let backdrop = Color(.sRGB, red: 0, green: 1, blue: 0)
+
+    var body: some View {
+        var palette = Palette.neutralLight
+        palette.primary = fill
+        palette.primaryForeground = mark
+        let individual = state.phase == .individuallyDisabled
+        let disabled = individual || state.phase == .ancestorDisabled
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
+                productRow { Checkbox(isOn: .constant(true)) { Text("Checked") }.disabled(individual) }
+                productRow { TriStateCheckbox(state: .constant(.mixed)) { Text("Mixed") }.disabled(individual) }
+                productRow {
+                    RadioGroup([Choice("Selected", value: 1, isEnabled: !individual)], selection: .constant(1))
+                }
+            }
+            .disabled(state.phase == .ancestorDisabled)
+            HStack(spacing: 0) {
+                // The swatches measure one native fade on an opaque fill, a flattened indicator,
+                // and two separate native fades on overlapping sibling layers.
+                referenceButton(disabled) { paint(fill) }
+                referenceButton(disabled) {
+                    paint(fill)
+                        .overlay(mark.frame(width: 8, height: 8))
+                        .compositingGroup()
+                }
+                ZStack {
+                    referenceButton(disabled) { paint(fill) }
+                    referenceButton(disabled) { mark.frame(width: 8, height: 8) }
+                }
+            }
+        }
+        .frame(width: CGFloat(Self.width), height: CGFloat(Self.height), alignment: .topLeading)
+        .background(backdrop)
+        .shadcnTheme(Theme(preset: .nova, light: palette))
+        .environment(\.colorScheme, .light)
+    }
+
+    private func productRow<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content().frame(width: CGFloat(Self.width), height: CGFloat(Self.rowHeight), alignment: .leading)
+    }
+
+    private func referenceButton<Content: View>(_ disabled: Bool, @ViewBuilder content: () -> Content) -> some View {
+        Button(action: {}, label: content)
+            .buttonStyle(PlainButtonStyle())
+            .disabled(disabled)
+            .frame(width: CGFloat(Self.swatchWidth), height: CGFloat(Self.rowHeight))
+    }
+
+    private func paint(_ color: Color) -> some View {
+        color.frame(width: 16, height: 16)
+    }
+}
+
+@MainActor
+private enum DisabledIndicatorCompositingProbe {
+    private typealias Fixture = DisabledIndicatorCompositingFixture
+    private typealias Phase = DisabledIndicatorCompositingState.Phase
+    private static let scale = 3
+    private static let tolerance = 8
+    private static let fill = RGB(red: 0, green: 0, blue: 255)
+    private static let mark = RGB(red: 255, green: 0, blue: 0)
+    private static let backdrop = RGB(red: 0, green: 255, blue: 0)
+    private static let cases = ["checkbox checked", "checkbox mixed", "radio selected"]
+
+    static func run(in root: UIViewController, output: URL) async throws -> String {
+        let diagnostic = output.appendingPathComponent("disabled-indicator-compositing", isDirectory: true)
+        try FileManager.default.createDirectory(at: diagnostic, withIntermediateDirectories: true)
+        let state = DisabledIndicatorCompositingState()
+        let host = UIHostingController(rootView: Fixture(state: state))
+        root.addChild(host)
+        host.view.frame = CGRect(x: 32, y: 80, width: CGFloat(Fixture.width), height: CGFloat(Fixture.height))
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+
+        var frames: [Phase: [RGB]] = [:]
+        for phase in Phase.allCases {
+            state.phase = phase
+            try await Task.sleep(nanoseconds: 250_000_000)
+            host.view.layoutIfNeeded()
+            frames[phase] = try capture(in: host.view, at: diagnostic.appendingPathComponent("\(phase.rawValue).png"))
+        }
+        return try diagnose(frames)
+    }
+
+    private static func diagnose(_ frames: [Phase: [RGB]]) throws -> String {
+        guard let enabled = frames[.enabled], let restored = frames[.restored] else {
+            throw failure("The enabled and restored indicator captures are required")
+        }
+        // Select interior pixels from the enabled paint so glyph geometry and antialiasing
+        // do not count as evidence for either disabled compositing path.
+        let masks = cases.indices.map { row in
+            let indices = region(x: 0..<16, y: (row * Fixture.rowHeight)..<((row + 1) * Fixture.rowHeight))
+            return (mark: indices.filter { enabled[$0].distance(to: mark) <= 4 },
+                    fill: indices.filter { enabled[$0].distance(to: fill) <= 4 })
+        }
+        guard masks.allSatisfy({ $0.mark.count >= 3 && $0.fill.count >= 3 }),
+              masks.allSatisfy({ ($0.mark + $0.fill).allSatisfy { restored[$0].distance(to: enabled[$0]) <= tolerance } }),
+              [enabled, restored].allSatisfy({ frame in
+                  zip(references(in: frame), [fill, mark, mark]).allSatisfy { sample in
+                      sample.0.distance(to: sample.1) <= 4
+                  }
+              }) else {
+            throw failure("Enabled and restored captures must show opaque marks and fills at the same coordinates")
+        }
+
+        var report: [String] = []
+        var confirmedLayering = false
+        var inconclusive = false
+        for phase in [Phase.individuallyDisabled, .ancestorDisabled] {
+            guard let frame = frames[phase] else { throw failure("Missing \(phase.rawValue) capture") }
+            let swatches = references(in: frame)
+            let (nativeFill, grouped, layered) = (swatches[0], swatches[1], swatches[2])
+            report.append("\(phase.rawValue) references: fill \(nativeFill), grouped \(grouped), layered \(layered)")
+            guard nativeFill.distance(to: fill) > tolerance,
+                  nativeFill.distance(to: backdrop) > tolerance,
+                  grouped.distance(to: mark) > tolerance,
+                  grouped.distance(to: backdrop) > tolerance,
+                  grouped.distance(to: layered) > tolerance * 2 else {
+                inconclusive = true
+                report.append("  INCONCLUSIVE: native reference dimming is absent or the two models overlap")
+                continue
+            }
+            for (index, name) in cases.enumerated() {
+                let observedMark = RGB.mean(masks[index].mark.map { frame[$0] })
+                let fillSamples = masks[index].fill.map { frame[$0] }
+                let matchingFill = fillSamples.filter { $0.distance(to: nativeFill) <= tolerance }.count
+                let result: String
+                // The enabled fill and border share a color, so the mask also includes
+                // their overlap. Calibrate against the majority of the fill samples.
+                if matchingFill <= fillSamples.count / 2 {
+                    inconclusive = true
+                    result = "INCONCLUSIVE: product fill differs from calibrated fill"
+                } else if observedMark.distance(to: grouped) <= tolerance {
+                    result = "GROUPED"
+                } else if observedMark.distance(to: layered) <= tolerance {
+                    confirmedLayering = true
+                    result = "LAYERED"
+                } else {
+                    inconclusive = true
+                    result = "INCONCLUSIVE: mark matches neither reference"
+                }
+                report.append("  \(name): \(result), matching fill \(matchingFill)/\(fillSamples.count), mark \(observedMark)")
+            }
+        }
+        let result = confirmedLayering ? "FAIL per-layer dimming reproduced"
+            : inconclusive ? "INCONCLUSIVE disabled indicator compositing" : "PASS grouped disabled indicator compositing"
+        return ([result] + report).joined(separator: "\n")
+    }
+
+    private static func region(x: Range<Int>, y: Range<Int>) -> [Int] {
+        (y.lowerBound * scale..<y.upperBound * scale).flatMap { row in
+            (x.lowerBound * scale..<x.upperBound * scale).map { row * Fixture.width * scale + $0 }
+        }
+    }
+
+    private static func references(in frame: [RGB]) -> [RGB] {
+        (0..<3).map { column in
+            let x = column * Fixture.swatchWidth + Fixture.swatchWidth / 2
+            let y = 3 * Fixture.rowHeight + Fixture.rowHeight / 2
+            return RGB.mean(region(x: (x - 1)..<(x + 1), y: (y - 1)..<(y + 1)).map { frame[$0] })
+        }
+    }
+
+    private static func capture(in view: UIView, at path: URL) throws -> [RGB] {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = CGFloat(scale)
+        format.opaque = true
+        format.preferredRange = .standard
+        var rendered = false
+        let image = UIGraphicsImageRenderer(bounds: view.bounds, format: format).image { _ in
+            rendered = view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+        }
+        guard rendered, let bitmap = image.cgImage, let data = image.pngData(),
+              bitmap.width == Fixture.width * scale, bitmap.height == Fixture.height * scale else {
+            throw failure("Could not capture the hosted indicators and references")
+        }
+        try data.write(to: path, options: .atomic)
+        let width = bitmap.width
+        let height = bitmap.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let copied = pixels.withUnsafeMutableBytes { buffer in
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: space,
+                                          bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue
+                                              | CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(bitmap, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+            return true
+        }
+        guard copied else { throw failure("Could not read the captured sRGB pixels") }
+        return stride(from: 0, to: pixels.count, by: 4).map {
+            RGB(red: Int(pixels[$0]), green: Int(pixels[$0 + 1]), blue: Int(pixels[$0 + 2]))
+        }
+    }
+
+    private struct RGB: Equatable, CustomStringConvertible {
+        let red: Int
+        let green: Int
+        let blue: Int
+
+        var description: String { "(\(red), \(green), \(blue))" }
+
+        func distance(to other: RGB) -> Int {
+            max(abs(red - other.red), abs(green - other.green), abs(blue - other.blue))
+        }
+
+        static func mean(_ colors: [Self]) -> Self {
+            Self(red: colors.map(\.red).reduce(0, +) / colors.count,
+                 green: colors.map(\.green).reduce(0, +) / colors.count,
+                 blue: colors.map(\.blue).reduce(0, +) / colors.count)
+        }
+    }
+
+    private static func failure(_ message: String) -> CocoaError {
+        CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: message])
     }
 }
 
