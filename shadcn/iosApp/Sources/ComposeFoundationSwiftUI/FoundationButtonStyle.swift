@@ -118,6 +118,7 @@ public extension Shadcn {
             let pressed = isEnabled && configuration.isPressed
             let novaOutline = theme.preset == .nova && variant == .outline
             let darkNovaOutline = novaOutline && colorScheme == .dark
+            let background = novaOutline ? palette.background : colors.background
             // Derive the factor from a point size to preserve smaller Dynamic Type steps.
             let subheadlineScale = horizontalPadding / 12
             let font = size.map { size in
@@ -155,7 +156,7 @@ public extension Shadcn {
                         if darkNovaOutline {
                             groupShape.inset(by: 0).fill(palette.novaDarkOutlineFill)
                         } else {
-                            groupShape.fill(colors.background)
+                            groupShape.fill(background)
                         }
                     })
                     .overlay(Group {
@@ -178,7 +179,7 @@ public extension Shadcn {
                         if darkNovaOutline {
                             shape.inset(by: 1).fill(palette.novaDarkOutlineFill)
                         } else {
-                            shape.fill(colors.background)
+                            shape.fill(background)
                         }
                     })
                     .overlay(shape.strokeBorder(darkNovaOutline ? palette.input : colors.border))

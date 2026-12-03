@@ -601,6 +601,95 @@ jobs:
           cat "$log"
           grep -q '^PASS:' "$log"
 
+      - name: Verify Nova Card footer controls on macOS
+        if: contains(needs.baseline.outputs.matrix, '"card"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/CardAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string CardAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.card-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationCard.swift" \
+            "$swiftui/validation/MacCardInteractionAudit.swift" \
+            -o "$app/Contents/MacOS/CardAudit"
+          log="$RUNNER_TEMP/card.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -Fxq 'PASS: Nova Card footer styling and independent body and footer controls' "$log"
+          if grep -q '^FAIL:' "$log"; then exit 1; fi
+
+      - name: Verify Nova Accordion on macOS
+        if: contains(needs.baseline.outputs.matrix, '"accordion"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/AccordionAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string AccordionAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.accordion-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAccordion.swift" \
+            "$swiftui/validation/MacAccordionInteractionAudit.swift" \
+            -o "$app/Contents/MacOS/AccordionAudit"
+          log="$RUNNER_TEMP/accordion.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
+      - name: Verify Collapsible slots on macOS
+        if: contains(needs.baseline.outputs.matrix, '"collapsible"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/CollapsibleAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string CollapsibleAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.collapsible-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationCollapsible.swift" \
+            "$swiftui/validation/MacCollapsibleInteractionAudit.swift" \
+            -o "$app/Contents/MacOS/CollapsibleAudit"
+          log="$RUNNER_TEMP/collapsible.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
+      - name: Verify Nova Empty actions on macOS
+        if: contains(needs.baseline.outputs.matrix, '"empty"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/EmptyAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string EmptyAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.empty-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationEmpty.swift" \
+            "$swiftui/validation/MacEmptyInteractionAudit.swift" \
+            -o "$app/Contents/MacOS/EmptyAudit"
+          log="$RUNNER_TEMP/empty.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
       - name: Verify SwiftUI Button, Tabs, and Badge typography
         run: |
           swiftui=shadcn/iosApp

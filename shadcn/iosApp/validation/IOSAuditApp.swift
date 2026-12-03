@@ -211,6 +211,25 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         ]
         typealias Capture = (filename: String, content: (() -> AnyView)?)
         let variantFixtures: [String: [Capture]] = [
+            "empty": [
+                ("empty-default-initial", { AnyView(EmptyScreenshotFixture(outlined: false)) }),
+                ("empty-outline-initial", { AnyView(EmptyScreenshotFixture(outlined: true)) }),
+            ],
+            "collapsible": [
+                ("collapsible-default-initial", { AnyView(CollapsibleScreenshotFixture(expanded: false)) }),
+                ("collapsible-default-open", { AnyView(CollapsibleScreenshotFixture(expanded: true)) }),
+            ],
+            "accordion": AccordionScreenshotFixture.Example.allCases.map { example in
+                ("accordion-\(example.rawValue)", { AnyView(AccordionScreenshotFixture(example: example)) })
+            },
+            "alert": [
+                ("alert-basic-initial", { AnyView(AlertScreenshotFixture(destructive: false)) }),
+                ("alert-destructive-initial", { AnyView(AlertScreenshotFixture(destructive: true)) }),
+            ],
+            "card": [
+                ("card-default-initial", { AnyView(CardScreenshotFixture(small: false)) }),
+                ("card-small-initial", { AnyView(CardScreenshotFixture(small: true)) }),
+            ],
             "field": [
                 ("field-input-initial", { AnyView(LabelFieldScreenshotFixture(example: .input)) }),
                 ("field-textarea-initial", { AnyView(LabelFieldScreenshotFixture(example: .textarea)) }),
@@ -955,6 +974,332 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct EmptyScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    let outlined: Bool
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+
+        return Shadcn.Empty(
+            outlined ? "Cloud Storage Empty" : "No Projects Yet",
+            message: outlined
+                ? "Upload files to your cloud storage to access them anywhere."
+                : "You haven't created any projects yet. Get started by creating your first project.",
+            symbol: outlined ? "cloud" : "folder",
+            variant: outlined ? .outline : .standard
+        ) {
+            if outlined {
+                Button("Upload Files") {}
+                    .buttonStyle(Shadcn.ButtonStyle(.outline, size: .small))
+            } else {
+                VStack(spacing: 16) {
+                    HStack(spacing: 8) {
+                        Button("Create Project") {}
+                            .buttonStyle(Shadcn.ButtonStyle(.primary, size: .regular))
+                        Button("Import Project") {}
+                            .buttonStyle(Shadcn.ButtonStyle(.outline, size: .regular))
+                    }
+                    Button {} label: {
+                        HStack(spacing: 4) {
+                            Text("Learn More")
+                            Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                        }
+                        .foregroundColor(palette.mutedForeground)
+                    }
+                    .buttonStyle(Shadcn.ButtonStyle(.link, size: .small))
+                }
+            }
+        }
+        .font(.custom("Geist-Medium", size: 14))
+        .shadcnTheme(theme)
+        .frame(width: 672)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct CollapsibleScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State var expanded: Bool
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        let theme = Theme(preset: .nova, light: light)
+        let palette = theme.palette(for: scheme)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Order #4189").font(.custom("Geist-Medium", size: 14))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                CollapsibleTrigger(isExpanded: $expanded) { _ in
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12))
+                }
+                .accessibilityLabel(Text("Toggle details"))
+                .buttonStyle(Shadcn.ButtonStyle(.ghost, size: .icon))
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+
+            HStack {
+                Text("Status").foregroundColor(palette.mutedForeground)
+                Spacer()
+                Text("Shipped").font(.custom("Geist-Medium", size: 14))
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 38)
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border))
+
+            CollapsibleContent(isExpanded: expanded) {
+                VStack(spacing: 8) {
+                    detail("Shipping address", value: "100 Market St, San Francisco", palette: palette)
+                    detail("Items", value: "2x Studio Headphones", palette: palette)
+                }
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .foregroundColor(palette.foreground)
+        .shadcnTheme(theme)
+        .frame(width: 350)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func detail(_ title: String, value: String, palette: Palette) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.custom("Geist-Medium", size: 14))
+            Text(value).foregroundColor(palette.mutedForeground)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 58)
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border))
+    }
+}
+
+private struct AccordionScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case shipping = "default-initial"
+        case returns = "default-returns-open"
+        case disabled = "disabled-initial"
+        case multiple = "multiple-initial"
+        case rtl = "rtl-initial"
+    }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+
+    private var headings: [String] {
+        switch example {
+        case .shipping, .returns:
+            return ["What are your shipping options?", "What is your return policy?", "How can I contact customer support?"]
+        case .disabled:
+            return ["Can I access my account history?", "Premium feature information", "How do I update my email address?"]
+        case .multiple:
+            return ["Notification Settings", "Privacy & Security", "Billing & Subscription"]
+        case .rtl:
+            return ["كيف يمكنني إعادة تعيين كلمة المرور؟", "هل يمكنني تغيير خطة الاشتراك الخاصة بي؟", "ما هي طرق الدفع التي تقبلونها؟"]
+        }
+    }
+
+    private var expanded: Set<Int> {
+        switch example {
+        case .shipping, .multiple, .rtl: return [0]
+        case .returns: return [1]
+        case .disabled: return []
+        }
+    }
+
+    private var answer: String {
+        switch example {
+        case .shipping:
+            return "We offer standard (5-7 days), express (2-3 days), and overnight shipping. Free shipping on international orders."
+        case .returns:
+            return "Returns accepted within 30 days. Items must be unused and in original packaging. Refunds processed within 5-7 business days."
+        case .disabled:
+            return ""
+        case .multiple:
+            return "Manage how you receive notifications. You can enable email alerts for updates or push notifications for mobile devices."
+        case .rtl:
+            return "انقر على 'نسيت كلمة المرور' في صفحة تسجيل الدخول، أدخل عنوان بريدك الإلكتروني، وسنرسل لك رابطًا لإعادة تعيين كلمة المرور. سينتهي صلاحية الرابط خلال 24 ساعة."
+        }
+    }
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        let theme = Theme(preset: .nova, light: light)
+        return Accordion(
+            headings.enumerated().map { index, title in
+                Choice(title, value: index, isEnabled: example != .disabled || index != 1)
+            },
+            expanded: .constant(expanded),
+            allowsMultiple: example == .multiple
+        ) { _ in
+            Text(answer)
+                .font(example == .rtl ? .system(size: 14) : .custom("Geist-Regular", size: 14))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+        .shadcnTheme(theme)
+        .frame(width: example == .disabled ? 672 : example == .rtl ? 448 : 512)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct AlertScreenshotFixture: View {
+    let destructive: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        let theme = Theme(preset: .nova, light: light)
+        return Shadcn.Alert(
+            destructive ? "Payment failed" : "Account updated successfully",
+            message: destructive
+                ? "Your payment could not be processed. Please check your payment method and try again."
+                : "Your profile information has been saved. Changes will be reflected immediately.",
+            symbol: destructive ? "exclamationmark.circle" : "checkmark.circle",
+            variant: destructive ? .destructive : .standard
+        )
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .frame(width: 448)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct CardScreenshotFixture: View {
+    let small: Bool
+    @Environment(\.colorScheme) private var scheme
+    @State private var email = ""
+    @State private var password = ""
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        light.primary = .black
+        let theme = Theme(preset: .nova, light: light)
+        let palette = theme.palette(for: scheme)
+        return Group {
+            if small {
+                Card(size: .small) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            heading("Scheduled reports", size: 14)
+                            subtitle("Weekly snapshots. No more manual exports.", palette: palette)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            feature("Choose a schedule (daily, or weekly).", palette: palette)
+                            feature("Send to channels or specific teammates.", palette: palette)
+                            feature("Include charts, tables, and key metrics.", palette: palette)
+                        }
+                        .padding(.vertical, 8)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } footer: {
+                    VStack(spacing: 8) {
+                        fullWidthButton("Set up scheduled reports", variant: .primary, size: .small)
+                        fullWidthButton("See what's new", variant: .outline, size: .small)
+                    }
+                }
+                .frame(width: 320)
+            } else {
+                Card {
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            heading("Login to your account", size: 16)
+                            subtitle("Enter your email below to login to your account", palette: palette)
+                        }
+                        .padding(.trailing, 62)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(
+                            Button("Sign Up") {}
+                                .buttonStyle(PlainButtonStyle())
+                                .font(.custom("Geist-Medium", size: 14))
+                                .frame(minHeight: 44, alignment: .topTrailing),
+                            alignment: .topTrailing
+                        )
+                        VStack(alignment: .leading, spacing: 8) {
+                            Shadcn.Label("Email").font(.custom("Geist-Medium", size: 14))
+                            Input("Email", text: $email, placeholder: "m@example.com")
+                                .font(.custom("Geist-Regular", size: 16))
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Shadcn.Label("Password").font(.custom("Geist-Medium", size: 14))
+                                Spacer()
+                                Button("Forgot your password?") {}
+                                    .buttonStyle(PlainButtonStyle())
+                            }
+                            Input("Password", text: $password, placeholder: "", secure: true)
+                                .font(.custom("Geist-Regular", size: 16))
+                        }
+                        .padding(.top, 8)
+                    }
+                } footer: {
+                    VStack(spacing: 8) {
+                        fullWidthButton("Login", variant: .primary, size: .regular)
+                        fullWidthButton("Login with Google", variant: .outline, size: .regular)
+                    }
+                }
+                .frame(width: 384)
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .padding(.leading, small ? 41 : 12)
+        .padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func heading(_ title: String, size: CGFloat) -> some View {
+        Text(title).font(.custom("Geist-Medium", size: size)).frame(minHeight: 20)
+    }
+
+    private func subtitle(_ text: String, palette: Palette) -> some View {
+        Text(text).foregroundColor(palette.mutedForeground).frame(minHeight: 20)
+    }
+
+    private func feature(_ text: String, palette: Palette) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .medium))
+                .frame(width: 16, height: 16)
+                .foregroundColor(palette.mutedForeground)
+                .accessibilityHidden(true)
+            Text(text).frame(minHeight: 20, alignment: .topLeading)
+        }
+    }
+
+    private func fullWidthButton(
+        _ title: String, variant: Shadcn.ButtonStyle.Variant, size: Shadcn.ButtonStyle.Size
+    ) -> some View {
+        Button {} label: {
+            Text(title).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(Shadcn.ButtonStyle(variant, size: size))
+        .font(.custom("Geist-Medium", size: size == .small ? 12.8 : 14))
     }
 }
 

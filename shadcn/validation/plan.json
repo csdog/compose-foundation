@@ -23,6 +23,62 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "empty": {
+      "title": "Empty",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "outline", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/empty-demo.tsx",
+      "visual": "compare the full heading, icon, description, action rows and dashed outline",
+      "behavior": "independently activate supplied actions inside the Empty container",
+      "accessibility": "title is a heading, the decorative symbol and outline are hidden",
+      "motion": "static settled frames"
+    },
+    "collapsible": {
+      "title": "Collapsible",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "default", "status": "open", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/collapsible-demo.tsx",
+      "visual": "compare the order heading, custom icon trigger, status and both expanded detail rows",
+      "behavior": "toggle the bound expansion while keeping the status visible",
+      "accessibility": "named button with expanded or collapsed value and hidden collapsed content",
+      "motion": "static settled frames"
+    },
+    "accordion": {
+      "title": "Accordion",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "default", "status": "returns-open", "viewport": [720, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [720, 520]},
+          {"variant": "multiple", "status": "initial", "viewport": [720, 520]},
+          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/accordion-demo.tsx",
+      "visual": "compare all headings, item dividers, the directional chevrons, and the expanded panel",
+      "behavior": "single and multiple expansion, independent collapse, and disabled triggers",
+      "accessibility": "named heading buttons with expanded, collapsed, and disabled states",
+      "motion": "static settled frames"
+    },
     "badge": {
       "title": "Badge",
       "variant": "default",
@@ -139,6 +195,41 @@
       "visual": "compare the complete secure API Key field and standalone text field",
       "behavior": "bind input text and use native secure entry for the API Key field",
       "accessibility": "field label and secure entry where applicable",
+      "motion": "static settled frames"
+    },
+    "alert": {
+      "title": "Alert",
+      "variant": "basic",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "basic", "status": "initial", "viewport": [720, 520]},
+          {"variant": "destructive", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/alert-basic.tsx",
+      "visual": "compare the complete confirmation and destructive notices",
+      "behavior": "present a readable title and message",
+      "accessibility": "hide decorative symbols from accessibility",
+      "motion": "static settled frames"
+    },
+    "card": {
+      "title": "Card",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520], "referenceOrigin": [12, 0]},
+          {"variant": "small", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/card-demo.tsx",
+      "visual": "compare the complete login and small scheduled reports cards",
+      "behavior": "compose independently actionable footer content",
+      "accessibility": "retain editor and button labels",
       "motion": "static settled frames"
     },
     "label": {

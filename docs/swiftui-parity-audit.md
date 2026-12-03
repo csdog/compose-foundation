@@ -132,12 +132,52 @@ iPhone 17 Pro（iOS 26.2）的六张深浅色截图与复拍逐字节一致，�
 
 Nova Field 标签使用 Label 的 14 pt／medium 默认角色并随 Dynamic Type 缩放。继承的字体仍可用于输入内容与说明，Field 的标题单独使用自身字体角色。先前截图中 Feedback 与 Username 的字形宽度均与 Web 参考一致，跨平台像素可用于外观对照。macOS 回归新增普通环境和 36 pt 重字重环境下的标题渲染比对，本轮原生复跑及 Field 截图待验。 [Nova Label 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L789-L791) · [标题审查意见](https://github.com/csdog/compose-foundation/pull/19#discussion_r4721939125)
 
+### Alert 成功与错误、Card 登录与小尺寸
+
+对照 shadcn Base UI / Nova 的 `alert-basic.tsx`、`alert-destructive.tsx`、`card-demo.tsx` 和 `card-small.tsx`。Alert 保留完整标题、说明及状态图标。可见外边界与参考相差最多 1 pt。两行说明的换行位置和原生 SF Symbols 图标仍有差异。Card 保留完整登录表单和小尺寸报告卡的操作区。登录卡和小尺寸卡的底部仍分别低 45–46 pt 和 32–33 pt，原生输入控件和按钮保留 44 pt 操作高度。
+
+Alert 在 iPad mini（iPadOS 26.2）以 720 × 520 画布容纳 448 pt 宽的参考布局。Card 在 iPhone 17 Pro（iOS 26.2）以 402 × 520 画布采集。两种主题共八张新图，复拍逐字节一致，原有 100 张图也与上一轮逐字节一致。macOS 实际窗口通过 AppKit 鼠标事件验证卡片正文和底部的控件可以独立操作，且禁用底部按钮后正文仍能响应。Alert 操作区和 RTL、Card 边缘布局、iOS 触控、硬件键盘及 VoiceOver 待单独验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46039710034/artifacts/15220152607) · [macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46039710034/job/140644135876)
+
+Card 使用 `card`，Nova Footer 按 50% 不透明度叠加当前配色的 `muted`。深色下未选中的 Checkbox、Input 和描边 Button 共用 `input.opacity(0.3)`，在所在表面上合成。Nova 描边 Button 在浅色下统一使用 `background`，适用于独立按钮、Button Group 和 Card。Button 的默认截图画布也使用这个色值。合并后的实际像素仍需重跑 Button、Button Group 和 Card 的深浅色 Review 核对。历史报告早于本次同步。 [Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L157) · [审查意见](https://github.com/csdog/compose-foundation/pull/20#discussion_r4722214856)
+
+### Accordion 默认、禁用、多开与 RTL
+
+对照 shadcn Base UI / Nova 默认示例的配送及退货展开状态，以及 `accordion-disabled.tsx`、`accordion-multiple.tsx` 和 `accordion-rtl.tsx`。Nova 的整行标题可以操作，使用 14 pt 字号、末尾方向箭头和项目之间的分隔线。标题提供按钮和标题语义，并报告已展开或已收起。保留原有 `expanded` 绑定和 `allowsMultiple` 参数。
+
+iPad mini（iPadOS 26.2）以 720 × 520 画布采集十张新截图，每张都与复拍逐字节一致，上一轮的 108 张也未变化。英文示例保留 44 pt 操作区，末行比参考低 6–8 pt。阿拉伯文参考图仍使用左侧文字和右侧箭头，SwiftUI 会依照系统布局方向把文字排在右侧、箭头排在左侧。[全量截图报告](https://github.com/csdog/compose-foundation/actions/runs/46042561688/artifacts/15221309670)
+
+移除重复的禁用淡化后，最终 iPad Review 十张复拍逐字节一致。与全量截图相比，两种主题只有禁用标题行的像素发生变化。灰阶字形取样与 shadcn 相差 4–5 个灰阶值，修正前相差 57–62。[最终 Accordion Review](https://github.com/csdog/compose-foundation/actions/runs/46045617662/artifacts/15222572073)
+
+macOS 实际窗口通过 AppKit 点击验证整行命中、单开时替换原面板、多开时独立关闭、单项与整组禁用，以及每次有效操作只写一次绑定。iOS 实际触控、键盘、VoiceOver 和动态过程待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46045617662/job/140664093584)
+
+日常 iOS 回归仍报告 `popover-default-initial-dark.png` 与已发布原生基准有 3,107 个像素不同。父 PR #20 的同一用例也是 3,107，Accordion 新用例因等待发布基准而标为待验。[日常 iOS 回归](https://github.com/csdog/compose-foundation/actions/runs/46042899384/job/140654967723) · [父 PR 的回归](https://github.com/csdog/compose-foundation/actions/runs/46042184550/job/140652502470)
+
+Nova 多行标题的箭头与首行对齐。单项禁用只作用于触发按钮，调用方通过 `expanded` 打开的面板仍可操作。macOS 回归新增外部打开禁用项目的面板后点击其按钮，再禁用整组验证按钮停止响应。该回归和窄布局多行标题的深浅色复拍待在当前提交上运行。 [上游触发器与面板](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/accordion.tsx) · [多行标题审查意见](https://github.com/csdog/compose-foundation/pull/21#discussion_r4722501498) · [禁用面板审查意见](https://github.com/csdog/compose-foundation/pull/21#discussion_r4722501516)
+
+### Collapsible 订单详情
+
+对照 shadcn Base UI / Nova 的 `collapsible-demo.tsx`。标题右侧的图标按钮独立切换展开状态，订单状态始终可见，配送地址和商品信息只在展开时装入布局。`FoundationCollapsibleTrigger(isExpanded: $expanded)` 接收自定义标签，可用 `buttonStyle` 设置外观，图标按钮需要提供可访问名称。`FoundationCollapsibleContent(isExpanded: expanded)` 放在详情应出现的位置。原有带字符串标题的 `FoundationCollapsible` 继续使用系统 DisclosureGroup。
+
+iPhone 17 Pro（iOS 26.2）以 402 × 520 画布采集收起、展开的四张深浅色图，复拍逐字节一致。两端画布背景颜色一致。原生图保留 44 pt 的触控区域，两种状态的内容下沿均比参考低 13–14 pt。shadcn 展开图在触发按钮上保留了鼠标悬停底色，iOS 截图为静止触屏状态。[Collapsible 截图报告](https://github.com/csdog/compose-foundation/actions/runs/46046834807/artifacts/15222433755)
+
+macOS 实际窗口回归已验证开关各写入绑定一次、关闭的面板无法接收点击、展开始终可由外部状态控制，以及禁用触发按钮时已展开的内容仍可操作。iOS 触控、键盘、VoiceOver、RTL 和其余布局待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46046834807/job/140668144649)
+
+### Empty 默认与虚线边框
+
+对照 shadcn Base UI / Nova 的 `empty-demo.tsx` 和 `empty-outline.tsx`。默认示例保留新建、导入和帮助入口，边框示例保留上传操作。Nova 使用 32 pt 的装饰图标区域、14 pt 的标题与说明，以及独立的操作区。标题有原生无障碍 heading 语义，图标和虚线边框从无障碍树隐藏。传入 `variant: .outline` 可选择边框，原有带或不带 `actions` 的初始化方式仍可使用。
+
+iPad mini（iPadOS 26.2）的四张深浅色图在 720 × 520 画布上复拍逐字节一致。图标底色取样与 shadcn 一致，浅色为 `#f5f5f5`，深色为 `#262626`。虚线边框的左右边界与参考相差最多 1 pt。SwiftUI 说明使用自然换行，保留原生 SF Symbols 和 44 pt 按钮操作高度。默认样例末行低 12–13 pt，边框样例下沿低 4–5 pt。[最终 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46048600511/artifacts/15222394857)
+
+上游图标前景和默认操作按钮分别使用 `foreground` 与 `primary`。采集用例沿用默认 Nova 配色，移除了旧实拍对这两个浅色 token 的覆盖。默认配色的深浅色复拍待验。 [上游 Nova 图标样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L598-L612) · [上游默认按钮样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L150-L156)
+
+macOS Swift Package 构建和 AppKit 点击回归通过。虚线边框内两个按钮可分别操作，禁用其中一个时另一个仍能响应。iOS 触控、硬件键盘、VoiceOver、RTL 和动态字体待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46048600511/job/140674068424)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
 | --- | --- |
-| accordion | 支持单开或多开、禁用项、绑定展开集合。Compose 另有横向布局和独立组装的触发器、面板。 |
-| alert | 标题、说明、图标、操作和 destructive 样式齐备。Compose 可用多个独立 slot 自定义排布。 |
+| accordion | 支持单开或多开、禁用项和绑定展开集合。Nova 使用全宽按钮、标题语义、展开状态和末尾方向箭头。横向布局与独立组装的触发器尚待对齐。 |
+| alert | 支持标题、说明、图标、操作和 destructive。Nova 使用紧凑的图标与文字排版，错误说明采用主题 destructive 色。操作区位置及 RTL 尚待对照。 |
 | alert-dialog | 原生确认框支持取消、确认和 destructive 操作。Compose 的自定义面板、媒体、页脚和叠层由系统确认框替代。 |
 | aspect-ratio | 固定宽高比、裁剪，非法比例回退到 1:1。窄容器和无界布局的精确测量规则需另行比较。 |
 | attachment | 有上传进度、处理、失败和完成状态，并支持移除。缺少 Compose 的尺寸、纵向布局、附件组与预览触发器。 |
@@ -148,13 +188,13 @@ Nova Field 标签使用 Label 的 14 pt／medium 默认角色并随 Dynamic Type
 | button | 六种颜色变体、文字和仅图标 `Size`、禁用、按压反馈和内容 slot。Compose 另有图标位置、焦点环和多种按压动画。 |
 | button-group | 支持纵向和横向布局。iOS 18、macOS 15 起，Nova 的 FoundationButtonStyle 子项合并相邻圆角和边框。分隔符、文本项及子项焦点层级仍待对齐。 |
 | calendar | 支持本地化单月和连续多月，窄布局纵向排列，宽布局并排。支持日期单选、区间、多选、月份和年份菜单。日期上下限约束菜单和翻页，区间跨月时保留中间日期的选中样式。Compose 另有独立网格 slots。 |
-| card | 支持主题背景、边框和内容。Compose 的 header/footer/image/action slots、尺寸与卡片变体需由 SwiftUI 调用方组装。 |
+| card | 支持主题背景、边框、常规与紧凑尺寸，以及独立的底部操作区。头部、图片与关联操作可通过内容构建器组合。边缘贴图和 RTL 尚待对照。 |
 | carousel | 当前页和相邻页随横向拖动连续移动，松手后吸附到当前或相邻页。支持 RTL、前后按钮、页码无障碍调节和减少动态效果。视口高度由当前页决定。Compose 另有纵向模式、部分页宽及 dots API。 |
 | chart | 支持柱形、折线、面积、多序列和选点摘要。Compose 的独立图例、工具提示、序列主题配置和 indicator 选项未移植。 |
 | checkbox | 支持未选中、已选中和部分选中。部分选中使用减号、独立无障碍值和点按转全选。Nova 使用 16 pt 标记、深色未选中底色和首行文字对齐。Bool ToggleStyle 和 SwiftUI 混合状态均受支持。 |
 | chip | 可切换选中状态，支持内容标签和选中语义。缺少 Compose 的独立 chip 样式变体。 |
 | code-block | 支持横向滚动、语言标签和行号。缺少复制按钮、行状态、页脚和操作栏。 |
-| collapsible | 原生 DisclosureGroup 与展开绑定。Compose 的自定义 trigger slot、状态联动与展开动画参数未移植。 |
+| collapsible | 保留原生 DisclosureGroup，支持可单独摆放的按钮和内容 slots、共享展开状态和自定义标签。展开动画由调用方决定。 |
 | combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。iOS 模拟器和 macOS 已验证方向键跨组、跳过禁用项、Return 选择、Escape 关闭、多选、移除 chips 和搜索隐藏空分组。iOS 平铺模式此前还验证了软键盘提交和 VoiceOver 朗读。 |
 | command | 支持分组过滤、空态、禁用项和回车选择首个可用结果。缺少对话框、加载状态、footer 和逐项快捷键。 |
 | context-menu | 使用系统右键或长按菜单。调用方可传入系统菜单视图，Compose 的位置、portal、子菜单和条目 DSL 有独立 API。 |
@@ -162,7 +202,7 @@ Nova Field 标签使用 Label 的 14 pt／medium 默认角色并随 Dynamic Type
 | drawer | 支持底部面板、遮罩点击、拖动关闭、减少动态效果和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和键盘关闭后归还焦点。macOS 已验证向下拖动关闭和向上拖动边界。Compose 另有多方向、吸附点和背景缩进。 |
 | dropdown-menu | 自定义外部触发器外观，菜单内容走 SwiftUI Menu。Compose 可控制菜单锚点、portal、焦点和自定义条目状态。 |
 | emoji-text | Apple 系统彩色 emoji，可保留 ZWJ 等 Unicode 序列。Compose 使用自己的 emoji 图形与替换逻辑。 |
-| empty | 支持符号、标题、说明和操作 slot。缺少 Compose 的默认/虚线框变体和说明换行策略。 |
+| empty | 支持符号、标题、说明和操作 slot，以及标准和虚线边框样式。Nova 对齐基本排版。自定义头像等媒体及其余示例布局待对照。 |
 | field | 纵向显示标题、说明、错误及任意输入。Nova 使用 14 pt 支持文字与 8 pt 间距，说明可放在控件前或后。FieldSet、Legend、横向及响应式排列待补齐。 |
 | hover-card | 触发器和卡片有延迟打开、指针离开后延迟关闭，并支持触摸长按。Compose 另有共享 provider、位置和更完整的指针过渡控制。 |
 | icon | 支持 SF Symbols、动态字号和可选无障碍标签。Compose 可传入任意 ImageVector 并选择图标变体。 |
