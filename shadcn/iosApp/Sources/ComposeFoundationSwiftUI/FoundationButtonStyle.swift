@@ -65,7 +65,6 @@ public struct FoundationButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.textCase) private var textCase
     @Environment(\.foundationButtonGroupPosition) private var groupPosition
-    @Environment(\.foundationSurface) private var surface
     @ScaledMetric(relativeTo: .subheadline) private var horizontalPadding: CGFloat = 12
 
     private let variant: Variant
@@ -112,7 +111,7 @@ public struct FoundationButtonStyle: ButtonStyle {
         let pressed = isEnabled && configuration.isPressed
         let novaOutline = theme.preset == .nova && variant == .outline
         let darkNovaOutline = novaOutline && colorScheme == .dark
-        let outlineBackground = novaOutline && surface != .page ? palette.background : colors.background
+        let outlineBackground = novaOutline ? palette.background : colors.background
         let subheadlineScale = horizontalPadding / 12
         let font = size.map { size in
             Font.system(size: size.textSize * (size.iconOnly ? 1 : subheadlineScale), weight: .medium)
@@ -132,7 +131,7 @@ public struct FoundationButtonStyle: ButtonStyle {
             .frame(minWidth: position == nil ? nil : 44)
             .background(Group {
                 if darkNovaOutline {
-                    shape.inset(by: position == nil ? 1 : 0).fill(palette.novaDarkOutlineFill(in: surface))
+                    shape.inset(by: position == nil ? 1 : 0).fill(palette.novaDarkOutlineFill)
                 } else {
                     shape.fill(outlineBackground)
                 }
