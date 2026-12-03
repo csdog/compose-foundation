@@ -15,7 +15,7 @@ private struct PopoverProbe: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        Button("Open popover") { state.presented = true }
+        PopoverTrigger("Open popover", isPresented: $state.presented)
             .focusable(interactions: [.edit, .activate])
             .focused($focused)
             .onChange(of: focused) { _, newValue in state.triggerFocused = newValue }
@@ -64,6 +64,7 @@ struct MacPopoverFocusAudit {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let returnOnly = CommandLine.arguments.contains("--return-only")
+        let useNativeTrigger = CommandLine.arguments.contains("--trigger-activation")
         let state = PopoverFocusState()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -82,7 +83,11 @@ struct MacPopoverFocusAudit {
                 exit(2)
             }
 
-            state.presented = true
+            if useNativeTrigger {
+                clickTrigger(app: app, window: window)
+            } else {
+                state.presented = true
+            }
             guard await waitUntil({ state.presented && state.panelFocused && app.keyWindow is NSPanel }) else {
                 report("failed to open", app: app, window: window, state: state)
                 exit(3)
@@ -114,6 +119,21 @@ struct MacPopoverFocusAudit {
             exit(0)
         }
         app.run()
+    }
+
+    @MainActor
+    private static func clickTrigger(app: NSApplication, window: NSWindow) {
+        guard let view = window.contentView else { return }
+        // The probe's trigger is centered in its fixed-size hosting view.
+        let center = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: center, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+            ) else { return }
+            app.sendEvent(event)
+        }
     }
 
     @MainActor
