@@ -8,6 +8,25 @@ private final class BoundsState: ObservableObject {
     var hostActions = 0
     var cancelled = 0
     var confirmed = 0
+    weak var hostActionAnchor: NSView?
+}
+
+private struct HostActionAnchor: NSViewRepresentable {
+    let state: BoundsState
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NoninteractiveAnchor()
+        state.hostActionAnchor = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        state.hostActionAnchor = view
+    }
+
+    private final class NoninteractiveAnchor: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
 }
 
 private struct BoundsProbe: View {
@@ -21,9 +40,10 @@ private struct BoundsProbe: View {
         return ZStack(alignment: .bottomLeading) {
             Color.white
             Button { state.hostActions += 1 } label: {
-                Text("Host").frame(width: 70, height: 44).contentShape(Rectangle())
+                Text("Host").frame(width: 28, height: 44).contentShape(Rectangle())
             }
             .buttonStyle(PlainButtonStyle())
+            .background(HostActionAnchor(state: state).allowsHitTesting(false).accessibilityHidden(true))
         }
         .frame(width: 360, height: 280)
         .modifier(AlertDialog(
@@ -55,16 +75,24 @@ struct MacAlertDialogLegacyBoundsAudit {
         Task { @MainActor in
             if #available(macOS 14, *) { app.activate() }
             else { app.activate(ignoringOtherApps: true) }
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+            window.makeKeyAndOrderFront(nil)
             guard await wait({ window.isKeyWindow }) else { fail("Audit window did not become key") }
-            let outside = NSPoint(x: 10, y: 22)
+            guard await wait({ hostActionPoint(state, in: window) != nil }),
+                  let outside = hostActionPoint(state, in: window) else {
+                fail("The host button did not mount at a window point outside the card")
+            }
+            print("TRACE host button center in window coordinates: \(outside)")
             click(outside, in: window)
             guard await wait({ state.hostActions == 1 }) else { fail("The outside click must hit the uncovered host") }
+            print("TRACE calibrated the outside point with one real host click")
             let uncovered = rendered(host)
 
             state.presented = true
             try? await Task.sleep(nanoseconds: 300_000_000)
             guard scrollView(in: host) == nil else { fail("A fitting legacy Alert Dialog mounted a scroll viewport") }
             guard shade(rendered(host)) < shade(uncovered) - 0.05 else { fail("Short dialog did not dim the host") }
+            guard hostActionPoint(state, in: window) == outside else { fail("Short dialog moved the host button") }
             click(outside, in: window)
             try? await Task.sleep(nanoseconds: 130_000_000)
             guard state.presented, state.hostActions == 1 else { fail("The short dialog allowed the outside action") }
@@ -87,6 +115,9 @@ struct MacAlertDialogLegacyBoundsAudit {
                 print("TRACE \(label) before click: document=\(document.bounds) viewport=\(viewport) footer=\(footerBefore)")
                 guard viewport.width < host.bounds.width, viewport.height < host.bounds.height - 44 else {
                     fail("The legacy scroll viewport should be contained in the card above its actions")
+                }
+                guard hostActionPoint(state, in: window) == outside, outside.x < viewport.minX else {
+                    fail("The long dialog moved or covered the outside test point with its card")
                 }
                 click(outside, in: window)
                 try? await Task.sleep(nanoseconds: 130_000_000)
@@ -111,10 +142,26 @@ struct MacAlertDialogLegacyBoundsAudit {
                 }
                 guard await wait({ scrollView(in: host) == nil }) else { fail("Previous panel did not unmount") }
             }
+            guard await wait({ hostActionPoint(state, in: window) == outside }) else {
+                fail("The host button did not return to the original outside point")
+            }
+            click(outside, in: window)
+            guard await wait({ !state.presented && state.hostActions == 2 }) else {
+                fail("The same host point was not clickable after the dialogs closed")
+            }
             print("PASS: \(preset.rawValue) legacy Alert Dialog scrolls only overflow, holds its footer and blocks outside actions")
             exit(0)
         }
         app.run()
+    }
+
+    private static func hostActionPoint(_ state: BoundsState, in window: NSWindow) -> NSPoint? {
+        guard let anchor = state.hostActionAnchor, anchor.window === window, !anchor.bounds.isEmpty,
+              let host = window.contentView else { return nil }
+        let point = anchor.convert(NSPoint(x: anchor.bounds.midX, y: anchor.bounds.midY), to: nil)
+        let hostFrame = host.convert(host.bounds, to: nil)
+        let cardWidth = min(320, hostFrame.width - 32)
+        return hostFrame.contains(point) && point.x < hostFrame.midX - cardWidth / 2 ? point : nil
     }
 
     private static func rendered(_ host: NSView) -> NSBitmapImageRep {
