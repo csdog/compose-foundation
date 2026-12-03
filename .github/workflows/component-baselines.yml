@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   rtl-caller-focus:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 9
     steps:
       - uses: actions/checkout@v5
