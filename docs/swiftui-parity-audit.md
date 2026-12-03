@@ -69,6 +69,12 @@ Nova 的完整四行示例保留两段说明和通知卡片。首项勾选前后
 
 当前截图使用默认 Nova 配色。深色未选中填充沿用 `input.opacity(0.3)`，选中圆形控件和圆点分别使用 `primary` 和 `primaryForeground`。当前提交的深浅色截图、方向键导航、触控和实际 VoiceOver 待验收。
 
+### Nova 禁用指示器合成
+
+iPhone 17 Pro（iOS 26.2）对照确认，单项和父级禁用下，Checkbox 已选中、Checkbox 部分选中和 Radio 选中都以整个指示器为一层应用原生淡化。旧实现的标记匹配分层参照 `[128, 63, 64]`。新版六组均匹配整体参照 `[128, 127, 0]`，启用前后保持相同。同期六张 Switch 截图复拍逐字节一致。 [原生结果与截图](https://github.com/csdog/compose-foundation/actions/runs/47024528748/artifacts/15680478227)
+
+使用已安装的 SwiftUI 审计应用，启动参数传 `--disabled-indicator-compositing`。结果位于应用容器的 `Documents/ParityAudit/result.txt`，四个状态的 PNG 同目录保存。
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
