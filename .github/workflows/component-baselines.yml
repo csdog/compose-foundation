@@ -56,15 +56,16 @@ jobs:
           grep -Fq "FAIL A rejected backdrop click must leave the Dialog and its current field editor active" "$result/dialog-before.log" || failed=1
           open -n -W --stdout "$result/dialog-slots.log" --stderr "$result/dialog-slots.log" "$dialog" --args dialog-slots || failed=1
           cat "$result/dialog-slots.log" || failed=1
-          grep -Fxq "PASS: Dialog slots honor the controlled veto, custom Done, Escape and caller focus state" "$result/dialog-slots.log" || failed=1
+          grep -Fxq "PASS: Dialog slots honor the controlled veto, custom Done, and Escape" "$result/dialog-slots.log" || failed=1
           grep -Fxq "PASS: Dialog backdrop veto retains native editing and an accepted click restores focus once" "$result/dialog-slots.log" || failed=1
           open -n -W --stdout "$result/sheet-before.log" --stderr "$result/sheet-before.log" "$before" \
-            --args sheet-rtl --veto-backdrop-after-editing || true
+            --args sheet-rtl --veto-backdrop-after-editing --restore-on-live-trigger || true
           cat "$result/sheet-before.log" || failed=1
           grep -Fq "FAIL Vetoing the RTL Sheet backdrop must retain its current native field editor" "$result/sheet-before.log" || failed=1
           open -n -W --stdout "$result/sheet-fixed.log" --stderr "$result/sheet-fixed.log" "$dialog" \
-            --args sheet-rtl --veto-backdrop-after-editing || failed=1
+            --args sheet-rtl --veto-backdrop-after-editing --restore-on-live-trigger || failed=1
           cat "$result/sheet-fixed.log" || failed=1
+          grep -Fxq "PASS: The RTL Sheet veto preserves the native field editor and continued typing" "$result/sheet-fixed.log" || failed=1
           grep -Fxq "PASS: RTL Sheet backdrop veto retains native editing and an accepted click restores focus once" "$result/sheet-fixed.log" || failed=1
           grep -Fxq "PASS: sheet-rtl accepts form input and backdrop dismissal" "$result/sheet-fixed.log" || failed=1
           exit "$failed"

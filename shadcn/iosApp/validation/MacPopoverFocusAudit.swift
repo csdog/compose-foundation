@@ -120,7 +120,7 @@ struct MacPopoverFocusAudit {
                 }
                 phase("Clicking \(useStockTrigger ? "stock Button" : "PopoverTrigger")")
                 clickTrigger(app: app, window: window)
-                phase("Returned from the trigger click")
+                phase("Queued both trigger click events")
             } else {
                 phase("Opening Popover through its binding")
                 state.presented = true
@@ -177,7 +177,8 @@ struct MacPopoverFocusAudit {
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
             ) else { return }
-            app.sendEvent(event)
+            // AppKit controls may track mouse-down until the matching mouse-up arrives.
+            app.postEvent(event, atStart: false)
         }
     }
 
@@ -192,7 +193,7 @@ struct MacPopoverFocusAudit {
                 characters: characters, charactersIgnoringModifiers: characters,
                 isARepeat: false, keyCode: code
             ) else { return }
-            app.sendEvent(event)
+            app.postEvent(event, atStart: false)
         }
     }
 

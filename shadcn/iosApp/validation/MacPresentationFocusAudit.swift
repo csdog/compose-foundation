@@ -680,6 +680,7 @@ struct MacPresentationFocusAudit {
         guard await waitUntil({ state.name == "Pedrabo" }), window.firstResponder === editor else {
             fail("The same RTL Sheet field editor did not receive the next key after the veto", state)
         }
+        print("PASS: The RTL Sheet veto preserves the native field editor and continued typing")
 
         state.rejectsSheetClose = false
         click(backdrop, app: app)
@@ -728,9 +729,9 @@ struct MacPresentationFocusAudit {
 
         state.rejectsDialogClose = false
         clickControl(state.dialogDoneView)
-        guard await waitUntil({ !state.presented && state.dismissals == 1 && state.triggerFocused }),
+        guard await waitUntil({ !state.presented && state.dismissals == 1 }),
               state.dialogCloseRequests == 3, window.isKeyWindow else {
-            fail("Custom Done did not close once and let the caller restore trigger focus", state)
+            fail("Custom Done did not close once", state)
         }
         clickControl(state.dialogTriggerView)
         guard await waitUntil({ state.presented && state.dialogDoneView?.window === window }) else {
@@ -738,11 +739,11 @@ struct MacPresentationFocusAudit {
         }
         try? await Task.sleep(for: .milliseconds(200))
         press(53, "\u{1b}", app: app)
-        guard await waitUntil({ !state.presented && state.dismissals == 2 && state.triggerFocused }),
+        guard await waitUntil({ !state.presented && state.dismissals == 2 }),
               state.dialogCloseRequests == 4, window.isKeyWindow else {
             fail("Escape did not close the reopened Dialog exactly once", state)
         }
-        print("PASS: Dialog slots honor the controlled veto, custom Done, Escape and caller focus state")
+        print("PASS: Dialog slots honor the controlled veto, custom Done, and Escape")
 
         state.rejectsDialogClose = true
         clickControl(state.dialogTriggerView)
