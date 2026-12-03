@@ -1,0 +1,224 @@
+import AppKit
+import SwiftUI
+
+private enum SheetAuditControl: String, Hashable {
+    case calibration, first, second
+}
+
+private struct SheetAuditControlKey: FocusedValueKey {
+    typealias Value = SheetAuditControl
+}
+
+private extension FocusedValues {
+    var sheetAuditControl: SheetAuditControl? {
+        get { self[SheetAuditControlKey.self] }
+        set { self[SheetAuditControlKey.self] = newValue }
+    }
+}
+
+@MainActor
+private final class SheetTriggerAuditState: ObservableObject {
+    @Published var presented = false {
+        didSet {
+            if presented && !oldValue { openings += 1 }
+        }
+    }
+    var focusedControl: SheetAuditControl?
+    var calibrationActions = 0
+    var openings = 0
+    var dismissals = 0
+    var panelMounted = false
+
+    func trace(_ label: String) {
+        print("\(ProcessInfo.processInfo.systemUptime) \(label): focus=\(focusedControl?.rawValue ?? "none"), presented=\(presented), " +
+              "panelMounted=\(panelMounted), openings=\(openings), dismissals=\(dismissals), " +
+              "calibrationActions=\(calibrationActions)")
+    }
+}
+
+@available(macOS 14, *)
+private struct StockSheetTriggerFixture: View {
+    @ObservedObject var state: SheetTriggerAuditState
+    @FocusedValue(\.sheetAuditControl) private var focusedControl
+
+    var body: some View {
+        HStack(spacing: 20) {
+            Button("Keyboard control") { state.calibrationActions += 1 }
+                .focusedValue(\.sheetAuditControl, .calibration)
+            SheetTrigger("First trigger", isPresented: $state.presented)
+                .focusedValue(\.sheetAuditControl, .first)
+            SheetTrigger("Second trigger", isPresented: $state.presented)
+                .focusedValue(\.sheetAuditControl, .second)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: focusedControl, initial: true) { _, value in
+            state.focusedControl = value
+            state.trace("Focused value changed")
+        }
+        .modifier(Sheet(
+            isPresented: $state.presented, title: "Stock Sheet trigger audit",
+            side: .trailing, onDismiss: { state.dismissals += 1 }
+        ) {
+            Text("Sheet content")
+                .onAppear { state.panelMounted = true }
+                .onDisappear { state.panelMounted = false }
+        })
+        .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
+@available(macOS 14, *)
+@main @MainActor
+enum MacSheetTriggerFocusAudit {
+    static func main() {
+        let scenario = CommandLine.arguments.dropFirst().first
+        let app = NSApplication.shared
+        app.setActivationPolicy(.regular)
+        let state = SheetTriggerAuditState()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 340),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "SwiftUI SheetTrigger focus audit"
+        window.contentView = NSHostingView(rootView: StockSheetTriggerFixture(state: state))
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+
+        Task { @MainActor in
+            app.activate()
+            NSRunningApplication.current.activate(options: [.activateAllWindows])
+            window.makeKeyAndOrderFront(nil)
+            guard await waitUntil({ window.isKeyWindow }) else { inconclusive("Audit window did not become key") }
+            print("AppKit Full Keyboard Access enabled: \(app.isFullKeyboardAccessEnabled)")
+
+            guard await tab(to: .calibration, app: app, window: window, state: state) else {
+                inconclusive("Native Tab did not produce an observable focus on the stock Button")
+            }
+            press(49, " ", app: app, window: window)
+            guard await waitUntil({ state.calibrationActions == 1 }), !state.presented else {
+                inconclusive("Native Space did not activate the calibrated stock Button exactly once")
+            }
+            state.trace("Calibration: native Tab and Space activated the independent Button")
+
+            switch scenario {
+            case "first":
+                await verifyTrigger(.first, app: app, window: window, state: state)
+            case "second":
+                await verifyTrigger(.second, app: app, window: window, state: state)
+            case "programmatic":
+                await verifyProgrammatic(app: app, window: window, state: state)
+            default:
+                fail("Specify first, second, or programmatic", state)
+            }
+            exit(0)
+        }
+        app.run()
+    }
+
+    private static func verifyTrigger(
+        _ control: SheetAuditControl, app: NSApplication, window: NSWindow, state: SheetTriggerAuditState
+    ) async {
+        guard await tab(to: control, app: app, window: window, state: state) else {
+            fail("Calibrated Tab did not reach the \(control.rawValue) stock SheetTrigger", state)
+        }
+        state.trace("Before first native Space on \(control.rawValue)")
+        press(49, " ", app: app, window: window)
+        guard await waitUntil({ state.presented && state.panelMounted }),
+              state.openings == 1, state.dismissals == 0, state.calibrationActions == 1 else {
+            fail("Native Space did not open the Sheet from the \(control.rawValue) stock trigger", state)
+        }
+        await dismiss(expected: 1, app: app, window: window, state: state)
+
+        let observed = await waitUntil({ state.focusedControl == control })
+        state.trace("Before native Space without Tab (same trigger observed=\(observed))")
+        press(49, " ", app: app, window: window)
+        guard await waitUntil({ state.presented && state.panelMounted }),
+              state.openings == 2, state.dismissals == 1, state.calibrationActions == 1 else {
+            fail("Native Space did not reopen after Escape without Tab", state)
+        }
+        guard observed else {
+            fail("Space reopened, but focus did not identify the same \(control.rawValue) trigger", state)
+        }
+        await dismiss(expected: 2, app: app, window: window, state: state)
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !state.presented, state.dismissals == 2 else {
+            fail("The final dismissal must remain at exactly two callbacks", state)
+        }
+        print("PASS: \(control.rawValue) stock SheetTrigger regained focus and reopened by native Space without Tab")
+    }
+
+    private static func verifyProgrammatic(app: NSApplication, window: NSWindow, state: SheetTriggerAuditState) async {
+        guard state.focusedControl == .calibration else {
+            inconclusive("The independent Button lost its calibrated focus before programmatic presentation")
+        }
+        state.presented = true
+        guard await waitUntil({ state.presented && state.panelMounted }), state.openings == 1 else {
+            fail("Programmatic binding did not present the Sheet", state)
+        }
+        await dismiss(expected: 1, app: app, window: window, state: state)
+
+        let observed = await waitUntil({ state.focusedControl == .calibration })
+        state.trace("After programmatic dismissal (independent control observed=\(observed))")
+        press(49, " ", app: app, window: window)
+        guard await waitUntil({ state.calibrationActions >= 2 || state.presented }),
+              state.calibrationActions == 2, !state.presented, state.openings == 1, state.dismissals == 1 else {
+            fail("Native Space did not return to the prior independent control after programmatic opening", state)
+        }
+        guard observed else { fail("Prior control handled Space without observable focus identity", state) }
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !state.presented, state.dismissals == 1, state.calibrationActions == 2 else {
+            fail("Programmatic dismissal or prior-control activation repeated", state)
+        }
+        print("PASS: programmatic opening returned native Space to the prior independently focused Button")
+    }
+
+    private static func dismiss(
+        expected: Int, app: NSApplication, window: NSWindow, state: SheetTriggerAuditState
+    ) async {
+        press(53, "\u{001b}", app: app, window: window)
+        guard await waitUntil({ !state.presented && !state.panelMounted && state.dismissals >= expected }),
+              state.dismissals == expected, window.isKeyWindow else {
+            fail("Native Escape did not dismiss exactly once and return to the key owner window", state)
+        }
+        state.trace("After Escape")
+    }
+
+    private static func tab(
+        to control: SheetAuditControl, app: NSApplication, window: NSWindow, state: SheetTriggerAuditState
+    ) async -> Bool {
+        for _ in 0..<8 {
+            press(48, "\t", app: app, window: window)
+            if await waitUntil(attempts: 10, { state.focusedControl == control }) { return true }
+        }
+        return false
+    }
+
+    private static func press(_ keyCode: UInt16, _ characters: String, app: NSApplication, window: NSWindow) {
+        for phase in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(
+                with: phase, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode
+            ) else { inconclusive("Could not construct an AppKit keyboard event") }
+            app.postEvent(event, atStart: false)
+        }
+    }
+
+    private static func waitUntil(attempts: Int = 100, _ predicate: () -> Bool) async -> Bool {
+        for _ in 0..<attempts {
+            if predicate() { return true }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return predicate()
+    }
+
+    private static func inconclusive(_ message: String) -> Never {
+        print("INCONCLUSIVE: \(message)")
+        exit(2)
+    }
+
+    private static func fail(_ message: String, _ state: SheetTriggerAuditState) -> Never {
+        state.trace("Final state")
+        print("FAIL: \(message)")
+        exit(1)
+    }
+}
