@@ -103,8 +103,12 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         return sheet
     }
 
+    public func body(content: Content) -> AnyView {
+        AnyView(sheetBody(content: content))
+    }
+
     @ViewBuilder
-    public func body(content: Content) -> some View {
+    private func sheetBody(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
         if let edge {
             animateEdge(content
