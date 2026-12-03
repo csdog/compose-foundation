@@ -19,6 +19,10 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 按现有优先级完成 Tabs、Menubar、Navigation Menu 与弹层焦点，再验收 Combobox、Select、Calendar、Toast、Carousel 和 Theme，之后继续覆盖其余 registry 条目。各阶段按实际证据更新进度，待测项保留到对应状态验证完成。 [组件验收 SOP](shadcn-component-sop.md)
 
+### 紧凑 Sidebar 的焦点归属
+
+macOS 独立对照已经验证明确归属的触发器关闭后能归焦，并覆盖同步开关、拒绝关闭、遮罩、RTL 和两侧布局。现有公开入口分别接收独立构造的 `Binding<Bool>`。两个绑定可能由同一个 setter 同时写为 true，之后却分别关闭不同的视图。接入时需让子窗口使用 Sidebar 自身拥有的开关，保留现有显式绑定的调用语义，并验收紧凑动画、窗口焦点、切换尺寸和程序化打开。 [macOS 原生对照](https://github.com/csdog/compose-foundation/actions/runs/47216316995)
+
 ## SwiftUI 动画对齐
 
 逐项核对同一固定版本的 shadcn Base UI / Nova，记录触发条件、起止状态、持续时间、延迟、缓动或弹簧、位移方向、缩放和透明度。先验证上游定义和运行结果，再复用 SwiftUI 的共享动效规则。有明确上游动效的状态按其语义实现。上游无动效的状态保持即时更新。记录原生手势和渲染差异及其原因，避免为逐帧像素匹配写死偏移、透明度或时长。
