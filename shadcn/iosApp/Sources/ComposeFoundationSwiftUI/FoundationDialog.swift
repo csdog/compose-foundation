@@ -23,6 +23,7 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
     private let onDismiss: () -> Void
     private let footer: AnyView?
     private let dialogContent: () -> DialogContent
+    private var commandFocusSearchOnOpen: Bool?
 
     public init(
         isPresented: Binding<Bool>,
@@ -84,6 +85,12 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
         self.dialogContent = content
     }
 
+    func commandPresentation(focusSearchOnOpen: Bool) -> Self {
+        var dialog = self
+        dialog.commandFocusSearchOnOpen = focusSearchOnOpen
+        return dialog
+    }
+
     @ViewBuilder
     public func body(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
@@ -131,7 +138,8 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
                         description: description.map {
                             Text($0).font(.subheadline).foregroundColor(palette.mutedForeground)
                         },
-                        alignment: .top, close: closeButton, dismiss: close
+                        alignment: .top, close: closeButton, dismiss: close,
+                        initiallyFocusClose: commandFocusSearchOnOpen != true
                     )
                     dialogContent()
                     footer
@@ -205,7 +213,9 @@ public struct FoundationDialog<DialogContent: View>: ViewModifier {
 
         return Group {
             if #available(iOS 17, macOS 14, *) {
-                FoundationPresentationFocus(heading: heading, close: closeControl, onActivate: close) { heading, close in
+                FoundationPresentationFocus(
+                    heading: heading, close: closeControl, onActivate: close, initiallyFocusClose: commandFocusSearchOnOpen != true
+                ) { heading, close in
                     regions(heading: heading, close: close, palette: palette)
                 }
             } else {
