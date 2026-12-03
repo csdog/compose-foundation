@@ -48,3 +48,4 @@ Sheet 的首个参考用例使用默认右侧面板。固定上游的 Nova 面�
 用固定 Neutral v4 token 在 Chromium 156 绘制独立色块，默认深色 Card 底为 `#171717`，页脚叠加后为 `#1f1f1f`。同一个 `input/30` 在正文和页脚分别渲染为 `#222222` 和 `#292929`。将 `muted`、`secondary`、`input` 分别设为红、蓝、绿后，页脚为 `#971717`，页脚上的描边填充为 `#695d10`。色块记录用于核对主题角色和背景合成。完整组件的参考 PNG 及 SwiftUI 实拍仍使用各自的采集用例。 [固定 Neutral token](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/public/r/colors/neutral.json)
 
 新增记录时标明组件和状态、固定的参考来源、同一采样区域的实测值、已确认的原因和处理决定。复核时只在证据支持的范围内确认差异。
+固定版本的 Base UI Command 没有页脚 slot。SwiftUI 的可选 Command 页脚按 Nova 页脚表面使用 `muted.opacity(0.5)`。验收使用显著不同的自定义 `muted`、`secondary` 和 `input`，并核对浅色和深色。 [上游 Command](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/command.tsx) · [Nova 页脚样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L475-L481)
