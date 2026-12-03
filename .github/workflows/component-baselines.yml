@@ -21,7 +21,7 @@ jobs:
   alert-dialog-native-focus:
     name: Verify Alert Dialog dismissal and reopen on macOS
     if: inputs.component == 'alert-dialog-native-focus-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v5
