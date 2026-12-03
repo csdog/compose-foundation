@@ -174,8 +174,18 @@ def main():
     rows = expect("Stopping the stream did not preserve history and the jump control",
                   lambda rows: "Start streaming messages" in rows and "Reading history" in rows and jump in rows)
     final_count = message_count(rows)
+    if final_count < 900:
+        # Cover the long jump independently of simulator speed while messages were streaming.
+        final_count += 900
+        tap(rows, "Append 900 messages")
+        rows = expect(
+            "Adding a long transcript did not preserve history",
+            lambda rows: message_count(rows) == final_count and "Reading history" in rows and jump in rows,
+        )
+    print(f"TRACE tapping Jump to latest for Message {final_count}", flush=True)
     tap(rows, jump)
-    expect("Jump after streaming did not reveal its last message", lambda rows: latest(rows, final_count))
+    expect("Jump after streaming did not reveal its last message",
+           lambda rows: latest(rows, final_count), stable_for=0.35)
     print("PASS: MessageScroller can pause and resume following during incoming revisions")
 
 

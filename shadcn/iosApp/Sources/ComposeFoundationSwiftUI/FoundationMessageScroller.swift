@@ -7,6 +7,9 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
     @Binding private var followsLatest: Bool
     @StateObject private var viewportObserver = MessageScrollerViewportObserver<Revision>()
     @Namespace private var tail
+    #if os(iOS)
+    @State private var tailScrollRequest: UUID?
+    #endif
 
     private let revision: Revision
     private let onReachStart: (() -> Void)?
@@ -62,9 +65,7 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
                     if followsLatest { proxy.scrollTo(tail, anchor: .bottom) }
                 }
                 .foundationOnChange(of: followsLatest) { shouldFollow in
-                    if shouldFollow {
-                        withAnimation(reduceMotion ? nil : .easeOut) { proxy.scrollTo(tail, anchor: .bottom) }
-                    }
+                    if shouldFollow { revealTail(using: proxy) }
                 }
                 #if os(iOS)
                 // An append can replace the first geometry sample of a touch scroll.
@@ -91,6 +92,26 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
                 }
             }
         }
+    }
+
+    private func revealTail(using proxy: ScrollViewProxy) {
+        #if os(iOS)
+        if #available(iOS 17, *), !reduceMotion {
+            let request = UUID()
+            tailScrollRequest = request
+            withAnimation(.easeOut, completionCriteria: .removed) {
+                proxy.scrollTo(tail, anchor: .bottom)
+            } completion: {
+                guard followsLatest, tailScrollRequest == request else { return }
+                // The lazy stack can refine its estimated height as the last rows appear.
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { proxy.scrollTo(tail, anchor: .bottom) }
+            }
+            return
+        }
+        #endif
+        withAnimation(reduceMotion ? nil : .easeOut) { proxy.scrollTo(tail, anchor: .bottom) }
     }
 }
 
