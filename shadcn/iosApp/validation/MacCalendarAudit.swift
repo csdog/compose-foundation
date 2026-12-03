@@ -10,6 +10,8 @@ private final class CalendarAuditState: ObservableObject {
     @Published var selection: Date? = CalendarAuditState.date(11, 27)
     @Published var enabled = true
     var afterFocused = false
+    var afterActivations = 0
+    var renderedEnabled: Bool?
 
     static let calendar: Calendar = {
         var value = Calendar(identifier: .gregorian)
@@ -20,6 +22,19 @@ private final class CalendarAuditState: ObservableObject {
 
     static func date(_ month: Int, _ day: Int) -> Date {
         calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
+    }
+}
+
+private struct CalendarEnablementWitness: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let state: CalendarAuditState
+
+    var body: some View {
+        Color.clear
+            .onChange(of: isEnabled, initial: true) { _, enabled in
+                state.renderedEnabled = enabled
+                print("CALENDAR fixture environment enabled=\(enabled)")
+            }
     }
 }
 
@@ -36,12 +51,17 @@ private struct CalendarAuditFixture: View {
                             in: CalendarAuditState.date(11, 4)...CalendarAuditState.date(12, 15),
                             numberOfMonths: monthCount)
                 .frame(width: calendarAuditWidth(monthCount: monthCount))
+                .background(CalendarEnablementWitness(state: state))
                 .disabled(!state.enabled)
             if keyboard {
                 Text("After calendar")
                     .focusable()
                     .focused($afterFocused)
                     .onChange(of: afterFocused) { _, focused in state.afterFocused = focused }
+                    .onKeyPress(.return) {
+                        state.afterActivations += 1
+                        return .handled
+                    }
             }
             Spacer(minLength: 0)
         }
@@ -60,9 +80,13 @@ enum MacCalendarAudit {
         let state = CalendarAuditState()
         let rightToLeft = CommandLine.arguments.contains("--rtl")
         let keyboard = CommandLine.arguments.contains("--keyboard")
+        let externalSelectionOnly = CommandLine.arguments.contains("--external-selection")
+        let rapidActivationOnly = CommandLine.arguments.contains("--rapid-activation")
+        let rapidExitOnly = CommandLine.arguments.contains("--rapid-exit")
         let monthCount = CommandLine.arguments.contains("--two-months") ? 2 : 1
         require(keyboard || monthCount == 1, "The two-month audit requires --keyboard")
-        if keyboard { state.selection = CalendarAuditState.date(11, 30) }
+        require(!externalSelectionOnly || (keyboard && monthCount == 1), "The external selection audit requires one month and --keyboard")
+        if keyboard { state.selection = CalendarAuditState.date(11, externalSelectionOnly ? 29 : 30) }
         app.setActivationPolicy(.regular)
         let windowWidth = calendarAuditWidth(monthCount: monthCount) + 36
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: windowWidth, height: 390),
@@ -80,7 +104,9 @@ enum MacCalendarAudit {
             require(window.isKeyWindow, "The audit window needs focus")
 
             if keyboard {
-                await verifyKeyboard(state: state, window: window, rightToLeft: rightToLeft)
+                await verifyKeyboard(state: state, window: window, rightToLeft: rightToLeft,
+                                     externalSelectionOnly: externalSelectionOnly, rapidActivationOnly: rapidActivationOnly,
+                                     rapidExitOnly: rapidExitOnly)
                 if monthCount == 2 {
                     print("PASS: \(rightToLeft ? "RTL" : "LTR") two-month Calendar keyboard crosses between dates without changing selection until activation")
                 }
@@ -109,12 +135,15 @@ enum MacCalendarAudit {
         app.run()
     }
 
-    private static func verifyKeyboard(state: CalendarAuditState, window: NSWindow, rightToLeft: Bool) async {
+    private static func verifyKeyboard(
+        state: CalendarAuditState, window: NSWindow, rightToLeft: Bool, externalSelectionOnly: Bool,
+        rapidActivationOnly: Bool, rapidExitOnly: Bool
+    ) async {
         let forward: (UInt16, String) = rightToLeft ? (123, "\u{F702}") : (124, "\u{F703}")
         let backward: (UInt16, String) = rightToLeft ? (124, "\u{F703}") : (123, "\u{F702}")
         let enter: (UInt16, String) = (36, "\r")
         let space: (UInt16, String) = (49, " ")
-        func send(_ key: (UInt16, String), modifiers: NSEvent.ModifierFlags = []) async {
+        func send(_ key: (UInt16, String), modifiers: NSEvent.ModifierFlags = [], settle: Bool = true) async {
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 if let event = NSEvent.keyEvent(
                     with: type, location: .zero, modifierFlags: modifiers,
@@ -122,11 +151,51 @@ enum MacCalendarAudit {
                     characters: key.1, charactersIgnoringModifiers: key.1, isARepeat: false, keyCode: key.0
                 ) { NSApp.sendEvent(event) }
             }
-            try? await Task.sleep(for: .milliseconds(180))
+            if settle { try? await Task.sleep(for: .milliseconds(180)) }
         }
         func expect(_ month: Int, _ day: Int, _ scenario: String) {
             require(state.selection == CalendarAuditState.date(month, day),
                     "\(scenario): wanted \(month)/\(day), got \(String(describing: state.selection))")
+        }
+
+        if rapidActivationOnly {
+            await send(forward, settle: false)
+            expect(11, 30, "Rapid navigation must not commit the date")
+            await send(enter)
+            expect(12, 1, "Immediate Return must commit the date requested by the arrow")
+            await send((125, "\u{F701}"), settle: false)
+            expect(12, 1, "Rapid week navigation must not commit the date")
+            await send(space)
+            expect(12, 8, "Immediate Space must commit the date requested by Down")
+            print("PASS: \(rightToLeft ? "RTL" : "LTR") immediate Calendar activation commits the newly requested date")
+            return
+        }
+
+        if externalSelectionOnly || rapidExitOnly {
+            await send(forward, settle: !rapidExitOnly)
+            if rapidExitOnly {
+                expect(11, 30, "The pending keyboard move must not write the selection")
+            } else {
+                expect(11, 29, "Moving within one month must leave selection unchanged")
+                await send(enter)
+                expect(11, 30, "Return must commit the roving date before leaving")
+            }
+            await send((48, "\t"))
+            require(state.afterFocused, "Tab must move focus outside the calendar")
+
+            state.selection = CalendarAuditState.date(12, 4)
+            try? await Task.sleep(for: .milliseconds(180))
+            require(state.afterFocused, "Changing to December must preserve external focus")
+            state.selection = CalendarAuditState.date(11, 12)
+            try? await Task.sleep(for: .milliseconds(180))
+            require(state.afterFocused, "Making the previous cursor visible again must preserve external focus")
+            await send(enter)
+            require(state.afterActivations == 1, "Return must reach the outside focus target")
+            expect(11, 12, "Return outside the calendar must preserve the externally set date")
+            let result = rapidExitOnly ? "Tab cancels an uncompleted Calendar focus handoff"
+                                       : "external Calendar month changes preserve outside keyboard focus"
+            print("PASS: \(rightToLeft ? "RTL" : "LTR") \(result)")
+            return
         }
 
         await send(forward)
@@ -157,7 +226,11 @@ enum MacCalendarAudit {
         require(state.afterFocused, "Tab should leave the date grid for the next focus target")
         await send((48, "\u{19}"), modifiers: .shift)
         state.enabled = false
-        try? await Task.sleep(for: .milliseconds(180))
+        let deadline = ContinuousClock.now + .seconds(3)
+        while state.renderedEnabled != false, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        require(state.renderedEnabled == false, "The native fixture did not observe the disabled calendar")
         await send(forward)
         await send(enter)
         expect(11, 4, "A disabled grid ignores navigation and activation")
