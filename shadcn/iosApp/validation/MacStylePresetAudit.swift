@@ -113,7 +113,7 @@ enum MacStylePresetAudit {
         palette.input = Color(red: 0, green: 1, blue: 0)
         palette.secondary = Color(red: 1, green: 0, blue: 0)
 
-        let sample = HStack(spacing: 0) {
+        let controls = HStack(spacing: 0) {
             Card {
                 Color.clear.frame(height: 12)
             } footer: {
@@ -128,14 +128,24 @@ enum MacStylePresetAudit {
                 .frame(width: 96, height: 96)
         }
         .frame(width: 288, height: 96)
-        .background(Color.black)
         .environment(\.layoutDirection, .rightToLeft)
+
+        // Paint independent references beside the controls in the same bitmap and color space.
+        let sample = HStack(spacing: 0) {
+            controls
+            palette.secondary.frame(width: 96, height: 44)
+            palette.input.opacity(0.3).frame(width: 96, height: 44).background(palette.background)
+            palette.muted.opacity(0.5).frame(width: 96, height: 44).background(palette.card)
+        }
+        .frame(width: 576, height: 96)
+        .background(palette.background)
+        .environment(\.layoutDirection, .leftToRight)
         .environment(\.colorScheme, .dark)
         .shadcnTheme(Theme(preset: .nova, dark: palette))
         // Use the same live AppKit layout and bitmap path as the preset checks above.
         let host = NSHostingView(rootView: sample)
         window.contentView = host
-        window.setContentSize(NSSize(width: 288, height: 96))
+        window.setContentSize(NSSize(width: 576, height: 96))
         try? await Task.sleep(for: .milliseconds(200))
         let png = render(host)
         let arguments = CommandLine.arguments
@@ -147,40 +157,60 @@ enum MacStylePresetAudit {
             }
         }
         guard let bitmap = NSBitmapImageRep(data: png),
-              bitmap.pixelsWide >= 288, bitmap.pixelsHigh >= 96,
-              bitmap.pixelsWide * 96 == bitmap.pixelsHigh * 288 else {
-            require(false, "The live RTL color probe must capture three fixed-width samples")
+              bitmap.pixelsWide >= 576, bitmap.pixelsHigh >= 96,
+              bitmap.pixelsWide * 96 == bitmap.pixelsHigh * 576,
+              (1...16).contains(bitmap.bitsPerSample), bitmap.colorSpace.colorSpaceModel == .rgb else {
+            require(false, "The live RTL color probe must capture the controls and references at a known bit depth")
             return
         }
+
+        // Each sample can round by half a bitmap code value. Compare the sum
+        // of those errors in the shared bitmap color space, before sRGB conversion.
+        let maximumCode = CGFloat((1 << bitmap.bitsPerSample) - 1)
+        let allowedCodeDifference = 1
         func pixel(x: Int, y: Int) -> NSColor? {
-            bitmap.colorAt(x: x * bitmap.pixelsWide / 288, y: y * bitmap.pixelsHigh / 96)?
-                .usingColorSpace(.sRGB)
+            bitmap.colorAt(x: x * bitmap.pixelsWide / 576, y: y * bitmap.pixelsHigh / 96)?
+                .usingColorSpace(bitmap.colorSpace)
         }
         func describe(_ color: NSColor?) -> String {
-            guard let color else { return "unavailable" }
+            guard let color = color?.usingColorSpace(.sRGB) else { return "unavailable" }
             return String(format: "%.3f/%.3f/%.3f", color.redComponent, color.greenComponent, color.blueComponent)
         }
-        func footerPixels(x: Int) -> [NSColor] {
-            (4..<92).compactMap { pixel(x: x, y: $0) }
+        func codes(_ color: NSColor) -> [Int] {
+            [color.redComponent, color.greenComponent, color.blueComponent].map {
+                Int(($0 * maximumCode).rounded())
+            }
         }
-        func isMutedBlue(_ color: NSColor) -> Bool {
-            color.blueComponent > 0.25 && color.blueComponent < 0.9
-                && color.redComponent < 0.1 && color.greenComponent < 0.1
+        func matches(_ sample: NSColor?, _ reference: NSColor) -> Bool {
+            guard let sample else { return false }
+            return zip(codes(sample), codes(reference)).allSatisfy { abs($0.0 - $0.1) <= allowedCodeDifference }
         }
+
         let positions = [48, 144, 240]
         let centers = positions.map { pixel(x: $0, y: 48) }
-        let blueRows = positions.map { footerPixels(x: $0).filter(isMutedBlue) }
-        let blueCounts = blueRows.map(\.count)
-        let blueSamples = blueRows.map { $0.max { lhs, rhs in lhs.blueComponent < rhs.blueComponent } }
-        print("RTL roles \(bitmap.pixelsWide)x\(bitmap.pixelsHigh), physical left/center/right sRGB: \(centers.map(describe))")
-        print("RTL roles physical left/center/right partial-blue rows: \(blueCounts), samples: \(blueSamples.map(describe))")
-        let (secondary, outline) = (centers[0], centers[1])
-        require(secondary.map { $0.redComponent > 0.8 && $0.greenComponent < 0.1 && $0.blueComponent < 0.1 } == true,
-                "The physical left secondary button must use the red secondary role")
-        require(outline.map { $0.greenComponent > 0.2 && $0.greenComponent < 0.8 && $0.redComponent < 0.1 && $0.blueComponent < 0.1 } == true,
-                "The dark outline fill must use the green input role at partial opacity")
-        require(blueCounts[2] >= 12,
-                "The physical right Nova Card footer must use blue muted rather than red secondary")
+        let references = positions.map { pixel(x: $0 + 288, y: 48) }
+        print("RTL roles \(bitmap.pixelsWide)x\(bitmap.pixelsHigh), \(bitmap.bitsPerSample) bits per channel, tolerance \(allowedCodeDifference) code value")
+        print("RTL roles physical left/center/right sRGB: \(centers.map(describe)), references: \(references.map(describe))")
+        guard let secondary = references[0], let outline = references[1], let footer = references[2] else {
+            require(false, "The independent reference swatches must provide valid pixels")
+            return
+        }
+        let red = codes(secondary)
+        let green = codes(outline)
+        let blue = codes(footer)
+        require(red[0] > max(red[1], red[2]) + allowedCodeDifference
+                && green[1] > max(green[0], green[2]) + allowedCodeDifference
+                && blue[2] > max(blue[0], blue[1]) + allowedCodeDifference,
+                "The reference swatches must remain visibly red, green and blue in physical order")
+
+        let footerMatches = positions.map { x in
+            (4..<92).filter { y in matches(pixel(x: x, y: y), footer) }.count
+        }
+        print("RTL roles physical left/center/right calibrated footer rows: \(footerMatches)")
+        require(matches(centers[0], secondary), "The physical left button must match the secondary reference")
+        require(matches(centers[1], outline), "The physical center outline must match input at 30 percent over the page")
+        require(footerMatches[0] == 0 && footerMatches[1] == 0 && footerMatches[2] >= 12,
+                "The physical right Card footer must match muted at 50 percent over the card")
     }
 
     private static func render(_ view: NSView) -> Data {
