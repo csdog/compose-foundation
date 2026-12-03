@@ -189,7 +189,8 @@ public struct AlertDialog: ViewModifier {
         heading: Heading, actions: Actions, palette: Palette, wide: Bool
     ) -> some View {
         VStack(spacing: 0) {
-            let copy = VStack(alignment: wide ? .leading : .center, spacing: 6) {
+            let headerGap: CGFloat = 6
+            let copy = VStack(alignment: wide ? .leading : .center, spacing: headerGap) {
                 heading
                 Text(message)
                     .font(theme.font(.subheadline))
@@ -209,7 +210,9 @@ public struct AlertDialog: ViewModifier {
                             copy
                         }
                     } else {
-                        VStack(spacing: 12) {
+                        // Nova's stacked grid adds the media bottom margin to the header row gap.
+                        let mediaBottomMargin: CGFloat = 8
+                        VStack(spacing: theme.preset == .nova ? headerGap + mediaBottomMargin : 12) {
                             badge
                             copy
                         }
