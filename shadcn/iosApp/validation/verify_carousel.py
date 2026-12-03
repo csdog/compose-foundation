@@ -11,6 +11,7 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--rtl", action="store_true")
+    parser.add_argument("--disabled", action="store_true")
     parser.add_argument("--capture-drag")
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
@@ -48,7 +49,6 @@ def main():
 
     rows = expect("Slide 1", "Bound selection: 1", "Previous", "Next", "Page 1 of 3", absent=("Slide 2", "Slide 3"))
     assert not rows["Previous"]["enabled"]
-    assert "Adjustable" in rows["Page 1 of 3"]["traits"]
     arrows = center(rows["Next"], "x") - center(rows["Previous"], "x")
     assert (arrows < 0) == args.rtl
     original_x = center(rows["Slide 1"], "x")
@@ -56,6 +56,41 @@ def main():
     original_next_y = center(rows["Next"], "y")
     direction = 1 if args.rtl else -1
 
+    if args.disabled:
+        rows = expect("Next", "Activate slide 1", "Activated slide: 0")
+        assert not rows["Next"]["enabled"]
+        assert not rows["Activate slide 1"]["enabled"]
+
+        process = swipe(original_x - direction * 95, y, original_x + direction * 130, y, 2)
+        sampled_during_drag = False
+        deadline = time.monotonic() + 5
+        try:
+            while process.poll() is None and time.monotonic() < deadline:
+                rows = elements()
+                if process.poll() is not None:
+                    break
+                sampled_during_drag = True
+                assert "Bound selection: 1" in rows and "Slide 1" in rows, "Disabled carousel changed page during touch"
+                assert abs(center(rows["Slide 1"], "x") - original_x) <= 2, "Disabled carousel moved during touch"
+                time.sleep(0.08)
+        finally:
+            finish(process)
+        assert sampled_during_drag, "Expected to sample the slide while the touch was active"
+        rows = expect("Slide 1", "Bound selection: 1", absent=("Slide 2", "Slide 3"))
+        assert abs(center(rows["Slide 1"], "x") - original_x) <= 2, "Disabled carousel moved after touch"
+        tap("Next")
+        tap("Activate slide 1")
+        expect("Slide 1", "Bound selection: 1", "Activated slide: 0", absent=("Slide 2", "Slide 3"))
+
+        finish(swipe(original_x, y + 35, original_x, y - 75, 0.65))
+        rows = expect("Slide 1", "Bound selection: 1", "Next")
+        assert center(rows["Next"], "y") < original_next_y - 60, "Disabling Carousel must still allow parent scrolling"
+        tap("Jump to last slide")
+        expect("Slide 3", "Bound selection: 3", absent=("Slide 1", "Slide 2"))
+        print(f"PASS: disabled drag, taps, parent scrolling, and external selection ({'RTL' if args.rtl else 'LTR'})")
+        return
+
+    assert "Adjustable" in rows["Page 1 of 3"]["traits"]
     finish(swipe(original_x, y, original_x - direction * 125, y, 0.65))  # Beyond the first page.
     expect("Slide 1", "Bound selection: 1")
     finish(swipe(original_x, y, original_x + direction * 28, y, 0.60))  # Too short to change pages.

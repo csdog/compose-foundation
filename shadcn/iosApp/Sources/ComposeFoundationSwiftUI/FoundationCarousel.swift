@@ -28,6 +28,7 @@ public struct Carousel<Page: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
     @Binding private var selection: Int
     @GestureState private var tracking = false
     @State private var width: CGFloat = 0
@@ -139,6 +140,9 @@ public struct Carousel<Page: View>: View {
             .foundationOnChange(of: tracking) { isTracking in
                 if !isTracking, drag != nil { move(by: 0) }
             }
+            .foundationOnChange(of: isEnabled) { enabled in
+                if !enabled, drag != nil || novaHolding { move(by: 0) }
+            }
             .onAppear { novaDisplayedPage = CGFloat(index) }
             .onDisappear {
                 novaSettleTask?.cancel()
@@ -163,7 +167,7 @@ public struct Carousel<Page: View>: View {
 
     @ViewBuilder private var novaPointerObserver: some View {
         #if os(macOS) || os(iOS)
-        if usesNovaMotion {
+        if usesNovaMotion && isEnabled {
             NovaCarouselPointerObserver(pressed: holdNovaPosition, released: releaseNovaPosition)
         }
         #else
@@ -173,18 +177,19 @@ public struct Carousel<Page: View>: View {
 
     @ViewBuilder
     private func dragSurface<Slides: View>(_ slides: Slides, at index: Int) -> some View {
+        let mask: GestureMask = isEnabled ? .all : .subviews
         #if os(iOS)
         if #available(iOS 18, *) {
             slides.gesture(FoundationCarouselPan(
                 changed: { updateDrag(at: index, translation: $0) },
                 ended: { finishDrag(at: index, projected: $0) },
                 cancelled: { move(by: 0) }
-            ))
+            ), including: mask)
         } else {
-            slides.simultaneousGesture(pageDrag(at: index))
+            slides.simultaneousGesture(pageDrag(at: index), including: mask)
         }
         #else
-        slides.simultaneousGesture(pageDrag(at: index))
+        slides.simultaneousGesture(pageDrag(at: index), including: mask)
         #endif
     }
 
@@ -201,7 +206,7 @@ public struct Carousel<Page: View>: View {
     }
 
     private func updateDrag(at index: Int, translation: CGSize) {
-        guard translation != .zero || drag != nil else { return }
+        guard isEnabled, translation != .zero || drag != nil else { return }
         if drag == nil {
             let horizontal = abs(translation.width) > abs(translation.height)
             if horizontal && usesNovaMotion {
@@ -242,6 +247,7 @@ public struct Carousel<Page: View>: View {
     }
 
     private func move(by delta: Int) {
+        guard isEnabled || delta == 0 else { return }
         if usesNovaMotion {
             let destination = min(max(0, currentPage + delta), pageCount - 1)
             drag = nil
@@ -258,7 +264,7 @@ public struct Carousel<Page: View>: View {
     }
 
     private func holdNovaPosition() {
-        guard novaSettleTask != nil, drag == nil else { return }
+        guard isEnabled, novaSettleTask != nil, drag == nil else { return }
         novaHolding = true
         novaSettleTask?.cancel()
         novaSettleTask = nil
