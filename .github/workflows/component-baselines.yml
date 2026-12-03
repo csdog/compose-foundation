@@ -53,18 +53,18 @@ jobs:
           after="$RUNNER_TEMP/FieldAfter.app"
           result=0
           compile "$before" "$reference/FoundationField.swift"
-          run_case before responsive-trailing --short-label || true
-          run_case before responsive-leading --short-label --leading || true
-          run_case before horizontal-trailing --short-label --horizontal || true
-          run_case before horizontal-leading --short-label --horizontal --leading || true
+          run_case before "$before" responsive-trailing --short-label || true
+          run_case before "$before" responsive-leading --short-label --leading || true
+          run_case before "$before" horizontal-trailing --short-label --horizontal || true
+          run_case before "$before" horizontal-leading --short-label --horizontal --leading || true
 
           compile "$after" "$sources/FoundationField.swift"
-          run_case after responsive-trailing --short-label || result=1
-          run_case after responsive-leading --short-label --leading || result=1
-          run_case after horizontal-trailing --short-label --horizontal || result=1
-          run_case after horizontal-leading --short-label --horizontal --leading || result=1
-          run_case after original-responsive --responsive || result=1
-          run_case after original-horizontal --horizontal || result=1
+          run_case after "$after" responsive-trailing --short-label || result=1
+          run_case after "$after" responsive-leading --short-label --leading || result=1
+          run_case after "$after" horizontal-trailing --short-label --horizontal || result=1
+          run_case after "$after" horizontal-leading --short-label --horizontal --leading || result=1
+          run_case after "$after" original-responsive --responsive || result=1
+          run_case after "$after" original-horizontal --horizontal || result=1
           exit "$result"
       - name: Keep layout and coordinate evidence
         if: ${{ !cancelled() }}
