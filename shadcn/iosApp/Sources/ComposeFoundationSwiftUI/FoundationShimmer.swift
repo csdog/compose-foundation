@@ -45,6 +45,11 @@ private struct ShimmerBand: View {
                 traversing = true
             }
         }
+        .onDisappear {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { traversing = false }
+        }
     }
 
     private func offset(for width: CGFloat) -> CGFloat {
