@@ -328,6 +328,26 @@ iPad mini（A17 Pro，iOS 26.2）以 720 × 520 画布采集开合的四张深�
 
 macOS 实际窗口验证四个逻辑边的初始关闭焦点、Return、Escape、单次回调和触发器焦点归还。右侧面板另验收输入表单后点击遮罩，先释放 macOS 文本编辑器焦点，再在关闭后归还焦点。系统 Sheet、居中和系统 Dialog、Drawer 及 Tabs 回归通过。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46078074006/job/140771605885)
 
+### Sheet 上、下、左面板与 RTL
+
+对照 shadcn 的 `sheet-side.tsx` 和 `sheet-rtl.tsx`。上、下示例将面板最高设为半屏。新增 `.maximumPanelHeight(...)` 可限制边缘面板高度，超出的正文单独滚动，操作保持在页脚。阿拉伯语示例保留左侧触发器，面板由末尾逻辑边在 RTL 环境中映射到物理左侧。
+
+四张 shadcn 下方与左侧展开参考通过官方示例采集，复拍逐字节一致。[参考图 PR](https://github.com/csdog/compose-foundation-baselines/pull/11)
+
+iPad mini（A17 Pro，iOS 26.2）以 720 × 520 画布采集 16 张深浅色图，复拍逐字节一致。四张默认参考用例也与上一轮逐字节一致。上、下示例面板高度取样为 259–260 pt，与对应 shadcn 图一致。RTL 的面板和字段标签镜像，英文输入值保持原生靠左对齐，Web 参考靠右。用待审核参考图重生成全部 16 项 shadcn 差异。[iOS 截图附件](https://github.com/csdog/compose-foundation/actions/runs/46080011895/artifacts/15236292196)
+
+macOS 实际窗口验证 RTL 与四个逻辑边的 Return、Escape、单次关闭和焦点归还。右侧 Sheet 与居中 Dialog 在输入文字后点击遮罩，均释放了 macOS 原生字段编辑器并归还焦点。原版 Sheet、Drawer 和 Tabs 的回归通过。iOS 实际触控和 VoiceOver 待验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46080011895/job/140776652762)
+
+### Input 阿拉伯语布局和光标编辑
+
+Nova 的 RTL 单行输入在 iOS 26 和 macOS 26 上使用系统布局对齐策略，英文值可沿界面的起始边放置。TextField、SecureField、文本绑定和无障碍标签继续由 SwiftUI 提供。旧 SDK 与早期系统沿用原有对齐策略，部署目标仍为 iOS 14、macOS 11。[Apple 对齐策略文档](https://developer.apple.com/documentation/swiftui/view/multilinetextalignment(strategy:))
+
+iPad mini（A17 Pro，iOS 26.2）的 16 张 Sheet 图复拍逐字节一致。两张 RTL 展开图的英文值从 x=29 移到字段右侧，字形右缘同为 x=355；其余 14 张与上一轮逐字节一致。[Sheet 截图与差异报告](https://github.com/csdog/compose-foundation/actions/runs/46080927172/artifacts/15237217758)
+
+独立 Input 用例的六张深浅色图复拍逐字节一致，四张原英文图与此前一致。阿拉伯语密码占位文字与参考图的横向边界最多相差 1 pt。SwiftUI 将占位串显示为 `sk-...`，浏览器显示为 `...-sk`，两端短横线和省略号采用各自的双向排版结果。[Input 截图与差异报告](https://github.com/csdog/compose-foundation/actions/runs/46081746716/artifacts/15237403782)
+
+macOS 实际窗口中点击 RTL Sheet 的 `FoundationInput`，从 `Pedro` 末尾向左移动光标后输入 `a`，绑定值为 `Pedrao`。点击遮罩关闭后焦点归还，其他呈现组件的回归通过。该 macOS runner 使用系统原有对齐策略，iOS 截图用于验收新策略。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46080927172/job/140779538561)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
@@ -362,7 +382,7 @@ macOS 实际窗口验证四个逻辑边的初始关闭焦点、Return、Escape�
 | field | 纵向显示标题、说明、错误及任意输入。Nova 使用 14 pt 支持文字与 8 pt 间距，说明可放在控件前或后。FieldSet、Legend、横向及响应式排列待补齐。 |
 | hover-card | 支持延迟开关、触发器与卡片间的指针切换、长按和受控展开。Nova 使用锚定弹层，悬停保持原窗口焦点。共享 provider、位置变体及触控回归待对齐。 |
 | icon | 支持 SF Symbols、动态字号和可选无障碍标签。Compose 可传入任意 ImageVector 并选择图标变体。 |
-| input | 原生单行输入支持独立占位文字、SecureField、错误和禁用状态。Nova 边框视觉高 32 pt，字段布局至少高 44 pt。数字等专用类型与 Compose 样式变体仍有差异。 |
+| input | 原生单行输入支持独立占位文字、SecureField、错误和禁用状态。Nova 边框视觉高 32 pt，字段布局至少高 44 pt。iOS 26 与 macOS 26 的 Nova RTL 字段按界面起始边对齐。混合脚本输入、iOS 光标及 VoiceOver 待单独验收。 |
 | input-group | 支持横向和纵向附加区域、共用边框与由调用方控制的焦点/错误外观。输入和操作可通过原生 SwiftUI 控件组合。 |
 | input-otp | 使用一个定长数字绑定和原生编辑字段，iOS 字段标记为一次性验证码。Nova 使用连续的 32 pt 格，可通过 `groupBreaks` 加入分隔符。字母数字模式及逐槽选区控制仍待补齐。 |
 | item | 支持媒体、标题、说明、操作、三种表面样式和三种尺寸。群组、图片媒体尺寸和独立 header/footer 待对齐。 |
@@ -383,7 +403,7 @@ macOS 实际窗口验证四个逻辑边的初始关闭焦点、Return、Escape�
 | scroll-fade | 按所选边缘和固定距离加渐变遮罩。和 Compose 的静态 overload 对应，缺少按可滚动方向和偏移量驱动的 overload。 |
 | select | 原生 Menu 支持单选、占位、选中图标、禁用项和原生分区标题。iOS 模拟器及 macOS 已验证分区、禁用状态、指针选择及无障碍值。Compose 另有尺寸、变体及不同面板位置。 |
 | separator | 横纵向装饰性分隔线可用。边缘颜色和屏幕像素由 SwiftUI/theme 决定。 |
-| sheet | 支持系统 sheet 及四个逻辑边的面板。面板支持说明、滚动内容和固定页脚。右侧编辑资料示例覆盖深浅色；其余边方向截图、RTL、iOS 触控和 VoiceOver 待验收。 |
+| sheet | 支持系统 sheet 及四个逻辑边的面板。可设最大高度，正文可滚动，页脚固定。四个方向和阿拉伯语 RTL 示例覆盖深浅色。iOS 实际触控、滚动及 VoiceOver 待验收。 |
 | shimmer | 支持开关、穿过内容的光带、减少动态效果。Compose 另有文本遮罩及可调颜色、宽度、方向、时序。 |
 | sidebar | 可开关侧栏，宽容器并排、窄容器遮罩。Compose 另有侧栏方位、collapsible/rail 策略、菜单 slots 和键盘快捷键。 |
 | skeleton | 支持静态主题占位圆角。Compose 默认包含 pulse 动画。 |

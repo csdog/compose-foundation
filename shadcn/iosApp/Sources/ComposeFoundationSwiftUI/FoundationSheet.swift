@@ -9,17 +9,20 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
     @State private var edgePresentation: UUID?
+    @State private var novaHostShield = false
+    @State private var novaShieldRelease: Task<Void, Never>?
     #if os(macOS)
-    @State private var backdropDismissal: UUID?
+    @State private var backdropDismissal: (presentation: UUID, attempt: UUID)?
     #endif
 
-    private let edgeTransitionDuration: TimeInterval = 0.20
+    private let transitionDuration: TimeInterval = 0.20
     private let title: String
     private let description: String?
     private let edge: Edge?
     private let onDismiss: () -> Void
     private let footer: AnyView?
     private let sheetContent: () -> SheetContent
+    private var panelHeightLimit: CGFloat?
 
     public init(
         isPresented: Binding<Bool>,
@@ -79,36 +82,30 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         self.sheetContent = content
     }
 
+    /// Caps an edge presentation's height. Its body scrolls when content exceeds the available space.
+    public func maximumPanelHeight(_ height: CGFloat) -> Self {
+        var sheet = self
+        sheet.panelHeightLimit = height.isFinite && height > 0 ? height : nil
+        return sheet
+    }
+
     @ViewBuilder
     public func body(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
         if let edge {
             animateEdge(content
                 .disabled(isPresented)
-                .allowsHitTesting(!isPresented)
+                .allowsHitTesting(!isPresented && (theme.preset != .nova || !novaHostShield))
                 .accessibilityHidden(isPresented)
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
-                .overlay(
-                    GeometryReader { geometry in
-                        ZStack(alignment: panelAlignment(for: edge)) {
-                            if isPresented {
-                                Color.black.opacity(0.10)
-                                    .onTapGesture(perform: closeFromBackdrop)
-                                    .accessibilityHidden(true)
-                                    .transition(.opacity)
-                                    .zIndex(1)
-                            }
-                            if isPresented {
-                                panelSurface(edge: edge, size: geometry.size, palette: palette)
-                                    .transition(.move(edge: edge))
-                                    .zIndex(2)
-                                    .onDisappear(perform: finishLegacyEdgePresentation)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(Group {
+                    if theme.preset == .nova {
+                        novaEdgeOverlay(edge: edge, palette: palette)
+                    } else {
+                        standardEdgeOverlay(edge: edge, palette: palette)
                     }
-                ))
+                }))
                 .onAppear {
                     if isPresented { beginEdgePresentation() }
                 }
@@ -134,7 +131,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     private var edgeAnimation: Animation? {
-        reduceMotion ? nil : .easeInOut(duration: edgeTransitionDuration)
+        reduceMotion ? nil : .easeInOut(duration: transitionDuration)
     }
 
     private func beginEdgePresentation() {
@@ -151,7 +148,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             animated.transaction(value: isPresented) { transaction in
                 guard !isPresented, let presentation = edgePresentation else { return }
                 #if os(macOS)
-                guard backdropDismissal != presentation else { return }
+                guard backdropDismissal?.presentation != presentation else { return }
                 #endif
                 transaction.addAnimationCompletion(criteria: .removed) {
                     notifyEdgeDismissal(of: presentation)
@@ -162,10 +159,29 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
     }
 
+    private func standardEdgeOverlay(edge: Edge, palette: Palette) -> some View {
+        GeometryReader { geometry in
+            ZStack(alignment: panelAlignment(for: edge)) {
+                if isPresented {
+                    backdrop
+                        .transition(.opacity)
+                        .zIndex(1)
+                }
+                if isPresented {
+                    panelSurface(edge: edge, size: geometry.size, palette: palette)
+                        .transition(.move(edge: edge))
+                        .zIndex(2)
+                        .onDisappear(perform: finishLegacyEdgePresentation)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     private func finishLegacyEdgePresentation() {
         if #available(iOS 17, macOS 14, *) { return }
         guard !isPresented, let presentation = edgePresentation else { return }
-        let delay = reduceMotion ? 0 : edgeTransitionDuration
+        let delay = reduceMotion ? 0 : transitionDuration
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             notifyEdgeDismissal(of: presentation)
         }
@@ -173,13 +189,79 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     private func notifyEdgeDismissal(of presentation: UUID) {
         DispatchQueue.main.async {
-            guard !isPresented, edgePresentation == presentation else { return }
-            edgePresentation = nil
+            guard edgePresentation == presentation else { return }
             #if os(macOS)
-            if backdropDismissal == presentation { backdropDismissal = nil }
+            if backdropDismissal?.presentation == presentation { backdropDismissal = nil }
             #endif
+            guard !isPresented else { return }
+            edgePresentation = nil
             onDismiss()
         }
+    }
+
+    private var backdrop: some View {
+        Color.black.opacity(0.10)
+            .onTapGesture(perform: closeFromBackdrop)
+            .accessibilityHidden(true)
+    }
+
+    private func novaEdgeOverlay(edge: Edge, palette: Palette) -> some View {
+        // Keep the parent present so SwiftUI can run each child's transition.
+        GeometryReader { geometry in
+            ZStack {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                    .allowsHitTesting(novaHostShield && !isPresented)
+                    .accessibilityHidden(true)
+                if isPresented {
+                    backdrop
+                        .transition(reduceMotion ? .identity : .opacity.animation(.easeInOut(duration: 0.15)))
+                        .zIndex(1)
+                }
+                if isPresented {
+                    positionedPanel(panelSurface(edge: edge, size: geometry.size, palette: palette), edge: edge)
+                        .transition(novaPanelTransition(edge))
+                        .zIndex(2)
+                        .onDisappear(perform: finishLegacyEdgePresentation)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .onAppear { novaHostShield = isPresented }
+        .onChange(of: isPresented, perform: updateNovaHostShield)
+        .onDisappear { novaShieldRelease?.cancel() }
+    }
+
+    private func updateNovaHostShield(_ presented: Bool) {
+        novaShieldRelease?.cancel()
+        if presented || reduceMotion {
+            novaHostShield = presented
+            return
+        }
+        // The scrim fades before the panel finishes. Block host taps until the panel's exit ends.
+        novaShieldRelease = Task { @MainActor in
+            do { try await Task.sleep(nanoseconds: UInt64(transitionDuration * 1_000_000_000)) }
+            catch { return }
+            guard !Task.isCancelled, !isPresented else { return }
+            novaHostShield = false
+        }
+    }
+
+    private func novaPanelTransition(_ edge: Edge) -> AnyTransition {
+        guard !reduceMotion else { return .identity }
+        // shadcn's 2.5rem offset uses a 16 CSS px root, mapped to logical points.
+        let distance: CGFloat = 2.5 * 16
+        // SwiftUI mirrors horizontal transitions for the layout direction.
+        let offset: CGSize
+        switch edge {
+        case .top: offset = CGSize(width: 0, height: -distance)
+        case .bottom: offset = CGSize(width: 0, height: distance)
+        case .leading: offset = CGSize(width: -distance, height: 0)
+        case .trailing: offset = CGSize(width: distance, height: 0)
+        }
+        // The panel uses the enclosing edge transaction so its removal is tracked.
+        return .offset(offset).combined(with: .opacity)
     }
 
     private func panelSurface(edge: Edge, size: CGSize, palette: Palette) -> some View {
@@ -187,8 +269,10 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         let edgeWidth = size.width * 0.75
         let width = horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width
 
+        let height = min(size.height, panelHeightLimit ?? size.height)
         return styledPanel(palette, fullHeight: horizontal)
-            .frame(width: max(1, width), height: horizontal ? size.height : nil)
+            .frame(width: max(1, width), height: horizontal ? height : nil)
+            .frame(maxHeight: horizontal ? nil : height)
             .background(palette.card)
             .overlay(
                 Rectangle().fill(palette.border)
@@ -199,6 +283,10 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             )
             .compositingGroup()
             .shadow(color: .black.opacity(0.12), radius: 8)
+    }
+
+    private func positionedPanel<Panel: View>(_ panel: Panel, edge: Edge) -> some View {
+        panel.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panelAlignment(for: edge))
     }
 
     private func panelAlignment(for edge: Edge) -> Alignment {
@@ -290,12 +378,19 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     private func closeFromBackdrop() {
+        guard isPresented else { return }
         #if os(macOS)
         if #available(macOS 14, *), let presentation = edgePresentation {
-            guard isPresented, backdropDismissal != presentation else { return }
-            backdropDismissal = presentation
+            guard backdropDismissal?.presentation != presentation else { return }
+            let attempt = UUID()
+            backdropDismissal = (presentation, attempt)
             foundationEndEditingBeforeBackdropDismissal()
-            withAnimation(edgeAnimation, completionCriteria: .removed, { close() }, completion: {
+            withAnimation(edgeAnimation, completionCriteria: .removed, {
+                close()
+                // Let a later accepted close register its own completion if the binding declined.
+                if isPresented { backdropDismissal = nil }
+            }, completion: {
+                guard backdropDismissal?.attempt == attempt else { return }
                 notifyEdgeDismissal(of: presentation)
             })
             return
