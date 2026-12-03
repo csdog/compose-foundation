@@ -7,9 +7,7 @@ import json
 from pathlib import Path
 import re
 import runpy
-import subprocess
 import sys
-from tempfile import TemporaryDirectory
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,10 +53,9 @@ def main() -> int:
                         help="also show which registry items the current plan captures in iOS CI")
     args = parser.parse_args()
     audited = audit_slugs(AUDIT.read_text(encoding="utf-8"))
-    with TemporaryDirectory(prefix="swiftui-parity-registry-") as directory:
-        subprocess.run([sys.executable, str(REGISTRY_BUILDER), "--output", directory], check=True, cwd=ROOT)
-        registry = json.loads((Path(directory) / "swiftui/registry.json").read_text(encoding="utf-8"))
-    registered = [item["name"] for item in registry["items"]]
+    builder = runpy.run_path(str(REGISTRY_BUILDER))
+    entries = builder["kotlin_entries"](builder["load_sources"]())
+    registered = [item["name"] for item in builder["swiftui_items"](entries)]
     problems = check_rows(audited, registered)
     if problems:
         print("\n".join(problems), file=sys.stderr)
