@@ -1,0 +1,89 @@
+name: SwiftUI PR 58 RTL Sheet edited field focus
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  rtl-edited-focus:
+    runs-on: macos-15-intel
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Compare RTL Sheet focus after editing on one Mac
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          app="$RUNNER_TEMP/SheetEditedFocusAudit.app"
+          output="$RUNNER_TEMP/sheet-edited-focus"
+          mkdir -p "$app/Contents/MacOS" "$output"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string SheetEditedFocusAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.sheet-edited-focus "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          swiftui=shadcn/iosApp
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog,Sheet}.swift \
+            "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/SheetEditedFocusAudit"
+
+          domain=com.apple.universalaccess
+          key=reduceMotion
+          previous=''
+          if previous=$(defaults read "$domain" "$key" 2>"$output/motion-read.log"); then
+            case "$previous" in
+              1|true|YES) previous=true ;;
+              0|false|NO) previous=false ;;
+              *) exit 2 ;;
+            esac
+          elif ! grep -Fq 'does not exist' "$output/motion-read.log"; then
+            cat "$output/motion-read.log" >&2
+            exit 2
+          fi
+          restore_motion() {
+            status=$?
+            trap - EXIT
+            if [[ -n "$previous" ]]; then
+              defaults write "$domain" "$key" -bool "$previous" || status=1
+            else
+              defaults delete "$domain" "$key" || status=1
+            fi
+            exit "$status"
+          }
+          trap restore_motion EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          defaults write "$domain" "$key" -bool false
+
+          for trial in callback-1 live-1 programmatic-1 programmatic-2 live-2 callback-2; do
+            args=(sheet-rtl --trace-focus)
+            case "$trial" in
+              live-*) args+=(--restore-on-live-trigger) ;;
+              programmatic-*) args+=(--dismiss-after-editing) ;;
+            esac
+            log="$output/$trial.log"
+            : > "$log"
+            status=0
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || status=$?
+            cat "$log"
+            case "$trial" in
+              programmatic-*) dismissal="programmatic dismissal" ;;
+              *) dismissal="backdrop dismissal" ;;
+            esac
+            if [[ "$status" -eq 0 ]] && grep -Fxq "PASS: sheet-rtl accepts form input and $dismissal" "$log"; then
+              result=pass
+            elif grep -Eq '^FAIL Dismissal after editing did not restore the trigger: presented=false, triggerFocused=false, dismissals=3' "$log"; then
+              result=focus-not-restored
+            else
+              result=other-failure
+            fi
+            printf '%s: %s (open=%s)\n' "$trial" "$result" "$status" | tee -a "$output/results.txt"
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: swiftui-pr58-rtl-sheet-focus
+          path: ${{ runner.temp }}/sheet-edited-focus/
+          retention-days: 7
+          if-no-files-found: error
