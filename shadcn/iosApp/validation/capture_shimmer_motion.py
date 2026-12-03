@@ -237,7 +237,8 @@ def main():
     sim = ["xcrun", "simctl"]
     companion = [args.idb, "--companion", args.companion]
     client = [*companion, "ui"]
-    returned_idb_only = os.environ.get("SHIMMER_RETURNED_IDB_ONLY") == "1"
+    returned_idb_scope = os.environ.get("SHIMMER_RETURNED_IDB_ONLY")
+    returned_idb_only = returned_idb_scope in ("1", "ltr")
     idb_recorder = [*companion, "record-video"] if returned_idb_only else None
 
     def launch(direction, reduced):
@@ -350,7 +351,8 @@ def main():
         return record_return(case, direction)
 
     if returned_idb_only:
-        for direction in ("ltr", "rtl"):
+        returned_directions = ("ltr",) if returned_idb_scope == "ltr" else ("ltr", "rtl")
+        for direction in returned_directions:
             check_case(f"{direction}-returned", lambda case: just_record_return(case, direction), direction, False)
         if failures:
             raise SystemExit(f"Shimmer cases without verified evidence: {', '.join(failures)}")
