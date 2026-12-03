@@ -8,9 +8,9 @@ permissions:
 
 jobs:
   mac-controls:
-    name: SwiftUI Carousel and Toast on main
+    name: SwiftUI Carousel, Toast and Calendar on main
     runs-on: macos-15
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v5
         with:
@@ -64,10 +64,15 @@ jobs:
             failed=1
           fi
           exit "$failed"
+      - name: Verify native Calendar date selection and keyboard focus
+        if: ${{ !cancelled() }}
+        run: bash shadcn/iosApp/validation/verify_calendar_macos.sh "$RUNNER_TEMP/calendar-audit"
       - name: Save native macOS evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: swiftui-carousel-toast-native
           retention-days: 7
-          path: ${{ runner.temp }}/Mac*Audit-*.log
+          path: |
+            ${{ runner.temp }}/Mac*Audit-*.log
+            ${{ runner.temp }}/calendar-audit/*.log
