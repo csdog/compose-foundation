@@ -38,12 +38,12 @@ public struct FoundationCard<Content: View>: View {
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.cardCornerRadius)
         let inset = padding * (theme.preset?.metrics.cardPadding ?? 16) / 16 * (size == .small ? 0.75 : 1)
-        let footerFill = theme.preset == .nova ? palette.novaCardFooterFill(for: colorScheme) : palette.secondary.opacity(0.5)
+        let footerFill = (theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5)
 
         if let footer {
             VStack(alignment: .leading, spacing: 0) {
-                content.environment(\.foundationSurface, .card).padding(inset)
-                footer.environment(\.foundationSurface, .cardFooter).padding(inset)
+                content.padding(inset)
+                footer.padding(inset)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(footerFill)
                     .overlay(Rectangle().fill(palette.border).frame(height: 1).allowsHitTesting(false), alignment: .top)
@@ -54,7 +54,6 @@ public struct FoundationCard<Content: View>: View {
             .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
         } else {
             content
-                .environment(\.foundationSurface, .card)
                 .foregroundColor(palette.foreground)
                 .padding(inset)
                 .background(shape.fill(palette.card))
