@@ -9,7 +9,7 @@ import re
 import subprocess
 from urllib.parse import quote
 
-from report import baseline_path
+from baseline_plan import baseline_path, configured_reference, reference_notice, reference_source_url
 
 
 THEMES = {"light": "浅色", "dark": "深色"}
@@ -60,9 +60,17 @@ def screenshots(directory, component):
     return cases
 
 
-def reference_status(reference_page, reference_cases):
-    if reference_page.is_file() or reference_cases:
-        return "无同变体和状态的参考图"
+def reference_status(reference_page, reference_cases, reference, revision, *, explicit):
+    notice = reference_notice(reference)
+    if notice and (explicit or reference):
+        if reference and revision:
+            return f"[{notice}]({reference_source_url(revision, reference)})"
+        return notice
+    if explicit or reference_page.is_file() or reference_cases:
+        missing = "无同变体和状态的参考图"
+        if explicit and reference and revision:
+            missing += f" · [源码示例]({reference_source_url(revision, reference)})"
+        return missing
     return "无直接对应示例"
 
 
@@ -74,14 +82,23 @@ def case_label(case, planned_variant, label_variant=False):
     return case
 
 
-def update_component(root, index, platform_title, component, title, cases, variant, numbered, link_reference):
+def update_component(root, index, platform_title, component, item, cases, numbered, link_reference, *, platform, revision):
+    title, variant = item["title"], item["variant"]
     page = index.parent / component / "Index.md"
     reference_page = root / "shadcn" / component / "Index.md"
     reference_cases = screenshots(reference_page.parent, component)
-    missing = reference_status(reference_page, reference_cases)
+    planned_cases = {
+        f"{case['variant']}-{case['status']}": case
+        for case in item.get("platformCases", {}).get(platform, ())
+    }
     detail_rows, local_links, upstream_links = [], [], []
     multiple_cases = len(cases) > 1
     for case, images in cases.items():
+        planned = planned_cases.get(case, {})
+        missing = reference_status(
+            reference_page, reference_cases, configured_reference(item, planned), revision,
+            explicit="reference" in planned,
+        )
         upstream = {
             theme: path for theme, path in reference_cases.get(case, {}).items() if theme in images
         }
@@ -171,7 +188,8 @@ def update_platform(root, plan, platform):
         title = item["title"]
         key = title.casefold()
         row = update_component(
-            root, index, platform_title, component, title, cases, item["variant"], numbered, link_reference
+            root, index, platform_title, component, item, cases, numbered, link_reference,
+            platform=platform, revision=plan.get("upstreamRevision"),
         )
         for position, existing in enumerate(rows):
             number = ROW_NUMBER.match(existing) if numbered else None
