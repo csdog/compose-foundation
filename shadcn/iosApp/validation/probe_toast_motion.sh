@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../../.."
 
 output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
 mode="${2:-all}"
-case "$mode" in all|remaining|center|stack-middle) ;; *) echo 'Use all, remaining, center, or stack-middle' >&2; exit 2;; esac
+case "$mode" in all|remaining|center|stack-middle|review) ;; *) echo 'Use all, remaining, center, stack-middle, or review' >&2; exit 2;; esac
 scratch="$(mktemp -d)"
 device=
 recording=
@@ -202,6 +202,13 @@ run_scenario() {
 }
 
 failed=0
+if [[ "$mode" == review ]]; then
+    failed=0
+    run_scenario queue-center || failed=1
+    run_scenario stack-middle || failed=1
+    exit "$failed"
+fi
+
 if [[ "$mode" == center ]]; then
     run_scenario queue-center
     exit

@@ -15,11 +15,11 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
       - name: Verify adjacent Calendar dates and its existing keyboard scope
         run: bash shadcn/iosApp/validation/verify_calendar_macos.sh "$RUNNER_TEMP/calendar-review"
-      - name: Verify centered Toast motion on iPhone
+      - name: Verify centered Toast motion and record the middle-card exit
         if: ${{ !cancelled() }}
         run: |
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
-          bash shadcn/iosApp/validation/probe_toast_motion.sh "$RUNNER_TEMP/toast-center" center
+          bash shadcn/iosApp/validation/probe_toast_motion.sh "$RUNNER_TEMP/toast-center" review
       - name: Save native Calendar and Toast evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
