@@ -130,6 +130,9 @@ enum MacAlertDialogAudit {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let firstRestoreMode = CommandLine.arguments.dropFirst().compactMap(FirstRestoreMode.init(rawValue:)).first
+        let expectsReducedMotion = CommandLine.arguments.contains("--reduced-motion")
+        require(!expectsReducedMotion || firstRestoreMode != nil,
+                "The reduced-motion comparison needs a focus restore mode")
         let state = AlertDialogAuditState(firstRestoreMode: firstRestoreMode)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 400),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -147,8 +150,8 @@ enum MacAlertDialogAudit {
             if let firstRestoreMode {
                 let nativeReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
                 state.traceFocus("mode=\(firstRestoreMode.rawValue), SwiftUI Reduce Motion=\(String(describing: state.reduceMotion)), AppKit Reduce Motion=\(nativeReduceMotion)")
-                require(state.reduceMotion == false && !nativeReduceMotion,
-                        "Both focus comparison modes require the normal system motion setting")
+                require(state.reduceMotion == expectsReducedMotion && nativeReduceMotion == expectsReducedMotion,
+                        "Both SwiftUI and AppKit must report Reduce Motion=\(expectsReducedMotion)")
             }
 
             await click(x: 70, y: 358, in: window)
@@ -162,6 +165,10 @@ enum MacAlertDialogAudit {
 
             if let firstRestoreMode {
                 await verifyFirstRestore(firstRestoreMode, state: state, in: window)
+                if expectsReducedMotion {
+                    print("PASS: Alert Dialog Reduce Motion restores focus and routes keyboard reopening after Return")
+                    exit(0)
+                }
             } else {
                 await waitForDismissal(1, after: "Return", state: state)
                 await press("d", code: 2, in: window)

@@ -44,6 +44,15 @@ on:
         description: Fail if an automated capture does not have an approved baseline
         type: boolean
         default: false
+      alert_dialog_focus:
+        description: Focus diagnostic for alert-dialog on swiftui-ios with update=no
+        type: choice
+        options:
+          - normal-ab
+          - reduced-direct
+          - reduced-ab
+          - both-ab
+        default: normal-ab
 
 permissions:
   contents: read
@@ -997,6 +1006,7 @@ jobs:
         timeout-minutes: 2
         env:
           COMPARE_ALERT_DIALOG_FOCUS: ${{ github.event_name == 'workflow_dispatch' && inputs.component == 'alert-dialog' && inputs.platform == 'swiftui-ios' && inputs.update == 'no' }}
+          ALERT_DIALOG_FOCUS: ${{ inputs.alert_dialog_focus }}
         run: |
           swiftui=shadcn/iosApp
           app="$RUNNER_TEMP/AlertDialogAudit.app"
@@ -1012,9 +1022,15 @@ jobs:
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAlertDialog.swift" \
             "$swiftui/validation/MacAlertDialogAudit.swift" \
             -o "$app/Contents/MacOS/AlertDialogAudit"
-          modes=(default)
+          scenarios=(normal:default)
           if [[ "$COMPARE_ALERT_DIALOG_FOCUS" == true ]]; then
-            modes=(direct mounted)
+            case "$ALERT_DIALOG_FOCUS" in
+              ""|normal-ab) scenarios=(normal:direct normal:mounted) ;;
+              reduced-direct) scenarios=(reduced:direct) ;;
+              reduced-ab) scenarios=(reduced:direct reduced:mounted) ;;
+              both-ab) scenarios=(normal:direct normal:mounted reduced:direct reduced:mounted) ;;
+              *) echo "Unknown Alert Dialog focus diagnostic" >&2; exit 1 ;;
+            esac
             motion_domain=com.apple.universalaccess
             motion_key=reduceMotion
             saved_motion=absent
@@ -1034,18 +1050,34 @@ jobs:
               fi
             }
             trap restore_standard_motion EXIT
-            defaults write "$motion_domain" "$motion_key" -bool false
           fi
           failed=0
-          for mode in "${modes[@]}"; do
-            log="$RUNNER_TEMP/alert-dialog-$mode.log"
+          current_motion=""
+          for scenario in "${scenarios[@]}"; do
+            motion="${scenario%:*}"
+            mode="${scenario#*:}"
+            if [[ "$COMPARE_ALERT_DIALOG_FOCUS" == true && "$current_motion" != "$motion" ]]; then
+              reduced=false
+              if [[ "$motion" == reduced ]]; then reduced=true; fi
+              defaults write "$motion_domain" "$motion_key" -bool "$reduced"
+              current_motion="$motion"
+            fi
+            log="$RUNNER_TEMP/alert-dialog-$motion-$mode.log"
             args=()
+            expected=3
             if [[ "$mode" != default ]]; then args+=(--args "$mode"); fi
+            if [[ "$motion" == reduced ]]; then
+              args+=(--reduced-motion)
+              expected=1
+            fi
             open -n -W --stdout "$log" --stderr "$log" "$app" "${args[@]}" || failed=1
             cat "$log" || failed=1
-            test "$(grep -c '^PASS:' "$log")" -eq 3 || failed=1
+            test "$(grep -c '^PASS:' "$log")" -eq "$expected" || failed=1
             if [[ "$mode" != default ]]; then
               grep -Fxq "FOCUS_RESULT mode=$mode mirrored=true reopened=true dismissals=1" "$log" || failed=1
+            fi
+            if [[ "$motion" == reduced ]]; then
+              grep -Fxq "PASS: Alert Dialog Reduce Motion restores focus and routes keyboard reopening after Return" "$log" || failed=1
             fi
           done
           exit "$failed"
