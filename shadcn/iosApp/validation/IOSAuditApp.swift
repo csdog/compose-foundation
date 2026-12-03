@@ -1203,7 +1203,7 @@ private struct CarouselScreenshotFixture: View {
         light.foreground = .black
         let theme = Theme(preset: .nova, light: light)
         return Carousel(pageCount: 5, selection: $selection, navigation: .sides) { index in
-            FoundationCard {
+            Card {
                 Text(rightToLeft ? arabicPageNumbers[index] : String(index + 1))
                     .font(.system(size: 36, weight: .semibold))
                     .frame(maxWidth: .infinity)

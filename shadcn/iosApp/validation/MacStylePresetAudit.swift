@@ -14,7 +14,7 @@ private struct StyleAuditFixture: View {
 
     var body: some View {
         let theme = Theme(preset: state.preset)
-        FoundationCard {
+        Card {
             VStack(spacing: 12) {
                 Input("Display name", text: $state.name)
                     .frame(width: 240)
