@@ -4,14 +4,14 @@ permissions:
   contents: read
 jobs:
   menu-mac-ab:
-    name: Compare macOS menu hosting and keyboard preferences
+    name: Trace cross-group menu focus under macOS keyboard preferences
     runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Run the same menu paths with both Popover hosts
+      - name: Record AppKit and SwiftUI key routing through each Popover host
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           swiftui=shadcn/iosApp
@@ -26,7 +26,7 @@ jobs:
               plutil -insert CFBundleExecutable -string MenuKeyboardAudit "$plist" &&
               plutil -insert CFBundleIdentifier -string com.composefoundation.menu-audit "$plist" &&
               plutil -insert CFBundlePackageType -string APPL "$plist" &&
-              xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+              xcrun swiftc -swift-version 6 -D MENU_KEY_TRACE -parse-as-library -target "$(uname -m)-apple-macos14.0" \
                 "$sources"/Foundation{Theme,MenuGroups,Menubar,NavigationMenu}.swift "$popover" \
                 "$swiftui/validation/MacMenuKeyboardAudit.swift" -o "$app/Contents/MacOS/MenuKeyboardAudit"
           }
@@ -57,7 +57,7 @@ jobs:
             failed=1
           fi
           if build_audit "$reference" "$swiftui/validation/menu-popover-reference/FoundationPopover.swift"; then
-            run_paths reference-default "$reference" || failed=1
+            run_paths reference-full "$reference" bash "$swiftui/validation/with_macos_keyboard_navigation.sh" || failed=1
           else
             failed=1
           fi
@@ -66,6 +66,6 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-menu-mac-host-comparison
+          name: swiftui-menu-mac-key-route
           retention-days: 7
           path: ${{ runner.temp }}/menu-*.log
