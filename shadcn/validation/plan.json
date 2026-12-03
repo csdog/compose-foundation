@@ -192,6 +192,8 @@
         "swiftui-ios": [
           {"variant": "default", "status": "initial", "viewport": [720, 520]},
           {"variant": "default", "status": "open", "viewport": [720, 520]},
+          {"variant": "no-close-button", "status": "initial", "viewport": [720, 520]},
+          {"variant": "no-close-button", "status": "open", "viewport": [720, 520]},
           {"variant": "rtl", "status": "initial", "viewport": [720, 520]},
           {"variant": "rtl", "status": "open", "viewport": [720, 520]},
           {"variant": "side", "status": "initial", "viewport": [720, 520]},
@@ -201,8 +203,8 @@
         ]
       },
       "reference": "apps/v4/examples/base/sheet-demo.tsx",
-      "visual": "compare the Edit profile sheet, Arabic RTL and the top, bottom and left panels",
-      "behavior": "close from Return, Escape or the backdrop and restore the triggering control",
+      "visual": "compare the Edit profile sheet, the panel without a close button, Arabic RTL and the top, bottom and left panels",
+      "behavior": "verify Escape and backdrop dismissal, Return on the default close button, and focus restoration after dismissal",
       "accessibility": "preserve heading and native field labels while hiding the background",
       "motion": "static settled frames"
     },
