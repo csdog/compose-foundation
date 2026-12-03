@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 
 private struct SidebarHostMarkerKey: EnvironmentKey {
@@ -12,14 +13,14 @@ private extension EnvironmentValues {
     }
 }
 
-private struct OriginalSidebarTriggerKey: FocusedValueKey {
-    typealias Value = Bool
+private struct FocusedSidebarTriggerKey: FocusedValueKey {
+    typealias Value = String
 }
 
 private extension FocusedValues {
-    var originalSidebarTrigger: Bool? {
-        get { self[OriginalSidebarTriggerKey.self] }
-        set { self[OriginalSidebarTriggerKey.self] = newValue }
+    var focusedSidebarTrigger: String? {
+        get { self[FocusedSidebarTriggerKey.self] }
+        set { self[FocusedSidebarTriggerKey.self] = newValue }
     }
 }
 
@@ -27,7 +28,9 @@ private extension FocusedValues {
 // when its own binding actually presents in the same transaction as this trigger.
 @MainActor
 private struct SidebarOpening {
+    let id = UUID()
     let owner: ObjectIdentifier
+    let trigger: String
     let shortcut: KeyboardShortcut
     let close: @MainActor () -> Void
 }
@@ -41,7 +44,7 @@ private final class ContrastState: ObservableObject {
     var parentEnvironment: EnvironmentValues?
     var railMarker = ""
     var railDirection: LayoutDirection?
-    var originalTriggerFocused = false
+    var focusedTrigger: String?
     var backgroundFocused: String?
     var railFocused: String?
     var railVisits: [String] = []
@@ -78,7 +81,7 @@ private final class ContrastState: ObservableObject {
         })
         return Binding(get: { original.wrappedValue }, set: { value, transaction in
             if value, let shortcut {
-                let opening = SidebarOpening(owner: ObjectIdentifier(self), shortcut: shortcut) {
+                let opening = SidebarOpening(owner: ObjectIdentifier(self), trigger: trigger, shortcut: shortcut) {
                     original.wrappedValue = false
                 }
                 var transaction = transaction
@@ -107,7 +110,7 @@ private struct BackgroundHost: View {
 private struct BackgroundFixture: View {
     @Environment(\.self) private var environment
     @Environment(\.isEnabled) private var enabled
-    @FocusedValue(\.originalSidebarTrigger) private var originalTrigger
+    @FocusedValue(\.focusedSidebarTrigger) private var focusedTrigger
     @ObservedObject var state: ContrastState
     @FocusState private var focused: String?
     @State private var first = ""
@@ -125,11 +128,12 @@ private struct BackgroundFixture: View {
                                                   presenting: $presented)) {
                 Text("Default trigger")
             }
-            .focusedValue(\.originalSidebarTrigger, true)
+            .focusedValue(\.focusedSidebarTrigger, "default")
             SidebarTrigger(isOpen: state.binding(for: "custom", shortcut: KeyboardShortcut("j"),
                                                   presenting: $presented), shortcut: KeyboardShortcut("j")) {
                 Text("Custom trigger")
             }
+            .focusedValue(\.focusedSidebarTrigger, "custom")
             Button("Unrelated action") { state.unrelatedActions += 1 }
                 .keyboardShortcut("l")
         }
@@ -149,8 +153,8 @@ private struct BackgroundFixture: View {
         .onChange(of: focused) { _, target in state.backgroundFocused = target }
         .onChange(of: draft) { _, value in state.backgroundDraft = value }
         .onChange(of: enabled) { _, value in state.backgroundEnabled = value }
-        .onChange(of: originalTrigger, initial: true) { _, value in
-            state.originalTriggerFocused = value == true
+        .onChange(of: focusedTrigger, initial: true) { _, value in
+            state.focusedTrigger = value
         }
         .onChange(of: environment.sidebarHostMarker, initial: true) { _, _ in
             state.parentEnvironment = environment
@@ -271,32 +275,23 @@ enum MacSidebarScopedShortcutContrast {
         check(state.unrelatedActions == 1, "Background unrelated keyboard shortcut calibration failed")
         print("CALIBRATED: background Tab, editing, and unrelated shortcut")
 
-        for _ in 0..<8 {
-            if state.originalTriggerFocused { break }
-            await key(48, "\t", window: parent)
-        }
-        check(state.originalTriggerFocused, "Native Tab did not reach the original SidebarTrigger")
+        await focusTrigger("default", in: parent, state: state)
         await key(49, " ", window: parent)
         check(state.isOpen && state.requested == ["default:true"] && state.accepted == ["default:true"],
               "Native Space must open through the original SidebarTrigger: \(state.requested)")
 
         guard let inherited = state.parentEnvironment else {
-            fatalError("The parent hosting view did not capture its environment")
+            fail("The parent hosting view did not capture its environment")
         }
         check(inherited.sidebarHostMarker == state.hostMarker, "Parent environment marker must be observed first")
-        guard let opening = state.opening else {
-            fatalError("The presentation did not receive the real default trigger's transaction marker")
-        }
+        let opening = assertOpening(state, trigger: "default")
         let panel = KeyRailPanel(contentRect: parent.convertToScreen(bounds), styleMask: [.borderless],
                                  backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.animationBehavior = .none
-        let host = NSHostingView(rootView: RailHost(state: state, parentEnvironment: inherited, opening: opening, start: start))
-        panel.contentView = host
-        parent.addChildWindow(panel, ordered: .above)
-        panel.makeKeyAndOrderFront(nil)
+        attach(panel, to: parent, rail: RailHost(state: state, parentEnvironment: inherited, opening: opening, start: start))
         await settle(350)
         check(NSApp.keyWindow === panel && state.backgroundEnabled && state.backgroundMounts == 1,
               "Rail must become key without disabling or remounting the background")
@@ -324,17 +319,18 @@ enum MacSidebarScopedShortcutContrast {
         // Updating the capture must preserve the open rail's actual text editing destination.
         guard let railFocus = state.railFocused, let editor = panel.firstResponder as? NSTextView,
               editor.isFieldEditor else {
-            fatalError("The rail needs an active native field editor before changing its environment")
+            fail("The rail needs an active native field editor before changing its environment")
         }
         let firstBeforeUpdate = state.railFirst
         let secondBeforeUpdate = state.railSecond
         state.hostMarker = "updated parent value"
         await settle(200)
         guard let updated = state.parentEnvironment else {
-            fatalError("The parent hosting view did not recapture its environment")
+            fail("The parent hosting view did not recapture its environment")
         }
         check(updated.sidebarHostMarker == state.hostMarker, "Parent did not observe the live environment update")
-        host.rootView = RailHost(state: state, parentEnvironment: updated, opening: opening, start: start)
+        (panel.contentView as? NSHostingView<RailHost>)?.rootView =
+            RailHost(state: state, parentEnvironment: updated, opening: opening, start: start)
         await settle(200)
         check(NSApp.keyWindow === panel && panel.firstResponder === editor && state.railFocused == railFocus,
               "Updating the root changed the key panel or interrupted rail focus")
@@ -383,15 +379,13 @@ enum MacSidebarScopedShortcutContrast {
         await settle(200)
         check(state.backgroundMounts == 1 && state.backgroundDraft == "x" && state.backgroundEnabled,
               "Closing must preserve draft, mounted state, and enabled environment")
-        check(parent.isKeyWindow && state.originalTriggerFocused,
+        check(parent.isKeyWindow && state.focusedTrigger == "default",
               "The parent did not return focus to the real opening trigger")
         await key(49, " ", window: parent)
         check(state.isOpen && state.requested.last == "default:true" && state.requested.count == 5,
               "Space after Escape must reactivate the original trigger without Tab or a click")
-        guard let reopened = state.opening else { fatalError("Space did not supply a fresh opening marker") }
-        host.rootView = RailHost(state: state, parentEnvironment: updated, opening: reopened, start: start)
-        parent.addChildWindow(panel, ordered: .above)
-        panel.makeKeyAndOrderFront(nil)
+        let reopened = assertOpening(state, trigger: "default", previous: opening)
+        attach(panel, to: parent, rail: RailHost(state: state, parentEnvironment: updated, opening: reopened, start: start))
         await settle(220)
 
         // The panel fills the resized host. Physical placement must follow logical start/end.
@@ -407,16 +401,13 @@ enum MacSidebarScopedShortcutContrast {
         await assertClosed(state, from: "Backdrop", rendered: [true, false, true, false])
         detach(panel, from: parent)
         await settle(230)
-        check(parent.isKeyWindow && state.originalTriggerFocused,
+        check(parent.isKeyWindow && state.focusedTrigger == "default",
               "Closing by backdrop did not return focus to the real trigger")
 
-        await key(38, "j", modifiers: .command, window: parent)
-        guard state.isOpen, state.requested.last == "custom:true", let customOpening = state.opening else {
-            fatalError("The custom trigger did not supply its own fresh marker")
-        }
-        host.rootView = RailHost(state: state, parentEnvironment: updated, opening: customOpening, start: start)
-        parent.addChildWindow(panel, ordered: .above)
-        panel.makeKeyAndOrderFront(nil)
+        await focusTrigger("custom", in: parent, state: state)
+        await key(49, " ", window: parent)
+        let customOpening = assertOpening(state, trigger: "custom", previous: reopened)
+        attach(panel, to: parent, rail: RailHost(state: state, parentEnvironment: updated, opening: customOpening, start: start))
         await settle(220)
         let requestCount = state.requested.count
         await key(11, "b", modifiers: .command, window: panel)
@@ -430,6 +421,20 @@ enum MacSidebarScopedShortcutContrast {
         await assertClosed(state, from: "Custom shortcut", rendered: [true, false, true, false, true, false])
         detach(panel, from: parent)
         await settle(200)
+        check(parent.isKeyWindow && state.focusedTrigger == "custom",
+              "Closing by a scoped shortcut did not restore the actual custom trigger")
+
+        // Calibrate the original parent shortcut after the child hosting view is unmounted.
+        let detachedRequestCount = state.requested.count
+        await key(38, "j", modifiers: .command, window: parent)
+        _ = assertOpening(state, trigger: "custom", previous: customOpening)
+        check(state.requested.count == detachedRequestCount + 1,
+              "The parent shortcut did not open exactly once: \(state.requested)")
+        await key(38, "j", modifiers: .command, window: parent)
+        check(state.requested.count == detachedRequestCount + 2 &&
+              state.requested.last == "custom:false" && state.accepted.last == "custom:false",
+              "The parent shortcut did not close exactly once: requested=\(state.requested), accepted=\(state.accepted)")
+        await assertClosed(state, from: "Parent shortcut", rendered: [true, false, true, false, true, false, true, false])
 
         state.setPresented?(true)
         await settle(200)
@@ -442,6 +447,33 @@ enum MacSidebarScopedShortcutContrast {
         check(state.backgroundFocused == "second" && state.backgroundDraft.contains("y"),
               "Background Tab and edits must resume after the rail closes")
         print("PASS: scoped real trigger, original setter, backdrop/Escape, compact resize, RTL=\(rtl), start=\(start)")
+    }
+
+    private static func focusTrigger(_ trigger: String, in window: NSWindow, state: ContrastState) async {
+        for _ in 0..<8 {
+            if state.focusedTrigger == trigger { break }
+            await key(48, "\t", window: window)
+        }
+        check(state.focusedTrigger == trigger,
+              "Native Tab did not reach \(trigger): focusedTrigger=\(state.focusedTrigger ?? "none")")
+        print("FOCUSED: \(trigger)")
+    }
+
+    private static func assertOpening(
+        _ state: ContrastState, trigger: String, previous: SidebarOpening? = nil
+    ) -> SidebarOpening {
+        let action = "\(trigger):true"
+        check(state.requested.last == action && state.accepted.last == action,
+              "The real \(trigger) trigger did not reach its setter: requested=\(state.requested), accepted=\(state.accepted)")
+        check(state.isOpen,
+              "The \(trigger) setter was accepted but did not render an open: rendered=\(state.renderedPresentations)")
+        guard let opening = state.opening else {
+            fail("The \(trigger) trigger presented without a scoped shortcut marker")
+        }
+        check(opening.trigger == trigger && opening.id != previous?.id,
+              "The \(trigger) trigger presented with a stale or unrelated marker: captured=\(opening.trigger)")
+        print("OPENED: \(trigger), rendered=\(state.renderedPresentations), marker=\(opening.trigger)")
+        return opening
     }
 
     private static func assertClosed(_ state: ContrastState, from source: String, rendered expected: [Bool]) async {
@@ -458,9 +490,17 @@ enum MacSidebarScopedShortcutContrast {
         print("CLOSED: \(source), rendered=\(state.renderedPresentations), shortcut captured=\(state.opening != nil)")
     }
 
+    private static func attach(_ panel: NSPanel, to parent: NSWindow, rail: RailHost) {
+        panel.contentView = NSHostingView(rootView: rail)
+        parent.addChildWindow(panel, ordered: .above)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
     private static func detach(_ panel: NSPanel, from parent: NSWindow) {
         parent.removeChildWindow(panel)
         panel.orderOut(nil)
+        // Tear down SwiftUI shortcut registration before restoring the parent key window.
+        panel.contentView = nil
         parent.makeKeyAndOrderFront(nil)
     }
 
@@ -470,7 +510,7 @@ enum MacSidebarScopedShortcutContrast {
                                                  timestamp: ProcessInfo.processInfo.systemUptime,
                                                  windowNumber: window.windowNumber, context: nil,
                                                  eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) else {
-                fatalError("Could not create mouse event")
+                fail("Could not create mouse event")
             }
             NSApp.postEvent(event, atStart: false)
             await settle(130)
@@ -487,7 +527,7 @@ enum MacSidebarScopedShortcutContrast {
                                                windowNumber: window.windowNumber, context: nil,
                                                characters: text, charactersIgnoringModifiers: code == 48 ? "\t" : text,
                                                isARepeat: false, keyCode: code) else {
-                fatalError("Could not create key event")
+                fail("Could not create key event")
             }
             NSApp.postEvent(event, atStart: false)
         }
@@ -499,9 +539,12 @@ enum MacSidebarScopedShortcutContrast {
     }
 
     private static func check(_ result: Bool, _ message: String) {
-        guard result else {
-            print("FAIL: \(message)")
-            exit(1)
-        }
+        if !result { fail(message) }
+    }
+
+    private static func fail(_ message: String) -> Never {
+        print("FAIL: \(message)")
+        fflush(nil)
+        exit(1)
     }
 }
