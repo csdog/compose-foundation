@@ -28,10 +28,12 @@ xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos
 failed=0
 for direction in ltr rtl; do
   label=$(printf '%s' "$direction" | tr a-z A-Z)
-  for scenario in pointer one two rapid-one rapid-two rapid-unbounded external rapid-exit rejected; do
+  for scenario in pointer outside-enabled outside-disabled one two rapid-one rapid-two rapid-unbounded external rapid-exit rejected; do
     args=("--$direction")
     case "$scenario" in
       pointer) expected='Calendar rejects disabled days, accepts selection, and stops at the month boundary' ;;
+      outside-enabled) args+=(--outside-day --unbounded); expected='Calendar selects an enabled outside day' ;;
+      outside-disabled) args+=(--outside-day); expected='Calendar rejects an out-of-bounds outside day' ;;
       one) args+=(--keyboard); expected='Calendar keyboard moves focus independently from selection' ;;
       two) args+=(--keyboard --two-months); expected='two-month Calendar keyboard crosses between dates without changing selection until activation' ;;
       rapid-one|rapid-two|rapid-unbounded)
