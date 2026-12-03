@@ -23,6 +23,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     private let footer: AnyView?
     private let sheetContent: () -> SheetContent
     private var panelHeightLimit: CGFloat?
+    private var showsCloseButton = true
 
     public init(
         isPresented: Binding<Bool>,
@@ -86,6 +87,13 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     public func maximumPanelHeight(_ height: CGFloat) -> Self {
         var sheet = self
         sheet.panelHeightLimit = height.isFinite && height > 0 ? height : nil
+        return sheet
+    }
+
+    /// Controls the built-in close button on edge sheets. Escape and backdrop dismissal stay available.
+    public func showCloseButton(_ shown: Bool) -> Self {
+        var sheet = self
+        sheet.showsCloseButton = shown
         return sheet
     }
 
@@ -323,7 +331,20 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         .keyboardShortcut(.cancelAction)
 
         return Group {
-            if #available(iOS 17, macOS 14, *) {
+            if !showsCloseButton {
+                regions(heading: dismissibleHeading(heading), close: EmptyView(), fullHeight: fullHeight)
+                    .background(
+                        Button("Close") {
+                            if isPresented { close() }
+                        }
+                            .buttonStyle(PlainButtonStyle())
+                            .keyboardShortcut(.cancelAction)
+                            .frame(width: 0, height: 0)
+                            .opacity(0)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    )
+            } else if #available(iOS 17, macOS 14, *) {
                 FoundationPresentationFocus(heading: heading, close: closeControl, onActivate: close) { heading, close in
                     regions(heading: heading, close: close, palette: palette, fullHeight: fullHeight)
                 }
@@ -337,12 +358,21 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         .accessibilityAction(.escape) { close() }
     }
 
+    @ViewBuilder
+    private func dismissibleHeading<Heading: View>(_ heading: Heading) -> some View {
+        if #available(iOS 15, macOS 12, *) {
+            heading.modifier(SheetHeadingFocus())
+        } else {
+            heading
+        }
+    }
+
     private func regions<Heading: View, Close: View>(
         heading: Heading, close: Close, palette: Palette, fullHeight: Bool
     ) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                heading.padding(.trailing, 28)
+                heading.padding(.trailing, showsCloseButton ? 28 : 0)
                 if let description {
                     Text(description)
                         .font(.system(size: descriptionSize))
@@ -402,6 +432,43 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     private func close() {
         isPresented = false
+    }
+}
+
+@available(iOS 15, macOS 12, *)
+private struct SheetHeadingFocus: ViewModifier {
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @AccessibilityFocusState(for: .voiceOver) private var headingAccessibilityFocused: Bool
+    @FocusState private var headingKeyboardFocused: Bool
+
+    func body(content: Content) -> some View {
+        keyboardTarget(content.accessibilityFocused($headingAccessibilityFocused))
+            .task {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                if voiceOverEnabled {
+                    headingAccessibilityFocused = true
+                } else {
+                    headingKeyboardFocused = true
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func keyboardTarget<Heading: View>(_ heading: Heading) -> some View {
+        if #available(iOS 17, macOS 14, *) {
+            #if os(macOS)
+            heading.focusable(interactions: [.edit, .activate]).focused($headingKeyboardFocused)
+            #else
+            heading.focusable(interactions: .activate).focused($headingKeyboardFocused)
+            #endif
+        } else {
+            #if os(macOS)
+            heading.focusable().focused($headingKeyboardFocused)
+            #else
+            heading
+            #endif
+        }
     }
 }
 

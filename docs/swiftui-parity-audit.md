@@ -328,6 +328,10 @@ iPad mini（A17 Pro，iOS 26.2）以 720 × 520 画布采集开合的四张深�
 
 macOS 实际窗口验证四个逻辑边的初始关闭焦点、Return、Escape、单次回调和触发器焦点归还。右侧面板另验收输入表单后点击遮罩，先释放 macOS 文本编辑器焦点，再在关闭后归还焦点。系统 Sheet、居中和系统 Dialog、Drawer 及 Tabs 回归通过。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46078074006/job/140771605885)
 
+### Sheet 无关闭按钮
+
+边缘 Sheet 使用 `.showCloseButton(false)` 省略默认关闭按钮。系统 Sheet 的 Done 由原来的初始化入口提供。iOS 审计应用已安装时运行 `verify_overlay_focus.py --sheet-no-close --device "$ios_device" --bundle "$bundle_id" --companion "$companion"`，检查可访问树、Return、Escape 及点击遮罩。启用完全键盘控制的 iOS 17 或更高版本再加 `--verify-keyboard-focus`，用 D 键复开。macOS 用现有 `MacPresentationFocusAudit` 应用传入 `sheet-no-close`。VoiceOver 的初始朗读和两指擦除手势需另行实测。
+
 ### Sheet 上、下、左面板与 RTL
 
 对照 shadcn 的 `sheet-side.tsx` 和 `sheet-rtl.tsx`。上、下示例将面板最高设为半屏。新增 `.maximumPanelHeight(...)` 可限制边缘面板高度，超出的正文单独滚动，操作保持在页脚。阿拉伯语示例保留左侧触发器，面板由末尾逻辑边在 RTL 环境中映射到物理左侧。
