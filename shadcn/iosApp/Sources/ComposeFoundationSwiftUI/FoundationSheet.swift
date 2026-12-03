@@ -151,6 +151,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 .foregroundColor(palette.foreground)
                 .background(palette.card)
                 .accentColor(palette.primary)
+                .environment(\.sheetCloseAction, close)
                 .accessibilityAction(.escape) { close() }
             }
         }
@@ -382,6 +383,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
         .foregroundColor(palette.foreground)
         .accentColor(palette.primary)
+        .environment(\.sheetCloseAction, close)
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { close() }
     }
@@ -567,6 +569,43 @@ public struct SheetTrigger<Label: View>: View {
 public extension SheetTrigger where Label == Text {
     init(_ title: String, isPresented: Binding<Bool>) {
         self.init(isPresented: isPresented, usesDefaultStyle: true, label: Text(title))
+    }
+}
+
+/// A button that dismisses the containing Sheet from its content or footer.
+public struct SheetClose<Label: View>: View {
+    @Environment(\.sheetCloseAction) private var dismiss
+    private let closeLabel: String
+    private let label: Label
+
+    public init(accessibilityLabel: String = "Close", @ViewBuilder label: () -> Label) {
+        self.closeLabel = accessibilityLabel
+        self.label = label()
+    }
+
+    public var body: some View {
+        Shadcn.Button(variant: .ghost, size: .iconSmall, action: { dismiss?() }) {
+            label
+        }
+        .disabled(dismiss == nil)
+        .accessibilityLabel(Text(closeLabel))
+    }
+}
+
+public extension SheetClose where Label == Image {
+    init(accessibilityLabel: String = "Close") {
+        self.init(accessibilityLabel: accessibilityLabel) { Image(systemName: "xmark") }
+    }
+}
+
+private struct SheetCloseActionKey: EnvironmentKey {
+    static let defaultValue: (@MainActor () -> Void)? = nil
+}
+
+private extension EnvironmentValues {
+    var sheetCloseAction: (@MainActor () -> Void)? {
+        get { self[SheetCloseActionKey.self] }
+        set { self[SheetCloseActionKey.self] = newValue }
     }
 }
 
