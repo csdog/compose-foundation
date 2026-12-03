@@ -65,6 +65,9 @@ struct MacMenuKeyboardAudit {
     static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
+        #if MENU_KEY_TRACE
+        print("MENU TRACE app keyboardNavigation=\(app.isFullKeyboardAccessEnabled)")
+        #endif
         let mixedNavigation = CommandLine.arguments.contains("--mixed-navigation")
         let navigation = mixedNavigation || CommandLine.arguments.contains("--navigation")
         let rightToLeft = CommandLine.arguments.contains("--rtl")
@@ -148,8 +151,14 @@ struct MacMenuKeyboardAudit {
             press(125, "\u{F701}", app)
             guard await waitUntil({ app.keyWindow is NSPanel }) else { fail("Could not reopen Edit after selection", result) }
             try? await Task.sleep(for: .milliseconds(160))
+            #if MENU_KEY_TRACE
+            traceResponder("before backward group switch", app)
+            #endif
             press(backward.0, backward.1, app)
             try? await Task.sleep(for: .milliseconds(330))
+            #if MENU_KEY_TRACE
+            traceResponder("after backward group switch, before Return", app)
+            #endif
             press(36, "\r", app)
             guard await waitUntil({ result.actions == ["Save", "Copy", "New"] }) else {
                 fail("Return did not execute the first item in the switched menu", result)
@@ -250,8 +259,26 @@ struct MacMenuKeyboardAudit {
                 characters: characters, charactersIgnoringModifiers: characters,
                 isARepeat: false, keyCode: code
             ) {
+                #if MENU_KEY_TRACE
+                if type == .keyDown { traceResponder("sending keyDown code=\(code)", app) }
+                #endif
                 app.sendEvent(event)
             }
         }
     }
+
+    #if MENU_KEY_TRACE
+    @MainActor
+    private static func traceResponder(_ stage: String, _ app: NSApplication) {
+        let window = app.keyWindow
+        var next = window?.firstResponder
+        var chain = [String]()
+        while let responder = next, chain.count < 5 {
+            chain.append("\(type(of: responder))@\(ObjectIdentifier(responder))")
+            next = responder.nextResponder
+        }
+        print("MENU TRACE \(stage) window=\(window?.windowNumber ?? 0) panel=\(window is NSPanel) "
+            + "responder=\(chain.joined(separator: " -> "))")
+    }
+    #endif
 }

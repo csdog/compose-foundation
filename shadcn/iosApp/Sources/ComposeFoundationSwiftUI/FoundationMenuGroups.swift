@@ -180,6 +180,11 @@ private struct FoundationKeyboardMenuGroups: View {
         .focusEffectDisabled()
         .focused($triggersFocused)
         .defaultFocus($triggersFocused, true, priority: .userInitiated)
+        #if MENU_KEY_TRACE
+        .onChange(of: triggersFocused) { previous, current in
+            print("MENU TRACE triggers focus \(previous)->\(current) active=\(String(describing: activeTriggerID))")
+        }
+        #endif
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space]) {
             guard let activeTrigger else { return .ignored }
             return handleTrigger($0, item: activeTrigger)
@@ -328,6 +333,9 @@ private struct FoundationKeyboardMenuGroups: View {
 
     private func open(_ group: MenuGroup, atEnd: Bool = false, fromKeyboard: Bool = false) {
         guard isEnabled, group.isEnabled else { return }
+        #if os(macOS) && MENU_KEY_TRACE
+        print("MENU TRACE open from=\(String(describing: openID)) to=\(group.id) triggerKey=\(fromKeyboard)")
+        #endif
         #if os(macOS)
         activeTriggerID = group.id
         #else
@@ -349,6 +357,9 @@ private struct FoundationKeyboardMenuGroups: View {
     }
 
     private func handleTrigger(_ press: KeyPress, item: NavigationMenuItem) -> KeyPress.Result {
+        #if os(macOS) && MENU_KEY_TRACE
+        print("MENU TRACE trigger key=\(press.key) phase=\(press.phase) item=\(item.id) open=\(String(describing: openID))")
+        #endif
         guard isEnabled, item.isEnabled, menuAccepts(press) else { return .ignored }
         #if os(iOS)
         popoverFocusRecovery?.cancel()
@@ -626,10 +637,18 @@ private struct FoundationMenuGroupPanel: View {
             .focusEffectDisabled()
             .focused($panelFocused)
             .defaultFocus($panelFocused, true)
+            #if MENU_KEY_TRACE
+            .onChange(of: panelFocused) { previous, current in
+                print("MENU TRACE panel focus \(previous)->\(current) group=\(group.id)")
+            }
+            #endif
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space, .escape]) {
                 handle($0, action: nil, scroll: scroll)
             }
             .task(id: group.id) {
+                #if MENU_KEY_TRACE
+                print("MENU TRACE panel task group=\(group.id) entry=\(String(describing: entryID)) beforeFocus=\(panelFocused)")
+                #endif
                 activeActionID = entryID
                 if let entryID { scroll.scrollTo(entryID) }
                 panelFocused = true
@@ -670,6 +689,10 @@ private struct FoundationMenuGroupPanel: View {
     }
 
     private func handle(_ press: KeyPress, action: MenuAction?, scroll: ScrollViewProxy) -> KeyPress.Result {
+        #if os(macOS) && MENU_KEY_TRACE
+        print("MENU TRACE panel key=\(press.key) phase=\(press.phase) group=\(group.id) "
+            + "active=\(String(describing: highlightedActionID)) panelFocus=\(panelFocused)")
+        #endif
         guard isEnabled, menuAccepts(press) else { return .ignored }
         let enabled = group.actions.filter(\.isEnabled)
         let active = enabled.first { $0.id == highlightedActionID } ?? action ?? enabled.first
