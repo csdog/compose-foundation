@@ -193,15 +193,16 @@ struct MacPresentationFocusAudit {
                         fail("Repeated backdrop taps must dismiss once without activating the background", state)
                     }
                 }
-                if kind == .sheetTrailing || kind == .sheetRTL {
-                    press(2, "d", app: app)
-                    guard await waitUntil({ state.presented }) else {
-                        fail("The restored trigger did not reopen with the keyboard after backdrop dismissal", state)
-                    }
-                    print("PASS: \(kind.rawValue) accepts form input, dismisses by backdrop and reopens by keyboard")
-                } else {
-                    print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
+                press(2, "d", app: app)
+                guard await waitUntil({ state.presented }) else {
+                    fail("The trigger did not receive the keyboard after backdrop dismissal", state)
                 }
+                try? await Task.sleep(for: .milliseconds(350))
+                press(53, "\u{1b}", app: app)
+                guard await waitUntil({ !state.presented && state.dismissals == 4 && state.triggerFocused }) else {
+                    fail("The presentation did not restore focus after reopening and pressing Escape", state)
+                }
+                print("PASS: \(kind.rawValue) accepts form input, dismisses by backdrop, reopens by keyboard, and closes again")
             }
             exit(0)
         }
