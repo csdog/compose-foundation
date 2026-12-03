@@ -14,6 +14,9 @@ private final class CalendarAuditState: ObservableObject {
     var renderedEnabled: Bool?
     var rejectsSelection = false
     var rejectedWrites = 0
+    #if CALENDAR_REJECT_FOCUS_TRACE
+    var observedDay: Date?
+    #endif
 
     static let calendar: Calendar = {
         var value = Calendar(identifier: .gregorian)
@@ -43,6 +46,9 @@ private struct CalendarEnablementWitness: View {
 private struct CalendarAuditFixture: View {
     @ObservedObject var state: CalendarAuditState
     @FocusState private var afterFocused: Bool
+    #if CALENDAR_REJECT_FOCUS_TRACE
+    @FocusedValue(\.calendarAuditFocusedDate) private var observedDay
+    #endif
     let rightToLeft: Bool
     let keyboard: Bool
     let monthCount: Int
@@ -82,6 +88,12 @@ private struct CalendarAuditFixture: View {
         .environment(\.locale, Locale(identifier: rightToLeft ? "ar_SA" : "en_US"))
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
         .shadcnTheme(Theme(preset: .nova))
+        #if CALENDAR_REJECT_FOCUS_TRACE
+        .onChange(of: observedDay, initial: true) { _, date in
+            state.observedDay = date
+            print("CALENDAR observed date focus=\(String(describing: date)) outside=\(state.afterFocused)")
+        }
+        #endif
     }
 }
 
@@ -179,7 +191,21 @@ enum MacCalendarAudit {
             await send(enter)
             expect(11, 30, "The caller may reject keyboard selection")
             require(state.rejectedWrites == 1, "The rejected date must be written exactly once")
+            #if CALENDAR_REJECT_FOCUS_TRACE
+            if CommandLine.arguments.contains("--wait-rejected-date") {
+                let destination = CalendarAuditState.date(12, 1)
+                let deadline = ContinuousClock.now + .seconds(3)
+                while state.observedDay != destination, ContinuousClock.now < deadline {
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+                require(state.observedDay == destination, "Rejected selection did not leave native focus on the requested date")
+            }
+            print("CALENDAR before rejected Tab observed=\(String(describing: state.observedDay)) outside=\(state.afterFocused)")
+            #endif
             await send((48, "\t"))
+            #if CALENDAR_REJECT_FOCUS_TRACE
+            print("CALENDAR after rejected Tab observed=\(String(describing: state.observedDay)) outside=\(state.afterFocused)")
+            #endif
             require(state.afterFocused, "Tab must reach the outside control after a rejected selection")
             state.selection = CalendarAuditState.date(11, 12)
             try? await Task.sleep(for: .milliseconds(180))

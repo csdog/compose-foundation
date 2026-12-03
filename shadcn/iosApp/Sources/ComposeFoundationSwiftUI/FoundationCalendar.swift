@@ -502,6 +502,9 @@ private struct FoundationCalendarKeyboardDay: ViewModifier {
             content
                 .focusable()
                 .focused(focus, equals: date)
+                #if os(macOS) && CALENDAR_REJECT_FOCUS_TRACE
+                .focusedValue(\.calendarAuditFocusedDate, date)
+                #endif
                 .focusEffectDisabled(ring != nil)
                 .overlay {
                     if let ring, focus.wrappedValue == date {
@@ -524,6 +527,9 @@ private struct FoundationCalendarKeyboardDay: ViewModifier {
             return .ignored
         }
         if key.key == .tab {
+            #if os(macOS) && CALENDAR_REJECT_FOCUS_TRACE
+            print("CALENDAR TAB reached date=\(date) SwiftUI focus=\(String(describing: focus.wrappedValue))")
+            #endif
             cancelFocus()
             return .ignored
         }
@@ -547,3 +553,16 @@ private struct FoundationCalendarKeyboardDay: ViewModifier {
         return .handled
     }
 }
+
+#if os(macOS) && CALENDAR_REJECT_FOCUS_TRACE
+private struct CalendarAuditFocusedDateKey: FocusedValueKey {
+    typealias Value = Date
+}
+
+extension FocusedValues {
+    var calendarAuditFocusedDate: Date? {
+        get { self[CalendarAuditFocusedDateKey.self] }
+        set { self[CalendarAuditFocusedDateKey.self] = newValue }
+    }
+}
+#endif

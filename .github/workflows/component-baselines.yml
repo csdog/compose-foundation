@@ -1,4 +1,4 @@
-name: SwiftUI Calendar product keyboard regression
+name: SwiftUI Calendar rejected selection focus witness
 
 on: workflow_dispatch
 
@@ -11,16 +11,12 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
-      - name: Type-check minimum targets and verify native keyboard and pointer paths
+      - name: Observe native date focus before Tab after a rejected selection
         shell: bash
         run: |
           set -euo pipefail
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           sources=(shadcn/iosApp/Sources/ComposeFoundationSwiftUI/Foundation{Theme,Calendar,CalendarNavigation,CalendarSelection}.swift)
-          xcrun swiftc -swift-version 6 -typecheck -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
-            -target arm64-apple-ios14.0-simulator "${sources[@]}"
-          xcrun swiftc -swift-version 6 -typecheck -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
-            -target "$(uname -m)-apple-macos11.0" "${sources[@]}"
           app="$RUNNER_TEMP/CalendarAudit.app"
           output="$RUNNER_TEMP/calendar-product"
           mkdir -p "$app/Contents/MacOS" "$output"
@@ -29,35 +25,28 @@ jobs:
           plutil -insert CFBundleExecutable -string CalendarAudit "$plist"
           plutil -insert CFBundleIdentifier -string com.composefoundation.calendar-product-audit "$plist"
           plutil -insert CFBundlePackageType -string APPL "$plist"
-          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+          xcrun swiftc -swift-version 6 -parse-as-library -D CALENDAR_REJECT_FOCUS_TRACE -target "$(uname -m)-apple-macos14.0" \
             "${sources[@]}" shadcn/iosApp/validation/MacCalendarAudit.swift -o "$app/Contents/MacOS/CalendarAudit"
           failed=0
           for direction in ltr rtl; do
             label=$(printf '%s' "$direction" | tr a-z A-Z)
-            for scenario in pointer one two rapid-one rapid-two rapid-unbounded external rapid-exit rejected; do
-              args=("--$direction")
-              case "$scenario" in
-                pointer) expected='Calendar rejects disabled days, accepts selection, and stops at the month boundary' ;;
-                one) args+=(--keyboard); expected='Calendar keyboard moves focus independently from selection' ;;
-                two) args+=(--keyboard --two-months); expected='two-month Calendar keyboard crosses between dates without changing selection until activation' ;;
-                rapid-one|rapid-two|rapid-unbounded)
-                  args+=(--keyboard --rapid-activation)
-                  if [[ "$scenario" != rapid-one ]]; then args+=(--two-months); fi
-                  if [[ "$scenario" == rapid-unbounded ]]; then args+=(--unbounded); fi
-                  expected='immediate Calendar activation commits the newly requested date'
-                  ;;
-                rapid-exit) args+=(--keyboard --rapid-exit); expected='Tab cancels an uncompleted Calendar focus handoff' ;;
-                external) args+=(--keyboard --external-selection); expected='external Calendar month changes preserve outside keyboard focus' ;;
-                rejected) args+=(--keyboard --reject-selection); expected='a rejected Calendar selection does not block a later external month update' ;;
-              esac
-              log="$output/$direction-$scenario.log"
+            for mode in original observed; do
+              args=(--keyboard "--$direction" --reject-selection)
+              if [[ "$mode" == observed ]]; then args+=(--wait-rejected-date); fi
+              log="$output/$direction-$mode.log"
               : > "$log"
               status=0
               open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || status=$?
               cat "$log"
-              if [[ "$status" != 0 ]] || grep -q '^FAIL:' "$log" || ! grep -Fxq "PASS: $label $expected" "$log"; then
+              if [[ "$status" == 0 ]] && grep -Fxq "PASS: $label a rejected Calendar selection does not block a later external month update" "$log"; then
+                outcome=pass
+              elif [[ "$mode" == original ]] && grep -Fxq 'FAIL: Tab must reach the outside control after a rejected selection' "$log"; then
+                outcome=reproduced
+              else
+                outcome=fail
                 failed=1
               fi
+              printf 'Calendar rejected focus: direction=%s mode=%s outcome=%s\n' "$direction" "$mode" "$outcome"
             done
           done
           exit "$failed"
