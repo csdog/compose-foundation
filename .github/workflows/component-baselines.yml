@@ -1098,6 +1098,15 @@ jobs:
             if [[ "$kind" == dialog-centered || "$kind" == sheet-trailing || "$kind" == sheet-trailing-nova || "$kind" == sheet-rtl ]]; then expected=3; fi
             test "$(grep -c '^PASS:' "$log")" -eq "$expected" || failed=1
           done
+          for mode in no-animation nova nova-no-animation; do
+            args=(dialog-centered)
+            if [[ "$mode" == *nova* ]]; then args+=(--nova); fi
+            if [[ "$mode" == *no-animation* ]]; then args+=(--no-animation); fi
+            log="$RUNNER_TEMP/presentation-dialog-centered-$mode.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
+            cat "$log"
+            test "$(grep -c '^PASS:' "$log")" -eq 3 || failed=1
+          done
           exit "$failed"
 
       - name: Verify Toast queue and actions on macOS

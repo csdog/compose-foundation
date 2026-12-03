@@ -282,11 +282,15 @@ macOS 实际窗口验证从触发器打开、点击遮罩不透传、初始 Retu
 
 对照 `alert-dialog-small.tsx`、`alert-dialog-media.tsx` 和 `alert-dialog-small-media.tsx`。媒体插槽采用 40 pt 方形背景。宽版面板把媒体放在文字前，紧凑版放在标题上方，保留并排等宽的取消和确认操作。现有系统确认框和无媒体面板初始化器继续可用。
 
+Nova 纵排媒体与标题的间距来自 6 pt 标题组行距与 8 pt 媒体下边距。官方紧凑媒体示例在 600 和 720 CSS px 宽的视口均实测为 14 CSS px。常规媒体在 600 CSS px 时同样纵排，间距为 14 CSS px。在 720 CSS px 时横排，实测列距为 16 CSS px。当前 SwiftUI 候选的原生截图待复验。[固定 Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L53-L62) · [紧凑媒体示例](https://ui.shadcn.com/examples/base/alert-dialog-small-media) · [常规媒体示例](https://ui.shadcn.com/examples/base/alert-dialog-media)
+
 三个新增案例的 shadcn 展开参考通过官方托管示例采集，六张图复拍逐字节一致。参考截图、索引和采集记录在基准仓库单独审核。[上游参考 PR](https://github.com/csdog/compose-foundation-baselines/pull/9)
 
 iPad mini（A17 Pro，iOS 26.2）采集四个案例在收起和展开时的 16 张深浅色图，复拍逐字节一致。默认案例的四张图也与上一轮逐字节一致。三个新增面板的边缘与参考相差 1–4 pt，按钮布局一致。SwiftUI 的 Share Project 媒体使用系统圆形加号，shadcn 参考使用渐隐圆形加号。使用参考 PR 的图本地重生成了 16 个用例的 shadcn 差异图。[iOS 截图附件](https://github.com/csdog/compose-foundation/actions/runs/46070366785/artifacts/15233256919)
 
 macOS 实际窗口复跑遮罩点击、初始 Return 取消、Escape 和单次确认。RTL、iOS 触控、触发器焦点恢复和 VoiceOver 待验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46070366785/job/140745676384)
+
+2026-12-03，macOS 15.8.2 的同机审核用显式 sRGB 位图复验了媒体角色。Nova 的 `muted` 测试色在窗口缓存和独立渲染中分别命中 1387 和 1385 个像素，Vega 的 `secondary` 测试色分别命中 1427 和 1425 个像素，两种方案中的非预期颜色均为零。常规回归采用同一采样方式，覆盖两个主题的颜色角色。[macOS 同机验证](https://github.com/csdog/compose-foundation/actions/runs/47008817889/job/143921030594)
 
 ### Alert Dialog 阿拉伯语和关闭后的焦点
 
