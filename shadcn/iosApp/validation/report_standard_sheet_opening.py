@@ -11,7 +11,7 @@ from PIL import Image
 
 
 WIDTH, HEIGHT, SCALE = 1206, 2622, 3
-STRIP_X, STRIP_WIDTH = 579, 48
+STRIP_XS, STRIP_WIDTH = (252, 579, 1098), 48
 HEADING_X, HEADING_WIDTH = 42, 198
 SAMPLE_WINDOW_MS = 240
 MAX_FRAME_GAP_MS = 40
@@ -77,12 +77,28 @@ def panel_color_run(rows):
     return max(panels(rows), key=lambda run: run[1] - run[0], default=None)
 
 
+def corroborated_boundary(positions):
+    # A real panel edge crosses the canvas. Dynamic Island and text can split
+    # one color run, so require matching positions across independent strips.
+    observed = sorted(position for position in positions if position is not None)
+    if len(observed) < 2:
+        return None
+    boundary = observed[len(observed) // 2]
+    return boundary if sum(abs(position - boundary) <= 3 * SCALE for position in observed) >= 2 else None
+
+
 def panel_from_screenshot(path):
     with Image.open(path) as source:
         if source.size != (WIDTH, HEIGHT):
             raise MissingEvidence("Endpoint screenshot has the wrong resolution")
-        strip = source.convert("RGB").crop((STRIP_X, 0, STRIP_X + STRIP_WIDTH, HEIGHT))
-        return panel_color_run(strip.resize((1, HEIGHT), Image.Resampling.BOX).tobytes())
+        image = source.convert("RGB")
+        runs = [
+            panel_color_run(image.crop((x, 0, x + STRIP_WIDTH, HEIGHT))
+                            .resize((1, HEIGHT), Image.Resampling.BOX).tobytes())
+            for x in STRIP_XS
+        ]
+    boundaries = tuple(corroborated_boundary([run[edge] if run else None for run in runs]) for edge in (0, 1))
+    return boundaries if None not in boundaries else None
 
 
 def heading_contrast(pixels, width):
@@ -176,16 +192,23 @@ def measure(directory, side):
     inner = 1 if side == "top" else 0
     outward = -1 if side == "top" else 1
     select = f"select='between(n,{trigger},{end})'"
-    edge_rows = rgb_samples(video, f"{select},format=rgb24,crop={STRIP_WIDTH}:{HEIGHT}:{STRIP_X}:0,"
-                                   f"scale=1:{HEIGHT}:flags=area", end - trigger + 1, HEIGHT)
-    heading = heading_matches(video, select, len(edge_rows), heading_template(opened, settled),
+    frame_count = end - trigger + 1
+    sampled_strips = [
+        rgb_samples(video, f"{select},format=rgb24,crop={STRIP_WIDTH}:{HEIGHT}:{x}:0,"
+                           f"scale=1:{HEIGHT}:flags=area", frame_count, HEIGHT)
+        for x in STRIP_XS
+    ]
+    heading = heading_matches(video, select, frame_count, heading_template(opened, settled),
                               settled[1] - settled[0], outward)
     frames = []
-    for i, (edge_row, heading_offset) in enumerate(zip(edge_rows, heading), start=trigger):
-        run = panel_color_run(edge_row)
-        edge_offset = None if run is None else outward * (run[inner] - settled[inner]) / SCALE
+    for i, (*strips, heading_offset) in enumerate(zip(*sampled_strips, heading), start=trigger):
+        runs = [panel_color_run(strip) for strip in strips]
+        positions = [run[inner] if run else None for run in runs]
+        boundary = corroborated_boundary(positions)
+        edge_offset = None if boundary is None else outward * (boundary - settled[inner]) / SCALE
         frames.append({"ms_from_trigger": round(times[i] - times[trigger], 3),
-                       "edge_outward_pt": edge_offset, "heading_outward_pt": heading_offset})
+                       "edge_outward_pt": edge_offset, "heading_outward_pt": heading_offset,
+                       "strip_inner_y_px": positions})
 
     result = {"panel_height_pt": panel_height, "largest_gap_ms": round(max(gaps), 3), "frames": frames}
     edges = [frame["edge_outward_pt"] for frame in frames if frame["edge_outward_pt"] is not None]
