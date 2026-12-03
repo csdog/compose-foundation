@@ -2,6 +2,14 @@ name: Component baselines
 
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Native checks to run
+        type: choice
+        options:
+          - all
+          - sidebar-shortcuts
+        default: all
 
 permissions:
   contents: read
@@ -18,6 +26,7 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
       - name: Verify Nova Toggle bindings on macOS
+        if: inputs.suite != 'sidebar-shortcuts'
         timeout-minutes: 2
         run: |
           swiftui=shadcn/iosApp
@@ -41,7 +50,7 @@ jobs:
           grep -q '^PASS:' "$log"
 
       - name: Verify Toggle Group arrow keys in both orientations
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.suite != 'sidebar-shortcuts' }}
         timeout-minutes: 2
         run: |
           swiftui=shadcn/iosApp
@@ -61,7 +70,7 @@ jobs:
           exit "$result"
 
       - name: Verify Sidebar child-window focus and environment
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.suite != 'sidebar-shortcuts' }}
         timeout-minutes: 4
         run: |
           swiftui=shadcn/iosApp
