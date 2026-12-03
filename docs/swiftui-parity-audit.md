@@ -10,14 +10,16 @@ Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生�
 
 ## shadcn 视觉对齐范围
 
-命名候选 `bff2c87a` 的 iPhone 专项采集覆盖 69 个 registry 条目和 378 个截图路径。六张已发布 iOS 图一致，372 张待原生基准。该次工作流的 macOS 检查另有失败。`main` 在 `6872f126` 的默认 iOS 采集只含 Button、Message Scroller、Popover 和 Tabs。 [命名候选 iOS 专项](https://github.com/csdog/compose-foundation/actions/runs/47139504578/job/144370916126)路径按示例、状态和深浅色核对，使用基准仓库固定的 shadcn 子模块版本。 [采集计划](../shadcn/validation/plan.json) · [shadcn 参考索引](https://github.com/csdog/shadcn-baselines/blob/429887bae043acd4d3ea70bfbce924bc77353a7e/Index.md)
+命名候选 `76ec834f` 为 69 个 registry 条目配置了 390 张深浅色截图。按示例、状态和主题核对路径，使用基准仓库固定的 shadcn 子模块版本。 [采集计划](../shadcn/validation/plan.json) · [shadcn 参考索引](https://github.com/csdog/shadcn-baselines/blob/429887bae043acd4d3ea70bfbce924bc77353a7e/Index.md)
+
+此前 `bff2c87a` 在 iPhone 专项采集了 378 张，六张已发布 iOS 基准一致，372 张待发布。该次工作流的 macOS 检查另有失败。`main` 的 `6872f126` 默认采集 Button、Message Scroller、Popover 和 Tabs。 [命名候选 iOS 专项](https://github.com/csdog/compose-foundation/actions/runs/47139504578/job/144370916126)
 
 | 参考情况 | 路径数 | 对照依据 |
 | --- | ---: | --- |
-| 有 shadcn 截图 | 346 | 采用相同示例、状态和主题的 PNG。 |
+| 有 shadcn 截图 | 358 | 采用相同示例、状态和主题的 PNG。 |
 | 仅有样式源码 | 16 | Theme 预设对照固定版本的 CSS。 |
 | 无直接示例 | 14 | Chip、Emoji Text、Icon、Stepper、Text 以及 Command 的加载和页脚按原生行为验收。 |
-| 缺 shadcn 截图 | 2 | Command Dialog 打开态的浅色和深色。固定版本示例缺少 Command 容器，官方托管示例触发打开时也出现订阅错误。 [固定示例](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/examples/base/command-dialog.tsx) |
+| 缺 shadcn 截图 | 2 | Command Dialog 打开态的浅色和深色。固定版本示例缺少 Command 容器。官方托管页面在 Chromium 深浅色下按 Control+J 均报 `Cannot read properties of undefined (reading 'subscribe')`。 [托管示例](https://ui.shadcn.com/examples/base/command-dialog) · [固定示例](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/examples/base/command-dialog.tsx) |
 
 同一份已发布 iOS 基准包含 Button、Tabs 和 Popover 的 6 张 PNG。其他计划路径等待原生基准发布。截图捕获和交互验收状态分别记在[对齐进度](swiftui-parity-progress.md)。 [iOS 基准](https://github.com/csdog/compose-foundation-baselines/tree/1496b969c82ef9d1ce8900c4f631b03ac71793fa/mobile/swiftui)
 
