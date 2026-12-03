@@ -332,7 +332,8 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
         return Group {
             if !showsCloseButton {
-                regions(heading: dismissibleHeading(heading), close: EmptyView(), fullHeight: fullHeight)
+                regions(heading: dismissibleHeading(heading), close: EmptyView(),
+                        palette: palette, fullHeight: fullHeight)
                     .background(
                         Button("Close") {
                             if isPresented { close() }
