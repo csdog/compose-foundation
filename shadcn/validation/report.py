@@ -156,7 +156,10 @@ def capture_results(args, plan):
         diff_against = None
         baseline_source = None
         reference_status = "缺参考图"
-        if args.shadcn_references:
+        if plan["components"][component].get("reference", "") is None:
+            reference_status = "无直接对应示例"
+            (output / reference_path).unlink(missing_ok=True)
+        elif args.shadcn_references:
             reference_status = include_shadcn_reference(args.shadcn_references, output, screenshot)
         elif args.baseline_revision or args.try_candidate:
             reference_status = include_shadcn_reference(args.baselines, output, screenshot)
@@ -203,7 +206,7 @@ def capture_results(args, plan):
     return any(result["status"] == "failed" for result in results.values())
 
 
-def report_images(root, platform, screenshot, captured):
+def report_images(root, platform, screenshot, captured, *, include_upstream):
     location = Path(platform) / screenshot
     platform_dir = root / platform
     baseline = platform_dir / "expected" / location
@@ -212,10 +215,10 @@ def report_images(root, platform, screenshot, captured):
         "重拍": platform_dir / "repeat" / captured,
         "基准图": baseline,
         "差异图": platform_dir / "diff" / location,
-        "上游截图": platform_dir / "shadcn" / screenshot,
     }
-    if files["上游截图"].is_file():
-        reference = files["上游截图"]
+    reference = platform_dir / "shadcn" / screenshot
+    if include_upstream and reference.is_file():
+        files["上游截图"] = reference
         provenance = reference.with_suffix(".provenance.json")
         files["上游截图来源"] = provenance if provenance.is_file() else reference.with_name("provenance.json")
     return {label: path.relative_to(root) for label, path in files.items() if path.is_file()}
@@ -261,6 +264,8 @@ def summarize(args, plan):
         for component, case, theme, screenshot, captured in screenshot_cases(plan, platform):
             key = screenshot.as_posix()
             case_status = case["status"]
+            config = plan["components"][component]
+            has_reference = config.get("reference", "") is not None
             reference = "本次未采集"
             against = None
             baseline_source = None
@@ -273,18 +278,22 @@ def summarize(args, plan):
                     status, detail, reference = item["status"], item["detail"], item["reference"]
                     against = item.get("diff_against")
                     baseline_source = item.get("baseline_source")
-                    if args.report_only and args.shadcn_references:
+                    if has_reference and args.report_only and args.shadcn_references:
                         reference = include_shadcn_reference(args.shadcn_references, artifact, screenshot)
                 else:
                     status, detail = "failed", "报告中缺少本用例"
             if args.require_baselines and status == "review":
                 status = "failed"
                 detail = f"要求已审核基准。{detail}"
+            if not has_reference:
+                reference = "无直接对应示例"
             safe_detail = detail.replace("|", "\\|").replace("\n", " ")
             columns = [platform, f"{component}/{case['variant']}/{case_status}", theme,
                        f"{labels[status]}（{safe_detail}）", reference]
-            images = report_images(args.output, platform, screenshot, captured) if results else {}
-            config = plan["components"][component]
+            images = (
+                report_images(args.output, platform, screenshot, captured, include_upstream=has_reference)
+                if results else {}
+            )
             viewport = case.get("viewport", config.get("shadcnComparisonViewport", {}).get(platform, ()))
             origin = case.get("referenceOrigin", config.get("shadcnComparisonOrigin", {}).get(platform, (0, 0)))
             upstream_change = shadcn_difference(args.output, artifact, screenshot, images,
@@ -304,8 +313,11 @@ def summarize(args, plan):
     details = ["", "| 组件 | 首版上游参考与视觉审核 | 平台交互待验 | 无障碍待验 | 平台动画待验 |",
                "| --- | --- | --- | --- | --- |"]
     for component, case in plan["components"].items():
-        link = f"https://github.com/shadcn-ui/ui/blob/{plan['upstreamRevision']}/{case['reference']}"
-        details.append(f"| {component} | [源码示例]({link})，{case['visual']} | "
+        reference = "无直接对应示例"
+        if case["reference"] is not None:
+            link = f"https://github.com/shadcn-ui/ui/blob/{plan['upstreamRevision']}/{case['reference']}"
+            reference = f"[源码示例]({link})"
+        details.append(f"| {component} | {reference}，{case['visual']} | "
                        f"{case['behavior']} | {case['accessibility']} | {case['motion']} |")
     details.extend(["", "差异图的透明区域表示像素一致，洋红越深表示差异越大。尺寸不同时，比较图将参考图与实拍图从左到右并排展示。设有共同视口的用例在该区域做像素比较。shadcn 比对结果供视觉审核。",
                     "各平台的设备交互、无障碍和动画仍需独立验收。", ""])
