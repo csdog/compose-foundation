@@ -69,17 +69,24 @@ public struct Field<Content: View>: View {
         let nova = theme.preset == .nova
         let spacing: CGFloat = nova ? 8 : 6
         let supportFont = nova ? (font ?? .system(size: novaTextSize)) : .caption
-        let supportHeight = nova ? novaTextSize * (20.0 / 14) : nil
+        let descriptionHeight = nova ? novaTextSize * 1.5 : nil
+        let errorHeight = nova ? novaTextSize * (20.0 / 14) : nil
+        // Nova reduces the space before a description in the second-to-last slot.
+        let penultimateDescriptionMargin: CGFloat = nova ? -4 : 0
 
         VStack(alignment: .leading, spacing: spacing) {
             if orientation == .vertical {
                 fieldLabel(nova: nova, palette: palette)
                 if descriptionPlacement == .beforeContent, let description {
-                    supportText(description, color: palette.mutedForeground, font: supportFont, minHeight: supportHeight)
+                    supportText(description, color: palette.mutedForeground, font: supportFont,
+                                minHeight: descriptionHeight)
+                        .padding(.top, error == nil ? penultimateDescriptionMargin : 0)
                 }
                 content
                 if descriptionPlacement == .afterContent, let description {
-                    supportText(description, color: palette.mutedForeground, font: supportFont, minHeight: supportHeight)
+                    supportText(description, color: palette.mutedForeground, font: supportFont,
+                                minHeight: descriptionHeight)
+                        .padding(.top, error != nil ? penultimateDescriptionMargin : 0)
                 }
             } else {
                 controlRow(spacing: spacing) {
@@ -88,7 +95,7 @@ public struct Field<Content: View>: View {
                         fieldLabel(nova: nova, palette: palette)
                         if let description {
                             supportText(description, color: palette.mutedForeground,
-                                        font: supportFont, minHeight: supportHeight)
+                                        font: supportFont, minHeight: descriptionHeight)
                         }
                     }
                     .layoutPriority(1)
@@ -96,7 +103,7 @@ public struct Field<Content: View>: View {
                 }
             }
             if let error {
-                supportText(error, color: palette.destructive, font: supportFont, minHeight: supportHeight)
+                supportText(error, color: palette.destructive, font: supportFont, minHeight: errorHeight)
             }
         }
         .accessibilityElement(children: .contain)
@@ -239,14 +246,17 @@ public struct FieldSet<Content: View>: View {
 
     public var body: some View {
         let nova = theme.preset == .nova
+        // A description next to the legend variant cancels its bottom margin.
+        let descriptionMargin: CGFloat = variant == .legend ? -6 : -4
         VStack(alignment: .leading, spacing: nova ? 16 : 12) {
-            VStack(alignment: .leading, spacing: nova ? 2 : 4) {
+            VStack(alignment: .leading, spacing: nova ? 6 : 4) {
                 FieldLegend(legend, variant: variant)
                 if let description {
                     Text(description)
                         .font(nova ? .system(size: descriptionSize) : .caption)
                         .foregroundColor(theme.palette(for: colorScheme).mutedForeground)
-                        .frame(minHeight: nova ? descriptionSize * (20.0 / 14) : nil, alignment: .leading)
+                        .frame(minHeight: nova ? descriptionSize * 1.5 : nil, alignment: .leading)
+                        .padding(.top, nova ? descriptionMargin : 0)
                 }
             }
             content
