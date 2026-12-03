@@ -529,3 +529,4 @@
 | Theme 实际窗口已记录三种角色的取样 | macOS Intel 将样本测为物理左／中／右的 sRGB `1.000/0.151/0.000`、`0.000/0.361/0.000`、`0.015/0.096/0.575`，蓝色部分透明样本只在右侧。八个预设的真实界面和表单状态通过。 | 左侧红色在 AppKit 转为 sRGB 后超出原阈值。改用同窗参考色验证公式，保留原 PNG。 [窗口样本](https://github.com/csdog/compose-foundation/actions/runs/47134973049/artifacts/15740171643) |
 | Sheet 嵌套 Escape 加入被动焦点证据 | `f9847735` 保留已通过的 Sheet 产品，只让诊断观察真实面板 Close 的 SwiftUI 焦点，在同一 key window 的 Close 确实聚焦后再发 Escape。 | 已派发嵌套单项复验，无额外焦点赋值。 [嵌套复验](https://github.com/csdog/compose-foundation/actions/runs/47136316089) |
 | Theme 同窗校准复验 | `d056ed1e` 在同一原生窗口保留 RTL 组件取样和对应的 `secondary`、`input/30`、`muted/50` 独立参考色。先按同一位图色彩空间的量化精度比对，再输出 sRGB 日志。 | 已派发同一 Intel 作业，产品源码未改。 [校准复验](https://github.com/csdog/compose-foundation/actions/runs/47136703746) |
+| Alert Dialog #84 已同步正式分支 | `fb145598` 从既有 #84 快进，接入当前 Calendar 父分支、已分别通过原生焦点、Nova 配色、退出和调用方禁用动效专项的产品树，以及排队鼠标事件夹具。 | 等待当前标准 iOS／macOS 检查。旧正式批准对应 `4dc16668`。 [PR #84](https://github.com/csdog/compose-foundation/pull/84) |
