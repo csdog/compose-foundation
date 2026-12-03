@@ -2,6 +2,7 @@ import SwiftUI
 
 public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.shadcnTheme) private var theme
+    @Environment(\.sheetTriggerFocusContext) private var enclosingTriggerFocus
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -104,7 +105,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         let palette = theme.palette(for: colorScheme)
         if let edge {
             animateEdge(content
-                .environment(\.sheetTriggerFocusContext, SheetTriggerFocusContext(presented: $isPresented, scope: triggerFocus))
+                .environment(\.sheetTriggerFocusContext, SheetTriggerFocusContext(
+                    presented: $isPresented, scope: triggerFocus, parent: enclosingTriggerFocus
+                ))
                 .disabled(isPresented)
                 .allowsHitTesting(!isPresented && (theme.preset != .nova || !novaHostShield))
                 .accessibilityHidden(isPresented)
@@ -133,7 +136,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     #endif
                 }
         } else {
-            content.environment(\.sheetTriggerFocusContext, nil).sheet(isPresented: $isPresented, onDismiss: onDismiss) {
+            content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
                 VStack(alignment: .leading, spacing: 12) {
                     FoundationPresentationHeader(
                         title: title, description: nil, alignment: .center,
@@ -155,8 +158,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     private func beginEdgePresentation() {
-        edgePresentation = UUID()
-        triggerFocus.beginPresentation()
+        let presentation = UUID()
+        edgePresentation = presentation
+        triggerFocus.beginPresentation(presentation)
         #if os(macOS)
         backdropDismissal = nil
         #endif
@@ -562,16 +566,32 @@ private final class SheetTriggerFocusTarget {
 private final class SheetTriggerFocusScope {
     private weak var openingTrigger: SheetTriggerFocusTarget?
     private weak var presentedTrigger: SheetTriggerFocusTarget?
+    private var presentation: UUID?
+    private var hostGeneration = UUID()
 
-    func toggle(_ presented: Binding<Bool>, sheet: Binding<Bool>, from trigger: SheetTriggerFocusTarget) {
-        let isOpening = !presented.wrappedValue && !sheet.wrappedValue
-        if isOpening { openingTrigger = trigger }
-        presented.wrappedValue.toggle()
-        // An unrelated trigger or a binding that declined the update cannot own this Sheet.
-        if isOpening, !sheet.wrappedValue, openingTrigger === trigger { openingTrigger = nil }
+    struct Opening {
+        let presentation: UUID?
+        let hostGeneration: UUID
     }
 
-    func beginPresentation() {
+    func observeOpening() -> Opening {
+        // A previously accepted but coalesced opening is no longer attributable while closed.
+        openingTrigger = nil
+        return Opening(presentation: presentation, hostGeneration: hostGeneration)
+    }
+
+    func claimOpening(from trigger: SheetTriggerFocusTarget, observed: Opening) {
+        guard hostGeneration == observed.hostGeneration else { return }
+        if let presentation, presentation != observed.presentation {
+            // A synchronous binding may let SwiftUI begin the presentation before its setter returns.
+            presentedTrigger = trigger
+        } else {
+            openingTrigger = trigger
+        }
+    }
+
+    func beginPresentation(_ presentation: UUID) {
+        self.presentation = presentation
         presentedTrigger = openingTrigger
         openingTrigger = nil
     }
@@ -579,6 +599,7 @@ private final class SheetTriggerFocusScope {
     func restoreTrigger() {
         let restore = presentedTrigger?.restore
         presentedTrigger = nil
+        presentation = nil
         // Request focus before the caller's onDismiss so the caller can choose a different target.
         restore?()
     }
@@ -586,13 +607,44 @@ private final class SheetTriggerFocusScope {
     func reset() {
         openingTrigger = nil
         presentedTrigger = nil
+        presentation = nil
+        hostGeneration = UUID()
     }
 }
 
 @MainActor
-private struct SheetTriggerFocusContext {
+private final class SheetTriggerFocusContext {
     let presented: Binding<Bool>
     let scope: SheetTriggerFocusScope
+    let parent: SheetTriggerFocusContext?
+
+    init(presented: Binding<Bool>, scope: SheetTriggerFocusScope, parent: SheetTriggerFocusContext?) {
+        self.presented = presented
+        self.scope = scope
+        self.parent = parent
+    }
+
+    func toggle(_ binding: Binding<Bool>, from trigger: SheetTriggerFocusTarget) {
+        guard !binding.wrappedValue else {
+            binding.wrappedValue = false
+            return
+        }
+
+        var observed: [(context: SheetTriggerFocusContext, opening: SheetTriggerFocusScope.Opening)] = []
+        var ancestor: SheetTriggerFocusContext? = self
+        while let context = ancestor {
+            if !context.presented.wrappedValue {
+                observed.append((context, context.scope.observeOpening()))
+            }
+            ancestor = context.parent
+        }
+
+        binding.wrappedValue = true
+        // Bindings do not expose identity. Attribute only one observed enclosing presentation.
+        let opened = observed.filter { $0.context.presented.wrappedValue }
+        guard opened.count == 1, let match = opened.first else { return }
+        match.context.scope.claimOpening(from: trigger, observed: match.opening)
+    }
 }
 
 private struct SheetTriggerFocusContextKey: EnvironmentKey {
@@ -615,7 +667,7 @@ private struct SheetRestoringTrigger<Control: View>: View {
     @State private var target = SheetTriggerFocusTarget()
 
     var body: some View {
-        control { context.scope.toggle(presented, sheet: context.presented, from: target) }
+        control { context.toggle(presented, from: target) }
             .focused($focused)
             .onAppear {
                 let focus = $focused

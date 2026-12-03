@@ -96,9 +96,9 @@ if [[ "$mode" == hosted-keyboard-navigation ]]; then
 fi
 
 case "${3:-all}" in
-    originating) scenarios=(first second caller-override) ;;
+    originating) scenarios=(first second caller-override nested-host) ;;
     programmatic) scenarios=(programmatic) ;;
-    all) scenarios=(first second caller-override programmatic) ;;
+    all) scenarios=(first second caller-override nested-host programmatic) ;;
     *) echo 'Use originating, programmatic, or all as the scenario group.' >&2; exit 2 ;;
 esac
 
@@ -113,7 +113,7 @@ for scenario in "${scenarios[@]}"; do
         status=1
     elif grep -q '^INCONCLUSIVE:' "$log"; then
         if [[ "$status" == 0 ]]; then status=2; fi
-    elif [[ "$launch_status" != 0 ]] || ! grep -q '^PASS:' "$log"; then
+    elif [[ "$launch_status" != 0 ]] || ! grep -q '^PASS:' "$log" || ! grep -Fxq "COMPLETE: $scenario" "$log"; then
         status=1
     fi
 done

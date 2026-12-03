@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 private enum SheetAuditControl: String, Hashable {
-    case calibration, first, second
+    case calibration, first, second, innerNative
 }
 
 private struct SheetAuditControlKey: FocusedValueKey {
@@ -23,6 +23,10 @@ private final class SheetTriggerAuditState: ObservableObject {
             if presented && !oldValue { openings += 1 }
         }
     }
+    @Published var innerEdgePresented = false
+    @Published var innerNativePresented = false
+    var innerNativeMounted = false
+    var innerNativeDismissals = 0
     var focusedControl: SheetAuditControl?
     var calibrationActions = 0
     var openings = 0
@@ -42,14 +46,54 @@ private struct StockSheetTriggerFixture: View {
     @FocusedValue(\.sheetAuditControl) private var focusedControl
     @FocusState private var callerFocus: Bool
     let overridesTriggerFocus: Bool
+    let verifiesNestedHost: Bool
 
     var body: some View {
+        hostContent
+            .modifier(Sheet(
+                isPresented: $state.presented, title: "Stock Sheet trigger audit",
+                side: .trailing, onDismiss: {
+                    state.dismissals += 1
+                    if overridesTriggerFocus { callerFocus = true }
+                }
+            ) {
+                Text("Sheet content")
+                    .onAppear { state.panelMounted = true }
+                    .onDisappear { state.panelMounted = false }
+            })
+            .shadcnTheme(Theme(preset: .nova))
+    }
+
+    @ViewBuilder
+    private var hostContent: some View {
+        if verifiesNestedHost {
+            triggers
+                .modifier(Sheet(isPresented: $state.innerNativePresented, title: "Independent native Sheet", onDismiss: {
+                    state.innerNativeDismissals += 1
+                }) {
+                    Text("Native Sheet content")
+                        .onAppear { state.innerNativeMounted = true }
+                        .onDisappear { state.innerNativeMounted = false }
+                })
+                .modifier(Sheet(isPresented: $state.innerEdgePresented, title: "Unopened inner edge", side: .leading) {
+                    Text("Inner edge Sheet content")
+                })
+        } else {
+            triggers
+        }
+    }
+
+    private var triggers: some View {
         HStack(spacing: 20) {
             calibrationButton
             SheetTrigger("First trigger", isPresented: $state.presented)
                 .focusedValue(\.sheetAuditControl, .first)
             SheetTrigger("Second trigger", isPresented: $state.presented)
                 .focusedValue(\.sheetAuditControl, .second)
+            if verifiesNestedHost {
+                SheetTrigger("Inner native trigger", isPresented: $state.innerNativePresented)
+                    .focusedValue(\.sheetAuditControl, .innerNative)
+            }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -57,18 +101,6 @@ private struct StockSheetTriggerFixture: View {
             state.focusedControl = value
             state.trace("Focused value changed")
         }
-        .modifier(Sheet(
-            isPresented: $state.presented, title: "Stock Sheet trigger audit",
-            side: .trailing, onDismiss: {
-                state.dismissals += 1
-                if overridesTriggerFocus { callerFocus = true }
-            }
-        ) {
-            Text("Sheet content")
-                .onAppear { state.panelMounted = true }
-                .onDisappear { state.panelMounted = false }
-        })
-        .shadcnTheme(Theme(preset: .nova))
     }
 
     @ViewBuilder
@@ -95,7 +127,7 @@ enum MacSheetTriggerFocusAudit {
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "SwiftUI SheetTrigger focus audit"
         window.contentView = NSHostingView(rootView: StockSheetTriggerFixture(
-            state: state, overridesTriggerFocus: scenario == "caller-override"
+            state: state, overridesTriggerFocus: scenario == "caller-override", verifiesNestedHost: scenario == "nested-host"
         ))
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -127,11 +159,14 @@ enum MacSheetTriggerFocusAudit {
                 await verifyTrigger(.second, app: app, window: window, state: state)
             case "caller-override":
                 await verifyTrigger(.first, app: app, window: window, state: state, callerOverride: true)
+            case "nested-host":
+                await verifyNestedHost(app: app, window: window, state: state)
             case "programmatic":
                 await verifyProgrammatic(app: app, window: window, state: state)
             default:
-                fail("Specify first, second, caller-override, or programmatic", state)
+                fail("Specify first, second, caller-override, nested-host, or programmatic", state)
             }
+            print("COMPLETE: \(scenario ?? "unknown")")
             exit(0)
         }
         app.run()
@@ -172,6 +207,29 @@ enum MacSheetTriggerFocusAudit {
             fail("The final dismissal must remain at exactly two callbacks", state)
         }
         print("PASS: \(control.rawValue) stock SheetTrigger regained focus and reopened by native Space without Tab")
+    }
+
+    private static func verifyNestedHost(app: NSApplication, window: NSWindow, state: SheetTriggerAuditState) async {
+        guard await tab(to: .innerNative, app: app, window: window, state: state) else {
+            fail("Calibrated Tab did not reach the independent native trigger", state)
+        }
+        press(49, " ", app: app, window: window)
+        guard await waitUntil({ state.innerNativePresented && state.innerNativeMounted }),
+              !state.presented, !state.innerEdgePresented else {
+            fail("The inner trigger did not open only its own native Sheet", state)
+        }
+        press(53, "\u{001b}", app: app, window: app.keyWindow ?? window)
+        guard await waitUntil({
+            !state.innerNativePresented && !state.innerNativeMounted && state.innerNativeDismissals == 1 && window.isKeyWindow
+        }), !state.presented, !state.innerEdgePresented, state.dismissals == 0 else {
+            fail("Closing the independent native Sheet did not leave the outer and inner edge Sheets closed", state)
+        }
+        print("Independent inner native Sheet left both enclosing edge presentations untouched")
+        await verifyTrigger(.first, app: app, window: window, state: state)
+        guard !state.innerEdgePresented, !state.innerNativePresented, state.innerNativeDismissals == 1 else {
+            fail("Keyboard reopening the outer Sheet unexpectedly touched an inner Sheet", state)
+        }
+        print("PASS: a stock trigger beneath the nested native and edge hosts restored the outer Sheet focus")
     }
 
     private static func verifyProgrammatic(app: NSApplication, window: NSWindow, state: SheetTriggerAuditState) async {
