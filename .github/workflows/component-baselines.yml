@@ -8,49 +8,80 @@ permissions:
 
 jobs:
   mac-rtl-backdrop:
-    name: Trace the PR 46 Sheet backdrop focus sequence
+    name: Compare the PR 46 macOS Sheet backdrop keyboard route
     runs-on: macos-15
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
+          fetch-depth: 4
           persist-credentials: false
 
-      - name: Reproduce the complete native path in both directions
+      - name: Compare current and deferred backdrop removal in both directions
         shell: bash
+        env:
+          BASE_REVISION: 0034921e334b3e40626f0ea2266a13eaafa90a87
         run: |
           set -euo pipefail
           swiftui=shadcn/iosApp
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
           app="$RUNNER_TEMP/PresentationFocusAudit.app"
           output="$RUNNER_TEMP/sheet-backdrop-focus"
+          before="$RUNNER_TEMP/SheetBefore.swift"
           mkdir -p "$app/Contents/MacOS" "$output"
           plist="$app/Contents/Info.plist"
           plutil -create xml1 "$plist"
           plutil -insert CFBundleExecutable -string PresentationFocusAudit "$plist"
           plutil -insert CFBundleIdentifier -string com.composefoundation.presentation-focus-audit "$plist"
           plutil -insert CFBundlePackageType -string APPL "$plist"
-          git rev-parse HEAD | tee "$output/revision.txt"
+          git show "$BASE_REVISION:$sources/FoundationSheet.swift" > "$before"
+          {
+            printf 'before=%s\n' "$BASE_REVISION"
+            printf 'after=%s\n' "$(git rev-parse HEAD)"
+            git ls-tree "$BASE_REVISION" -- "$sources/FoundationSheet.swift"
+            git ls-tree HEAD -- "$sources/FoundationSheet.swift"
+          } | tee "$output/revision.txt"
           xcodebuild -version | tee "$output/xcode.txt"
-          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-            "$sources"/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog,Sheet}.swift \
-            "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/PresentationFocusAudit"
+          build_case() {
+            xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+              "$sources"/Foundation{Theme,ButtonStyle,Input,PresentationHeader,Drawer,Dialog}.swift \
+              "$1" "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$2"
+          }
+          build_case "$before" "$RUNNER_TEMP/audit-before"
+          build_case "$sources/FoundationSheet.swift" "$RUNNER_TEMP/audit-after"
           status=0
-          for label in rtl-first trailing rtl-second; do
-            kind=sheet-rtl
+          run_case() {
+            local version="$1" label="$2" kind=sheet-rtl cases=3
             if [[ "$label" == trailing ]]; then kind=sheet-trailing; fi
-            log="$output/$label.log"
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind" || status=1
+            local log="$output/$version-$label.log"
+            rm -f "$app/Contents/MacOS/PresentationFocusAudit"
+            cp "$RUNNER_TEMP/audit-$version" "$app/Contents/MacOS/PresentationFocusAudit"
+            if ! open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind"; then
+              echo "Launch command exited nonzero for $version $label"
+            fi
             cat "$log"
-            if [[ "$(grep -c '^PASS:' "$log")" != 3 ]]; then status=1; fi
-          done
+            if [[ "$version" == before && "$kind" == sheet-rtl ]]; then
+              cases=2
+              grep -q '^FAIL The backdrop did not restore the trigger' "$log" || status=1
+            else
+              grep -q "^PASS: $kind accepts form input, dismisses by backdrop and reopens by keyboard$" "$log" || status=1
+              if grep -q '^FAIL ' "$log"; then status=1; fi
+            fi
+            if [[ "$(grep -c '^PASS:' "$log")" != "$cases" ]]; then status=1; fi
+          }
+          run_case before rtl-first
+          run_case after rtl-first
+          run_case before trailing
+          run_case after trailing
+          run_case before rtl-second
+          run_case after rtl-second
           exit "$status"
 
       - name: Upload keyboard and first responder traces
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-pr46-sheet-rtl-backdrop-focus
+          name: swiftui-pr46-sheet-rtl-backdrop-ab
           path: ${{ runner.temp }}/sheet-backdrop-focus/
           if-no-files-found: error
           retention-days: 7

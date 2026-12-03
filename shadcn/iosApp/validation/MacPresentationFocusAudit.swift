@@ -212,6 +212,10 @@ struct MacPresentationFocusAudit {
                 guard restoredFocus && reopenedWithKeyboard else {
                     fail("The backdrop did not restore the trigger's focus and keyboard route", state)
                 }
+                try? await Task.sleep(for: .milliseconds(230))
+                guard state.presented && state.dismissals == 3 && state.backgroundActivations == 0 else {
+                    fail("A backdrop dismissal affected the keyboard-reopened presentation", state)
+                }
                 print("PASS: \(kind.rawValue) accepts form input, dismisses by backdrop and reopens by keyboard")
             }
             exit(0)
