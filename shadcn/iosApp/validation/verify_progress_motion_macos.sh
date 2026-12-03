@@ -46,7 +46,7 @@ plutil -create xml1 "$plist"
 plutil -insert CFBundleExecutable -string ProgressMotionAudit "$plist"
 plutil -insert CFBundleIdentifier -string com.composefoundation.progress-motion-audit "$plist"
 plutil -insert CFBundlePackageType -string APPL "$plist"
-xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+xcrun swiftc -swift-version 6 -D PROGRESS_PRESENTATION_PROBE -parse-as-library -target "$(uname -m)-apple-macos14.0" \
   "$sources/FoundationTheme.swift" "$sources/FoundationProgress.swift" \
   "$swiftui/validation/MacProgressMotionAudit.swift" -o "$app/Contents/MacOS/ProgressMotionAudit"
 
@@ -86,7 +86,7 @@ for motion in "${modes[@]}"; do
   fi
   expected="PASS: Nova Progress width, LTR and RTL anchoring, and $motion motion"
   if [[ "$motion" == control ]]; then
-    expected='PASS: AppKit observed the plain SwiftUI width animation'
+    expected='PASS: The presentation layer showed the plain SwiftUI width animation'
   fi
   if ! grep -Fxq "$expected" "$log" ||
      grep -q '^FAIL:' "$log"; then

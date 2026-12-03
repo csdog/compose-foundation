@@ -2,6 +2,26 @@ import AppKit
 import SwiftUI
 
 @MainActor
+struct ProgressWidthProbe: NSViewRepresentable {
+    private static weak var mountedView: NSView?
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        Self.mountedView = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    static func presentedWidth() -> CGFloat? {
+        guard let view = mountedView, view.window != nil,
+              let layer = view.layer?.presentation() else { return nil }
+        return layer.convert(layer.bounds, to: nil).width
+    }
+}
+
+@MainActor
 private final class ProgressMotionState: ObservableObject {
     @Published var value = 0.25
     @Published var direction: LayoutDirection = .leftToRight
@@ -25,6 +45,7 @@ private struct ProgressMotionFixture: View {
                     Capsule().fill(palette.muted)
                     Rectangle().fill(palette.primary)
                         .frame(width: 200 * state.value)
+                        .background(ProgressWidthProbe())
                 }
                 .frame(height: 4)
                 .clipShape(Capsule())
@@ -77,14 +98,14 @@ enum MacProgressMotionAudit {
                 let initial = fill(host, direction: .leftToRight)
                 let start = ContinuousClock.now
                 state.value = 0.75
-                let samples = await sampleWidths(host, direction: .leftToRight, since: start, through: 640)
+                let samples = await sampleWidths(since: start, through: 640)
                 print("Control width samples: \(samples)")
                 let intermediate = Set(samples.map(\.width).filter { (60...140).contains($0) })
                 guard abs(initial - 50) < 4, let final = samples.last, abs(final.width - 150) < 4,
                       intermediate.count >= 4 else {
-                    fail("AppKit did not observe intermediate widths in the plain SwiftUI animation")
+                    fail("The presentation layer did not show intermediate widths in the plain SwiftUI animation")
                 }
-                print("PASS: AppKit observed the plain SwiftUI width animation")
+                print("PASS: The presentation layer showed the plain SwiftUI width animation")
                 exit(0)
             }
             for direction in [LayoutDirection.leftToRight, .rightToLeft] {
@@ -94,7 +115,7 @@ enum MacProgressMotionAudit {
                 let initial = fill(host, direction: direction)
                 let increasingAt = ContinuousClock.now
                 state.value = 0.75
-                let increase = await sampleWidths(host, direction: direction, since: increasingAt)
+                let increase = await sampleWidths(since: increasingAt)
                 print("Progress increase \(direction): \(increase)")
                 let increaseWidths = increase.map { $0.width }
                 guard abs(initial - 50) < 4, let final = increaseWidths.last, abs(final - 150) < 4 else {
@@ -118,7 +139,7 @@ enum MacProgressMotionAudit {
                     let risingAgainAt = ContinuousClock.now
                     state.value = 0.75
                     let interruptionSamples = await sampleWidths(
-                        host, direction: direction, since: risingAgainAt, through: interruptionTimeout,
+                        since: risingAgainAt, through: interruptionTimeout,
                         stopWhen: { interruptible.contains($0) }
                     )
                     let reversingAt = ContinuousClock.now
@@ -128,7 +149,7 @@ enum MacProgressMotionAudit {
                     }
                     let before = interruption.width
                     state.value = 0.25
-                    let reversal = await sampleWidths(host, direction: direction, since: reversingAt)
+                    let reversal = await sampleWidths(since: reversingAt)
                     print("Progress reversal \(direction) at width \(before) after \(interruption.elapsed): \(reversal)")
                     let reversalWidths = reversal.map { $0.width }
                     guard let first = reversalWidths.first, abs(first - before) < 30,
@@ -146,7 +167,7 @@ enum MacProgressMotionAudit {
     }
 
     private static func sampleWidths(
-        _ host: NSView, direction: LayoutDirection, since start: ContinuousClock.Instant,
+        since start: ContinuousClock.Instant,
         through duration: Int = 240, stopWhen: (CGFloat) -> Bool = { _ in false }
     ) async -> [(elapsed: Duration, width: CGFloat)] {
         var samples: [(elapsed: Duration, width: CGFloat)] = []
@@ -154,7 +175,9 @@ enum MacProgressMotionAudit {
         for millisecond in stride(from: 16, through: duration, by: 16) {
             try? await clock.sleep(until: start.advanced(by: .milliseconds(millisecond)))
             let elapsed = start.duration(to: clock.now)
-            let width = fill(host, direction: direction)
+            guard let width = ProgressWidthProbe.presentedWidth() else {
+                fail("The native Progress probe has no onscreen presentation layer")
+            }
             samples.append((elapsed, width))
             if stopWhen(width) { break }
         }
