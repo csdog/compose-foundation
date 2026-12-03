@@ -2,6 +2,14 @@ name: Component baselines
 
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Motion cases to run
+        type: choice
+        options:
+          - all
+          - toast
+        default: all
 
 permissions:
   contents: read
@@ -20,11 +28,15 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
       - name: Verify Progress and Toast motion
+        env:
+          MOTION_SUITE: ${{ inputs.suite }}
         run: |
           validation=shadcn/iosApp/validation
           output="$RUNNER_TEMP/ios-motion"
           result=0
-          bash "$validation/probe_progress_motion.sh" "$output/progress" || result=1
+          if [[ "$MOTION_SUITE" == all ]]; then
+            bash "$validation/probe_progress_motion.sh" "$output/progress" || result=1
+          fi
           bash "$validation/probe_toast_motion.sh" "$output/toast" all || result=1
           exit "$result"
       - name: Save recordings and motion evidence
