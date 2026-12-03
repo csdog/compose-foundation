@@ -53,8 +53,8 @@ def finish_recording(recorder, log, movie, *, uses_idb):
             raise CaptureUnavailable("Recorder timed out while finalizing after SIGINT") from error
     completion_log = log.read_text()
     if uses_idb:
-        # The pinned idb CLI handles SIGINT by requesting an orderly RPC stop.
-        if recorder.returncode != 0 or "Stopping video recording" not in completion_log:
+        # fb-idb 1.7.8 runs signal_handler_event("video") and requests an orderly RPC stop.
+        if recorder.returncode != 0 or "Stopping video" not in completion_log.splitlines():
             raise CaptureUnavailable(f"The idb recorder did not finish its stop request ({recorder.returncode})")
         if "did not report which encode options it applied" in completion_log:
             raise CaptureUnavailable("The idb companion did not confirm its requested capture settings")
@@ -75,7 +75,7 @@ def recording(device, destination, *, idb_record_command=None):
     if uses_idb:
         movie = destination / "recording.mp4"
         command = [*idb_record_command, "--fps", "60", str(movie)]
-        requested = "Starting video recording"
+        requested = "Running video until ^C"
     else:
         movie = destination / "recording.mov"
         codec = os.environ.get("SHIMMER_CAPTURE_CODEC", "h264")
