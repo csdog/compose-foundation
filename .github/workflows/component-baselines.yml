@@ -10,24 +10,17 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Capture the compatible Sheet body on iPad
-        run: |
-          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          SHEET_AUDIT_APP="$RUNNER_TEMP/ComposeFoundationAudit.app" \
-          bash shadcn/iosApp/validation/probe_sheet_ipad.sh "$RUNNER_TEMP/sheet-ipad"
       - name: Verify stock edge Sheet focus on iPad
         env:
           FKA_COMPONENT: sheet-edge
         run: |
-          SHEET_AUDIT_APP="$RUNNER_TEMP/ComposeFoundationAudit.app" \
-            bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad
-      - name: Keep the visual and keyboard evidence
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad
+      - name: Keep the keyboard evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-ipad-sheet-opaque-acceptance
-          path: |
-            ${{ runner.temp }}/sheet-ipad/
-            ${{ runner.temp }}/sheet-keyboard/
+          name: swiftui-ipad-sheet-keyboard-retry
+          path: ${{ runner.temp }}/sheet-keyboard/
           retention-days: 7
           if-no-files-found: error

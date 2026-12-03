@@ -137,7 +137,12 @@ def main():
         raise AssertionError(f"Settings could not locate {names}")
 
     def enable_full_keyboard_access():
-        subprocess.run([*sim, "launch", args.device, "com.apple.Preferences", *language], check=True, timeout=60)
+        launch_settings = [*sim, "launch", args.device, "com.apple.Preferences", *language]
+        try:
+            subprocess.run(launch_settings, check=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            print("Settings launch timed out after simulator boot. Retrying once.", flush=True)
+            subprocess.run(launch_settings, check=True, timeout=60)
         tap(settings_row(("Accessibility",), scroll=True, scroll_from=("Settings", "General"), sidebar=True)["frame"])
         keyboards = ("Keyboards & Typing", "Keyboards")
         if args.device_class == "ipad":
