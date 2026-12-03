@@ -113,6 +113,7 @@ public struct Field<Content: View>: View {
                                         font: supportFont, minHeight: descriptionHeight)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .layoutPriority(1)
                     if controlPlacement == .trailing { content }
                 }
