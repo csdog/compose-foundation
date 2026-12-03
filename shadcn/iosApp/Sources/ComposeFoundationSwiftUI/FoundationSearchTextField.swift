@@ -8,6 +8,20 @@ final class FoundationSearchTextField: UITextField, UITextFieldDelegate {
     var submit: (() -> Void)?
     var dismiss: (() -> Void)?
 
+    #if CHOICE_KEY_TRACE
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let window, !bounds.isEmpty else { return }
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let location = convert(center, to: window.screen.coordinateSpace)
+        ChoiceKeyTrace.record("search center=\(location.x),\(location.y)")
+    }
+
+    func textFieldDidBeginEditing(_ textField: UITextField) {
+        ChoiceKeyTrace.record("search editing began")
+    }
+    #endif
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         #if CHOICE_KEY_TRACE

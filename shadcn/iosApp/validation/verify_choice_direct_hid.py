@@ -38,13 +38,18 @@ def main():
         subprocess.run([*client, *command], check=True, timeout=10)
         time.sleep(0.18)
 
+    def coordinates(entry):
+        return tuple(str(round(float(value))) for value in entry.split(","))
+
     def open_picker():
         start = len(read_trace())
         send("tap", x, y)
-        wait_for("search first responder=true", start)
+        field_center = wait_for("search center=", start)
+        send("tap", *coordinates(field_center))
+        wait_for("search editing began", start)
 
     coords = wait_for("fixture trigger center=")
-    x, y = (str(round(float(value))) for value in coords.split(","))
+    x, y = coordinates(coords)
     open_picker()
     start = len(read_trace())
     send("key", "81")  # Down to Apple.
