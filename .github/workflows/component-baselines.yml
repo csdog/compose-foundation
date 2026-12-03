@@ -48,11 +48,15 @@ jobs:
           app="$RUNNER_TEMP/ToggleAudit.app"
           result=0
           for mode in ltr rtl vertical; do
-            log="$RUNNER_TEMP/toggle-$mode.log"
-            bash "$swiftui/validation/with_macos_keyboard_navigation.sh" \
-              open -n -W --stdout "$log" --stderr "$log" "$app" --args --keyboard "--$mode" || result=1
-            cat "$log" || result=1
-            grep -q '^PASS:' "$log" || result=1
+            for variant in original calibrated; do
+              args=(--keyboard "--$mode")
+              if [[ "$variant" == calibrated ]]; then args+=(--calibrate-native-tab); fi
+              log="$RUNNER_TEMP/toggle-$mode-$variant.log"
+              bash "$swiftui/validation/with_macos_keyboard_navigation.sh" \
+                open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || result=1
+              cat "$log" || result=1
+              grep -q '^PASS:' "$log" || result=1
+            done
           done
           exit "$result"
 
