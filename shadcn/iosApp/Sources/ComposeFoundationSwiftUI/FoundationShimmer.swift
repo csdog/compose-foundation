@@ -9,15 +9,11 @@ public struct Shimmer: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        // Limit the band to this view's drawn pixels, including when the content is text.
         content.overlay(Group {
             if active && !reduceMotion {
-                ShimmerBand()
-                    .clipped()
-                    .blendMode(.sourceAtop)
+                ShimmerBand().clipped()
             }
         })
-        .compositingGroup()
     }
 }
 
