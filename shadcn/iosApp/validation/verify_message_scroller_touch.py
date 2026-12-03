@@ -160,6 +160,15 @@ def main():
     rows = expect("Incoming messages paused following before any input",
                   lambda rows: "Stop streaming messages" in rows and "Following latest" in rows
                   and message_count(rows) >= 68)
+    count_before_probe = message_count(rows)
+    top, bottom = viewport(rows)
+    x = round(center(rows["Viewport start"], "x"))
+    y = round((top + bottom) / 2)
+    input_event("swipe", x + 70, y, x - 70, y, "--duration", "0.35", "--delta", "4")
+    rows = expect("A horizontal touch paused following without leaving the tail",
+                  lambda rows: "Stop streaming messages" in rows and "Following latest" in rows
+                  and jump not in rows and message_count(rows) > count_before_probe, stable_for=0.25)
+    print("PASS: A horizontal touch during streaming preserves following", flush=True)
     initial_count = message_count(rows)
     swipe(rows, toward_latest=False)
     rows = expect(
