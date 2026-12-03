@@ -13,6 +13,8 @@
 
 保持上游 token 的角色和公式，验证自定义配色和实时切换主题。禁止为了消除截图差异而写死颜色、透明度、尺寸或增加平台特例。记录的 Web 与 iOS 渲染差异不改变同平台的回归标准。
 
+受控弹层要验证调用方拒绝关闭时，弹层保持打开、焦点留在弹层内。随后接受 Escape 或程序关闭时只回调一次。退场期间重新打开时，上一轮回调不得抢回焦点。最终关闭后，用原生按键验证实际触发器可以直接复开。
+
 SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`、`InputOTP`。与 Apple 框架重名时放在 `Shadcn` 下，例如 `Shadcn.Button`、`Shadcn.Calendar`。旧的 `Foundation…` 调用迁移到新的公开名称。每个组件验收时对照现有 slot 和 Compose 实现，使用共同名称验证 Swift Package 与独立 registry 安装。缺少等价 slot 或组件结构时，随该组件的行为对齐一起补齐并验收。
 
 按现有优先级完成 Tabs、Menubar、Navigation Menu 与弹层焦点，再验收 Combobox、Select、Calendar、Toast、Carousel 和 Theme，之后继续覆盖其余 registry 条目。各阶段按实际证据更新进度，待测项保留到对应状态验证完成。 [组件验收 SOP](shadcn-component-sop.md)
@@ -27,7 +29,7 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 | 2 | Accordion、Collapsible、Tabs、Menubar、Navigation Menu、Dropdown Menu、Select、Combobox。验收适用的展开与收起、选中指示、分组和子菜单切换。快速切换时核对状态、可点击区域和焦点。 |
 | 3 | Carousel、Toast、Progress、Spinner、Skeleton。验收跟手拖动、反向和吸附，Toast 队列进出场和超时，进度值更新，以及持续动效在隐藏或离场后的停止。按同样标准检查 registry 其余组件，并在逐项审计中标记无动效的状态。 |
 
-Sheet 的首个参考用例使用默认右侧面板。固定上游的 Nova 面板在开合时同时过渡透明度和位移，位移量为 `2.5rem`，时长为 200 ms，缓动为 `ease-in-out`。遮罩单独做 150 ms 的透明度过渡。先按这两个时间轴分别测量，再验证其他边缘和 RTL。当前 `main` 的 SwiftUI Sheet 由系统 `.sheet` 呈现，先记录系统动画的实测表现，再评估自定义边缘面板的对齐与兼容路径。 [上游 Sheet](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/sheet.tsx#L26-L57) · [Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L1080-L1086)
+Sheet 的首个参考用例使用默认右侧面板。固定上游的 Nova 面板在开合时同时过渡透明度和位移，位移量为 `2.5rem`，时长为 200 ms，缓动为 `ease-in-out`。遮罩单独做 150 ms 的透明度过渡。先按这两个时间轴分别测量，再验证其他边缘和 RTL。已用 `main` 的系统 `.sheet` 记录系统动画。当前候选用 `side:` 选择边缘面板，默认入口继续使用系统 Sheet。边缘面板的 iPad 布局回归修复后，再复验运动顺序、快速复开与旧系统兼容。 [上游 Sheet](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/sheet.tsx#L26-L57) · [Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L1080-L1086)
 
 - **原生交互和辅助功能。** 按组件适用范围覆盖触控、硬件键盘、RTL 和 VoiceOver。普通模式与系统“减少动态效果”分别验证，减少或去除非必要运动时，最终状态、焦点、手势结果和回调仍应正确。验证 iOS 14 和 macOS 11 的兼容路径，并在适用的 macOS 原生窗口中验证生命周期与焦点。
 - **采集和判断。** 用 iOS 模拟器录制实际操作，以输入事件或明确的可见状态变化对齐时间轴，保留原始帧时间。对照触发前、进入或退出起点、中间帧、结束帧和稳定态。记录设备、系统、主题、帧率、上游提交和实际时差。跨平台对比评估运动、时间和状态语义，同平台回归使用已审核的关键帧及按用例验证的录屏容差。首次 Review 验证深浅色和复拍稳定性。 [动画逐帧对照 SOP](shadcn-component-sop.md#动画逐帧对照)
