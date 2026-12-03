@@ -1,0 +1,63 @@
+name: Sheet backdrop window audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Sheet backdrop window diagnostic
+        type: string
+        required: true
+        default: sheet-backdrop-window-audit
+      platform:
+        description: SwiftUI diagnostic only
+        type: choice
+        options:
+          - swiftui-ios
+        default: swiftui-ios
+      update:
+        description: Evidence only
+        type: choice
+        options:
+          - "no"
+        default: "no"
+
+permissions:
+  contents: read
+
+jobs:
+  sheet-backdrop-window:
+    if: inputs.component == 'sheet-backdrop-window-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    name: SwiftUI Sheet backdrop window audit
+    runs-on: macos-26
+    timeout-minutes: 8
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - name: Run native two-window and single-window Sheet probes
+        run: |
+          xcodebuild -version
+          bash shadcn/iosApp/validation/probe_sheet_backdrop_window_macos.sh "$RUNNER_TEMP/sheet-backdrop-window"
+      - name: Save two-window A/B logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-sheet-backdrop-window-ab
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/sheet-backdrop-window/control.log
+            ${{ runner.temp }}/sheet-backdrop-window/candidate.log
+      - name: Save single-window RTL log
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-sheet-backdrop-single-window-rtl
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/sheet-backdrop-window/single-window.log
+            ${{ runner.temp }}/sheet-backdrop-window/single-window-control.log
