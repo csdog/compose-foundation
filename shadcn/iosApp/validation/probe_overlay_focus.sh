@@ -22,6 +22,10 @@ if [[ "$fka_component" == sheet-edge && ( "$mode" != fka || "$device_class" != i
     echo "Use FKA_COMPONENT=sheet-edge with fka ipad." >&2
     exit 2
 fi
+if [[ "$fka_component" == select && ( "$mode" != fka || "$device_class" != iphone ) ]]; then
+    echo "Use FKA_COMPONENT=select with fka iphone." >&2
+    exit 2
+fi
 mkdir -p "$output"
 
 work="$(mktemp -d)"
@@ -65,6 +69,8 @@ if [[ "$mode" == fka ]]; then
         verification_args+=(--combobox)
     elif [[ "$fka_component" == sheet-edge ]]; then
         verification_args+=(--edge-sheet)
+    elif [[ "$fka_component" == select ]]; then
+        verification_args+=(--select)
     fi
 fi
 swiftui=shadcn/iosApp

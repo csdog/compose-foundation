@@ -39,10 +39,14 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--select-keyboard-output", type=Path)
+    parser.add_argument("--select-open-with-space", action="store_true",
+                        help="Open with Space after the caller verifies trigger focus under Full Keyboard Access")
     parser.add_argument("--device", help="Simulator UDID for the Select keyboard audit (light appearance)")
     args = parser.parse_args()
     if args.select_keyboard_output is not None and not args.device:
         parser.error("--select-keyboard-output needs --device")
+    if args.select_open_with_space and args.select_keyboard_output is None:
+        parser.error("--select-open-with-space needs --select-keyboard-output")
     client = [args.idb, "--companion", args.companion]
 
     def expect(*present, absent=()):
@@ -95,8 +99,12 @@ def main():
             return title
 
         expect("Select: none")
-        tap("Grouped Select")
-        initial_focus = menu_focus("tap-open")
+        if args.select_open_with_space:
+            send("key", "44", "--duration", "0.14")
+            initial_focus = menu_focus("space-open")
+        else:
+            tap("Grouped Select")
+            initial_focus = menu_focus("tap-open")
         if initial_focus is None:
             send("key", "81", "--duration", "0.14")  # Down to the first enabled option.
             initial_focus = menu_focus("first-down")

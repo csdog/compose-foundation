@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+import sys
 import time
 
 from PIL import Image
@@ -58,9 +59,12 @@ def main():
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--combobox", action="store_true")
     scope.add_argument("--edge-sheet", action="store_true")
+    scope.add_argument("--select", action="store_true")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
+    if args.select and args.device_class != "iphone":
+        parser.error("--select requires --device-class iphone")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     language = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -336,6 +340,33 @@ def main():
         assert not any(line.startswith("fixture single choice=") for line in read_trace()[initial:])
         print("PASS: hardware Escape closed the grouped Combobox without changing selection", flush=True)
 
+    def select_trigger():
+        driver = Path(__file__).with_name("verify_choice_groups.py")
+        failed = []
+        for mode, flags in (("native-menu", ["--native-select-control"]), ("grouped-select", [])):
+            print(f"SELECT FKA: {mode}", flush=True)
+            try:
+                subprocess.run(
+                    [*sim, "launch", "--terminate-running-process", args.device, args.bundle,
+                     "--choice-groups-interaction", *flags, *language], check=True, timeout=60,
+                )
+                wait_for("Grouped Select", "Grouped multi-select", "Select: none", timeout=40)
+                tab_to_target(mode, "Grouped Select", "Grouped multi-select")
+                subprocess.run(
+                    [sys.executable, str(driver), "--idb", args.idb, "--companion", args.companion,
+                     "--device", args.device, "--select-keyboard-output", str(output / mode),
+                     "--select-open-with-space"], check=True, timeout=90,
+                )
+            except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as failure:
+                print(f"FAIL: {mode}: {failure}", flush=True)
+                failed.append(mode)
+                try:
+                    snapshot(f"{mode}-failed")
+                except (OSError, ValueError, subprocess.SubprocessError) as capture_failure:
+                    print(f"Could not capture {mode} failure: {capture_failure}", flush=True)
+        if failed:
+            raise AssertionError(f"Select FKA failures: {', '.join(failed)}")
+
     output.mkdir(parents=True, exist_ok=True)
     try:
         enable_full_keyboard_access()
@@ -347,6 +378,8 @@ def main():
         combobox_trigger()
     elif args.edge_sheet:
         edge_sheet_trigger()
+    elif args.select:
+        select_trigger()
     else:
         sheet_trigger()
 

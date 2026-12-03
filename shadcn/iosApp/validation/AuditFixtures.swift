@@ -671,6 +671,7 @@ struct ChoiceGroupsInteractionFixture: View {
     @State private var combo: String?
     @State private var multi: Set<String> = []
     @State private var selected: String?
+    private let usesNativeSelect: Bool
 
     private let groups = [
         ChoiceGroup("Fruit", choices: [
@@ -684,11 +685,19 @@ struct ChoiceGroupsInteractionFixture: View {
         ]),
     ]
 
+    init(usesNativeSelect: Bool = false) {
+        self.usesNativeSelect = usesNativeSelect
+    }
+
     var body: some View {
         let content = VStack(alignment: .leading, spacing: 14) {
             singleChoice
             Combobox("Grouped multi-select", groups: groups, selection: $multi)
-            Select("Grouped Select", groups: groups, selection: $selected)
+            if usesNativeSelect {
+                nativeSelect
+            } else {
+                Select("Grouped Select", groups: groups, selection: $selected)
+            }
             Text("Combobox: \(combo ?? "none")")
             Text("Select: \(selected ?? "none")")
             Spacer()
@@ -702,6 +711,34 @@ struct ChoiceGroupsInteractionFixture: View {
         #else
         content
         #endif
+    }
+
+    private var nativeSelect: some View {
+        Menu {
+            ForEach(groups.indices.filter { !groups[$0].choices.isEmpty }, id: \.self) { index in
+                let group = groups[index]
+                Section(header: Text(group.title ?? "")) {
+                    ForEach(group.choices) { choice in
+                        Button {
+                            selected = choice.value
+                        } label: {
+                            if selected == choice.value {
+                                SwiftUI.Label(choice.title, systemImage: "checkmark")
+                            } else {
+                                Text(choice.title)
+                            }
+                        }
+                        .disabled(!choice.isEnabled)
+                        .accessibilityAddTraits(selected == choice.value ? .isSelected : [])
+                    }
+                }
+            }
+        } label: {
+            Text(selected ?? "Grouped Select")
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+        }
+        .accessibilityLabel(Text("Grouped Select"))
+        .accessibilityValue(Text(selected ?? ""))
     }
 
     private var singleChoice: some View {

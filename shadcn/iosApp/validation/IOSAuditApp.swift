@@ -95,7 +95,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--choice-groups-interaction") {
-            window.rootViewController = UIHostingController(rootView: ChoiceGroupsInteractionFixture())
+            window.rootViewController = UIHostingController(rootView: ChoiceGroupsInteractionFixture(
+                usesNativeSelect: ProcessInfo.processInfo.arguments.contains("--native-select-control")
+            ))
             window.makeKeyAndVisible()
             return
         }
