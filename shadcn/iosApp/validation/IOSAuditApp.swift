@@ -334,7 +334,8 @@ private struct MessageScrollerTouchFixture: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(followsLatest ? "Following latest" : "Reading history")
-            Text("Message count: \(count)")
+            // The HID driver reads these fixture labels as identifiers, including four-digit counts.
+            Text(verbatim: "Message count: \(count)")
             Button("Append four messages") { count += 4 }
                 .padding(.vertical, 8)
             Button("Append 900 messages") { count += 900 }
@@ -346,7 +347,7 @@ private struct MessageScrollerTouchFixture: View {
             Text("Viewport start")
             MessageScroller(revision: count, followsLatest: $followsLatest) {
                 ForEach(1...count, id: \.self) { number in
-                    Text("Message \(number)")
+                    Text(verbatim: "Message \(number)")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .frame(height: 32)
                 }
