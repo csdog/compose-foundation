@@ -373,6 +373,13 @@ private struct DialogControlWitness: NSViewRepresentable {
 struct MacPresentationFocusAudit {
     @MainActor
     static func main() {
+        if CommandLine.arguments.contains("--dialog-native-trigger") ||
+            CommandLine.arguments.contains("--veto-backdrop-after-editing") {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 45) {
+                FileHandle.standardError.write(Data("FAIL Native presentation audit did not exit within 45 seconds\n".utf8))
+                exit(124)
+            }
+        }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let state = PresentationResult()
