@@ -36,6 +36,19 @@ Sheet 的首个参考用例使用默认右侧面板。固定上游的 Nova 面�
 - **采集和判断。** 用 iOS 模拟器录制实际操作，以输入事件或明确的可见状态变化对齐时间轴，保留原始帧时间。对照触发前、进入或退出起点、中间帧、结束帧和稳定态。记录设备、系统、主题、帧率、上游提交和实际时差。跨平台对比评估运动、时间和状态语义，同平台回归使用已审核的关键帧及按用例验证的录屏容差。首次 Review 验证深浅色和复拍稳定性。 [动画逐帧对照 SOP](shadcn-component-sop.md#动画逐帧对照)
 - **审核和基准。** Review 附上 iOS 候选关键帧、时间轴、可用的 shadcn 对照，以及相对已发布 iOS 动画基准的差异。通过审核并合入后，按批准的范围发布到基准仓库的 `animations/swiftui-ios/`。静态截图继续按现有规则验收，macOS 记录原生运行结果。按用例在进度中关联源码、参考版本、运行和发布结果。
 
+### iPhone 原生验收命令
+
+在 macOS 上从仓库根目录运行，使用 Xcode 26.2 和 iOS 26.2 模拟器。动效验收使用 FFmpeg。脚本自行创建并回收模拟器。
+
+```sh
+audit_output="$(mktemp -d)"
+bash shadcn/iosApp/validation/probe_overlay_focus.sh "$audit_output/interactions" components iphone
+bash shadcn/iosApp/validation/probe_progress_motion.sh "$audit_output/progress"
+bash shadcn/iosApp/validation/probe_toast_motion.sh "$audit_output/toast" all
+```
+
+交互合批构建一次应用，为 Carousel、Theme、Calendar 和分组选择分别启动夹具。查看 `interactions/results.tsv` 和各用例的验证日志。动效命令保留原始录像、测量结果和运行环境，供回看实际入场、退场和中途反转。Linux 上通过 GitHub Actions 的 macOS runner 执行这些命令。
+
 ## 平台渲染差异与处理决定
 
 | 组件与状态 | 上游语义与实测 | 处理决定与回归 |
