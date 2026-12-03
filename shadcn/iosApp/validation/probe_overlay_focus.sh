@@ -62,12 +62,16 @@ if [[ "$mode" == fka ]]; then
     fi
 fi
 swiftui=shadcn/iosApp
-app="$work/ComposeFoundationAudit.app"
+app="${SHEET_AUDIT_APP:-$work/ComposeFoundationAudit.app}"
 bundle=com.toutiaoyan.compose.foundation.audit
 runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-2
 device="$(xcrun simctl create 'SwiftUI overlay focus audit' "com.apple.CoreSimulator.SimDeviceType.$model" "$runtime")"
 xcrun simctl boot "$device"
-bash "$swiftui/validation/build_ios_audit_app.sh" "$app" -D CHOICE_KEY_TRACE
+if [[ -n "${SHEET_AUDIT_APP:-}" ]]; then
+    [[ -x "$app/ComposeFoundationAudit" && -s "$app/Info.plist" ]]
+else
+    bash "$swiftui/validation/build_ios_audit_app.sh" "$app" -D CHOICE_KEY_TRACE
+fi
 xcrun simctl bootstatus "$device" -b
 if [[ "$mode" == fka ]]; then
     xcrun simctl ui "$device" appearance light

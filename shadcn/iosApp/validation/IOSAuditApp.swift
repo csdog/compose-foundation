@@ -556,21 +556,30 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 for dark in [false, true] {
                     let appearance = dark ? "dark" : "light"
                     saveProgress("Rendering \(filename)-\(appearance) after \(count) screenshots", in: outputDirectory)
+                    func traceSheet(_ stage: String) {
+                        guard name == "sheet" else { return }
+                        saveProgress("\(filename)-\(appearance) / \(stage) / \(count) screenshots", in: outputDirectory)
+                    }
                     let scheme: ColorScheme = dark ? .dark : .light
                     let palette = Theme().palette(for: scheme)
                     window.overrideUserInterfaceStyle = dark ? .dark : .light
+                    traceSheet("build fixture")
                     let comparison = comparisonFixture?()
                     let content = comparison ?? AnyView(fixture().padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(palette.background))
+                    traceSheet("create hosting controller")
                     let host = UIHostingController(rootView: content
                         .environment(\.colorScheme, scheme)
                         .environment(\.locale, Locale(identifier: "en_US")))
                     root.addChild(host)
+                    traceSheet("load hosting view")
                     host.view.frame = root.view.bounds
                     root.view.addSubview(host.view)
                     host.didMove(toParent: root)
+                    traceSheet("lay out window")
                     root.view.layoutIfNeeded()
+                    traceSheet("await frame")
                     try await Task.sleep(nanoseconds: 32_000_000)
                     let format = UIGraphicsImageRendererFormat()
                     format.scale = 1
@@ -591,14 +600,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                         format.preferredRange = .standard
                         format.opaque = true
                     }
+                    traceSheet("draw view hierarchy")
                     var captureSucceeded = false
                     let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
                         captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
                     }
+                    traceSheet("encode PNG")
                     guard captureSucceeded, let data = image.pngData() else {
                         throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
                     }
+                    traceSheet("write PNG")
                     try data.write(to: outputDirectory.appendingPathComponent("\(filename)-\(appearance).png"))
+                    traceSheet("unmount hosting view")
                     host.willMove(toParent: nil)
                     host.view.removeFromSuperview()
                     host.removeFromParent()
