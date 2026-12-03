@@ -4,14 +4,14 @@ permissions:
   contents: read
 jobs:
   menu-mac-ab:
-    name: Trace cross-group menu focus under macOS keyboard preferences
+    name: Verify keyed macOS menu focus during group changes
     runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Record AppKit and SwiftUI key routing through each Popover host
+      - name: Verify six native menu cases with full keyboard navigation
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           swiftui=shadcn/iosApp
@@ -26,7 +26,7 @@ jobs:
               plutil -insert CFBundleExecutable -string MenuKeyboardAudit "$plist" &&
               plutil -insert CFBundleIdentifier -string com.composefoundation.menu-audit "$plist" &&
               plutil -insert CFBundlePackageType -string APPL "$plist" &&
-              xcrun swiftc -swift-version 6 -D MENU_KEY_TRACE -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+              xcrun swiftc -swift-version 6 -D MENU_KEY_TRACE -D MENU_GROUP_FOCUS_IDENTITY -parse-as-library -target "$(uname -m)-apple-macos14.0" \
                 "$sources"/Foundation{Theme,MenuGroups,Menubar,NavigationMenu}.swift "$popover" \
                 "$swiftui/validation/MacMenuKeyboardAudit.swift" -o "$app/Contents/MacOS/MenuKeyboardAudit"
           }
@@ -36,36 +36,31 @@ jobs:
             local app="$2"
             shift 2
             local failed=0
-            for path in ltr navigation; do
+            for path in ltr rtl navigation navigation-rtl mixed-navigation mixed-navigation-rtl; do
               local log="$RUNNER_TEMP/menu-$config-$path.log"
-              "$@" open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$path" || failed=1
+              local args=("--$path")
+              case "$path" in
+                navigation-rtl) args=(--navigation --rtl) ;;
+                mixed-navigation-rtl) args=(--mixed-navigation --rtl) ;;
+              esac
+              "$@" open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
               cat "$log" || failed=1
               grep -q '^PASS ' "$log" || failed=1
+              if [[ "$config" == full ]]; then
+                grep -Fxq 'MENU TRACE app keyboardNavigation=true' "$log" || failed=1
+              fi
             done
             return "$failed"
           }
 
           current="$RUNNER_TEMP/CurrentMenuAudit.app"
-          reference="$RUNNER_TEMP/ReferenceMenuAudit.app"
-          failed=0
           uname -m
-          defaults read NSGlobalDomain AppleKeyboardUIMode || true
-          if build_audit "$current" "$sources/FoundationPopover.swift"; then
-            run_paths main-default "$current" || failed=1
-            run_paths main-full "$current" bash "$swiftui/validation/with_macos_keyboard_navigation.sh" || failed=1
-          else
-            failed=1
-          fi
-          if build_audit "$reference" "$swiftui/validation/menu-popover-reference/FoundationPopover.swift"; then
-            run_paths reference-full "$reference" bash "$swiftui/validation/with_macos_keyboard_navigation.sh" || failed=1
-          else
-            failed=1
-          fi
-          exit "$failed"
+          build_audit "$current" "$sources/FoundationPopover.swift"
+          run_paths full "$current" bash "$swiftui/validation/with_macos_keyboard_navigation.sh"
       - name: Save macOS comparison
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-menu-mac-key-route
+          name: swiftui-menu-mac-keyed-focus
           retention-days: 7
           path: ${{ runner.temp }}/menu-*.log
