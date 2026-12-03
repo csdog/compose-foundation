@@ -181,10 +181,11 @@ public struct Carousel<Page: View>: View {
         #if os(iOS)
         if #available(iOS 18, *) {
             slides.gesture(FoundationCarouselPan(
+                isEnabled: isEnabled,
                 changed: { updateDrag(at: index, translation: $0) },
                 ended: { finishDrag(at: index, projected: $0) },
                 cancelled: { move(by: 0) }
-            ), including: mask)
+            ))
         } else {
             slides.simultaneousGesture(pageDrag(at: index), including: mask)
         }
@@ -467,6 +468,7 @@ private struct NovaCarouselPointerObserver: UIViewRepresentable {
 
 @available(iOS 18, *)
 private struct FoundationCarouselPan: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
     let changed: (CGSize) -> Void
     let ended: (CGFloat) -> Void
     let cancelled: () -> Void
@@ -477,7 +479,12 @@ private struct FoundationCarouselPan: UIGestureRecognizerRepresentable {
         let pan = UIPanGestureRecognizer()
         pan.delegate = context.coordinator
         pan.maximumNumberOfTouches = 1
+        pan.isEnabled = isEnabled
         return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+        pan.isEnabled = isEnabled
     }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
