@@ -1,0 +1,94 @@
+name: SwiftUI Popover outline A/B
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  outline:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: af7867285cc67979da01894a0055b7cd70758df6
+          path: candidate
+      - uses: actions/checkout@v5
+        with:
+          ref: e8fb4d517e2e13078ee928ab518c3138749305c0
+          path: control
+      - uses: actions/checkout@v5
+        with:
+          repository: csdog/compose-foundation-baselines
+          ref: 1496b969c82ef9d1ce8900c4f631b03ac71793fa
+          path: baseline
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Set up capture dependencies
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          python -m pip install Pillow
+      - name: Capture the same two cases from each source tree
+        shell: bash
+        run: |
+          for source in candidate control; do
+            cd "$GITHUB_WORKSPACE/$source"
+            git log -1 --format=%H
+            python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("shadcn/validation/plan.json")
+          plan = json.loads(path.read_text())
+          cases = plan["components"]["popover"]["platformCases"]["swiftui-ios"]
+          selection = [case for case in cases if (case["variant"], case["status"]) == ("default", "initial")]
+          assert len(selection) == 1
+          plan["components"]["popover"]["platformCases"]["swiftui-ios"] = selection
+          path.write_text(json.dumps(plan))
+          PY
+            bash shadcn/validation/capture.sh swiftui-ios "$RUNNER_TEMP/outline/$source" popover
+          done
+      - name: Compare both captures against the pinned iOS baseline
+        run: |
+          python - <<'PY'
+          from collections import Counter
+          import json
+          import os
+          from pathlib import Path
+
+          from PIL import Image
+
+          output = Path(os.environ["RUNNER_TEMP"]) / "outline"
+          baseline = Path("baseline/mobile/swiftui/popover")
+          results = {}
+          for theme in ("light", "dark"):
+              with Image.open(baseline / f"popover-default-initial-{theme}.png") as image:
+                  expected = image.convert("RGBA")
+              expected.save(output / f"published-{theme}.png")
+              results[theme] = {}
+              for case in ("candidate", "control"):
+                  capture = output / case / "actual/popover/default/initial" / f"{theme}.png"
+                  with Image.open(capture) as image:
+                      actual = image.convert("RGBA")
+                  assert actual.size == expected.size, (theme, case, actual.size, expected.size)
+                  changes = Counter(
+                      (before, after)
+                      for before, after in zip(expected.getdata(), actual.getdata())
+                      if before != after
+                  )
+                  results[theme][case] = {
+                      "changed_pixels": sum(changes.values()),
+                      "common_color_pairs": changes.most_common(8),
+                  }
+          summary = json.dumps(results, indent=2)
+          (output / "comparison.json").write_text(summary + "\n")
+          print(summary)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swiftui-popover-outline-ab
+          path: ${{ runner.temp }}/outline
+          retention-days: 7
