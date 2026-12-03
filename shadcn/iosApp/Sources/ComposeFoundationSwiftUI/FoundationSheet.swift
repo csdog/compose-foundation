@@ -640,6 +640,7 @@ private final class SheetTriggerFocusContext {
         }
 
         binding.wrappedValue = true
+        guard binding.wrappedValue else { return }
         // Bindings do not expose identity. Attribute only one observed enclosing presentation.
         let opened = observed.filter { $0.context.presented.wrappedValue }
         guard opened.count == 1, let match = opened.first else { return }
