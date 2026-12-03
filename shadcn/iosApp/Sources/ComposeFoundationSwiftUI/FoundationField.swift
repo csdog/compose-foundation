@@ -35,6 +35,7 @@ public struct Field<Content: View>: View {
         self.init(title, description: description, error: error, descriptionPlacement: .afterContent, content: content)
     }
 
+    /// Places the description before or after the control in a vertical field.
     public init(
         _ title: String,
         description: String? = nil,
@@ -43,17 +44,31 @@ public struct Field<Content: View>: View {
         @ViewBuilder content: () -> Content
     ) {
         self.init(title, description: description, error: error, orientation: .vertical,
-                  descriptionPlacement: descriptionPlacement, content: content)
+                  controlPlacement: .trailing, descriptionPlacement: descriptionPlacement, content: content())
     }
 
+    /// Horizontal and responsive layouts keep the title and description in one column.
+    /// `controlPlacement` positions the control relative to that column.
     public init(
         _ title: String,
         description: String? = nil,
         error: String? = nil,
         orientation: Orientation,
         controlPlacement: ControlPlacement = .trailing,
-        descriptionPlacement: DescriptionPlacement = .afterContent,
         @ViewBuilder content: () -> Content
+    ) {
+        self.init(title, description: description, error: error, orientation: orientation,
+                  controlPlacement: controlPlacement, descriptionPlacement: .afterContent, content: content())
+    }
+
+    private init(
+        _ title: String,
+        description: String?,
+        error: String?,
+        orientation: Orientation,
+        controlPlacement: ControlPlacement,
+        descriptionPlacement: DescriptionPlacement,
+        content: Content
     ) {
         self.title = title
         self.description = description
@@ -61,7 +76,7 @@ public struct Field<Content: View>: View {
         self.descriptionPlacement = descriptionPlacement
         self.orientation = orientation
         self.controlPlacement = controlPlacement
-        self.content = content()
+        self.content = content
     }
 
     public var body: some View {
