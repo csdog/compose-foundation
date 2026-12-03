@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from pathlib import Path
 import subprocess
 import time
 
@@ -87,13 +88,13 @@ def main():
         frame = rows[label]
         input_event("tap", round(center(frame, "x")), round(center(frame, "y")))
 
-    def swipe(rows, toward_latest):
+    def swipe(rows, toward_latest, duration="0.8"):
         top, bottom = viewport(rows)
         x = round(center(rows["Viewport start"], "x") - 65)
         start, finish = round(top + 35), round(bottom - 35)
         if toward_latest:
             start, finish = finish, start
-        input_event("swipe", x, start, x, finish, "--duration", "0.8", "--delta", "4")
+        input_event("swipe", x, start, x, finish, "--duration", duration, "--delta", "4")
 
     statuses = {"Following latest", "Reading history"}
     append = "Append four messages"
@@ -175,13 +176,20 @@ def main():
                   and jump not in rows and message_count(rows) > count_before_probe, stable_for=0.25)
     print("PASS: A horizontal touch during streaming preserves following", flush=True)
     initial_count = message_count(rows)
-    swipe(rows, toward_latest=False)
+    container = subprocess.check_output(
+        [*simctl, "get_app_container", args.device, args.bundle, "data"], text=True, timeout=15,
+    ).strip()
+    deceleration_marker = Path(container) / "tmp" / "message-scroller-decelerated"
+    deceleration_marker.unlink(missing_ok=True)
+    swipe(rows, toward_latest=False, duration="0.10")
     rows = expect(
         "Touch did not pause following while messages were arriving",
         lambda rows: "Stop streaming messages" in rows and "Reading history" in rows
         and jump in rows and message_count(rows) >= initial_count + 5
         and bool(visible_messages(rows)) and f"Message {message_count(rows)}" not in visible_messages(rows),
     )
+    assert deceleration_marker.is_file(), "UIKit did not report deceleration during the streaming flick"
+    print("PASS: UIKit legacy scroll probe observed real deceleration during streaming", flush=True)
     reading_count = message_count(rows)
     print(f"TRACE touch paused while messages streamed, count {initial_count} → {reading_count}", flush=True)
     tap(rows, "Stop streaming messages")

@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 public struct MessageScroller<Revision: Equatable, Content: View>: View {
     @Environment(\.shadcnTheme) private var theme
@@ -11,7 +14,6 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
     @State private var tailScrollRequest: UUID?
     @State private var nativeUserScroll = false
     @State private var hasDeferredTailScroll = false
-    @GestureState private var legacyUserScroll = false
     #endif
 
     private let revision: Revision
@@ -20,7 +22,7 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
 
     private var userIsScrolling: Bool {
         #if os(iOS)
-        nativeUserScroll || legacyUserScroll
+        nativeUserScroll
         #else
         false
         #endif
@@ -49,6 +51,7 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
                         content
                         Color.clear.frame(height: 1).id(tail).accessibilityHidden(true)
                     }
+                    .background(legacyScrollProbe)
                     .background(GeometryReader { geometry in
                         Color.clear.preference(
                             key: MessageScrollerGeometryKey<Revision>.self,
@@ -114,17 +117,24 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
     @ViewBuilder
     private func observeUserScroll<ScrollContent: View>(_ scroll: ScrollContent) -> some View {
         #if os(iOS)
-        if #available(iOS 18, *) {
+        if #available(iOS 18, *), !ProcessInfo.processInfo.arguments.contains("--message-scroller-interaction") {
             scroll.onScrollPhaseChange { _, phase in
                 nativeUserScroll = phase == .interacting || phase == .decelerating || phase == .tracking
             }
-        } else {
-            scroll.simultaneousGesture(DragGesture(minimumDistance: 12).updating($legacyUserScroll) { drag, active, _ in
-                active = active || abs(drag.translation.height) > abs(drag.translation.width)
-            })
-        }
+        } else { scroll }
         #else
         scroll
+        #endif
+    }
+
+    @ViewBuilder
+    private var legacyScrollProbe: some View {
+        #if os(iOS)
+        if ProcessInfo.processInfo.arguments.contains("--message-scroller-interaction") {
+            LegacyMessageScrollProbe { nativeUserScroll = $0 }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         #endif
     }
 
@@ -148,6 +158,105 @@ public struct MessageScroller<Revision: Equatable, Content: View>: View {
         withAnimation(reduceMotion ? nil : .easeOut) { proxy.scrollTo(tail, anchor: .bottom) }
     }
 }
+
+#if os(iOS)
+private struct LegacyMessageScrollProbe: UIViewRepresentable {
+    let onChange: (Bool) -> Void
+
+    func makeUIView(context: Context) -> ProbeView {
+        ProbeView()
+    }
+
+    func updateUIView(_ view: ProbeView, context: Context) {
+        view.onChange = onChange
+    }
+
+    static func dismantleUIView(_ view: ProbeView, coordinator: ()) {
+        view.onChange = nil
+        view.observe(nil)
+    }
+
+    final class ProbeView: UIView {
+        var onChange: ((Bool) -> Void)?
+        private weak var scrollView: UIScrollView?
+        private var displayLink: CADisplayLink?
+        private var isScrolling = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            updateScrollView()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            updateScrollView()
+        }
+
+        private func updateScrollView() {
+            var ancestor = window == nil ? nil : superview
+            while let view = ancestor, !(view is UIScrollView) {
+                ancestor = view.superview
+            }
+            observe(ancestor as? UIScrollView)
+        }
+
+        func observe(_ next: UIScrollView?) {
+            guard scrollView !== next else { return }
+            scrollView?.panGestureRecognizer.removeTarget(self, action: #selector(panChanged(_:)))
+            stopDisplayLink()
+            scrollView = next
+            next?.panGestureRecognizer.addTarget(self, action: #selector(panChanged(_:)))
+            if next != nil {
+                startDisplayLink()
+            } else if isScrolling {
+                Task { @MainActor [weak self] in
+                    guard let self, self.scrollView == nil else { return }
+                    self.publish(false)
+                }
+            }
+        }
+
+        @objc private func panChanged(_ pan: UIPanGestureRecognizer) {
+            // Keep observing after the pan ends. UIKit may still be decelerating.
+            if pan.state == .began || pan.state == .changed { publish(true) }
+            startDisplayLink()
+        }
+
+        private func startDisplayLink() {
+            guard displayLink == nil else { return }
+            let link = CADisplayLink(target: self, selector: #selector(sampleScrollPhase(_:)))
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+        }
+
+        @objc private func sampleScrollPhase(_ link: CADisplayLink) {
+            let active: Bool
+            if let scrollView {
+                active = scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating
+                if scrollView.isDecelerating {
+                    let marker = FileManager.default.temporaryDirectory.appendingPathComponent("message-scroller-decelerated")
+                    if !FileManager.default.fileExists(atPath: marker.path) { try? Data().write(to: marker) }
+                }
+            } else {
+                active = false
+            }
+            publish(active)
+            if !active { stopDisplayLink() }
+        }
+
+        private func stopDisplayLink() {
+            displayLink?.invalidate()
+            displayLink = nil
+        }
+
+        private func publish(_ active: Bool) {
+            guard active != isScrolling else { return }
+            isScrolling = active
+            onChange?(active)
+        }
+    }
+}
+#endif
 
 private struct MessageScrollerGeometry<Revision: Equatable>: Equatable {
     var content: CGRect?
