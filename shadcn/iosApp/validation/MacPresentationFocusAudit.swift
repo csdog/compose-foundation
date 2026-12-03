@@ -23,9 +23,22 @@ private final class PresentationResult: ObservableObject {
     var gapPanelAtActivation: SheetPanelSample?
     var reduceMotion = false
     weak var panelMotionProbe: NSView?
+    var verifiesSheetBackdropVeto = false
+    var rejectsSheetClose = false
+    var sheetCloseRequests = 0
 
     private let start = ProcessInfo.processInfo.systemUptime
     private var focusTrace: [String] = []
+
+    var controlledSheetPresentation: Binding<Bool> {
+        Binding(get: { self.presented }, set: { value in
+            if !value {
+                self.sheetCloseRequests += 1
+                guard !self.rejectsSheetClose else { return }
+            }
+            self.presented = value
+        })
+    }
 
     func panelSample(in window: NSWindow) -> SheetPanelSample? {
         guard let probe = panelMotionProbe, probe.window === window,
@@ -201,7 +214,8 @@ private struct PresentationProbe: View {
                 .shadcnTheme(Theme(preset: .nova))
         case .sheetTrailing, .sheetTrailingNova, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
             trigger.modifier(Sheet(
-                isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
+                isPresented: state.verifiesSheetBackdropVeto ? state.controlledSheetPresentation : $state.presented,
+                title: "Audit sheet", description: "An edge presentation",
                 side: kind.sheetEdge, onDismiss: dismissed
             ) {
                 if kind == .sheetRTL {
@@ -325,6 +339,7 @@ struct MacPresentationFocusAudit {
         state.restoresFocusOnLiveTrigger = CommandLine.arguments.contains("--restore-on-live-trigger")
         let dismissesProgrammatically = CommandLine.arguments.contains("--dismiss-after-editing")
         let tracesFocus = CommandLine.arguments.contains("--trace-focus")
+        state.verifiesSheetBackdropVeto = kind == .sheetRTL && CommandLine.arguments.contains("--veto-backdrop-after-editing")
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
@@ -405,7 +420,9 @@ struct MacPresentationFocusAudit {
                 }) else {
                     fail("The form did not accept typed text at the expected cursor position", state)
                 }
-                if dismissesProgrammatically {
+                if state.verifiesSheetBackdropVeto {
+                    await verifySheetBackdropVeto(state, window: window, app: app)
+                } else if dismissesProgrammatically {
                     state.recordFocus("programmatically dismissing after editing")
                     foundationEndEditingBeforeBackdropDismissal()
                     state.presented = false
@@ -444,7 +461,8 @@ struct MacPresentationFocusAudit {
                 guard state.backgroundActivations == 0 else {
                     fail("The dismissal or reopening activated background content", state)
                 }
-                let dismissal = dismissesProgrammatically ? "programmatic dismissal" : "backdrop dismissal"
+                let dismissal = dismissesProgrammatically && !state.verifiesSheetBackdropVeto
+                    ? "programmatic dismissal" : "backdrop dismissal"
                 print("PASS: \(kind.rawValue) accepts form input and \(dismissal)")
             }
             if tracesFocus { state.printFocusTrace() }
@@ -589,6 +607,37 @@ struct MacPresentationFocusAudit {
         }
         print("UNOBSERVED: Nova Sheet \(name) did not see both pointer phases in the measured exit window")
         return .unobserved
+    }
+
+    @MainActor
+    private static func verifySheetBackdropVeto(_ state: PresentationResult, window: NSWindow, app: NSApplication) async {
+        guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else {
+            fail("The RTL Sheet must retain its native field editor after typing", state)
+        }
+        let requests = state.sheetCloseRequests
+        let backdrop = NSPoint(x: 410, y: 10)
+        state.rejectsSheetClose = true
+        click(backdrop, app: app)
+        guard await waitUntil({ state.sheetCloseRequests == requests + 1 }), state.presented,
+              state.dismissals == 2, window.firstResponder === editor else {
+            fail("Vetoing the RTL Sheet backdrop must retain its current native field editor", state)
+        }
+        press(11, "b", app: app)
+        guard await waitUntil({ state.name == "Pedrabo" }), window.firstResponder === editor else {
+            fail("The same RTL Sheet field editor did not receive the next key after the veto", state)
+        }
+
+        state.rejectsSheetClose = false
+        click(backdrop, app: app)
+        guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }),
+              state.sheetCloseRequests == requests + 2, window.isKeyWindow, window.firstResponder !== editor else {
+            fail("The accepted RTL Sheet backdrop did not end editing and restore the trigger once", state)
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        guard state.sheetCloseRequests == requests + 2, state.dismissals == 3 else {
+            fail("The accepted RTL Sheet backdrop delivered a duplicate dismissal", state)
+        }
+        print("PASS: RTL Sheet backdrop veto retains native editing and an accepted click restores focus once")
     }
 
     @MainActor
