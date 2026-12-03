@@ -193,6 +193,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--menus-stock-keyboard-control") {
+            window.rootViewController = UIHostingController(rootView: MenuStockKeyboardControl())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--menus-interaction") {
             let arguments = ProcessInfo.processInfo.arguments
             let scope: MenuGroupsInteractionFixture.Scope

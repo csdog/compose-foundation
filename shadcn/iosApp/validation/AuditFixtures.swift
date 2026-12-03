@@ -428,6 +428,26 @@ struct MenuGroupsInteractionFixture: View {
     }
 }
 
+#if os(iOS)
+@available(iOS 17, *)
+struct MenuStockKeyboardControl: View {
+    @FocusState private var isFocused: Bool
+    @State private var activations = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            Button("Stock button") { activations += 1 }
+                .focusable()
+                .focused($isFocused)
+            Text(isFocused ? "Stock focus: active" : "Stock focus: inactive")
+            Text("Stock activations: \(activations)")
+            Spacer()
+        }
+        .padding()
+    }
+}
+#endif
+
 @available(iOS 15, macOS 12, *)
 private struct MenuOutsideInputFixture: View {
     @State private var value = ""

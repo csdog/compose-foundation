@@ -14,6 +14,8 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--size-class", choices=("compact", "regular"))
+    parser.add_argument("--stock-focus-control", action="store_true",
+                        help="Record cold-focus and touch controls without changing menu results.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
@@ -69,17 +71,20 @@ def main():
         time.sleep(0.3)
         trace(f"hid-{key}")
 
-    def launch(trigger, direction, outside_input=False):
-        mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
-        direction_args = ["--menus-rtl"] if direction == "RTL" else []
-        outside_args = ["--menus-outside-input"] if outside_input else []
+    def launch_app(*launch_args):
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-             "--menus-interaction", mode, *direction_args, *outside_args,
+             *launch_args,
              "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
             check=True,
             timeout=60,
         )
+
+    def launch(trigger, direction, outside_input=False):
+        mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
+        direction_args = ["--menus-rtl"] if direction == "RTL" else []
+        outside_args = ["--menus-outside-input"] if outside_input else []
+        launch_app("--menus-interaction", mode, *direction_args, *outside_args)
         layouts = (args.size_class,) if args.size_class else ("compact", "regular")
         deadline = time.monotonic() + 60
         readiness = "accessibility service unavailable"
@@ -213,6 +218,24 @@ def main():
         expect("Outside focus: active", "Outside value: 12", "Result: No action", absent=("New file", "Copy"))
         return route
 
+    def diagnose_stock_focus():
+        launch_app("--menus-stock-keyboard-control")
+        expect("Stock button", "Stock activations: 0")
+        trace("launch")
+        for key in (43, 74, 40):  # The menu gate uses Tab, Home and Return.
+            press(key)
+            elements = read_elements()
+            markers = tuple(label for label in elements if label.startswith(("Stock focus:", "Stock activations:")))
+            print(f"CONTROL: HID {key} {markers}", flush=True)
+        if "Stock activations: 1" in elements:
+            activated = True
+        else:
+            assert "Stock activations: 0" in elements, f"Unexpected stock activation state: {markers}"
+            activated = False
+        tap("Stock button")
+        expect(f"Stock activations: {2 if activated else 1}")
+        print(f"CONTROL: cold keyboard activation={activated}, touch activation verified", flush=True)
+
     failures = []
     for direction, forward, backward in (("LTR", 79, 80), ("RTL", 80, 79)):
         cases = (
@@ -240,6 +263,15 @@ def main():
             else:
                 exercised = f"{name}-{route}" if route else name
                 print(f"PASS: {exercised} ({layout})", flush=True)
+    if args.stock_focus_control:
+        trace_folder = trace_root / "stock-focus-control"
+        trace_folder.mkdir(parents=True, exist_ok=True)
+        trace_step = 0
+        try:
+            diagnose_stock_focus()
+        except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+            trace("failure")
+            print(f"CONTROL: inconclusive: {error}", flush=True)
     if failures:
         raise AssertionError("\n".join(failures))
 
