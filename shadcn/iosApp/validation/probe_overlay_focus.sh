@@ -5,14 +5,18 @@ output="${1:?Pass an artifact directory}"
 mode="${2:-ordinary}"
 device_class="${3:-iphone}"
 case "$mode" in
-    ordinary|fka) ;;
-    *) echo "Select ordinary or fka." >&2; exit 2 ;;
+    ordinary|fka|components) ;;
+    *) echo "Select ordinary, fka, or components." >&2; exit 2 ;;
 esac
 case "$device_class" in
     iphone) model=iPhone-17-Pro ;;
     ipad) model=iPad-mini-A17-Pro ;;
     *) echo "Select iphone or ipad as the third argument." >&2; exit 2 ;;
 esac
+if [[ "$mode" == components && "$device_class" != iphone ]]; then
+    echo "The component interaction batch uses an iPhone." >&2
+    exit 2
+fi
 fka_component="${FKA_COMPONENT:-sheet}"
 if [[ "$fka_component" == sheet-edge && ( "$mode" != fka || "$device_class" != ipad ) ]]; then
     echo "Use FKA_COMPONENT=sheet-edge with fka ipad." >&2
@@ -83,6 +87,49 @@ for _ in {1..30}; do
     sleep 1
 done
 nc -z 127.0.0.1 "$port"
+
+if [[ "$mode" == components ]]; then
+    run_component() {
+        local name="$1" driver="$2" stage=launch status=0
+        local case_output="$output/$name"
+        shift 2
+        local launch_args=()
+        while [[ "$1" != -- ]]; do
+            launch_args+=("$1")
+            shift
+        done
+        shift
+        mkdir -p "$case_output" || return
+        {
+            if xcrun simctl launch --terminate-running-process \
+                "--stdout=$case_output/startup.log" "--stderr=$case_output/error.log" \
+                "$device" "$bundle" "${launch_args[@]}" -AppleLanguages '(en)' -AppleLocale en_US; then
+                stage=verification
+                "$work/venv/bin/python" "$swiftui/validation/$driver" \
+                    --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" "$@" || status=$?
+            else
+                status=$?
+            fi
+            printf '%s\t%s\t%s\n' "$name" "$stage" "$status" | tee -a "$output/results.tsv" || return
+            return "$status"
+        } 2>&1 | tee "$case_output/verification.log"
+    }
+
+    printf 'case\tstage\texit\n' > "$output/results.tsv"
+    {
+        printf 'Simulator %s, runtime %s\n' "$model" "$runtime"
+        result=0
+        run_component carousel-ltr verify_carousel.py --carousel-interaction -- \
+            --capture-drag "$output/carousel-ltr/drag.png" || result=1
+        run_component carousel-rtl verify_carousel.py --carousel-interaction --carousel-rtl -- \
+            --rtl --capture-drag "$output/carousel-rtl/drag.png" || result=1
+        run_component carousel-disabled verify_carousel.py --carousel-interaction --carousel-nova --carousel-disabled -- \
+            --disabled || result=1
+        run_component theme verify_theme_presets.py --theme-presets -- || result=1
+        exit "$result"
+    } 2>&1 | tee "$output/verification.log"
+    exit 0
+fi
 
 {
     printf 'Simulator %s, runtime %s\n' "$model" "$runtime"
