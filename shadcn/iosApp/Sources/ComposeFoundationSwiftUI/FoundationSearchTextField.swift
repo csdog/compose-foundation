@@ -14,10 +14,16 @@ final class FoundationSearchTextField: UITextField, UITextFieldDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, window != nil else { return }
             becomeFirstResponder()
+            #if CHOICE_KEY_TRACE
+            ChoiceKeyTrace.record("search first responder=\(isFirstResponder)")
+            #endif
         }
     }
 
     override var keyCommands: [UIKeyCommand]? {
+        #if CHOICE_KEY_TRACE
+        ChoiceKeyTrace.record("keyCommands first responder=\(isFirstResponder) marked=\(markedTextRange != nil)")
+        #endif
         guard markedTextRange == nil else { return super.keyCommands }
         var inputs = [UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow, "\r"]
         if dismiss != nil { inputs.append(UIKeyCommand.inputEscape) }
@@ -31,6 +37,9 @@ final class FoundationSearchTextField: UITextField, UITextFieldDelegate {
     }
 
     @objc private func handleCommand(_ command: UIKeyCommand) {
+        #if CHOICE_KEY_TRACE
+        ChoiceKeyTrace.record("command scalars=\(command.input?.unicodeScalars.map(\.value) ?? [])")
+        #endif
         guard markedTextRange == nil else { return }
         switch command.input {
         case UIKeyCommand.inputUpArrow: _ = move?(-1)
@@ -44,8 +53,41 @@ final class FoundationSearchTextField: UITextField, UITextFieldDelegate {
     @objc func updateQuery() { writeQuery?(text ?? "") }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        #if CHOICE_KEY_TRACE
+        ChoiceKeyTrace.record("textFieldShouldReturn")
+        #endif
         submit?()
         return false
     }
 }
+
+#if CHOICE_KEY_TRACE
+@MainActor
+enum ChoiceKeyTrace {
+    private static var lastMessage: String?
+
+    static func record(_ message: String) {
+        guard ProcessInfo.processInfo.arguments.contains("--choice-groups-interaction"),
+              message != lastMessage,
+              let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
+            return
+        }
+        lastMessage = message
+        let log = documents.appendingPathComponent("choice-key-events.log")
+        let entry = Data("\(message)\n".utf8)
+        do {
+            if FileManager.default.fileExists(atPath: log.path) {
+                let handle = try FileHandle(forWritingTo: log)
+                defer { try? handle.close() }
+                try handle.seekToEnd()
+                try handle.write(contentsOf: entry)
+            } else {
+                try entry.write(to: log)
+            }
+        } catch {
+            NSLog("Choice key audit log write failed: %@", String(describing: error))
+        }
+    }
+}
+#endif
 #endif

@@ -5,6 +5,21 @@ import UIKit
 @main
 final class IOSAuditApp: NSObject, UIApplicationDelegate {}
 
+#if CHOICE_KEY_TRACE
+private final class ChoiceKeyAuditWindow: UIWindow {
+    override func sendEvent(_ event: UIEvent) {
+        if let event = event as? UIPressesEvent {
+            for press in event.allPresses {
+                if let key = press.key {
+                    ChoiceKeyTrace.record("window press phase=\(press.phase.rawValue) usage=\(key.keyCode.rawValue)")
+                }
+            }
+        }
+        super.sendEvent(event)
+    }
+}
+#endif
+
 @objc(IOSAuditSceneDelegate)
 final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -12,7 +27,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
+        #if CHOICE_KEY_TRACE
+        let window = ChoiceKeyAuditWindow(windowScene: windowScene)
+        ChoiceKeyTrace.record("audit scene connected")
+        #else
         let window = UIWindow(windowScene: windowScene)
+        #endif
         self.window = window
 
         if ProcessInfo.processInfo.arguments.contains("--sheet-animation") {

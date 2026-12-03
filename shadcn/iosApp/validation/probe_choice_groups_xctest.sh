@@ -6,7 +6,15 @@ output="$(mkdir -p "${1:?Pass an artifact directory}" && cd "$1" && pwd)"
 work="$(mktemp -d)"
 device=''
 cleanup() {
-    if [[ -n "$device" ]]; then xcrun simctl delete "$device" || true; fi
+    if [[ -n "$device" ]]; then
+        local container
+        if container="$(xcrun simctl get_app_container "$device" com.toutiaoyan.compose.foundation.audit data)" &&
+            [[ -f "$container/Documents/choice-key-events.log" ]]; then
+            cp "$container/Documents/choice-key-events.log" "$output/"
+            cat "$output/choice-key-events.log"
+        fi
+        xcrun simctl delete "$device" || true
+    fi
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -25,6 +33,8 @@ xcrun simctl bootstatus "$device" -b
 { git rev-parse HEAD; xcodebuild -version; xcrun simctl list devices booted; } > "$output/environment.txt"
 xcodebuild test -project "$fixture/ComposeFoundationAudit.xcodeproj" \
     -scheme ChoiceGroupsAudit -destination "platform=iOS Simulator,id=$device" \
-    -derivedDataPath "$work/build" -only-testing:ChoiceGroupsUITests/ChoiceGroupsUITests \
+    -derivedDataPath "$work/build" \
+    -only-testing:ChoiceGroupsUITests/ChoiceGroupsUITests/testGroupedComboboxKeysSkipDisabledAndEscapePreservesSelection \
     -parallel-testing-enabled NO -resultBundlePath "$output/choice-groups.xcresult" \
+    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) CHOICE_KEY_TRACE' \
     CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$output/choice-groups-xctest.log"
