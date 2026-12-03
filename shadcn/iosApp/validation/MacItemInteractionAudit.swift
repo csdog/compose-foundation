@@ -12,7 +12,7 @@ private struct ItemProbe: View {
     @ObservedObject var result: ItemResult
 
     var body: some View {
-        FoundationItem("Report", description: "Ready for review", variant: .outline) {
+        Item("Report", description: "Ready for review", variant: .outline) {
             Image(systemName: "doc").accessibilityHidden(true)
         } actions: {
             HStack(spacing: 8) {
@@ -20,7 +20,7 @@ private struct ItemProbe: View {
                 action("Approve").disabled(result.approveDisabled)
             }
         }
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .environment(\.layoutDirection, result.rightToLeft ? .rightToLeft : .leftToRight)
         .frame(width: 320, height: 140)
     }
@@ -53,6 +53,7 @@ enum MacItemInteractionAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(400))
             require(window.isKeyWindow, "The audit window needs focus")
+            verifyOptionalSlots()
 
             await click(x: 203, in: window)
             await click(x: 275, in: window)
@@ -64,10 +65,75 @@ enum MacItemInteractionAudit {
             await click(x: 45, in: window)
             await click(x: 117, in: window)
             require(result.actions == ["Open", "Approve", "Open"], "RTL mirrors the controls and preserves disabled behavior")
+            print("PASS: hidden Item media and actions leave no space")
             print("PASS: Item actions remain independent, honor disabling, and mirror in RTL")
             exit(0)
         }
         application.run()
+    }
+
+    private static func verifyOptionalSlots() {
+        let title = "Export monthly report"
+        let description = "The archived report is available for review."
+        var palette = Palette.neutralLight
+        palette.foreground = Color(red: 1, green: 0, blue: 0)
+        let theme = Theme(preset: .nova, light: palette)
+        func media() -> some View { Color.purple.frame(width: 20, height: 20) }
+        func action(width: CGFloat = 40) -> some View { Color.teal.frame(width: width, height: 24) }
+
+        func rendered(_ item: some View, width: CGFloat) -> Data? {
+            let renderer = ImageRenderer(content: item
+                .frame(width: width)
+                .shadcnTheme(theme)
+                .environment(\.colorScheme, .light))
+            renderer.scale = 1
+            return renderer.cgImage.flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .png, properties: [:]) }
+        }
+
+        func titleLeading(in image: Data?) -> Int? {
+            guard let image, let bitmap = NSBitmapImageRep(data: image) else { return nil }
+            return (0..<bitmap.pixelsWide).first { x in
+                (0..<bitmap.pixelsHigh).contains { y in
+                    guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+                    return pixel.alphaComponent > 0.85 && pixel.redComponent - max(pixel.greenComponent, pixel.blueComponent) > 0.6
+                }
+            }
+        }
+
+        let empty = Item(title, description: description, variant: .outline) {
+            EmptyView()
+        } actions: {
+            EmptyView()
+        }
+        let populated = Item(title, description: description, variant: .outline) {
+            media()
+        } actions: {
+            action()
+        }
+        func conditional(visible: Bool) -> some View {
+            let actionWidth: CGFloat? = visible ? 40 : nil
+            return Item(title, description: description, variant: .outline) {
+                if visible { media() }
+            } actions: {
+                if let actionWidth { action(width: actionWidth) }
+            }
+        }
+        let hidden = conditional(visible: false)
+        let visible = conditional(visible: true)
+        for width: CGFloat in [128, 145, 164, 185] {
+            let reference = rendered(empty, width: width)
+            require(reference != nil && reference == rendered(hidden, width: width),
+                    "Hidden Item slots must match empty slots at \(width) pt")
+            let withSlots = rendered(populated, width: width)
+            require(withSlots != nil && withSlots != reference && withSlots == rendered(visible, width: width),
+                    "Visible conditional Item slots must match direct slots at \(width) pt")
+            guard let emptyLeading = titleLeading(in: reference), let mediaLeading = titleLeading(in: withSlots) else {
+                require(false, "Item title must be visible at \(width) pt")
+                return
+            }
+            require((13...16).contains(emptyLeading), "Text-only Item title must start at its content inset, got \(emptyLeading) pt")
+            require(abs(mediaLeading - emptyLeading - 30) <= 2, "Visible media should add its 20 pt width and 10 pt gap")
+        }
     }
 
     private static func require(_ condition: Bool, _ message: String) {
