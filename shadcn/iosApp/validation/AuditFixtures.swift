@@ -562,6 +562,59 @@ struct OverlayFocusInteractionFixture: View {
     }
 }
 
+struct SheetNoCloseInteractionFixture: View {
+    @State private var presented = false
+    @State private var dismissals = 0
+    @State private var activations = 0
+    @State private var focusRequest = false
+    let verifyFocus: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if #available(iOS 17, macOS 14, *), verifyFocus {
+                KeyboardTrigger(presented: $presented, focusRequest: focusRequest)
+            } else {
+                SheetTrigger("Open Sheet", isPresented: $presented)
+            }
+            Button("Host") { activations += 1 }
+                .frame(width: 50, height: 44)
+            Text("Sheet dismissals: \(dismissals)")
+            Text("Background activations: \(activations)")
+            Spacer()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .modifier(Sheet(
+            isPresented: $presented, title: "No Close Button",
+            description: "This sheet doesn't have a close button in the top-right corner. Click outside to close.",
+            side: .trailing, onDismiss: {
+                dismissals += 1
+                focusRequest.toggle()
+            }
+        ) { EmptyView() }.showCloseButton(false))
+        .shadcnTheme(Theme(preset: .nova))
+    }
+
+    @available(iOS 17, macOS 14, *)
+    private struct KeyboardTrigger: View {
+        @Binding var presented: Bool
+        let focusRequest: Bool
+        @FocusState private var focused: Bool
+
+        var body: some View {
+            Button("Open Sheet") { presented = true }
+                .focusable(interactions: .activate)
+                .focused($focused)
+                .onChange(of: focusRequest) { _, _ in focused = true }
+                .onKeyPress(keys: ["d"], phases: .down) { _ in
+                    presented = true
+                    return .handled
+                }
+            Text(focused ? "Trigger focused" : "Trigger unfocused")
+        }
+    }
+}
+
 @available(iOS 17, macOS 14, *)
 struct DrawerFocusInteractionFixture: View {
     @FocusState private var triggerFocused: Bool

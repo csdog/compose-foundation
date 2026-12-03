@@ -1039,12 +1039,26 @@ jobs:
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationAlertDialog.swift" \
             "$swiftui/validation/MacAlertDialogAudit.swift" \
             -o "$app/Contents/MacOS/AlertDialogAudit"
+          failed=0
           for direction in ltr rtl; do
             log="$RUNNER_TEMP/alert-dialog-$direction.log"
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$direction"
-            cat "$log"
-            grep -q '^PASS:' "$log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$direction" || failed=1
+            cat "$log" || failed=1
+            direction_name=RTL
+            expected=3
+            if [[ "$direction" == ltr ]]; then
+              direction_name=LTR
+              expected=5
+              for preset in nova vega; do
+                grep -Fxq "PASS: Alert Dialog $preset media badge uses its expected theme role" "$log" || failed=1
+              done
+            fi
+            grep -Fxq "PASS: Alert Dialog $direction_name restores focus and routes real keyboard reopening after each dismissal" "$log" || failed=1
+            grep -Fxq "PASS: Alert Dialog blocks both pointer phases during animated exit and restores input afterward" "$log" || failed=1
+            grep -Fxq "PASS: Alert Dialog restores panel focus on reversal and trigger focus after a single final dismissal" "$log" || failed=1
+            test "$(grep -c '^PASS:' "$log")" -eq "$expected" || failed=1
           done
+          exit "$failed"
 
       - name: Verify SwiftUI Button, Tabs, and Badge typography
         run: |
@@ -1090,12 +1104,13 @@ jobs:
             "$swiftui/validation/MacPresentationFocusAudit.swift" \
             -o "$app/Contents/MacOS/PresentationFocusAudit"
           failed=0
-          for kind in drawer drawer-nova drawer-rhea dialog dialog-centered sheet sheet-trailing sheet-trailing-nova sheet-leading sheet-top sheet-bottom sheet-rtl; do
+          for kind in drawer drawer-nova drawer-rhea dialog dialog-centered sheet sheet-trailing sheet-trailing-nova sheet-leading sheet-top sheet-bottom sheet-rtl sheet-no-close; do
             log="$RUNNER_TEMP/presentation-$kind.log"
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind" || failed=1
             cat "$log"
             expected=2
             if [[ "$kind" == dialog-centered || "$kind" == sheet-trailing || "$kind" == sheet-trailing-nova || "$kind" == sheet-rtl ]]; then expected=3; fi
+            if [[ "$kind" == sheet-no-close ]]; then expected=1; fi
             test "$(grep -c '^PASS:' "$log")" -eq "$expected" || failed=1
           done
           for mode in no-animation nova nova-no-animation; do

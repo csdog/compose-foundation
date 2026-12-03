@@ -13,7 +13,12 @@ def main():
     parser.add_argument("--bundle", required=True)
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
+    parser.add_argument("--sheet-no-close", action="store_true")
+    parser.add_argument("--verify-keyboard-focus", action="store_true",
+                        help="Check keyboard reopening with Full Keyboard Access on iOS 17 or later")
     args = parser.parse_args()
+    if args.verify_keyboard_focus and not args.sheet_no_close:
+        parser.error("--verify-keyboard-focus requires --sheet-no-close")
     client = [args.idb, "--companion", args.companion]
 
     def elements(timeout):
@@ -39,21 +44,62 @@ def main():
         subprocess.run([*client, "ui", "key", str(code), "--duration", "0.14"], check=True, timeout=10)
         time.sleep(0.65)
 
-    def tap(label):
-        frame = expect(label)[label]["frame"]
+    def tap_frame(frame):
         x = round(frame["x"] + frame["width"] / 2)
         y = round(frame["y"] + frame["height"] / 2)
         subprocess.run([*client, "ui", "tap", str(x), str(y)], check=True, timeout=10)
         time.sleep(0.65)
 
-    def launch():
+    def tap(label):
+        tap_frame(expect(label)[label]["frame"])
+
+    def launch(fixture="--overlay-focus", *options):
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-             "--overlay-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+             fixture, *options, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
             check=True,
             timeout=15,
         )
-        expect("Open dialog", "Open sheet", "Open sheet by touch")
+
+    def sheet_no_close():
+        launch("--sheet-no-close-focus", *(["--verify-keyboard-focus"] if args.verify_keyboard_focus else []))
+        title = "No Close Button"
+        description = "This sheet doesn't have a close button in the top-right corner. Click outside to close."
+        close_controls = ("Close", "Done")
+        host = expect("Open Sheet", "Host", "Sheet dismissals: 0")["Host"]["frame"]
+
+        def shown():
+            expect(title, description, absent=("Open Sheet", "Host", *close_controls))
+
+        def closed(count):
+            focus = ("Trigger focused",) if args.verify_keyboard_focus else ()
+            expect("Open Sheet", f"Sheet dismissals: {count}", "Background activations: 0", *focus,
+                   absent=(title, description, *close_controls))
+
+        def reopen():
+            if args.verify_keyboard_focus:
+                key(7)  # D, handled only by the focused fixture trigger.
+            else:
+                tap("Open Sheet")
+            shown()
+
+        tap("Open Sheet")
+        shown()
+        key(40)  # Return must not invoke an invisible default button.
+        shown()
+        key(41)  # Escape
+        closed(1)
+        reopen()
+        tap_frame(host)
+        closed(2)
+        reopen()
+        key(41)
+        closed(3)
+        print("PASS: Sheet without a close button retains Escape and backdrop dismissal", flush=True)
+
+    if args.sheet_no_close:
+        sheet_no_close()
+        return
 
     def sheet_trigger():
         tap("Open sheet by touch")
@@ -79,6 +125,7 @@ def main():
     for label, check in cases:
         try:
             launch()
+            expect("Open dialog", "Open sheet", "Open sheet by touch")
             check()
         except (AssertionError, KeyError, subprocess.SubprocessError) as error:
             failures.append(f"{label}: {error}")
