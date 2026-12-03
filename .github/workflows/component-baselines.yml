@@ -25,6 +25,8 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           sw_vers
           xcodebuild -version
+          python3 -m pip install --target "$RUNNER_TEMP/attachment-shimmer-py" Pillow==11.3.0
+          export PYTHONPATH="$RUNNER_TEMP/attachment-shimmer-py"
           swiftui=shadcn/iosApp
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)

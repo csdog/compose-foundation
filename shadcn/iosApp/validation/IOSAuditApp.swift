@@ -344,32 +344,45 @@ private struct AttachmentShimmerReviewFixture: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            VStack(spacing: 24) {
-                VStack(spacing: 0) {
-                    AttachmentGroup {
-                        ForEach(0..<9) { index in
-                            Color(red: 1, green: Double(index) / 12, blue: 0)
-                                .frame(width: 150, height: 64)
-                        }
-                    }
-                    Color(red: 0.5, green: 0, blue: 1).frame(height: 4)
-                }
-                .frame(width: 240)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Snap tray")
-
-                VStack(spacing: 0) {
-                    Color.gray.frame(height: 48).modifier(Shimmer())
-                    Color(red: 0, green: 1, blue: 1).frame(height: 4)
-                }
-                .frame(width: 180)
-            }
-            .tabItem { Text("Review") }
-            .tag(0)
+            AttachmentShimmerReviewPage()
+                .tabItem { Text("Review") }
+                .tag(0)
 
             Text("Other page")
                 .tabItem { Text("Other") }
                 .tag(1)
+        }
+    }
+}
+
+private struct AttachmentShimmerReviewPage: View {
+    @State private var rightToLeft = false
+    @State private var visitMarker = false
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Button(rightToLeft ? "Tray RTL" : "Tray LTR") { rightToLeft.toggle() }
+            Button(visitMarker ? "Review state set" : "Mark Review state") { visitMarker = true }
+            VStack(spacing: 0) {
+                AttachmentGroup {
+                    ForEach(0..<9) { index in
+                        Color(red: 1, green: Double(index) / 12, blue: 0)
+                            .frame(width: 150, height: 64)
+                    }
+                }
+                .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+                .id(rightToLeft)
+                Color(red: 0.5, green: 0, blue: 1).frame(height: 4)
+            }
+            .frame(width: 240)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Snap tray")
+
+            VStack(spacing: 0) {
+                Color.gray.frame(height: 48).modifier(Shimmer())
+                Color(red: 0, green: 1, blue: 1).frame(height: 4)
+            }
+            .frame(width: 180)
         }
     }
 }
