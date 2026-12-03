@@ -9,7 +9,13 @@ public extension Shadcn {
         @ScaledMetric(relativeTo: .subheadline) private var cellTextSize: CGFloat = 14
         @ScaledMetric(relativeTo: .caption) private var weekdayTextSize: CGFloat = 12
         @State private var visibleDate: Date
-        @State private var lastLocalSelection: FoundationCalendarSelection?
+        @State private var selectionWrite: SelectionWrite?
+        @State private var keyboardFocusRevision: UInt = 0
+
+        private struct SelectionWrite {
+            let id = UUID()
+            let value: FoundationCalendarSelection
+        }
 
         private let selection: FoundationCalendarBinding
         private let bounds: ClosedRange<Date>?
@@ -89,17 +95,18 @@ public extension Shadcn {
                 if #available(iOS 17, macOS 14, *) {
                     let entry = navigation.focusEntry(in: months, selected: selected.navigationDate,
                                                       today: referenceDate ?? Date())
-                    FoundationCalendarKeyboardGrid(entry: entry, acceptsFocus: { date in
+                    FoundationCalendarKeyboardGrid(entry: entry, revision: { keyboardFocusRevision }, acceptsFocus: { date in
                         months.contains { calendar.isDate($0, equalTo: date, toGranularity: .month) }
                             && FoundationCalendarSelection.isSelectable(date, calendar: calendar, bounds: bounds)
-                    }) { focus, tabStop, requestFocus in
+                    }) { focus, tabStop, requestFocus, keyboardDate, cancelFocus in
                         monthGrid(months, selection: selected, palette: palette) { date, enabled in
                             FoundationCalendarKeyboardDay(date: date, enabled: enabled, focus: focus,
                                                           isTabStop: date == tabStop,
                                                           ring: isNova ? palette.ring : nil, ringSize: dayHighlightSize,
                                                           cornerRadius: max(0, theme.cornerRadius - 2),
-                                                          activate: { activate(date) }) { move in
-                                guard let destination = navigation.focusDestination(from: date, move: move) else { return }
+                                                          keyboardDate: keyboardDate, cancelFocus: cancelFocus,
+                                                          activate: activate) { source, move in
+                                guard let destination = navigation.focusDestination(from: source, move: move) else { return }
                                 visibleDate = navigation.anchor(containing: destination, from: visibleDate)
                                 requestFocus(destination)
                             }
@@ -116,13 +123,26 @@ public extension Shadcn {
             .background(shape.fill(isNova ? palette.background : palette.card))
             .overlay(shape.strokeBorder(isNova ? palette.border : Color.clear).allowsHitTesting(false))
             .foundationOnChange(of: selected) { value in
-                let initiatedHere = value == lastLocalSelection
-                lastLocalSelection = nil
-                if !initiatedHere, let date = value.navigationDate {
-                    visibleDate = navigation.anchor(for: date)
+                let initiatedHere = value == selectionWrite?.value
+                selectionWrite = nil
+                if !initiatedHere {
+                    keyboardFocusRevision &+= 1
+                    if let date = value.navigationDate { visibleDate = navigation.anchor(for: date) }
                 }
             }
-            .foundationOnChange(of: bounds) { _ in visibleDate = navigation.anchor(for: visibleDate) }
+            .foundationOnChange(of: selectionWrite?.id) { request in
+                guard let request else { return }
+                // A controlled binding may reject the write. Keep its expected echo only through this update.
+                DispatchQueue.main.async {
+                    if selectionWrite?.id == request { selectionWrite = nil }
+                }
+            }
+            .foundationOnChange(of: bounds) { _ in showMonth(navigation.anchor(for: visibleDate)) }
+        }
+
+        private func showMonth(_ date: Date) {
+            keyboardFocusRevision &+= 1
+            visibleDate = date
         }
 
         private var isNova: Bool { theme.preset == .nova }
@@ -230,13 +250,13 @@ public extension Shadcn {
                 let chooseYear = captionLayout.selectsYear
                 let monthSelection = Binding(
                     get: { month },
-                    set: { visibleDate = navigation.anchor(showing: $0, at: offset) }
+                    set: { showMonth(navigation.anchor(showing: $0, at: offset)) }
                 )
                 let yearSelection = Binding(
                     get: { calendar.dateInterval(of: .year, for: month)?.start ?? month },
                     set: { year in
                         if let destination = navigation.month(inYearOf: year, matching: month) {
-                            visibleDate = navigation.anchor(showing: destination, at: offset)
+                            showMonth(navigation.anchor(showing: destination, at: offset))
                         }
                     }
                 )
@@ -313,7 +333,7 @@ public extension Shadcn {
         private func monthButton(_ symbol: String, label: String, offset: Int) -> some View {
             let destination = navigation.step(from: visibleDate, by: offset)
             return SwiftUI.Button {
-                if let destination { visibleDate = destination }
+                if let destination { showMonth(destination) }
             } label: {
                 Image(systemName: symbol)
                     .font(isNova ? .system(size: 12, weight: .medium) : nil)
@@ -360,8 +380,9 @@ public extension Shadcn {
             let previous = selection.value
             let next = previous.selecting(date, calendar: calendar, bounds: bounds)
             if next != previous {
+                // SwiftUI can acknowledge a binding write in the next render.
+                selectionWrite = SelectionWrite(value: next)
                 selection.write(next)
-                lastLocalSelection = selection.value == next ? next : nil
             }
         }
 
@@ -402,23 +423,60 @@ public extension Shadcn {
 
 @available(iOS 17, macOS 14, *)
 private struct FoundationCalendarKeyboardGrid<Content: View>: View {
+    @Environment(\.isEnabled) private var isEnabled
     @FocusState private var focused: Date?
     @State private var cursor: Date?
+    @State private var pendingFocus: FocusRequest?
+    @State private var keyboardEnabled = true
     let entry: Date?
+    let revision: () -> UInt
     let acceptsFocus: (Date) -> Bool
-    let content: (FocusState<Date?>.Binding, Date?, @escaping (Date) -> Void) -> Content
+    let content: (
+        FocusState<Date?>.Binding, Date?, @escaping (Date) -> Void, @escaping (Date) -> Date?, @escaping () -> Void
+    ) -> Content
+
+    private struct FocusRequest: Equatable {
+        let date: Date
+        let revision: UInt
+    }
 
     var body: some View {
+        let currentRevision = revision()
         let target = cursor.flatMap { acceptsFocus($0) ? $0 : nil } ?? entry
-        content($focused, target, { cursor = $0 })
+        let eligibleRequest = pendingFocus.flatMap {
+            $0.date == target && $0.revision == currentRevision ? $0 : nil
+        }
+        content($focused, target, requestFocus, keyboardDate, { pendingFocus = nil })
             .defaultFocus($focused, target)
-            .task(id: cursor) {
-                guard let cursor, cursor == target else { return }
-                // The destination becomes focusable on this update, including dates in a newly shown month.
+            .task(id: eligibleRequest) {
+                guard let eligibleRequest else { return }
                 await Task.yield()
-                guard !Task.isCancelled else { return }
-                focused = cursor
+                guard !Task.isCancelled, keyboardEnabled, isEnabled,
+                      pendingFocus == eligibleRequest, eligibleRequest.revision == revision() else { return }
+                focused = eligibleRequest.date
             }
+            .onChange(of: isEnabled, initial: true) { _, enabled in
+                keyboardEnabled = enabled
+                if !enabled { pendingFocus = nil }
+            }
+            .onChange(of: currentRevision) { _, revision in
+                if pendingFocus?.revision != revision { pendingFocus = nil }
+            }
+            .onChange(of: focused) { _, date in
+                if date == pendingFocus?.date { pendingFocus = nil }
+            }
+    }
+
+    private func requestFocus(_ date: Date) {
+        cursor = date
+        pendingFocus = FocusRequest(date: date, revision: revision())
+    }
+
+    private func keyboardDate(_ responder: Date) -> Date? {
+        guard keyboardEnabled, isEnabled else { return nil }
+        // A key can reach the former responder before the destination acquires native focus.
+        if let pendingFocus, pendingFocus.revision == revision() { return pendingFocus.date }
+        return focused ?? responder
     }
 }
 
@@ -433,8 +491,10 @@ private struct FoundationCalendarKeyboardDay: ViewModifier {
     let ring: Color?
     let ringSize: CGFloat?
     let cornerRadius: CGFloat
-    let activate: () -> Void
-    let move: (FoundationCalendarNavigation.FocusMove) -> Void
+    let keyboardDate: (Date) -> Date?
+    let cancelFocus: () -> Void
+    let activate: (Date) -> Void
+    let move: (Date, FoundationCalendarNavigation.FocusMove) -> Void
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -453,7 +513,7 @@ private struct FoundationCalendarKeyboardDay: ViewModifier {
                     }
                 }
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end,
-                                  .pageUp, .pageDown, .return, .space], phases: [.down, .repeat], action: handle)
+                                  .pageUp, .pageDown, .return, .space, .tab], phases: [.down, .repeat], action: handle)
         } else {
             content.focusable(false)
         }
@@ -463,19 +523,24 @@ private struct FoundationCalendarKeyboardDay: ViewModifier {
         guard enabled, isEnabled, key.modifiers.intersection([.command, .control, .option]).isEmpty else {
             return .ignored
         }
+        if key.key == .tab {
+            cancelFocus()
+            return .ignored
+        }
+        guard let source = keyboardDate(date) else { return .handled }
         let shift = key.modifiers.contains(.shift)
         switch key.key {
         case .leftArrow, .rightArrow:
             let forward = (key.key == .rightArrow) == (layoutDirection == .leftToRight)
-            move(.offset(shift ? .month : .day, forward ? 1 : -1))
+            move(source, .offset(shift ? .month : .day, forward ? 1 : -1))
         case .upArrow, .downArrow:
-            move(.offset(shift ? .year : .weekOfYear, key.key == .downArrow ? 1 : -1))
+            move(source, .offset(shift ? .year : .weekOfYear, key.key == .downArrow ? 1 : -1))
         case .pageUp, .pageDown:
-            move(.offset(shift ? .year : .month, key.key == .pageDown ? 1 : -1))
+            move(source, .offset(shift ? .year : .month, key.key == .pageDown ? 1 : -1))
         case .home, .end:
-            move(.weekEdge(last: key.key == .end))
+            move(source, .weekEdge(last: key.key == .end))
         case .return, .space:
-            if key.phase == .down { activate() }
+            if key.phase == .down { activate(source) }
         default:
             return .ignored
         }
