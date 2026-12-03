@@ -3,7 +3,7 @@ import SwiftUI
 
 private enum SheetAuditControl: String, Hashable {
     case calibration, first, second, innerNative
-    case customClose, disabledClose
+    case customClose, disabledClose, nestedOpen, nestedClose
 }
 
 private struct SheetAuditControlKey: FocusedValueKey {
@@ -28,6 +28,7 @@ private final class SheetTriggerAuditState: ObservableObject {
     @Published var innerNativePresented = false
     var innerNativeMounted = false
     var innerNativeDismissals = 0
+    var innerCloseFocused = false
     var focusedControl: SheetAuditControl?
     var focusedPanelClose: UUID?
     var calibrationActions = 0
@@ -55,6 +56,7 @@ private struct StockSheetTriggerFixture: View {
     let verifiesNestedHost: Bool
     let verifiesCloseSlot: Bool
     let showsBuiltInClose: Bool
+    let verifiesNestedCloseSlot: Bool
 
     var body: some View {
         hostContent
@@ -75,6 +77,15 @@ private struct StockSheetTriggerFixture: View {
                             Image(systemName: "checkmark")
                         }
                         .focusedValue(\.sheetAuditControl, .customClose)
+                    }
+                    if verifiesNestedCloseSlot {
+                        Button("Open nested system Sheet") { state.innerNativePresented = true }
+                            .focusedValue(\.sheetAuditControl, .nestedOpen)
+                            .modifier(Sheet(isPresented: $state.innerNativePresented, title: "Nested system Sheet", onDismiss: {
+                                state.innerNativeDismissals += 1
+                            }) {
+                                SystemSheetCloseFixture(state: state)
+                            })
                     }
                 }
                 .onAppear { state.panelMounted = true }
@@ -142,6 +153,22 @@ private struct StockSheetTriggerFixture: View {
 }
 
 @available(macOS 14, *)
+private struct SystemSheetCloseFixture: View {
+    let state: SheetTriggerAuditState
+    @FocusedValue(\.sheetAuditControl) private var focusedControl
+
+    var body: some View {
+        SheetClose(accessibilityLabel: "Close nested system Sheet")
+            .focusedValue(\.sheetAuditControl, .nestedClose)
+            .onAppear { state.innerNativeMounted = true }
+            .onDisappear { state.innerNativeMounted = false }
+            .onChange(of: focusedControl, initial: true) { _, value in
+                state.innerCloseFocused = value == .nestedClose
+            }
+    }
+}
+
+@available(macOS 14, *)
 @main @MainActor
 enum MacSheetTriggerFocusAudit {
     static func main() {
@@ -154,8 +181,9 @@ enum MacSheetTriggerFocusAudit {
         window.title = "SwiftUI SheetTrigger focus audit"
         window.contentView = NSHostingView(rootView: StockSheetTriggerFixture(
             state: state, overridesTriggerFocus: scenario == "caller-override", verifiesNestedHost: scenario == "nested-host",
-            verifiesCloseSlot: scenario == "close-slot" || scenario == "close-slot-only",
-            showsBuiltInClose: scenario != "close-slot-only"
+            verifiesCloseSlot: scenario == "close-slot" || scenario == "close-slot-only" || scenario == "nested-close-slot",
+            showsBuiltInClose: scenario != "close-slot-only",
+            verifiesNestedCloseSlot: scenario == "nested-close-slot"
         ))
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -191,10 +219,12 @@ enum MacSheetTriggerFocusAudit {
                 await verifyNestedHost(app: app, window: window, state: state)
             case "close-slot", "close-slot-only":
                 await verifyTrigger(.first, app: app, window: window, state: state, viaCloseSlot: true)
+            case "nested-close-slot":
+                await verifyNestedCloseSlot(app: app, window: window, state: state)
             case "programmatic":
                 await verifyProgrammatic(app: app, window: window, state: state)
             default:
-                fail("Specify first, second, caller-override, nested-host, close-slot, close-slot-only, or programmatic", state)
+                fail("Unknown Sheet keyboard audit scenario: \(scenario ?? "none")", state)
             }
             print("COMPLETE: \(scenario ?? "unknown")")
             exit(0)
@@ -266,6 +296,40 @@ enum MacSheetTriggerFocusAudit {
             fail("Keyboard reopening the outer Sheet unexpectedly touched an inner Sheet", state)
         }
         print("PASS: a stock trigger beneath the nested native and edge hosts restored the outer Sheet focus")
+    }
+
+    private static func verifyNestedCloseSlot(app: NSApplication, window: NSWindow, state: SheetTriggerAuditState) async {
+        guard await tab(to: .first, app: app, window: window, state: state) else {
+            fail("Tab did not reach the outer SheetTrigger", state)
+        }
+        press(49, " ", app: app, window: window)
+        guard await waitUntil({ state.presented && state.panelMounted }),
+              await tab(to: .nestedOpen, app: app, window: window, state: state) else {
+            fail("The outer edge Sheet did not reveal the nested trigger", state)
+        }
+        press(49, " ", app: app, window: window)
+        guard await waitUntil({
+            state.innerNativePresented && state.innerNativeMounted && app.keyWindow?.sheetParent === window
+        }), let nestedWindow = app.keyWindow else {
+            fail("The keyboard did not open a nested system Sheet as the key window", state)
+        }
+        let reachedNestedClose = await tab(app: app, window: nestedWindow) {
+            state.innerCloseFocused && app.keyWindow === nestedWindow
+        }
+        guard reachedNestedClose else {
+            fail("Tab did not reach the nested system SheetClose", state)
+        }
+        press(49, " ", app: app, window: nestedWindow)
+        guard await waitUntil({
+            !state.innerNativePresented && !state.innerNativeMounted && state.innerNativeDismissals == 1 && window.isKeyWindow
+        }), state.presented, state.panelMounted, state.dismissals == 0 else {
+            fail("Nested SheetClose did not return to the still-open outer Sheet", state)
+        }
+        await dismiss(expected: 1, app: app, window: window, state: state, viaCloseSlot: true)
+        guard await waitUntil({ state.focusedControl == .first }), state.innerNativeDismissals == 1 else {
+            fail("Outer SheetClose did not restore the original trigger exactly once", state)
+        }
+        print("PASS: nested system and outer edge SheetClose dismiss only their own Sheet and preserve the outer return focus")
     }
 
     private static func verifyProgrammatic(app: NSApplication, window: NSWindow, state: SheetTriggerAuditState) async {
@@ -346,9 +410,13 @@ enum MacSheetTriggerFocusAudit {
     private static func tab(
         to control: SheetAuditControl, app: NSApplication, window: NSWindow, state: SheetTriggerAuditState
     ) async -> Bool {
+        await tab(app: app, window: window) { state.focusedControl == control }
+    }
+
+    private static func tab(app: NSApplication, window: NSWindow, until focused: () -> Bool) async -> Bool {
         for _ in 0..<8 {
             press(48, "\t", app: app, window: window)
-            if await waitUntil(attempts: 10, { state.focusedControl == control }) { return true }
+            if await waitUntil(attempts: 10, focused) { return true }
         }
         return false
     }

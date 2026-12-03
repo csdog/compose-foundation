@@ -111,8 +111,9 @@ case "${3:-all}" in
         ;;
     programmatic) scenarios=(programmatic) ;;
     close-slot) scenarios=(close-slot close-slot-only) ;;
+    nested-close-slot) scenarios=(nested-close-slot) ;;
     all) scenarios=(first second caller-override nested-host programmatic) ;;
-    *) echo 'Use originating, nested-focus, programmatic, close-slot, or all as the scenario group.' >&2; exit 2 ;;
+    *) echo 'Use originating, nested-focus, programmatic, close-slot, nested-close-slot, or all as the scenario group.' >&2; exit 2 ;;
 esac
 
 status=0
