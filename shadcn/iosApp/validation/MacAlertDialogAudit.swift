@@ -132,20 +132,36 @@ enum MacAlertDialogAudit {
             return false
         }
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+        let expectedArea = mediaArea(in: bitmap, expectsMuted: expectsMuted)
+        let otherArea = mediaArea(in: bitmap, expectsMuted: !expectsMuted)
+        return expectedArea > 400 && otherArea < 100
+    }
+
+    private static func mediaArea(in bitmap: NSBitmapImageRep, expectsMuted: Bool) -> CGFloat {
+        guard let image = bitmap.cgImage, let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return 0 }
+        let width = image.width
+        let height = image.height
+        let bytesPerRow = width * 4
+        let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: bytesPerRow, space: colorSpace, bitmapInfo: format),
+              let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { return 0 }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+        let scale = CGFloat(width) / 720
         let columns = Int(320 * scale)..<Int(400 * scale)
+        let selectedChannel = expectsMuted ? 2 : 0
+        let otherChannel = expectsMuted ? 0 : 2
         var matches = 0
-        for x in columns {
-            for y in 0..<bitmap.pixelsHigh {
-                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.greenComponent < 0.15 else {
-                    continue
+        for y in 0..<height {
+            for x in columns {
+                let pixel = y * bytesPerRow + x * 4
+                if bytes[pixel + 3] == 255, bytes[pixel + selectedChannel] > 204,
+                   bytes[pixel + 1] < 38, bytes[pixel + otherChannel] < 38 {
+                    matches += 1
                 }
-                let selected = expectsMuted ? color.blueComponent : color.redComponent
-                let other = expectsMuted ? color.redComponent : color.blueComponent
-                if selected > 0.8 && other < 0.15 { matches += 1 }
             }
         }
-        return CGFloat(matches) / (scale * scale) > 400
+        return CGFloat(matches) / (scale * scale)
     }
 
     private static func footerUsesMutedRole(in host: NSView) -> Bool {

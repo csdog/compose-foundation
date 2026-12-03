@@ -288,6 +288,8 @@ iPad mini（A17 Pro，iOS 26.2）采集四个案例在收起和展开时的 16 �
 
 macOS 实际窗口复跑遮罩点击、初始 Return 取消、Escape 和单次确认。RTL、iOS 触控、触发器焦点恢复和 VoiceOver 待验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46070366785/job/140745676384)
 
+2026-12-03，macOS 15.8.2 的同机审核用显式 sRGB 位图复验了媒体角色。Nova 的 `muted` 测试色在窗口缓存和独立渲染中分别命中 1387 和 1385 个像素，Vega 的 `secondary` 测试色分别命中 1427 和 1425 个像素，两种方案中的非预期颜色均为零。常规回归采用同一采样方式，覆盖两个主题的颜色角色。[macOS 同机验证](https://github.com/csdog/compose-foundation/actions/runs/47008817889/job/143921030594)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
