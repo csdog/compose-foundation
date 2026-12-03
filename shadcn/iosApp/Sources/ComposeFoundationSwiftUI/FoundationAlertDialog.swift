@@ -263,22 +263,15 @@ public struct AlertDialog: ViewModifier {
         Color.black.opacity(0.10).accessibilityHidden(true)
     }
 
-    @ViewBuilder
     private func positionedPanel(_ size: Size, availableSize: CGSize) -> some View {
         let wide = size == .regular && availableSize.width >= 640
-        let content = panel(wide: wide, equalActions: size == .small)
+        let padding: CGFloat = 16
+        return panel(wide: wide, equalActions: size == .small, availableHeight: max(1, availableSize.height - 2 * padding))
             .frame(width: min(wide ? 384 : 320, max(1, availableSize.width - 32)))
-            .padding(.vertical, 16)
-        if #available(iOS 16, macOS 13, *) {
-            content
-        } else {
-            ScrollView(.vertical) {
-                content.frame(maxWidth: .infinity, minHeight: availableSize.height)
-            }
-        }
+            .padding(.vertical, padding)
     }
 
-    private func panel(wide: Bool, equalActions: Bool) -> some View {
+    private func panel(wide: Bool, equalActions: Bool, availableHeight: CGFloat) -> some View {
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.popoverCornerRadius + 2)
         let heading = Text(title)
@@ -299,12 +292,12 @@ public struct AlertDialog: ViewModifier {
                 ) { heading, cancel in
                     sections(heading: heading, actions: footer(cancel: cancel, confirm: confirm,
                                                                 wide: wide, equalActions: equalActions),
-                             palette: palette, wide: wide)
+                             palette: palette, wide: wide, availableHeight: availableHeight)
                 }
             } else {
                 sections(heading: heading, actions: footer(cancel: cancel, confirm: confirm,
                                                             wide: wide, equalActions: equalActions),
-                         palette: palette, wide: wide)
+                         palette: palette, wide: wide, availableHeight: availableHeight)
             }
         }
         .foregroundColor(palette.foreground)
@@ -315,34 +308,36 @@ public struct AlertDialog: ViewModifier {
         .accessibilityAction(.escape) { finish(with: onCancel) }
     }
 
+    @ViewBuilder
     private func sections<Heading: View, Actions: View>(
-        heading: Heading, actions: Actions, palette: Palette, wide: Bool
+        heading: Heading, actions: Actions, palette: Palette, wide: Bool, availableHeight: CGFloat
     ) -> some View {
-        VStack(spacing: 0) {
-            let header = VStack(alignment: wide ? .leading : .center, spacing: 6) {
-                heading
-                Text(message)
-                    .font(theme.font(.subheadline))
-                    .foregroundColor(palette.mutedForeground)
-                    .multilineTextAlignment(wide ? .leading : .center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
-            .padding(16)
-            if #available(iOS 16, macOS 13, *) {
+        let header = VStack(alignment: wide ? .leading : .center, spacing: 6) {
+            heading
+            Text(message)
+                .font(theme.font(.subheadline))
+                .foregroundColor(palette.mutedForeground)
+                .multilineTextAlignment(wide ? .leading : .center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
+        .padding(16)
+        let footer = VStack(spacing: 0) {
+            Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
+            actions.padding(16)
+        }
+        .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
+
+        if #available(iOS 16, macOS 13, *) {
+            VStack(spacing: 0) {
                 ViewThatFits(in: .vertical) {
                     header
                     ScrollView { header }
                 }
-            } else {
-                header
+                footer
             }
-
-            VStack(spacing: 0) {
-                Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
-                actions.padding(16)
-            }
-            .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
+        } else {
+            LegacyAlertDialogSections(header: header, footer: footer, availableHeight: availableHeight)
         }
     }
 
@@ -385,6 +380,51 @@ public struct AlertDialog: ViewModifier {
         guard isPresented else { return }
         isPresented = false
         action()
+    }
+}
+
+private struct LegacyAlertDialogSections<Header: View, Footer: View>: View {
+    let header: Header
+    let footer: Footer
+    let availableHeight: CGFloat
+    @State private var headerHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
+
+    @ViewBuilder
+    var body: some View {
+        let header = measured(header, height: $headerHeight)
+        let footer = measured(footer, height: $footerHeight)
+        let headerRoom = availableHeight - footerHeight
+
+        if headerRoom < 1 {
+            // The actions alone may exceed a very short window. They must remain reachable.
+            ScrollView {
+                VStack(spacing: 0) {
+                    header
+                    footer
+                }
+            }
+            .frame(height: availableHeight)
+        } else {
+            VStack(spacing: 0) {
+                if headerHeight > headerRoom {
+                    ScrollView { header }
+                        .frame(height: headerRoom)
+                } else {
+                    header
+                }
+                footer
+            }
+        }
+    }
+
+    private func measured<SectionView: View>(_ view: SectionView, height: Binding<CGFloat>) -> some View {
+        view.fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { geometry in
+                Color.clear
+                    .onAppear { height.wrappedValue = geometry.size.height }
+                    .onChange(of: geometry.size.height) { height.wrappedValue = $0 }
+            })
     }
 }
 

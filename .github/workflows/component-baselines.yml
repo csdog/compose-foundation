@@ -58,7 +58,7 @@ concurrency:
 
 jobs:
   alert-dialog-legacy-overflow:
-    name: Verify legacy Alert Dialog overflow on macOS
+    name: Verify bounded legacy Alert Dialog layout on macOS
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/automation/swiftui-alert-dialog-legacy-overflow' && inputs.component == 'alert-dialog-legacy-overflow-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
     runs-on: macos-26
@@ -67,13 +67,13 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Compare native legacy layout before and after the fix
+      - name: Compare legacy scrolling, footer and backdrop before and after the fix
         run: |
           swiftui=shadcn/iosApp
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
           work="$RUNNER_TEMP/alert-dialog-legacy-overflow"
           mkdir -p "$work"
-          reference=7fe2a52f69f50a23afbe6b7a1e198127ab8a756f
+          reference=1e8723e719ae79a2d915f9a000aa19ded7b8ca8e
           git fetch --no-tags --depth=1 origin "$reference"
           git show "$reference:$sources/FoundationAlertDialog.swift" > "$work/before.swift"
           cp "$sources/FoundationAlertDialog.swift" "$work/after.swift"
@@ -91,7 +91,7 @@ jobs:
                 "$work/$variant.swift" > "$work/$variant-legacy.swift"
             xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos11.0" \
               "$sources/FoundationTheme.swift" "$sources/FoundationButtonStyle.swift" \
-              "$work/$variant-legacy.swift" "$swiftui/validation/MacAlertDialogLegacyOverflowAudit.swift" \
+              "$work/$variant-legacy.swift" "$swiftui/validation/MacAlertDialogLegacyBoundsAudit.swift" \
               -o "$app/Contents/MacOS/LegacyOverflowAudit"
             for preset in nova rhea; do
               log="$work/$variant-$preset.log"
@@ -100,9 +100,9 @@ jobs:
               open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || true
               cat "$log"
               if [[ "$variant" == before ]]; then
-                grep -Fxq 'FAIL: Long styled content has no native scrolling viewport' "$log"
+                grep -Fxq 'FAIL: A fitting legacy Alert Dialog mounted a scroll viewport' "$log"
               else
-                grep -Fxq "PASS: $preset legacy Alert Dialog scrolls long content to both operable actions" "$log"
+                grep -Fxq "PASS: $preset legacy Alert Dialog scrolls only overflow, holds its footer and blocks outside actions" "$log"
               fi
             done
           done
