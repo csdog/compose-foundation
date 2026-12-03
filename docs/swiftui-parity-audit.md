@@ -347,7 +347,7 @@ iPad mini（A17 Pro，iOS 26.2）以 720 × 520 画布采集开合的四张深�
 
 macOS 实际窗口验证四个逻辑边的初始关闭焦点、Return、Escape、单次回调和触发器焦点归还。右侧面板另验收输入表单后点击遮罩，先释放 macOS 文本编辑器焦点，再在关闭后归还焦点。系统 Sheet、居中和系统 Dialog、Drawer 及 Tabs 回归通过。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46078074006/job/140771605885)
 
-当前命名版也通过嵌套 `SheetClose` 专项。内层系统 Sheet 只关闭自身，外层保持打开。外层关闭后，焦点回到原触发器。同机点击对照验证了两份实现都能在真实退场期间拦住背景点击，并在退出完成后恢复点击。减少动态效果下，stock `SheetTrigger` 的 Return 关闭和复开仍在复验。 [嵌套关闭](https://github.com/csdog/compose-foundation/actions/runs/47155212683/job/144427256675) · [点击对照](https://github.com/csdog/compose-foundation/actions/runs/47161499495/job/144449933932) · [键盘复验](https://github.com/csdog/compose-foundation/actions/runs/47163867712)
+当前命名版也通过嵌套 `SheetClose` 专项。内层系统 Sheet 只关闭自身，外层保持打开。外层关闭后，焦点回到原触发器。stock `SheetTrigger` 在减少动态效果下通过 Return 关闭和键盘复开。真实 RTL 编辑后通过遮罩关闭、焦点归还、Space 复开及 Escape 再关闭，在两种动效模式均通过。 [嵌套关闭](https://github.com/csdog/compose-foundation/actions/runs/47155212683/job/144427256675) · [Return 键盘回归](https://github.com/csdog/compose-foundation/actions/runs/47163867712/job/144458468395) · [RTL 原生回归](https://github.com/csdog/compose-foundation/actions/runs/47170071384/job/144480682244)
 
 ### Sheet 上、下、左面板与 RTL
 
