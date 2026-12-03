@@ -23,6 +23,17 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "message-scroller": {
+      "title": "Message Scroller",
+      "variant": "state",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/message-scroller-state.tsx",
+      "visual": "compare the opening transcript at the start and the jump control; the web-only status overlay is outside this case",
+      "behavior": "verify that appending preserves the reading position and returning to the end resumes following",
+      "accessibility": "verify transcript order and the Jump to latest message control",
+      "motion": "verify genuine user scrolling and append separately from the static capture"
+    },
     "badge": {
       "title": "Badge",
       "variant": "default",

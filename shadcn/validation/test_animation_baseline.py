@@ -1,0 +1,53 @@
+import unittest
+
+from PIL import Image, ImageDraw
+
+from animation_baseline import aligned_sheet_pixels, sheet_panel_top
+
+
+class ClippedSheetAlignmentTests(unittest.TestCase):
+    def panel(self, body_top):
+        frame = Image.new("RGB", (300, 600), "white")
+        ink = ImageDraw.Draw(frame)
+        for left, right in ((91, 119), (128, 136), (145, 155), (164, 194)):
+            ink.rectangle((left, body_top, right, body_top + 12), fill="black")
+        ink.rectangle((120, body_top + 188, 180, body_top + 194), fill="#aaaaaa")
+        self.assertIsNone(sheet_panel_top(frame))
+        return frame
+
+    def test_body_crosses_the_reference_position(self):
+        self.assertEqual(aligned_sheet_pixels(self.panel(300), [self.panel(312), self.panel(291)], 8), 0)
+
+    def test_body_must_cross_in_the_opening_direction(self):
+        reference = self.panel(300)
+        for poses in ((291, 312), (322, 312), (308, 308)):
+            with self.subTest(poses=poses):
+                samples = [self.panel(position) for position in poses]
+                self.assertEqual(aligned_sheet_pixels(reference, samples, 8), reference.width * reference.height)
+
+    def test_body_cannot_move_horizontally_or_disappear_between_samples(self):
+        reference = self.panel(300)
+        before = self.panel(312)
+        after = self.panel(291)
+        shifted = Image.new("RGB", after.size, "white")
+        shifted.paste(after.crop((0, 0, after.width - 10, after.height)), (10, 0))
+        blank = Image.new("RGB", after.size, "white")
+        for samples in ([before, shifted], [before, blank, after]):
+            self.assertEqual(aligned_sheet_pixels(reference, samples, 8), reference.width * reference.height)
+
+    def test_changed_content_counts_after_registration(self):
+        samples = [self.panel(312), self.panel(291)]
+        for sample in samples:
+            ImageDraw.Draw(sample).rectangle((15, 90, 85, 168), fill="red")
+        self.assertGreater(aligned_sheet_pixels(self.panel(300), samples, 8), 5000)
+
+    def test_unpaired_pixels_count_after_registration(self):
+        samples = [self.panel(312), self.panel(291)]
+        for sample in samples:
+            # A mark away from the center leaves the panel-edge recognizer unchanged.
+            ImageDraw.Draw(sample).rectangle((8, 0, 34, 3), fill="red")
+        self.assertGreater(aligned_sheet_pixels(self.panel(300), samples, 8), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
