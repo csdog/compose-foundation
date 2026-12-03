@@ -24,9 +24,16 @@ def main():
         check=True, timeout=30,
     )
 
-    def elements():
-        output = subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=10)
-        return {row["AXLabel"]: row["frame"] for row in json.loads(output) if row.get("AXLabel") and row.get("frame")}
+    def elements(waiting_for_app=False):
+        result = subprocess.run(
+            [*client, "ui", "describe-all", "--api", "ax"], capture_output=True, text=True, timeout=10,
+        )
+        if result.returncode:
+            diagnostic = result.stderr + result.stdout
+            if waiting_for_app and "accessibility service named no frontmost application" in diagnostic:
+                return {}
+            raise RuntimeError(f"Could not read the simulator accessibility tree: {diagnostic.strip()}")
+        return {row["AXLabel"]: row["frame"] for row in json.loads(result.stdout) if row.get("AXLabel") and row.get("frame")}
 
     def center(frame, axis):
         size = "width" if axis == "x" else "height"
@@ -47,12 +54,12 @@ def main():
             and frame["height"] > 0 and frame["y"] >= top - 1 and frame["y"] + frame["height"] <= bottom + 1
         }
 
-    def expect(description, predicate, stable_for=0, position=None):
+    def expect(description, predicate, stable_for=0, position=None, waiting_for_app=False):
         deadline = time.monotonic() + 8
         stable_since = None
         previous_position = None
         while True:
-            rows = elements()
+            rows = elements(waiting_for_app)
             now = time.monotonic()
             if predicate(rows):
                 current_position = position(rows) if position else None
@@ -106,7 +113,9 @@ def main():
             position=lambda rows: {label: round(y) for label, y in visible_messages(rows).items()},
         )
 
-    rows = expect("Initial layout did not follow the latest message", lambda rows: latest(rows, 50))
+    rows = expect(
+        "Initial layout did not follow the latest message", lambda rows: latest(rows, 50), waiting_for_app=True,
+    )
     rows = pause(rows, 50)
     visible = visible_messages(rows)
     top, bottom = viewport(rows)
