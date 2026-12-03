@@ -13,11 +13,11 @@ private final class PopoverFocusState: ObservableObject {
 private struct PopoverProbe: View {
     @ObservedObject var state: PopoverFocusState
     let useNativeTrigger: Bool
+    let useStockTrigger: Bool
     @FocusState private var focused: Bool
 
     var body: some View {
-        PopoverTrigger("Open popover", isPresented: $state.presented)
-            .focusable(interactions: [.edit, .activate])
+        focusTarget
             .focused($focused)
             .onChange(of: focused) { _, newValue in state.triggerFocused = newValue }
             .onKeyPress(keys: ["p"], phases: .down) { _ in
@@ -32,6 +32,25 @@ private struct PopoverProbe: View {
                 PopoverProbeContent(state: state)
             })
             .frame(width: 420, height: 330)
+    }
+
+    @ViewBuilder
+    private var focusTarget: some View {
+        if useNativeTrigger {
+            trigger
+        } else {
+            trigger.focusable(interactions: [.edit, .activate])
+        }
+    }
+
+    @ViewBuilder
+    private var trigger: some View {
+        if useStockTrigger {
+            Button("Open popover") { state.presented.toggle() }
+                .accessibilityValue(state.presented ? Text("Expanded") : Text("Collapsed"))
+        } else {
+            PopoverTrigger("Open popover", isPresented: $state.presented)
+        }
     }
 }
 
@@ -63,18 +82,27 @@ private struct PopoverProbeContent: View {
 struct MacPopoverFocusAudit {
     @MainActor
     static func main() {
+        phase("Starting macOS Popover focus check")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 30) {
+            phase("FAIL: macOS Popover focus check did not exit within 30 seconds")
+            exit(124)
+        }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let returnOnly = CommandLine.arguments.contains("--return-only")
         let useNativeTrigger = CommandLine.arguments.contains("--trigger-activation")
+        let useStockTrigger = CommandLine.arguments.contains("--stock-trigger")
         let state = PopoverFocusState()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Popover Focus Audit"
-        window.contentView = NSHostingView(rootView: PopoverProbe(state: state, useNativeTrigger: useNativeTrigger))
+        window.contentView = NSHostingView(rootView: PopoverProbe(
+            state: state, useNativeTrigger: useNativeTrigger, useStockTrigger: useStockTrigger
+        ))
         window.center()
         app.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        phase("Requested parent window activation")
 
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(240))
@@ -86,8 +114,15 @@ struct MacPopoverFocusAudit {
             }
 
             if useNativeTrigger {
+                guard app.isFullKeyboardAccessEnabled else {
+                    phase("INCONCLUSIVE: AppKit has not enabled keyboard navigation")
+                    exit(6)
+                }
+                phase("Clicking \(useStockTrigger ? "stock Button" : "PopoverTrigger")")
                 clickTrigger(app: app, window: window)
+                phase("Returned from the trigger click")
             } else {
+                phase("Opening Popover through its binding")
                 state.presented = true
             }
             guard await waitUntil({ state.presented && state.panelFocused && app.keyWindow is NSPanel }) else {
@@ -125,6 +160,10 @@ struct MacPopoverFocusAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func phase(_ message: String) {
+        FileHandle.standardOutput.write(Data((message + "\n").utf8))
     }
 
     @MainActor
