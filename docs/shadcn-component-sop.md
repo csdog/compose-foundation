@@ -162,6 +162,19 @@ sim_data="$(xcrun simctl get_app_container "$ios_device" "$bundle_id" data)"
 cp "$sim_data"/Documents/ParityAudit/*.png "$sim_data/Documents/ParityAudit/result.txt" "$audit/ios/"
 ```
 
+### SwiftUI VoiceOver 实测
+
+将相同提交的验收应用安装到 iPhone 或 iPad 实机，启动对应夹具后开启系统 VoiceOver。桌面用例在 macOS 原生窗口开启 VoiceOver。模拟器上的辅助功能树、XCUITest 标签与状态、硬件键盘测试分别记录其检测结果。 [Apple VoiceOver 验收](https://developer.apple.com/documentation/accessibility/performing-accessibility-testing-for-your-app)
+
+| 优先用例 | 原生检查 |
+| --- | --- |
+| `--tabs-interaction`、`--tabs-manual-interaction` | 左右扫动读取标签和选择状态。激活可用标签后读取对应面板。确认禁用项无法激活。 |
+| `--menus-interaction`，并复验 `--menus-rtl` | 激活菜单，沿阅读方向访问分组和操作。选择后核对结果及关闭后的 VoiceOver 焦点。 |
+| `--overlay-focus`、`--drawer-focus`、`--popover-focus` | 用 VoiceOver 激活触发器。核对打开后的首个读出对象、关闭动作和归焦。有模态语义的弹层打开时，背景内容不进入模态阅读顺序。 |
+| `--choice-groups-interaction`、`--calendar-navigation` | 核对组标题、选中及禁用状态。实际搜索、选择、移除，核对月年切换与选中日期的读出。 |
+
+在进度记录中关联源码提交、设备和系统、主题与阅读方向、动作、实际读出及焦点顺序。按逐项审计覆盖 registry 其余适用条目。
+
 ### 动画逐帧对照
 
 [Animation baselines](../.github/workflows/animation-baselines.yml) 当前在六个平台采集 Sheet 入场（`sheet-open`）。[动画采集计划](../shadcn/validation/animation-plan.json) 定义采样间隔、关键帧和录屏容差。CI 对比触发前、入场中和稳定后的关键 PNG，并检查画面进入稳定态的时间。
