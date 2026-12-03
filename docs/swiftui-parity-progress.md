@@ -252,3 +252,4 @@
 | #38 静态限流作业复跑 | 首轮 CMP iOS 截图结束并通过，静态汇总只剩 Jetpack Compose 与 CMP Android 两项 HTTP 429 失败。已按失败项重跑，第二轮只重新排队这两项及其汇总依赖。 | 已通过的 SwiftUI iPhone 静态、macOS 与动画结果可保留。 [静态第 2 次执行](https://github.com/csdog/compose-foundation/actions/runs/47060185608/attempts/2) |
 | #38 Jetpack 静态重跑再次限流 | 第 2 次 Jetpack 静态作业仍在 Maven Central 的 Kotlin Compose Gradle 插件依赖请求处收到 HTTP 429。CMP Android 同轮仍在运行，SwiftUI iPhone 和 macOS 已保留通过状态。 | 连续依赖限流，暂不立即连续重跑；该错误无 SwiftUI 截图比对结果。 [Jetpack 第 2 次日志](https://github.com/csdog/compose-foundation/actions/runs/47060185608/job/144107564670) |
 | Swift Package 最低版本复查 | Swift 6 的 SwiftPM 实际解析 `9c5db9a6` 的包清单，确认库产品和目标仍为 `ComposeFoundationSwiftUI`，最低 iOS 14.0、macOS 11.0。 | 包清单和之前的 69 项语法检查分别记录。旧版系统运行仍需要 Apple 原生环境。 |
+| #38 CMP Android 静态重跑通过 | 第 2 次 CMP Android 作业构建、采集和比较均通过。Jetpack 静态仍为同一 Maven Central HTTP 429，暂无连续重跑。 [CMP Android 第 2 次日志](https://github.com/csdog/compose-foundation/actions/runs/47060185608/job/144107564217) |
