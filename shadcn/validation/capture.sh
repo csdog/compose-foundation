@@ -13,7 +13,8 @@ if [[ "${1:-}" == --update-baselines ]]; then
 fi
 swiftui=shadcn/iosApp
 plan=shadcn/validation/plan.json
-selection="$(python3 - "$plan" "$platform" "$@" <<'PYTHON'
+audit_python="${COMPONENT_AUDIT_PYTHON:-python3}"
+selection="$("$audit_python" - "$plan" "$platform" "$@" <<'PYTHON'
 import json
 import sys
 
@@ -83,12 +84,12 @@ case "$platform" in
     android_device="${ANDROID_SERIAL:?Set ANDROID_SERIAL to the running CMP simulator}"
     adb -s "$android_device" shell getprop ro.build.fingerprint
     adb -s "$android_device" shell dumpsys window displays > "$work/android-displays.txt"
-    python3 shadcn/registry/build.py --output "$work/registry"
+    "$audit_python" shadcn/registry/build.py --output "$work/registry"
     ;;
   swiftui-ios)
     xcodebuild -version
     sw_vers
-    python3 shadcn/registry/build.py --output "$work/registry"
+    "$audit_python" shadcn/registry/build.py --output "$work/registry"
     registry="$work/registry/swiftui/registry.json"
     ;;
   *) echo "No capture adapter for $platform" >&2; exit 2 ;;
@@ -153,7 +154,7 @@ capture_ios_group() {
 if [[ "$platform" == swiftui-ios ]]; then
   device=''
   trap 'if [[ -n "$device" ]]; then xcrun simctl shutdown "$device" || true; xcrun simctl delete "$device" || true; fi; rm -rf "$work"' EXIT
-  groups="$(python3 - "$plan" "${components[@]}" <<'PYTHON'
+  groups="$("$audit_python" - "$plan" "${components[@]}" <<'PYTHON'
 import json
 import sys
 
@@ -186,13 +187,13 @@ for pass in "${passes[@]}"; do
   case "$platform" in
     cmp-web)
       for component in "${components[@]}"; do
-        title="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["components"][sys.argv[2]]["title"])' "$plan" "$component")"
+        title="$("$audit_python" -c 'import json, sys; print(json.load(open(sys.argv[1]))["components"][sys.argv[2]]["title"])' "$plan" "$component")"
         node scripts/verify_component_browser.mjs --slug "$component" --title "$title" \
           --output "$output/browser/$pass/$component" || capture_status=1
       done
       ;;
     cmp-android)
-      python3 shadcn/androidApp/validation/verify_android_catalog.py \
+      "$audit_python" shadcn/androidApp/validation/verify_android_catalog.py \
         --registry "$work/registry/registry.json" --device "$android_device" \
         --output "$output/device/$pass" --retry-failed --only "${components[@]}" || capture_status=1
       ;;
@@ -204,7 +205,7 @@ for pass in "${passes[@]}"; do
         xvfb-run -a -s '-screen 0 1024x768x24' ./gradlew "${desktop_tasks[@]}" --console=plain || capture_status=1
       ;;
     swiftui-ios)
-      python3 - "$work/$pass" <<'PYTHON' || capture_status=1
+      "$audit_python" - "$work/$pass" <<'PYTHON' || capture_status=1
 from pathlib import Path
 import sys
 
@@ -233,7 +234,7 @@ PYTHON
   esac
   for component in "${components[@]}"; do
     if [[ "$platform" == swiftui-ios ]]; then
-      keys="$(python3 -c 'import json, sys; print(*(c["variant"] + ":" + c["status"] for c in json.load(open(sys.argv[1]))["components"][sys.argv[2]].get("platformCases", {}).get("swiftui-ios", [])), sep="\n")' "$plan" "$component")"
+      keys="$("$audit_python" -c 'import json, sys; print(*(c["variant"] + ":" + c["status"] for c in json.load(open(sys.argv[1]))["components"][sys.argv[2]].get("platformCases", {}).get("swiftui-ios", [])), sep="\n")' "$plan" "$component")"
     else
       keys=''
     fi
@@ -264,7 +265,7 @@ PYTHON
       esac
       if [[ "$platform" == cmp-android ]]; then
         [[ -f "$source" ]] || { capture_status=1; continue; }
-        python3 - "$source" "$destination/$theme.png" "$work/android-displays.txt" <<'PY' || capture_status=1
+        "$audit_python" - "$source" "$destination/$theme.png" "$work/android-displays.txt" <<'PY' || capture_status=1
 from pathlib import Path
 import re
 import sys
@@ -282,7 +283,7 @@ with Image.open(sys.argv[1]) as image:
     image.crop((0, top, image.width, image.height)).save(sys.argv[2])
 PY
       elif [[ "$platform" == cmp-desktop ]]; then
-        python3 - "$source" "$destination/$theme.png" <<'PY' || capture_status=1
+        "$audit_python" - "$source" "$destination/$theme.png" <<'PY' || capture_status=1
 import sys
 from PIL import Image
 
