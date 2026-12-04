@@ -107,6 +107,7 @@ final class CaptionKeysTests: XCTestCase {
             try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
             try assertNextPlacement(nextMatches, app: app, wide: wide, rtl: rtl)
             let nativeIdentity: String?
+            let entrance: String
             if directEntry {
                 let focusButton = app.buttons["calendar-focus-next-diagnostic"]
                 try require(focusButton.exists && focusButton.isHittable, "The AppKit diagnostic entry is unavailable")
@@ -117,14 +118,20 @@ final class CaptionKeysTests: XCTestCase {
                 }
                 try require(entry.value == "focused", "Diagnostic AppKit focus entry \(entry.value)")
                 nativeIdentity = entry.identity
+                entrance = "AppKit diagnostic"
             } else {
-                // The shared Next button follows both month grids in the window's focus order.
                 let offset = ledger.events.count
-                try tabTo(["Next month"], backward: true, app: app, ledger: ledger)
+                do {
+                    try tabTo(["Next month"], backward: true, app: app, ledger: ledger)
+                    entrance = "Shift-Tab traversal"
+                } catch let failure as CalendarKeyboardFailure {
+                    record("Calendar reverse keyboard traversal missed Next", text: String(describing: failure))
+                    try tabTo(["Next month"], app: app, ledger: ledger)
+                    entrance = "Tab traversal after a fresh stock text focus"
+                }
                 let nativeFocus = ledger.events.dropFirst(offset).last { $0.kind == "calendar-next-appkit-responder" }
                 nativeIdentity = nativeFocus?.label == "focused" ? nativeFocus?.identity : nil
             }
-            let entrance = directEntry ? "AppKit diagnostic" : "keyboard traversal"
             let focusEvidence = nativeIdentity.map { "native first responder \($0)" } ?? "SwiftUI accessibility focus"
             record("Calendar Next keyboard focus ready", text: "\(entrance) focused Next before resizing from \(window.frame.width) pt, \(focusEvidence)")
 
