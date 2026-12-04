@@ -361,6 +361,9 @@ struct MenuGroupsInteractionFixture: View {
     #endif
     @State private var result = "No action"
     @State private var openedLinks = 0
+    #if os(iOS) && MENU_COMPACT_TRACE
+    @State private var navigationWidth: CGFloat?
+    #endif
     var rightToLeft = false
     var scope: Scope = .both
     var includesOutsideInput = false
@@ -416,17 +419,54 @@ struct MenuGroupsInteractionFixture: View {
                 .init(id: "guide", title: "User guide") { result = "User guide" },
             ])),
         ])
+        #if os(iOS) && MENU_COMPACT_TRACE
+        let row = Group {
+            if #available(iOS 17, *), CompactMenuKeyTrace.isEnabled, scope == .navigation,
+               ProcessInfo.processInfo.arguments.contains("--menus-navigation-resize") {
+                menu.frame(width: navigationWidth, alignment: .leading)
+                    .task { await readNavigationWidths() }
+            } else {
+                menu
+            }
+        }
+        #else
+        let row = menu
+        #endif
         if #available(iOS 15, macOS 12, *) {
-            menu.environment(\.openURL, OpenURLAction { destination in
+            row.environment(\.openURL, OpenURLAction { destination in
                 guard destination == docsURL else { return .discarded }
                 openedLinks += 1
                 result = "Docs \(openedLinks)"
                 return .handled
             })
         } else {
-            menu
+            row
         }
     }
+
+    #if os(iOS) && MENU_COMPACT_TRACE
+    private func readNavigationWidths() async {
+        struct Request: Decodable {
+            let sequence: Int
+            let width: Double?
+        }
+        guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let command = documents.appendingPathComponent("navigation-width.json")
+        var lastSequence = 0
+        let decoder = JSONDecoder()
+        while !Task.isCancelled {
+            if let data = try? Data(contentsOf: command),
+               let request = try? decoder.decode(Request.self, from: data),
+               request.sequence > lastSequence,
+               request.width.map({ (200...380).contains($0) }) ?? true {
+                lastSequence = request.sequence
+                CompactMenuKeyTrace.record("navigation resize applied sequence=\(request.sequence)")
+                navigationWidth = request.width.map { CGFloat($0) }
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+    #endif
 
     private var restrictedNavigationLabel: String {
         #if os(iOS) && MENU_COMPACT_TRACE

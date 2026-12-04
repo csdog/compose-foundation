@@ -62,7 +62,7 @@ def navigation_scroll_geometry(routing):
     return {**row, "horizontalOverflow": overflow, "fits": overflow <= 1}
 
 
-def navigation_adaptive_geometry(routing, expected_fit):
+def navigation_adaptive_measurement(routing):
     marker = " navigation adaptive geometry "
     geometry = next((line.split(marker, 1)[1] for line in reversed(routing.splitlines()) if marker in line), None)
     if geometry is None:
@@ -72,15 +72,35 @@ def navigation_adaptive_geometry(routing, expected_fit):
         return None
     viewport, row = float(fields["viewport"]), float(fields["row"])
     fits = fields["fits"] == "true"
-    if min(viewport, row) <= 0 or fits != expected_fit or fits and row > viewport:
+    if min(viewport, row) <= 0 or fits and row > viewport:
+        return None
+    return {"viewport": viewport, "row": row, "fits": fits}
+
+
+def navigation_adaptive_geometry(routing, expected_fit):
+    measurement = navigation_adaptive_measurement(routing)
+    if measurement is None or measurement["fits"] != expected_fit:
         return None
     native_scroll = navigation_scroll_geometry(routing)
-    if fits:
+    if expected_fit:
         if navigation_scroll_records(routing) != []:
             return None
     elif native_scroll is None or native_scroll["fits"] or not native_scroll["isScrollEnabled"]:
         return None
-    return {"viewport": viewport, "row": row, "fits": fits, "nativeScroll": native_scroll}
+    return {**measurement, "nativeScroll": native_scroll}
+
+
+def navigation_resize_measurement(routing, sequence, viewport, row, fits):
+    marker = f" navigation resize applied sequence={sequence}"
+    lines = routing.splitlines()
+    updated = next((index for index, line in reversed(list(enumerate(lines))) if line.endswith(marker)), None)
+    if updated is None:
+        return None
+    measurement = navigation_adaptive_measurement("\n".join(lines[updated + 1:]))
+    if (measurement is None or measurement["fits"] != fits or abs(measurement["viewport"] - viewport) > 1
+            or abs(measurement["row"] - row) > 1):
+        return None
+    return measurement
 
 
 def verify_navigation_scroll_policy(initial, current, enabled):
@@ -142,6 +162,8 @@ def main():
                         help="Compare two fitting horizontal scrollers with explicitly verified scrolling states.")
     parser.add_argument("--compact-navigation-adaptive", action="store_true",
                         help="Run the typed compact fit-or-scroll prototype for each measured width and direction.")
+    parser.add_argument("--compact-navigation-resize", action="store_true",
+                        help="Also verify live width changes with an open sheet and a focused closed menu.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
@@ -161,6 +183,8 @@ def main():
         parser.error("--compact-navigation-scroll-policy requires --compact-navigation-fit")
     if args.compact_navigation_adaptive and (not args.compact_navigation_fit or args.compact_navigation_scroll_policy):
         parser.error("--compact-navigation-adaptive requires --compact-navigation-fit without a scroll policy override")
+    if args.compact_navigation_resize and not args.compact_navigation_adaptive:
+        parser.error("--compact-navigation-resize requires --compact-navigation-adaptive")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -252,7 +276,7 @@ def main():
         launch_app("--menus-interaction", *fixture_args, *direction_args, *trace_args, options=options)
 
     def launch(trigger, direction, outside_input=False, navigation_variant=None, native_trigger=False,
-               disable_fitted_scroll=False):
+               disable_fitted_scroll=False, resize=False):
         mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
         outside_args = ["--menus-outside-input"] if outside_input else []
         variant_args = [f"--menus-navigation-{navigation_variant}"] if navigation_variant else []
@@ -260,6 +284,8 @@ def main():
         geometry_args = ["--menus-navigation-scroll-geometry"] if args.compact_navigation_fit else []
         if args.compact_navigation_adaptive:
             geometry_args.append("--menus-navigation-adaptive-fit")
+        if resize:
+            geometry_args.append("--menus-navigation-resize")
         if disable_fitted_scroll:
             geometry_args.append("--menus-navigation-disable-fitted-scroll")
         launch_menu_fixture(direction, mode, *outside_args, *variant_args, *native_args, *geometry_args)
@@ -562,6 +588,110 @@ def main():
             print(f"{status}: {label}: {detail}", flush=True)
             return saw_item
 
+        def run_resize(direction, command):
+            nonlocal trace_folder, trace_step
+            label = f"{direction.lower()}-fka-navigation-adaptive-resize"
+            trace_folder = trace_root / label
+            trace_folder.mkdir(parents=True, exist_ok=True)
+            trace_step = 0
+            routing = trace_folder / "routing.log"
+            controls = ("Project", "Docs", "Resources")
+            panel = ("Overview", "Settings")
+            sequence = 0
+            observed = {}
+
+            def closed(result):
+                elements = expect(*controls, "Locked", f"Result: {result}", absent=(*panel, "User guide"))
+                assert not elements["Locked"]["enabled"], "The restricted link became enabled"
+
+            def opened():
+                elements = expect(*panel, absent=(*controls, "Locked", "Layout: compact", "User guide"))
+                assert not any(label.startswith("Result: ") for label in elements), "The sheet leaks the background result"
+                assert all(elements[row]["enabled"] and elements[row]["type"] == "Button" for row in panel)
+
+            def qualify_target():
+                initial = focus_outlines(trace("before-resize-focus"), controls, role="AXButton")
+                calibrate_ingress(initial, lambda *_: focus_outlines(press(43), controls, role="AXButton"),
+                                  "Project", controls[1:])
+
+            def resize(name, width, sheet):
+                nonlocal sequence
+                sequence += 1
+                temporary = command.with_suffix(".tmp")
+                temporary.write_text(json.dumps({"sequence": sequence, "width": width}), encoding="utf-8")
+                temporary.replace(command)
+                viewport = initial["viewport"] if width is None else width
+                fits = width is None
+                deadline = time.monotonic() + 6
+                while time.monotonic() < deadline:
+                    text = routing.read_text(encoding="utf-8")
+                    measured = navigation_resize_measurement(text, sequence, viewport, initial["row"], fits)
+                    if measured is not None and (sheet or navigation_adaptive_geometry(text, fits) is not None):
+                        observed[name] = measured
+                        return trace(name)
+                    time.sleep(0.2)
+                raise NavigationScrollPolicyError(f"No measured width change for {name} (sequence {sequence})")
+
+            try:
+                command.unlink(missing_ok=True)
+                launch("Project", direction, navigation_variant="fit", resize=True)
+                closed("No action")
+                initial = None
+                deadline = time.monotonic() + 6
+                while time.monotonic() < deadline and initial is None:
+                    initial = navigation_adaptive_geometry(routing.read_text(encoding="utf-8"), True)
+                    if initial is None:
+                        time.sleep(0.2)
+                if initial is None or initial["row"] <= 330:
+                    raise NavigationScrollPolicyError("The resize fixture did not begin with a measured fitting row")
+                qualify_target()
+                press(44)
+                opened()
+                resize("sheet-narrow", 330, sheet=True)
+                opened()
+                resize("sheet-wide", None, sheet=True)
+                opened()
+                assert routing.read_text(encoding="utf-8").count(" panel entry group=project ") == 1, (
+                    "The sheet lost or restarted its presented group while the trigger row resized"
+                )
+                press(41)
+                closed("No action")
+                press(44)
+                opened()
+                tap("Overview")
+                closed("Overview")
+
+                qualify_target()
+                narrow = resize("closed-narrow", 330, sheet=False)
+                closed("Overview")
+                narrowed_focus = focus_outlines(narrow, controls, role="AXButton")
+                wide = resize("closed-wide", None, sheet=False)
+                closed("Overview")
+                widened_focus = focus_outlines(wide, controls, role="AXButton")
+                observed["closed-narrow"]["focus"] = narrowed_focus
+                observed["closed-wide"]["focus"] = widened_focus
+                assert narrowed_focus == widened_focus == ("Project",), (
+                    f"Native Project focus did not survive both width changes: {narrowed_focus}, {widened_focus}"
+                )
+                press(44)
+                opened()
+            except (AssertionError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                status = "INCONCLUSIVE" if isinstance(error, (IngressCalibrationError, NavigationScrollPolicyError)) else "FAIL"
+                detail = str(error)
+                trace("failure")
+            else:
+                status, detail = "PASS", "Sheet, action result and real Project focus survived both width changes"
+            outcomes.append({"case": label, "status": status, "detail": detail, "resizeGeometry": observed})
+            print(f"{status}: {label}: {detail}", flush=True)
+
+        resize_command = None
+        if args.compact_navigation_resize:
+            container = subprocess.check_output(
+                ["xcrun", "simctl", "get_app_container", args.device, args.bundle, "data"], text=True, timeout=12
+            ).strip()
+            resize_command = Path(container) / "Documents" / "navigation-width.json"
+            assert Path(container).is_absolute() and resize_command.parent.is_dir(), "Missing audit app Documents directory"
+
         for direction in ("LTR", "RTL"):
             if args.compact_navigation_scroll_policy:
                 navigation = cases[1]
@@ -575,6 +705,8 @@ def main():
                 run(direction, navigation, native_trigger=False, expected_fit=False)
                 fit = (*navigation[:3], "Locked", *navigation[4:])
                 run(direction, fit, native_trigger=False, navigation_variant="fit", expected_fit=True)
+                if resize_command is not None:
+                    run_resize(direction, resize_command)
                 continue
             for case in cases:
                 product_saw_item = run(direction, case, native_trigger=False)
