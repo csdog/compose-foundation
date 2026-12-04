@@ -113,8 +113,8 @@ public struct Field<Content: View>: View {
                                         font: supportFont, minHeight: descriptionHeight)
                         }
                     }
+                    // Let the control and the expanding label share the width of a horizontal row.
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .layoutPriority(1)
                     if controlPlacement == .trailing { content }
                 }
             }

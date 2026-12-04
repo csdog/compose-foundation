@@ -17,6 +17,11 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 按现有优先级完成 Tabs、Menubar、Navigation Menu 与弹层焦点，再验收 Combobox、Select、Calendar、Toast、Carousel 和 Theme，之后继续覆盖其余 registry 条目。各阶段按实际证据更新进度，待测项保留到对应状态验证完成。 [组件验收 SOP](shadcn-component-sop.md)
 
+## Field 与 Label 布局验收
+
+- 核对 `FieldSet`、`FieldLegend`、`FieldGroup` 的分组、标题层级及说明。纵向 Field 验证说明可在控件之前或之后。横向 Field 及宽响应式 Field 核对控件的逻辑起止边、说明换行和无固定宽度的 `Input`。标签和可伸缩控件共同分配行宽，由容器与控件决定最终尺寸。 [固定上游 Field](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/field.tsx)
+- iOS 16 和 macOS 13 起，响应式 Field 根据容器宽度切换横排和堆叠，切换宽度与 LTR／RTL 时保留同一个控件。iOS 14–15 和 macOS 11–12 上，`.responsive` 始终纵向堆叠，显式 `.horizontal` 仍保持横排。以最低目标的类型检查核对可用性，并在原生窗口复验固定宽度和可伸缩控件。修正后的 iOS 深浅色另做 Review 复拍。 [PR #99](https://github.com/csdog/compose-foundation/pull/99)
+
 ## SwiftUI 动画对齐
 
 逐项核对同一固定版本的 shadcn Base UI / Nova，记录触发条件、起止状态、持续时间、延迟、缓动或弹簧、位移方向、缩放和透明度。先验证上游定义和运行结果，再复用 SwiftUI 的共享动效规则。有明确上游动效的状态按其语义实现。上游无动效的状态保持即时更新。记录原生手势和渲染差异及其原因，避免为逐帧像素匹配写死偏移、透明度或时长。

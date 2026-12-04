@@ -3,7 +3,9 @@ import SwiftUI
 
 private struct ControlGeometry: Equatable, Sendable {
     let identity: UUID
-    let origin: CGPoint
+    let frame: CGRect
+
+    var origin: CGPoint { frame.origin }
 }
 
 private struct ControlGeometryKey: PreferenceKey {
@@ -22,19 +24,27 @@ private final class FieldLayoutAuditState: ObservableObject {
 
 private struct FieldLayoutAuditControl: View {
     static let width: CGFloat = 128
+    let flexible: Bool
     @State private var identity = UUID()
 
     var body: some View {
-        TextField("Name", text: .constant(""))
-            .frame(width: Self.width, height: 28)
-            .background {
-                GeometryReader { geometry in
-                    Color.clear.preference(key: ControlGeometryKey.self, value: ControlGeometry(
-                        identity: identity,
-                        origin: geometry.frame(in: .named("form-field")).origin
-                    ))
-                }
+        control.background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: ControlGeometryKey.self, value: ControlGeometry(
+                    identity: identity,
+                    frame: geometry.frame(in: .named("form-field"))
+                ))
             }
+        }
+    }
+
+    @ViewBuilder private var control: some View {
+        if flexible {
+            Input("Name", text: .constant(""))
+        } else {
+            TextField("Name", text: .constant(""))
+                .frame(width: Self.width, height: 28)
+        }
     }
 }
 
@@ -43,12 +53,13 @@ private struct FieldLayoutAuditFixture: View {
     let horizontal: Bool
     let shortLabel: Bool
     let leadingControl: Bool
+    let flexibleControl: Bool
 
     var body: some View {
         Field(shortLabel ? "ID" : "Name", description: shortLabel ? nil : "Provide your full name for identification",
                         orientation: horizontal ? .horizontal : .responsive,
                         controlPlacement: leadingControl ? .leading : .trailing) {
-            FieldLayoutAuditControl()
+            FieldLayoutAuditControl(flexible: flexibleControl)
         }
         .frame(width: state.width, alignment: .leading)
         .coordinateSpace(name: "form-field")
@@ -67,12 +78,16 @@ enum MacFieldLayoutAudit {
         let app = NSApplication.shared
         let state = FieldLayoutAuditState()
         let horizontal = CommandLine.arguments.contains("--horizontal")
-        let shortLabel = CommandLine.arguments.contains("--short-label")
+        let flexible = CommandLine.arguments.contains("--flexible")
+        let expectStarved = CommandLine.arguments.contains("--expect-starved")
+        let shortLabel = flexible || CommandLine.arguments.contains("--short-label")
         let leadingControl = shortLabel ? CommandLine.arguments.contains("--leading") : horizontal
+        require(flexible || !expectStarved, "The compression witness requires a flexible Input")
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 200),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: FieldLayoutAuditFixture(
-            state: state, horizontal: horizontal, shortLabel: shortLabel, leadingControl: leadingControl
+            state: state, horizontal: horizontal, shortLabel: shortLabel, leadingControl: leadingControl,
+            flexibleControl: flexible
         ))
         app.setActivationPolicy(.regular)
         window.center()
@@ -82,6 +97,11 @@ enum MacFieldLayoutAudit {
             app.activate(ignoringOtherApps: true)
             NSRunningApplication.current.activate(options: [.activateAllWindows])
             window.makeKeyAndOrderFront(nil)
+            if flexible {
+                await verifyFlexible(state, horizontal: horizontal, leadingControl: leadingControl,
+                                     expectStarved: expectStarved)
+                exit(0)
+            }
             if shortLabel {
                 await verifyEdges(state, horizontal: horizontal, leadingControl: leadingControl)
                 exit(0)
@@ -105,6 +125,41 @@ enum MacFieldLayoutAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyFlexible(_ state: FieldLayoutAuditState, horizontal: Bool,
+                                       leadingControl: Bool, expectStarved: Bool) async {
+        @MainActor func requireSideBySide(_ geometry: ControlGeometry, width: CGFloat, rtl: Bool) {
+            let frame = geometry.frame
+            let scenario = "\(rtl ? "RTL" : "LTR") row width=\(width), unconstrained Input frame=\(frame)"
+            print("TRACE: \(scenario)")
+            let edge = leadingControl != rtl ? abs(frame.minX) : abs(frame.maxX - width)
+            require(edge < 2 && abs(frame.minY) < 10, "Input must stay at its logical row edge; \(scenario)")
+            // Allow native sizing differences while detecting a control compressed to its intrinsic minimum.
+            require(frame.width > 0 && (expectStarved ? frame.width < width / 3 : frame.width > width / 3),
+                    "Expected \(expectStarved ? "compression" : "a usable share of the row") for \(scenario)")
+        }
+
+        let ltr = await geometry(state)
+        requireSideBySide(ltr, width: state.width, rtl: false)
+        if !horizontal {
+            state.width = 320
+            let compact = await geometry(state)
+            print("TRACE: compact row width=\(state.width), unconstrained Input frame=\(compact.frame)")
+            require(abs(compact.frame.minX) < 2 && compact.frame.width > state.width / 3,
+                    "Responsive Input must stay usable in the compact column")
+            require(leadingControl ? abs(compact.frame.minY) < 2 : compact.frame.minY > 14,
+                    "Compact Input must retain its order relative to the label")
+            require(compact.identity == ltr.identity, "Responsive layout must preserve the same Input")
+            state.width = 512
+        }
+
+        state.rightToLeft = true
+        let rtl = await geometry(state)
+        requireSideBySide(rtl, width: state.width, rtl: true)
+        require(rtl.identity == ltr.identity, "RTL must preserve the same Input")
+        print("PASS: Field \(expectStarved ? "reproduces" : "prevents") flexible Input compression in "
+            + "\(horizontal ? "horizontal" : "responsive") \(leadingControl ? "leading" : "trailing") layout")
     }
 
     private static func verifyEdges(_ state: FieldLayoutAuditState, horizontal: Bool, leadingControl: Bool) async {
