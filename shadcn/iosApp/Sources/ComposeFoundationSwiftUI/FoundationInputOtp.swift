@@ -141,7 +141,10 @@ public struct InputOTP: View {
 
     @ViewBuilder
     private var field: some View {
-        let value = Binding(get: { sanitized(code) }, set: { code = sanitized($0) })
+        let value = Binding(get: { sanitized(code) }, set: { proposed in
+            let sanitizedCode = sanitized(proposed)
+            if sanitizedCode != code { code = sanitizedCode }
+        })
         let field = TextField("", text: value, onEditingChanged: { isEditing = $0 })
             .foregroundColor(.clear)
             .accentColor(.clear)
