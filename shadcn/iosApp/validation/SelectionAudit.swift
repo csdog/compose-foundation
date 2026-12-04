@@ -37,8 +37,17 @@ enum SelectionAudit {
         try expect(range.value.presentation(of: middle, calendar: calendar) == .rangeInterior, "Interior is highlighted across DST")
         try expect(range.value.presentation(of: last, calendar: calendar) == .rangeEnd, "End has endpoint styling")
         try expect(range.value.presentation(of: outside, calendar: calendar) == .ordinary, "Outside days are not highlighted")
+        try expect(range.value.endpointConnection(for: .rangeStart, on: first, column: 5, calendar: calendar) == .next,
+                   "A range start connects to the following date in its week")
+        try expect(range.value.endpointConnection(for: .rangeEnd, on: last, column: 2, calendar: calendar) == .previous,
+                   "A range end connects to the previous date in its week")
+        let sundayEnd = FoundationCalendarSelection.range(.init(start: first, end: middle))
+        try expect(sundayEnd.endpointConnection(for: .rangeEnd, on: middle, column: 0, calendar: calendar) == nil,
+                   "A Sunday endpoint does not connect across week rows")
         selectRange(laterOnMiddle)
         try expect(selectedRange == CalendarRange(start: middle), "A completed range starts over on the next click")
+        try expect(range.value.endpointConnection(for: .rangeStart, on: middle, column: 0, calendar: calendar) == nil,
+                   "An unfinished range has no connection")
         selectRange(middle)
         try expect(range.value.presentation(of: middle, calendar: calendar) == .singleDayRange, "Same-day range is complete")
 
@@ -70,6 +79,60 @@ enum SelectionAudit {
         try expect(navigation.month(inYearOf: januaryNextYear, matching: december) == marchNextYear, "Year change finds the nearest eligible month")
         let short = FoundationCalendarNavigation(calendar: calendar, bounds: january...february, numberOfMonths: 3)
         try expect(short.visibleMonths(from: february) == [january, february], "Short bounds trim the window")
+
+        let partialStart = try require(calendar.date(byAdding: .day, value: 14, to: januaryNextYear))
+        let partialEnd = try require(calendar.date(byAdding: .day, value: 13, to: marchNextYear))
+        let captions = FoundationCalendarNavigation(calendar: calendar, bounds: partialStart...partialEnd, numberOfMonths: 2)
+        try expect(captions.months(inYearOf: januaryNextYear, at: 0) == [januaryNextYear, februaryNextYear],
+                   "The first caption cannot offer a month that would appear only in the second column")
+        try expect(captions.months(inYearOf: februaryNextYear, at: 1) == [februaryNextYear, marchNextYear],
+                   "The second caption cannot offer a month that would appear only in the first column")
+        try expect(captions.visibleMonths(from: captions.anchor(showing: marchNextYear, at: 1)) == [februaryNextYear, marchNextYear],
+                   "A valid second-caption choice keeps its offset even at the last partial month")
+        try expect(short.months(inYearOf: january, at: 0) == [january] &&
+                   short.months(inYearOf: february, at: 1) == [february],
+                   "When the bounds contain fewer months than requested, each existing caption has a reachable value")
+
+        let partialYearStart = try require(calendar.date(byAdding: .day, value: 18, to: december))
+        let partialYearEnd = try require(calendar.date(byAdding: .day, value: 10, to: februaryNextYear))
+        let years = FoundationCalendarNavigation(calendar: calendar, bounds: partialYearStart...partialYearEnd, numberOfMonths: 2)
+        try expect(years.yearOptions(including: januaryNextYear, at: 1) == [januaryNextYear],
+                   "The second caption cannot offer the lower year if it never appears in that slot")
+        try expect(years.month(inYearOf: january, matching: januaryNextYear, at: 1) == nil,
+                   "An unreachable year cannot resolve to a no-op month in this caption")
+        try expect(years.yearOptions(including: december, at: 0) == [january, januaryNextYear],
+                   "Both years remain reachable in the first caption")
+        try expect(years.month(inYearOf: januaryNextYear, matching: december, at: 0) == januaryNextYear,
+                   "Year changes match the nearest month reachable in the current caption")
+
+        let focus = FoundationCalendarNavigation(calendar: calendar, bounds: bounds, numberOfMonths: 1)
+        try expect(focus.focusDestination(from: first, move: .offset(.day, -1)) == nil,
+                   "The lower bound stops backward focus")
+        try expect(focus.focusDestination(from: first, move: .offset(.weekOfYear, 1)) == last,
+                   "A week move stops at the last selectable date")
+        try expect(focus.focusDestination(from: last, move: .weekEdge(last: false)) == middle,
+                   "Home respects the configured week and local midnight across daylight saving")
+        try expect(focus.focusEntry(in: focus.visibleMonths(from: first), selected: laterOnMiddle, today: first) == middle,
+                   "The selected day takes priority over today on keyboard entry")
+        try expect(focus.focusEntry(in: focus.visibleMonths(from: first), selected: outside, today: outside) == first,
+                   "Entry falls back to the first enabled date")
+        try expect(navigation.anchor(containing: february, from: january) == january,
+                   "Moving focus to an already visible month preserves the window")
+        try expect(navigation.anchor(containing: marchNextYear, from: december) == februaryNextYear,
+                   "Moving beyond a two-month window exposes the destination at its trailing edge")
+
+        var mondayCalendar = calendar
+        mondayCalendar.firstWeekday = 2
+        let mondayGrid = FoundationCalendarNavigation(calendar: mondayCalendar, bounds: nil, numberOfMonths: 1)
+        let november = try monthDate(2026, 11, calendar: calendar)
+        let october26 = try require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 26)))
+        let december6 = try require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 6)))
+        let padded = mondayGrid.gridDays(in: november, includesOutsideDays: true)
+        let legacy = mondayGrid.gridDays(in: november, includesOutsideDays: false)
+        try expect(padded.count == 42 && padded[0] == october26 && padded[41] == december6,
+                   "Outside dates complete the first and last weeks")
+        try expect(legacy.count == 36 && legacy.prefix(6).allSatisfy { $0 == nil },
+                   "The original grid preserves leading placeholders")
 
         try expect(CheckboxState.mixed.activated == .checked, "Mixed activation checks")
         try expect(CheckboxState.checked.activated == .unchecked, "Checked activation clears")

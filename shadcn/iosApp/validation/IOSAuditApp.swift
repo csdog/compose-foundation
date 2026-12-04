@@ -78,14 +78,20 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--calendar-navigation") {
-            window.rootViewController = UIHostingController(rootView: ScrollView { CalendarNavigationFixture() })
+            window.rootViewController = UIHostingController(rootView: ScrollView {
+                CalendarNavigationFixture()
+            }.shadcnTheme(Theme(preset: .nova)))
             window.makeKeyAndVisible()
             return
         }
 
         if ProcessInfo.processInfo.arguments.contains("--carousel-interaction") {
-            let rightToLeft = ProcessInfo.processInfo.arguments.contains("--carousel-rtl")
-            window.rootViewController = UIHostingController(rootView: CarouselInteractionFixture(rightToLeft: rightToLeft))
+            let arguments = ProcessInfo.processInfo.arguments
+            window.rootViewController = UIHostingController(rootView: CarouselInteractionFixture(
+                rightToLeft: arguments.contains("--carousel-rtl"),
+                nova: arguments.contains("--carousel-nova"),
+                disabled: arguments.contains("--carousel-disabled")
+            ))
             window.makeKeyAndVisible()
             return
         }
