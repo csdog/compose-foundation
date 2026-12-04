@@ -961,3 +961,4 @@
 | Resizable 独立审查确认嵌套命中风险 | `423b27d5` 的 Nova 分隔条预留 1 pt，却在两个面板上方覆盖 44 pt。固定示例的嵌套分隔条在靠近交叉处时，外层透明命中区可能截获内层方向的拖动。现有原生作业验收的是独立轴。 | 本地修复将用交叉点附近的真实内层拖动、外层绑定保持和边缘按钮点击验证，当前批次暂缓推送。 |
 | Radio Group 三种 iOS 样例六对逐字节一致 | 单独核对默认、紧凑、首项禁用两个主题，六对均为 402 × 520，对照和差异图各六张。包装器仍因子进程 Python 缺 Pillow 退出非零。 | 图像和报告已校验，修复同一解释器后无需因本次包装器重复采集。 [原始 Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15818005319) |
 | #105 两种 Dialog 通过 iPhone 原生触控 | 原生系统 Dialog 打开、关闭和重开通过。居中 Dialog 否决一次背景点击、接受下一次并重开通过。系统 Sheet 两组均返回应用 PID，但 AX 只能观察到主屏，测试未发出原生关闭动作。 | 分别保留 Dialog 触控通过和系统 Sheet 启动无法判定，调查两条 Sheet 窄路径。 [触控附件](https://github.com/csdog/compose-foundation/actions/runs/47279565294/artifacts/15816898132) |
+| Table 当前主题下可编译，原生说明行数失败 | `ad572cf6` 在包含 `Palette.muted` 的 main 上完成 AppKit 构建。LTR／RTL 均进入原生窗口测试，并在说明行数断言失败，尚未验证后续列轨和页脚。 | 开始核对固定 shadcn 说明布局与窗口实际测量。 [原生记录](https://github.com/csdog/compose-foundation/actions/runs/47283159742/artifacts/15817940648) |
