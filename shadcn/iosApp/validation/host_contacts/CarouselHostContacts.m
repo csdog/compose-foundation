@@ -8,6 +8,7 @@
 #import <dlfcn.h>
 #import <mach/mach_time.h>
 #import <malloc/malloc.h>
+#import <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -144,6 +145,8 @@ int main(int argc, const char *argv[]) {
             fprintf(stderr, "TRACE: resolving the selected simulator's Indigo client\n");
             id client = simulatorClient(developer, udid);
             if (!client) return fail(@"The requested booted simulator did not expose its Indigo HID client");
+            const int priorityResult = pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+            fprintf(stderr, "TRACE: digitizer sender QoS setup=%d\n", priorityResult);
             dispatch_queue_t queue = dispatch_queue_create("composefoundation.carousel.contacts.ack", DISPATCH_QUEUE_SERIAL);
             dispatch_group_t acknowledgements = dispatch_group_create();
             __block NSUInteger rejected = 0;
@@ -184,10 +187,13 @@ int main(int argc, const char *argv[]) {
                 }
                 previous = at;
                 const uint64_t deadline = start + (uint64_t)(at * ticksPerMs);
-                mach_wait_until(deadline);
+                const uint64_t enteredWait = mach_absolute_time();
+                const int waitResult = mach_wait_until(deadline);
                 double actual = (mach_absolute_time() - start) / ticksPerMs;
                 printf("scheduled=%.2fms sent=%.2fms children=%lu\n", at, actual, (unsigned long)contacts.count);
                 if (actual - at > 30) {
+                    fprintf(stderr, "TRACE: frame deadline %.2fms entered wait at %.2fms woke at %.2fms (result=%d)\n",
+                            at, (enteredWait - start) / ticksPerMs, actual, waitResult);
                     releaseContacts(client, queue, lastContacts, hand, finger, append, wrap);
                     return fail(@"The simulator sender missed a digitizer frame deadline");
                 }
