@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   native-macos:
-    name: Verify native InputOTP, Popover and Table diagnostics
+    name: Verify current InputOTP and Table plus Popover activation
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 44
     steps:
       - uses: actions/checkout@v5
         with:
@@ -14,12 +14,12 @@ jobs:
       - name: Select Xcode 26.2
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Check out the exact InputOTP native fixture
+      - name: Check out the current-main InputOTP and Table batch
         id: otp
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: 2c9706f7b69289d4321f8ce172c86a1153045c22
+          ref: 0f437b9798a2806f84d030a95f3367c91ee5177a
           path: otp-native
           persist-credentials: false
       - name: Verify InputOTP geometry, native input, and Disabled in both directions
@@ -92,19 +92,11 @@ jobs:
           name: swiftui-popover-launchservices-native
           retention-days: 7
           path: ${{ runner.temp }}/popover-activation-handoff/
-      - name: Check out the exact Table caption diagnostic
-        id: table
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        uses: actions/checkout@v5
-        with:
-          ref: 4a70940b01d3c659cce21c69954c2b3edeea971b
-          path: table-native
-          persist-credentials: false
       - name: Measure native Table caption lines in both directions
         id: table-audit
-        if: ${{ !cancelled() && steps.table.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.otp.outcome == 'success' }}
         timeout-minutes: 8
-        working-directory: table-native
+        working-directory: otp-native
         run: |
           set -eo pipefail
           output="$RUNNER_TEMP/swiftui-table-caption"
@@ -141,3 +133,53 @@ jobs:
           name: swiftui-table-caption-native
           retention-days: 7
           path: ${{ runner.temp }}/swiftui-table-caption/
+      - uses: actions/setup-python@v6
+        id: otp-python
+        if: ${{ !cancelled() && steps.otp.outcome == 'success' }}
+        with:
+          python-version: '3.12'
+      - name: Verify iPhone alphanumeric and numeric InputOTP on the same app
+        id: otp-iphone
+        if: ${{ !cancelled() && steps.otp-python.outcome == 'success' }}
+        timeout-minutes: 16
+        working-directory: otp-native
+        run: |
+          set -eo pipefail
+          output="$RUNNER_TEMP/swiftui-input-otp-iphone"
+          work="$(mktemp -d)"
+          device=''
+          cleanup() {
+            if [[ -n "$device" ]]; then xcrun simctl delete "$device" || true; fi
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          mkdir -p "$output"
+          git rev-parse HEAD > "$output/revision.txt"
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          validation=shadcn/iosApp/validation
+          (cd "$validation" && xcodegen generate --spec InputOtpUITests.yml) 2>&1 | tee "$output/project.log"
+          device="$(xcrun simctl create 'InputOTP Interaction Audit' com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          status=0
+          xcodebuild test -project "$validation/ComposeFoundationInputOTPAudit.xcodeproj" -scheme InputOtpAudit \
+            -destination "platform=iOS Simulator,id=$device" -derivedDataPath "$work/build" \
+            -parallel-testing-enabled NO -resultBundlePath "$work/alphanumeric.xcresult" \
+            2>&1 | tee "$output/alphanumeric.log" || status=1
+          if [[ -d "$work/alphanumeric.xcresult" ]]; then
+            xcrun xcresulttool get test-results summary --path "$work/alphanumeric.xcresult" \
+              > "$output/alphanumeric-summary.json" || status=1
+          fi
+          app="$work/build/Build/Products/Debug-iphonesimulator/ComposeFoundationAudit.app"
+          xcrun simctl install "$device" "$app"
+          python3 -m pip install --target "$work/pillow" Pillow==11.3.0
+          PYTHONPATH="$work/pillow" bash "$validation/with_simulator_hid.sh" "$device" "$output/numeric" \
+            "$validation/verify_input_otp.py" com.toutiaoyan.compose.foundation.audit || status=1
+          exit "$status"
+      - name: Save iPhone InputOTP input and focus evidence
+        if: ${{ !cancelled() && steps.otp-iphone.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-input-otp-iphone
+          retention-days: 7
+          path: ${{ runner.temp }}/swiftui-input-otp-iphone/
