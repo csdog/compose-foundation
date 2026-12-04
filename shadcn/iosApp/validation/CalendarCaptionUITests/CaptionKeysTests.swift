@@ -9,10 +9,7 @@ final class CaptionKeysTests: XCTestCase {
         app.launchEnvironment["CALENDAR_XCUITEST_LOG"] = log.path
         app.launch()
         defer {
-            let attachment = XCTAttachment(string: (try? String(contentsOf: log, encoding: .utf8)) ?? "No AppKit events")
-            attachment.name = "Calendar AppKit menu events"
-            attachment.lifetime = .keepAlways
-            add(attachment)
+            record("Calendar AppKit menu events", text: (try? String(contentsOf: log, encoding: .utf8)) ?? "No AppKit events")
             app.terminate()
             try? FileManager.default.removeItem(at: log)
         }
@@ -23,12 +20,7 @@ final class CaptionKeysTests: XCTestCase {
             attachStartupTree(app)
             throw XCTSkip("INCONCLUSIVE: stock AppKit keyboard positive controls did not qualify: \(error)")
         }
-        guard let qualification = ProcessInfo.processInfo.environment["CALENDAR_XCUITEST_QUALIFIED"] else {
-            throw CalendarKeyboardFailure("Missing the stock qualification receipt path")
-        }
-        try "Stock NSTextField and NSPopUpButton qualified\n".write(
-            to: URL(fileURLWithPath: qualification), atomically: true, encoding: .utf8
-        )
+        record("Calendar stock keyboard qualified", text: "Stock NSTextField and NSPopUpButton qualified")
         guard let expected = ProcessInfo.processInfo.environment["CALENDAR_EXPECT_UNFILTERED"], ["0", "1"].contains(expected) else {
             throw CalendarKeyboardFailure("Missing the before/after expectation from the test scheme")
         }
@@ -41,6 +33,7 @@ final class CaptionKeysTests: XCTestCase {
             attachStartupTree(app)
             throw XCTSkip("INCONCLUSIVE: Nova's initial captions or exact native menu were unavailable: \(error)")
         }
+        record("Calendar initial native menu ready", text: "The exact December month menu is tracking")
         try require(december.rows == (before ? ["Nov", "Dec"] : ["Dec"]), "Unexpected December month choices: \(december.rows)")
         try escape(app, session: december, ledger: ledger)
         try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
@@ -58,6 +51,16 @@ final class CaptionKeysTests: XCTestCase {
         try select("2025", app: app, session: januaryYear, ledger: ledger)
         try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
         try require(!ledger.events.contains { $0.kind == "day-selection" }, "Caption keys wrote the bound selected day")
+    }
+
+    @MainActor
+    private func record(_ name: String, text: String) {
+        XCTContext.runActivity(named: name) { activity in
+            let attachment = XCTAttachment(string: text)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            activity.add(attachment)
+        }
     }
 
     @MainActor
@@ -83,10 +86,7 @@ final class CaptionKeysTests: XCTestCase {
 
     @MainActor
     private func attachStartupTree(_ app: XCUIApplication) {
-        let attachment = XCTAttachment(string: app.debugDescription)
-        attachment.name = "XCTest startup control tree"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        record("XCTest startup control tree", text: app.debugDescription)
     }
 
     @MainActor

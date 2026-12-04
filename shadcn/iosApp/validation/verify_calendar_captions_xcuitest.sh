@@ -1,27 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-output=${1:?Pass a directory for the Calendar XCTest logs and result bundles}
+output=${1:?Pass a directory for the Calendar XCTest text report}
 if ! command -v xcodebuild >/dev/null || ! command -v xcodegen >/dev/null; then
   echo 'INCONCLUSIVE: this audit needs Xcode and XcodeGen on a macOS desktop' >&2
   exit 2
 fi
 mkdir -p "$output"
-output=$(cd "$output" && pwd)
+output=$(cd "$output" && pwd -P)
 validation=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(git -C "$validation" rev-parse --show-toplevel)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
+# Keep result bundles, which include recordings and screenshots, out of the text report.
+raw_results="$scratch"
+if [[ -n "${CALENDAR_XCUITEST_RAW_RESULTS_DIR:-}" ]]; then
+  mkdir -p "$CALENDAR_XCUITEST_RAW_RESULTS_DIR"
+  raw_results=$(cd "$CALENDAR_XCUITEST_RAW_RESULTS_DIR" && pwd -P)
+  case "$raw_results/" in
+    "$output/"*) echo 'Use a separate directory for CALENDAR_XCUITEST_RAW_RESULTS_DIR' >&2; exit 1 ;;
+  esac
+fi
 before=d977621c03db2f4ba6a4a858f3069a44863c40a2
 after=f189df44dedd70519d5ca535a633b59af1e5abdd
 source_path=shadcn/iosApp/Sources/ComposeFoundationSwiftUI
 printf 'before %s\nafter %s\n' "$before" "$after" > "$output/revisions.txt"
+: > "$output/results.tsv"
 
 audit() {
   local mode=$1 revision=$2 unfiltered=$3
   local directory="$scratch/$mode"
-  local result="$output/$mode.xcresult"
+  local result="$raw_results/$mode.xcresult"
   local test_status=0
+  local classification=0
   local file
   if [[ -e "$result" ]]; then
     printf 'Use a fresh directory for the XCTest result bundle: %s\n' "$result" >&2
@@ -57,7 +68,6 @@ targets:
         - CalendarCaptionUITests
       environmentVariables:
         CALENDAR_EXPECT_UNFILTERED: '$unfiltered'
-        CALENDAR_XCUITEST_QUALIFIED: '$directory/qualified'
   CalendarCaptionUITests:
     type: bundle.ui-testing
     platform: macOS
@@ -83,30 +93,84 @@ YAML
   "${command[@]}" test-without-building -resultBundlePath "$result" -test-timeouts-enabled YES \
     -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
     > "$output/$mode-test.log" 2>&1 || test_status=$?
-  if [[ -f "$directory/qualified" ]]; then cp "$directory/qualified" "$output/$mode-qualification.txt" || return 1; fi
   if ! xcrun xcresulttool get test-results summary --path "$result" > "$output/$mode-summary.json" 2>> "$output/$mode-test.log"; then
     tail -n 80 "$output/$mode-test.log"
-    echo "INCONCLUSIVE: $mode XCTest did not produce an inspectable UI test result"
+    echo "INCONCLUSIVE: $mode XCTest did not produce an inspectable UI test result" | tee "$output/$mode-verdict.txt"
     return 2
   fi
-  "${COMPONENT_AUDIT_PYTHON:-python3}" - "$output/$mode-summary.json" "$mode" "$test_status" "$directory/qualified" <<'PYTHON'
+  if ! xcrun xcresulttool get test-results activities --path "$result" \
+    --test-id 'CaptionKeysTests/testCalendarCaptionKeys()' > "$output/$mode-activities.json" 2>> "$output/$mode-test.log"; then
+    echo "INCONCLUSIVE: $mode XCTest activity record could not be read" | tee "$output/$mode-verdict.txt"
+    return 2
+  fi
+  "${COMPONENT_AUDIT_PYTHON:-python3}" - "$output/$mode-summary.json" "$output/$mode-activities.json" \
+    "$mode" "$test_status" "$result" > "$output/$mode-verdict.txt" 2>&1 <<'PYTHON' || classification=$?
 import json
 from pathlib import Path
+import subprocess
 import sys
 
-summary = json.loads(Path(sys.argv[1]).read_text())
-mode, status, receipt = sys.argv[2:]
-if (not Path(receipt).is_file() or Path(receipt).read_text().strip() != "Stock NSTextField and NSPopUpButton qualified"
-        or summary.get("skippedTests", 0) > 0):
-    print(f"INCONCLUSIVE: {mode} lacked a stock keyboard or initial native caption prerequisite", file=sys.stderr)
+summary_path, activities_path, mode, status, result = sys.argv[1:]
+
+
+def inconclusive(reason):
+    print(f"INCONCLUSIVE: {mode} {reason}")
     sys.exit(2)
+
+
+def flatten_activities(activities):
+    for activity in activities:
+        yield activity
+        yield from flatten_activities(activity.get("childActivities", []))
+
+
+try:
+    summary = json.loads(Path(summary_path).read_text())
+    record = json.loads(Path(activities_path).read_text())
+    runs = record["testRuns"]
+    if len(runs) != 1:
+        inconclusive("did not record exactly one test run")
+    activities = list(flatten_activities(runs[0]["activities"]))
+    titles = [activity.get("title") for activity in activities]
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    inconclusive("had unreadable XCTest checkpoint records")
+
+for title, suffix in [("Calendar AppKit menu events", "appkit-events"), ("XCTest startup control tree", "startup-tree")]:
+    payloads = [
+        attachment["payloadId"]
+        for activity in activities if activity.get("title") == title
+        for attachment in activity.get("attachments", [])
+        if attachment.get("name") == title and attachment.get("payloadId")
+    ]
+    if len(payloads) == 1:
+        destination = Path(summary_path).with_name(f"{mode}-{suffix}.txt")
+        with destination.open("wb") as stream:
+            extraction = subprocess.run(
+                ["xcrun", "xcresulttool", "get", "object", "--legacy", "--path", result,
+                 "--format", "raw", "--id", payloads[0]], stdout=stream
+            )
+        if extraction.returncode:
+            destination.unlink()
+            print(f"NOTE: could not export {title} from the XCTest result")
+
+stock = "Calendar stock keyboard qualified"
+initial_menu = "Calendar initial native menu ready"
+if titles.count(stock) != 1:
+    inconclusive("did not qualify the stock AppKit text and popup keyboard controls")
+print(f"CHECKPOINT: {stock}")
+if titles.count(initial_menu) != 1 or titles.index(initial_menu) <= titles.index(stock):
+    inconclusive("qualified stock controls but did not reach the exact initial Nova menu")
+print(f"CHECKPOINT: {initial_menu}")
+if summary.get("skippedTests", 0) > 0:
+    inconclusive("skipped the Calendar caption assertions")
 if summary.get("failedTests", 0) > 0:
-    sys.exit(f"FAIL: {mode} Calendar caption XCTest failed; see the attachment and the test log")
+    sys.exit(f"FAIL: {mode} Calendar caption XCTest failed after both checkpoints; see the activity and test logs")
 if status != "0" or summary.get("passedTests") != 1 or summary.get("totalTestCount") != 1:
-    print(f"INCONCLUSIVE: {mode} did not complete the one expected UI test", file=sys.stderr)
-    sys.exit(2)
+    inconclusive("did not complete the one expected UI test")
 print(f"PASS: {mode} XCTest qualified stock controls and verified native Calendar Return and Escape")
 PYTHON
+  cat "$output/$mode-verdict.txt"
+  return "$classification"
 }
 
 status=0
