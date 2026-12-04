@@ -68,7 +68,7 @@ fun CatalogTopBar(
                 .fillMaxWidth()
                 .height(64.dp)
                 .background(currentTheme.colors.background)
-                .padding(horizontal = twSpacing.lg),
+                .padding(horizontal = if (compactCreate) twSpacing.sm else twSpacing.lg),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -113,7 +113,7 @@ fun CatalogTopBar(
 
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
+            horizontalArrangement = Arrangement.spacedBy(if (compactCreate) 0.dp else twSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Button(
@@ -166,7 +166,7 @@ fun CatalogTopBar(
                     onClick = onNavigateToCreate,
                     variant = ButtonVariant.Outline,
                     size = if (compactCreate) ButtonSize.IconSm else ButtonSize.Sm,
-                    label = "Open in",
+                    label = if (compactCreate) "Open in" else null,
                 ) {
                     if (compactCreate) DocIcon(Lucide.ExternalLink) else Text { "Open in" }
                 }
@@ -174,7 +174,7 @@ fun CatalogTopBar(
                     onClick = onGetCode,
                     variant = ButtonVariant.Default,
                     size = if (compactCreate) ButtonSize.IconSm else ButtonSize.Sm,
-                    label = "Get Code",
+                    label = if (compactCreate) "Get Code" else null,
                 ) {
                     if (compactCreate) {
                         DocIcon(Lucide.Code, tint = currentTheme.colors.primaryForeground)
