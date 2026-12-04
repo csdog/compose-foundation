@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   presentation-and-menu-input:
-    name: Verify compact iPhone menu opening and first Space after Escape
+    name: Compare compact Navigation Menu keyboard focus with and without overflow
     runs-on: macos-15
     timeout-minutes: 38
     steps:
@@ -14,16 +14,16 @@ jobs:
       - name: Select Xcode
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Verify compact iPhone modal isolation and direct keyboard reopen
+      - name: Measure compact Navigation Menu scrolling and verify native reopen
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         timeout-minutes: 33
         env:
-          CAPTURE_COMPACT_MENU_INGRESS: '1'
+          CAPTURE_COMPACT_NAVIGATION_FIT: '1'
         run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-menu-ingress" full-keyboard-access
       - name: Save native menu evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-compact-menu-modal-ax
+          name: swiftui-compact-navigation-fit-ab
           retention-days: 7
           path: ${{ runner.temp }}/compact-menu-ingress/
