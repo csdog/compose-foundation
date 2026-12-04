@@ -19,6 +19,11 @@ struct ProgressWidthProbe: NSViewRepresentable {
               let layer = view.layer?.presentation() else { return nil }
         return layer.convert(layer.bounds, to: nil).width
     }
+
+    static func modelWidth() -> CGFloat? {
+        guard let view = mountedView, view.window != nil, let layer = view.layer else { return nil }
+        return layer.convert(layer.bounds, to: nil).width
+    }
 }
 
 @MainActor
@@ -26,12 +31,21 @@ private final class ProgressMotionState: ObservableObject {
     @Published var value = 0.25
     @Published var direction: LayoutDirection = .leftToRight
     var reduceMotion: Bool?
+    var traceStart: ContinuousClock.Instant?
+    var trace: [(event: String, elapsed: Duration, target: Double, model: CGFloat?, presented: CGFloat?)] = []
+
+    func record(_ event: String, presented: CGFloat? = nil) {
+        guard let traceStart else { return }
+        trace.append((event, traceStart.duration(to: .now), value, ProgressWidthProbe.modelWidth(),
+                      presented ?? ProgressWidthProbe.presentedWidth()))
+    }
 }
 
 private struct ProgressMotionFixture: View {
     @ObservedObject var state: ProgressMotionState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let control: Bool
+    let matchesNovaCurve: Bool
 
     var body: some View {
         var palette = Theme(preset: .nova).light
@@ -49,7 +63,8 @@ private struct ProgressMotionFixture: View {
                 }
                 .frame(height: 4)
                 .clipShape(Capsule())
-                .animation(.linear(duration: 0.5), value: state.value)
+                .animation(matchesNovaCurve ? .timingCurve(0.4, 0, 0.2, 1, duration: 0.15) : .linear(duration: 0.5),
+                           value: state.value)
             } else {
                 Shadcn.Progress(value: state.value)
                     .shadcnTheme(Theme(preset: .nova, light: palette))
@@ -61,21 +76,26 @@ private struct ProgressMotionFixture: View {
         .frame(width: 200, height: 48)
         .background(Color.white)
         .onAppear { state.reduceMotion = reduceMotion }
+        .onChange(of: state.value) { _, _ in state.record("SwiftUI observed value") }
     }
 }
 
 @main @MainActor
 enum MacProgressMotionAudit {
     static func main() {
-        guard CommandLine.arguments.count == 2, ["normal", "reduced", "control"].contains(CommandLine.arguments[1]) else {
-            fail("Pass normal, reduced or control")
+        guard CommandLine.arguments.count == 2,
+              ["normal", "reduced", "control", "normal-trace", "control-trace"].contains(CommandLine.arguments[1]) else {
+            fail("Pass normal, reduced, control, normal-trace or control-trace")
         }
-        let reduced = CommandLine.arguments[1] == "reduced"
-        let control = CommandLine.arguments[1] == "control"
+        let mode = CommandLine.arguments[1]
+        let reduced = mode == "reduced"
+        let control = mode == "control" || mode == "control-trace"
+        let traceReversal = mode.hasSuffix("-trace")
         let state = ProgressMotionState()
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
-        let host = NSHostingView(rootView: ProgressMotionFixture(state: state, control: control))
+        let host = NSHostingView(rootView: ProgressMotionFixture(state: state, control: control,
+                                                               matchesNovaCurve: mode == "control-trace"))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 48),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.contentView = host
@@ -94,7 +114,7 @@ enum MacProgressMotionAudit {
                   state.reduceMotion == reduced else {
                 fail("AppKit and SwiftUI must both read the expected system Reduce Motion value")
             }
-            if control {
+            if mode == "control" {
                 let initial = fill(host, direction: .leftToRight)
                 let start = ContinuousClock.now
                 state.value = 0.75
@@ -137,9 +157,15 @@ enum MacProgressMotionAudit {
                     let interruptible: ClosedRange<CGFloat> = 65...130
                     let interruptionTimeout = 200
                     let risingAgainAt = ContinuousClock.now
+                    if traceReversal {
+                        state.trace.removeAll(keepingCapacity: true)
+                        state.traceStart = risingAgainAt
+                    }
                     state.value = 0.75
+                    state.record("published increase")
                     let interruptionSamples = await sampleWidths(
                         since: risingAgainAt, through: interruptionTimeout,
+                        trace: traceReversal ? state : nil,
                         stopWhen: { interruptible.contains($0) }
                     )
                     let reversingAt = ContinuousClock.now
@@ -149,8 +175,15 @@ enum MacProgressMotionAudit {
                     }
                     let before = interruption.width
                     state.value = 0.25
-                    let reversal = await sampleWidths(since: reversingAt)
+                    state.record("published reversal")
+                    let reversal = await sampleWidths(since: reversingAt, trace: traceReversal ? state : nil)
                     print("Progress reversal \(direction) at width \(before) after \(interruption.elapsed): \(reversal)")
+                    if traceReversal {
+                        state.traceStart = nil
+                        for entry in state.trace {
+                            print("Progress trace \(mode) \(direction): \(entry)")
+                        }
+                    }
                     let reversalWidths = reversal.map { $0.width }
                     guard let first = reversalWidths.first, abs(first - before) < 30,
                           reversalWidths.dropFirst().contains(where: { $0 > 54 && $0 < first - 4 }),
@@ -160,7 +193,7 @@ enum MacProgressMotionAudit {
                     }
                 }
             }
-            print("PASS: Nova Progress width, LTR and RTL anchoring, and \(CommandLine.arguments[1]) motion")
+            print("PASS: Nova Progress width, LTR and RTL anchoring, and \(mode) motion")
             exit(0)
         }
         app.run()
@@ -168,7 +201,7 @@ enum MacProgressMotionAudit {
 
     private static func sampleWidths(
         since start: ContinuousClock.Instant,
-        through duration: Int = 240, stopWhen: (CGFloat) -> Bool = { _ in false }
+        through duration: Int = 240, trace: ProgressMotionState? = nil, stopWhen: (CGFloat) -> Bool = { _ in false }
     ) async -> [(elapsed: Duration, width: CGFloat)] {
         var samples: [(elapsed: Duration, width: CGFloat)] = []
         let clock = ContinuousClock()
@@ -179,6 +212,7 @@ enum MacProgressMotionAudit {
                 fail("The native Progress probe has no onscreen presentation layer")
             }
             samples.append((elapsed, width))
+            trace?.record("sample", presented: width)
             if stopWhen(width) { break }
         }
         return samples

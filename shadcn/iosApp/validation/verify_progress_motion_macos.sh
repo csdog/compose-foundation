@@ -2,17 +2,18 @@
 set -euo pipefail
 
 output_dir=${1:?Pass a directory for native Progress logs}
-mode=${2:?Pass normal, reduced, or hosted-modes}
+mode=${2:?Pass normal, reduced, normal-trace, control-trace, hosted-modes, or hosted-trace}
 case "$mode" in
-  normal|reduced) modes=("$mode") ;;
-  hosted-modes)
+  normal|reduced|normal-trace|control-trace) modes=("$mode") ;;
+  hosted-modes|hosted-trace)
     if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
-      echo 'Use normal or reduced with the matching system setting on a local Mac.' >&2
+      echo 'Use normal, reduced, normal-trace, or control-trace with the matching system setting on a local Mac.' >&2
       exit 2
     fi
     modes=(control normal reduced)
+    if [[ "$mode" == hosted-trace ]]; then modes=(control normal-trace control-trace reduced); fi
     ;;
-  *) echo 'Use normal, reduced, or hosted-modes.' >&2; exit 2 ;;
+  *) echo 'Use normal, reduced, normal-trace, control-trace, hosted-modes, or hosted-trace.' >&2; exit 2 ;;
 esac
 
 mkdir -p "$output_dir"
@@ -56,7 +57,7 @@ xcrun swiftc -swift-version 6 -D PROGRESS_PRESENTATION_PROBE -parse-as-library -
   sw_vers
 } > "$output_dir/environment.txt"
 
-if [[ "$mode" == hosted-modes ]] && previous=$(defaults read "$domain" "$key" 2>/dev/null); then
+if [[ "$mode" == hosted-* ]] && previous=$(defaults read "$domain" "$key" 2>/dev/null); then
   if [[ "$(defaults read-type "$domain" "$key")" != 'Type is boolean' ]]; then
     echo 'The runner has an unexpected Reduce Motion preference type.' >&2
     exit 1
@@ -70,7 +71,7 @@ fi
 
 result=0
 for motion in "${modes[@]}"; do
-  if [[ "$mode" == hosted-modes ]]; then
+  if [[ "$mode" == hosted-* ]]; then
     reduced=false
     if [[ "$motion" == reduced ]]; then reduced=true; fi
     defaults write "$domain" "$key" -bool "$reduced"
