@@ -77,7 +77,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--calendar-navigation") {
-            window.rootViewController = UIHostingController(rootView: ScrollView { CalendarNavigationFixture() })
+            window.rootViewController = UIHostingController(rootView: ScrollView {
+                CalendarNavigationFixture()
+            }.shadcnTheme(Theme(preset: .nova)))
             window.makeKeyAndVisible()
             return
         }
@@ -187,10 +189,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             let prefix = "--audit-component="
             return argument.hasPrefix(prefix) ? String(argument.dropFirst(prefix.count)) : nil
         }
-        let names = requested.isEmpty ? Set(fixtures.keys) : Set(requested)
+        var names = requested.isEmpty ? Set(fixtures.keys) : Set(requested)
         guard names.isSubset(of: fixtures.keys) else {
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "Unknown audit component"])
         }
+        let calendarCases = try names.contains("calendar") ? loadCalendarCases() : []
+        if !calendarCases.isEmpty { names.remove("calendar") }
         if #available(iOS 16, *), names.contains("button") {
             try ButtonTypographyProbe.verifyDynamicType()
         }
@@ -268,6 +272,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 }
             }
         }
+        for dark in [false, true] {
+            for item in calendarCases {
+                try await captureCalendarComparison(item, dark: dark, root: root, window: window,
+                                                    outputDirectory: outputDirectory)
+                count += 1
+            }
+        }
         window.rootViewController = UIHostingController(rootView: Text("Rendered \(count) audit fixtures"))
         return count
     }
@@ -297,6 +308,53 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileReadCorruptFile)
         }
         return cases
+    }
+
+    private func loadCalendarCases() throws -> [CalendarAuditCase] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        return try CalendarAuditCase.load(from: Data(contentsOf: manifest))
+    }
+
+    private func captureCalendarComparison(
+        _ item: CalendarAuditCase, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    ) async throws {
+        let scheme: ColorScheme = dark ? .dark : .light
+        window.overrideUserInterfaceStyle = dark ? .dark : .light
+        let host = UIHostingController(rootView: CalendarScreenshotFixture(example: item.variant)
+            .environment(\.colorScheme, scheme)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        root.addChild(host)
+        host.view.frame = root.view.bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        root.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 32_000_000)
+        let key = "calendar-\(item.variant.rawValue)-\(item.status)"
+        var bounds = root.view.bounds
+        guard CGFloat(item.viewport[0]) <= bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Viewport \(item.viewport) does not fit \(bounds.size) for \(key)"
+            ])
+        }
+        bounds.size = CGSize(width: item.viewport[0], height: item.viewport[1])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        var captureSucceeded = false
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+        }
+        guard captureSucceeded, let data = image.pngData() else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: key])
+        }
+        let appearance = dark ? "dark" : "light"
+        try data.write(to: outputDirectory.appendingPathComponent("\(key)-\(appearance).png"))
     }
 
     private func capturePopover(
@@ -420,6 +478,96 @@ private struct IOSProgressMotionFixture: View {
     private func transition(to value: Double, marker: Color) {
         self.marker = marker
         self.value = value
+    }
+}
+
+private struct CalendarScreenshotFixture: View {
+    enum Example: String, Decodable { case `default`, basic, caption, range, rtl }
+
+    private static var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = TimeZone(secondsFromGMT: 0)!
+        value.firstWeekday = 1
+        return value
+    }
+
+    private static func date(_ month: Int, _ day: Int) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: Date?
+    @State private var range: CalendarRange? = .init(start: Self.date(1, 12), end: Self.date(2, 11))
+    let example: Example
+
+    init(example: Example) {
+        self.example = example
+        _selection = State(initialValue: example == .default || example == .rtl ? Self.date(11, 27) : nil)
+    }
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        light.primary = .black
+        let theme = Theme(preset: .nova, light: light)
+        let rightToLeft = example == .rtl
+        return calendarView
+            .frame(width: 324)
+            .environment(\.calendar, Self.calendar)
+            .environment(\.locale, Locale(identifier: rightToLeft ? "ar_SA@numbers=latn" : "en_US"))
+            .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+            .shadcnTheme(theme)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private var calendarView: some View {
+        if example == .range {
+            Shadcn.Calendar(range: $range, initialMonth: Self.date(1, 1), numberOfMonths: 2)
+        } else {
+            Shadcn.Calendar(selection: $selection, captionLayout: example == .basic ? .label : .dropdown,
+                               referenceDate: Self.date(11, 27))
+        }
+    }
+}
+
+private struct CalendarAuditCase: Decodable {
+    private struct Manifest: Decodable {
+        struct Components: Decodable {
+            struct Calendar: Decodable {
+                struct PlatformCases: Decodable {
+                    let swiftUIiOS: [CalendarAuditCase]?
+
+                    enum CodingKeys: String, CodingKey { case swiftUIiOS = "swiftui-ios" }
+                }
+                let platformCases: PlatformCases?
+            }
+            let calendar: Calendar?
+        }
+        let components: Components
+    }
+
+    let variant: CalendarScreenshotFixture.Example
+    let status: String
+    let viewport: [Int]
+
+    static func load(from data: Data) throws -> [Self] {
+        let manifest = try JSONDecoder().decode(Manifest.self, from: data)
+        guard let calendar = manifest.components.calendar else { return [] }
+        guard let cases = calendar.platformCases?.swiftUIiOS, !cases.isEmpty else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        var seen: Set<String> = []
+        for item in cases {
+            guard item.status == "initial", item.viewport.count == 2, item.viewport.allSatisfy({ $0 > 0 }),
+                  seen.insert(item.variant.rawValue).inserted else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "calendar-\(item.variant.rawValue)"])
+            }
+        }
+        return cases
     }
 }
 
