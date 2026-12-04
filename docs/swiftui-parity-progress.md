@@ -23,7 +23,7 @@
 | --- | --- |
 | 六组件与工作流作用域 | #100 `f88aedd4` 无冲突且当前检查通过。#95 `1a9b358a` 补写原生审查证据和当前 Shimmer 双向页签返回复算，SwiftUI 产品与全绿的 `6ff191d3` 一致，等待现行文档提交检查及复审。 [#95](https://github.com/csdog/compose-foundation/pull/95) · [#100](https://github.com/csdog/compose-foundation/pull/100) |
 | 菜单及 Calendar | #102 `30d51f9f`、#110 `8f7eed3c` 当前正式检查通过，暂保留草稿。紧凑 iPhone 空组的 Space 路由和 macOS Calendar 缩窄后的键盘焦点需各自取得原生结果。 [菜单专项](https://github.com/csdog/compose-foundation/actions/runs/47371972634) · [Calendar 专项](https://github.com/csdog/compose-foundation/actions/runs/47388538735) |
-| Create Web | Sites 第 4 版已发布。#111 `f76f5463` 的标准 CI 和 SwiftUI iOS 动效通过，仍等 SwiftUI iOS 组件截图、CMP iOS 动效重跑与 macOS 检查。 [Create](https://compose-foundation.r8smtvbm6v.chatgpt.site/create) · [#111](https://github.com/csdog/compose-foundation/pull/111) |
+| Create Web | Sites 第 4 版已发布。#111 `f76f5463` 的标准 CI、SwiftUI iOS 动效和组件截图通过，仍等 CMP iOS 动效重跑与 macOS 检查。 [Create](https://compose-foundation.r8smtvbm6v.chatgpt.site/create) · [#111](https://github.com/csdog/compose-foundation/pull/111) |
 
 ## 逐项记录
 
@@ -1215,3 +1215,4 @@
 | #111 当前提交的独立 Create 安全复查 | 复查冻结的 `f76f5463` 与 Sites 第 4 版的应用源码 `006d41eb`。唯一源码差异是 macOS Progress 审计夹具，预设解析、终端命令生成和 Native Registry 导出文件 Git blob 一致。独立复查确认粘贴预设有长度限制，Web 命令使用固定枚举、允许值和重新编码的 Base62，原生导出使用固定路径及有限非负圆角。未发现可操作问题。 | 逐帧对照附带的 440 条文件 SHA-256 与第 4 版部署检出一致。该复查覆盖本仓库的导出代码，外部 npm 包执行与云环境不可达的 DevOps 远程安装分别记录。 [PR #111](https://github.com/csdog/compose-foundation/pull/111) · [生产 Create](https://compose-foundation.r8smtvbm6v.chatgpt.site/create) |
 | #95 独立复核 Attachment 与 Shimmer 证据边界 | 只读独立复核确认当前 Attachment Git blob 与原 iPhone 夹具编译文件一致，支持两向原生吸附各 4 pt 的结论。页签往返录像使用旧 Shimmer Git blob，首次 LTR 录像则使用现行 blob。 | `7f3ae747` 已在 PR 文档区分两份证据，现行源码的页签返回仍待原生验证。该提交仅改文档。 [PR #95](https://github.com/csdog/compose-foundation/pull/95) · [首次 LTR 原始录像](https://github.com/csdog/compose-foundation/actions/runs/47308411876/artifacts/15830618876) |
 | #95 当前 Shimmer 页签返回原始录像复算 | 找到 iPhone 两向原始录像，环境记录与当前 `FoundationShimmer.swift` Git blob `16ea13a8` 完全一致。重放已存 LTR 重试，最大帧间隔 63.3 ms；RTL 重试 90.0 ms，左移 151.8 pt／50 步。RTL 首份录像重放得到 131.7 ms，按原 100 ms 门槛保留失败。RTL 原 GitHub 作业报告录制启动错误，独立采用归档中的原始重试文件核对。 [LTR 原图](https://github.com/csdog/compose-foundation/actions/runs/47105918647/artifacts/15720584047) · [RTL 原图](https://github.com/csdog/compose-foundation/actions/runs/47101656541/artifacts/15717227932) | `1a9b358a` 已更新 PR 文档，区分旧版保留页签状态试验、现行录像复算和仍待验的其他导航路径。无须为相同录像重采。 |
+| #111 当前 SwiftUI iOS 组件截图回归通过 | `f76f5463` 与 main `e9dd260a` 的 GitHub 测试合并树 `e7c626f` 在 iPhone 模拟器完成采集。固定公开基准 `8169aec8`，34 张已发布图逐像素通过，24 个截图为待基准，失败为 0。 [正式截图日志](https://github.com/csdog/compose-foundation/actions/runs/47371155706/job/145174254150) | macOS 检查及同一提交的 CMP iOS 动效定向重跑仍在排队。 |
