@@ -42,6 +42,8 @@ private struct TableWidthFixture: View {
 @main @MainActor
 enum MacTableWidthAudit {
     private static let columnTrackWidth: CGFloat = 232
+    private static let traceDirectory = CommandLine.arguments.first { $0.hasPrefix("--trace-dir=") }
+        .map { URL(fileURLWithPath: String($0.dropFirst("--trace-dir=".count)), isDirectory: true) }
 
     private struct Ink {
         var red: [CGRect] = []
@@ -71,11 +73,11 @@ enum MacTableWidthAudit {
             window.makeKeyAndOrderFront(nil)
             await settle(host)
             require(window.isKeyWindow, "The audit window needs focus")
-            verifyColumns(host, wrapped: false)
+            verifyColumns(host, phase: "wide-short-caption", wrapped: false)
 
             state.sample = .longCaption
             await settle(host)
-            verifyColumns(host, wrapped: true)
+            verifyColumns(host, phase: "wide-long-caption", wrapped: true)
 
             window.setContentSize(CGSize(width: 134, height: height))
             await settle(host)
@@ -96,11 +98,11 @@ enum MacTableWidthAudit {
             window.setContentSize(CGSize(width: width, height: height))
             await settle(host)
             require(abs(host.bounds.width - width) < 2, "The table must adopt the restored viewport")
-            verifyColumns(host, wrapped: true)
+            verifyColumns(host, phase: "restored-long-caption", wrapped: true)
 
             state.sample = .noRows
             await settle(host)
-            let noRows = ink(in: host)
+            let noRows = ink(in: host, phase: "no-rows")
             require(noRows.red.count == 2 && noRows.blue.count == 2,
                     "An empty body keeps the header, placeholder, footer, and caption")
             require(abs((noRows.green.first?.width ?? 0) - columnTrackWidth) < 2,
@@ -108,7 +110,7 @@ enum MacTableWidthAudit {
 
             state.sample = .noColumns
             await settle(host)
-            let noColumns = ink(in: host)
+            let noColumns = ink(in: host, phase: "no-columns")
             require(noColumns.red.isEmpty && noColumns.green.isEmpty && noColumns.blue.count == 2,
                     "With no columns only the placeholder and caption are visible")
             print("PASS: Table column, footer and caption alignment after viewport changes, RTL=\(isRTL)")
@@ -117,8 +119,8 @@ enum MacTableWidthAudit {
         app.run()
     }
 
-    private static func verifyColumns(_ host: NSView, wrapped: Bool) {
-        let sample = ink(in: host)
+    private static func verifyColumns(_ host: NSView, phase: String, wrapped: Bool) {
+        let sample = ink(in: host, phase: phase)
         guard sample.red.count == 3, let footer = sample.green.first, !sample.blue.isEmpty else {
             fail("Expected one header, body, footer, and caption")
         }
@@ -136,10 +138,11 @@ enum MacTableWidthAudit {
             require(line.minX >= footer.minX && line.maxX <= footer.maxX && abs(line.midX - footer.midX) < 3,
                     "Caption text must wrap and center within the column tracks")
         }
-        require(wrapped ? sample.blue.count > 1 : sample.blue.count == 1, "Unexpected caption line count")
+        require(wrapped ? sample.blue.count > 1 : sample.blue.count == 1,
+                "\(phase): expected \(wrapped ? "multiple lines" : "one line"), observed \(sample.blue.count) blue bands")
     }
 
-    private static func ink(in view: NSView) -> Ink {
+    private static func ink(in view: NSView, phase: String) -> Ink {
         guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
             fail("Could not capture the native view")
         }
@@ -166,7 +169,28 @@ enum MacTableWidthAudit {
             addBand(green, to: &result.green)
             addBand(blue, to: &result.blue)
         }
+        let direction = CommandLine.arguments.contains("--rtl") ? "rtl" : "ltr"
+        let position = "\(direction) \(phase)"
+        let scroll = findScrollView(in: view)
+        print("TRACE: \(position) host=\(view.bounds) viewport=\(String(describing: scroll?.documentVisibleRect)) document=\(String(describing: scroll?.documentView?.frame))")
+        print("TRACE: \(position) header/body/footer=\(result.red) footer fill=\(result.green) caption/placeholder=\(result.blue)")
+        if let traceDirectory {
+            writeTrace(bitmap, directory: traceDirectory, name: "\(direction)-\(phase)")
+        }
         return result
+    }
+
+    private static func writeTrace(_ bitmap: NSBitmapImageRep, directory: URL, name: String) {
+        guard let png = bitmap.representation(using: .png, properties: [:]) else {
+            print("TRACE: could not encode \(name).png")
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try png.write(to: directory.appendingPathComponent("\(name).png"))
+        } catch {
+            print("TRACE: could not save \(name).png: \(error)")
+        }
     }
 
     private static func addBand(_ row: CGRect, to bands: inout [CGRect]) {
