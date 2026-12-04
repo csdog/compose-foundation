@@ -102,13 +102,20 @@ public struct Drawer<Panel: View>: ViewModifier {
     private func drawer(_ content: Content) -> some View {
         let isNova = theme.preset == .nova
         let blocksBackground = isPresented || (styled != nil && isNova && novaExitRetainsInput)
+        #if os(macOS) && DRAWER_WINDOW_KEY_GATE_AUDIT
+        let releaseDisabledState = styled != nil && isNova
+            && CommandLine.arguments.contains("--enable-background-while-exiting")
+        let disablesBackground = releaseDisabledState ? isPresented : blocksBackground
+        #else
+        let disablesBackground = blocksBackground
+        #endif
         let background = content
             .modifier(NovaDrawerDismissalObserver(
                 dismissal: blocksBackground ? nil : pendingNovaDismissal,
                 inheritedIsEnabled: inheritedIsEnabled,
                 deliver: deliverNovaDismissal
             ))
-            .disabled(blocksBackground)
+            .disabled(disablesBackground)
             .allowsHitTesting(!blocksBackground)
             .accessibilityHidden(blocksBackground)
         let palette = theme.palette(for: colorScheme)
