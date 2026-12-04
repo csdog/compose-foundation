@@ -243,7 +243,7 @@ public struct Drawer<Panel: View>: ViewModifier {
                                     DispatchQueue.main.async {
                                         guard !isPresented, novaPresentation == presentation else { return }
                                         #if os(macOS)
-                                        novaExitKeys.end(generation: presentation)
+                                        novaExitKeys.complete(generation: presentation)
                                         #endif
                                         onDismiss()
                                     }
@@ -522,6 +522,7 @@ private final class NovaDrawerExitKeys: ObservableObject {
     private weak var anchor: NSView?
     private weak var monitoredWindow: NSWindow?
     private var monitor: Any?
+    private var windowResignObserver: NSObjectProtocol?
     private var interceptedDowns: Set<UInt16> = []
 
     func shields(_ generation: UUID) -> Bool {
@@ -530,8 +531,8 @@ private final class NovaDrawerExitKeys: ObservableObject {
     }
 
     func prepare(generation: UUID, presentation: Binding<Bool>) {
-        if let enabledGeneration, shields(enabledGeneration) {
-            // Keep a swallowed key's release paired even if this window's Drawer reopens.
+        if monitor != nil, let monitoredWindow, anchor?.window === monitoredWindow {
+            // Keep an intercepted key paired when this Drawer reverses or reopens in the same window.
             preparedGeneration = generation
             self.presentation = presentation
             if enabledGeneration != generation { self.enabledGeneration = generation }
@@ -551,15 +552,28 @@ private final class NovaDrawerExitKeys: ObservableObject {
         guard !shields(generation) else { return }
         guard monitor == nil, let window = anchor?.window else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak window] event in
-            guard let self, let window, let preparedGeneration, shields(preparedGeneration),
-                  NSApp.keyWindow === window, event.window === window, event.windowNumber == window.windowNumber,
-                  let presentation else { return event }
-            // Match a consumed release regardless of the binding, then use the live value for new presses.
-            return filter(event, exiting: !presentation.wrappedValue)
+            guard let self, let window, anchor?.window === window,
+                  NSApp.keyWindow === window, event.window === window,
+                  event.windowNumber == window.windowNumber else { return event }
+            return route(event)
         }
         guard monitor != nil else { return }
         monitoredWindow = window
+        windowResignObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: window, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.windowResignedKey() }
+        }
         enabledGeneration = generation
+    }
+
+    func complete(generation: UUID) {
+        guard preparedGeneration == generation else { return }
+        preparedGeneration = nil
+        presentation = nil
+        enabledGeneration = nil
+        // Fresh input can reach the background now. Keep only the unfinished physical key pairs.
+        removeIdleMonitor()
     }
 
     func end(generation: UUID? = nil) {
@@ -598,11 +612,29 @@ private final class NovaDrawerExitKeys: ObservableObject {
         }
     }
 
+    private func windowResignedKey() {
+        interceptedDowns.removeAll()
+        removeIdleMonitor()
+    }
+
+    private func removeIdleMonitor() {
+        if preparedGeneration == nil && interceptedDowns.isEmpty { removeMonitor() }
+    }
+
     private func removeMonitor() {
         if let monitor { NSEvent.removeMonitor(monitor) }
+        if let windowResignObserver { NotificationCenter.default.removeObserver(windowResignObserver) }
         monitor = nil
+        windowResignObserver = nil
         monitoredWindow = nil
         interceptedDowns.removeAll()
+    }
+
+    private func route(_ event: NSEvent) -> NSEvent? {
+        let exiting = preparedGeneration != nil && presentation?.wrappedValue == false
+        let result = filter(event, exiting: exiting)
+        removeIdleMonitor()
+        return result
     }
 
     private func filter(_ event: NSEvent, exiting: Bool) -> NSEvent? {
@@ -612,7 +644,11 @@ private final class NovaDrawerExitKeys: ObservableObject {
             return unmodified && matchingDown ? nil : event
         }
         guard event.type == .keyDown else { return event }
-        if !event.isARepeat { interceptedDowns.remove(event.keyCode) }
+        if event.isARepeat {
+            if unmodified && interceptedDowns.contains(event.keyCode) { return nil }
+        } else {
+            interceptedDowns.remove(event.keyCode)
+        }
         guard exiting, unmodified, Self.isDrawerKey(event) else { return event }
         if !event.isARepeat { interceptedDowns.insert(event.keyCode) }
         return nil
