@@ -143,7 +143,7 @@ struct PopoverExample: View {
 }
 ```
 
-在 iPhone 17 Pro（iOS 26.2）上使用 `--popover-focus --popover-trigger` 入口，确认点按打开、Escape 与点按关闭、收起状态和再次点按打开。在 macOS 的完整键盘导航中，原生 Button 对照和 `PopoverTrigger` 均通过 Escape 后第一次 Space 复开，并各回调一次。iPhone 完全键盘控制的 Space 复开与真机 VoiceOver 待验。 [iPhone 报告](https://github.com/csdog/compose-foundation/actions/runs/47247519270/artifacts/15795505883) · [macOS 原生日志](https://github.com/csdog/compose-foundation/actions/runs/47248400773/job/144757473908)
+在 iPhone 17 Pro（iOS 26.2）上使用 `--popover-focus --popover-trigger` 入口，确认点按打开、Escape 与点按关闭、收起状态和再次点按打开。在 macOS 的完整键盘导航中，原生 Button 对照和 `PopoverTrigger` 均通过 Escape 后第一次 Space 复开，并各回调一次。同一 iPhone 的完全键盘控制专项也通过 Space 打开、Escape 关闭与首次 Space 复开。真机 VoiceOver 和 macOS 跟踪期间的真实应用失活待验。 [硬件键原始记录](https://github.com/csdog/compose-foundation/actions/runs/47251869507/artifacts/15802983992) [iPhone 报告](https://github.com/csdog/compose-foundation/actions/runs/47247519270/artifacts/15795505883) · [macOS 原生日志](https://github.com/csdog/compose-foundation/actions/runs/47248400773/job/144757473908)
 
 ## 复现
 
