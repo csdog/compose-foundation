@@ -3,6 +3,8 @@
 package com.toutiaoyan.compose.ui.catalog
 
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Code
+import com.composables.icons.lucide.ExternalLink
 import com.composables.icons.lucide.Github
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Menu
@@ -58,6 +60,7 @@ fun CatalogTopBar(
     searchButtonModifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
+    val compactCreate = isCompact && isOnCreateRoute
 
     Row(
         modifier =
@@ -131,7 +134,8 @@ fun CatalogTopBar(
             Button(
                 onClick = { uriHandler.openUri(GITHUB_URL) },
                 variant = ButtonVariant.Ghost,
-                size = ButtonSize.Sm,
+                size = if (compactCreate) ButtonSize.IconSm else ButtonSize.Sm,
+                label = if (compactCreate) "GitHub" else null,
             ) {
                 DocIcon(Lucide.Github)
                 if (!isCompact) {
@@ -142,7 +146,7 @@ fun CatalogTopBar(
                 }
             }
 
-            HeaderSeparator()
+            if (!compactCreate) HeaderSeparator()
 
             // ModeSwitcher: half-circle glyph (mode-switcher.tsx), not Sun/Moon swap.
             Button(
@@ -154,23 +158,29 @@ fun CatalogTopBar(
                 ModeSwitcherIcon()
             }
 
-            HeaderSeparator()
+            if (!compactCreate) HeaderSeparator()
 
             if (isOnCreateRoute) {
                 // DesignerActions: V0 outline + Get Code default (site-header + v0-button.tsx).
                 Button(
                     onClick = onNavigateToCreate,
                     variant = ButtonVariant.Outline,
-                    size = ButtonSize.Sm,
+                    size = if (compactCreate) ButtonSize.IconSm else ButtonSize.Sm,
+                    label = "Open in",
                 ) {
-                    Text { "Open in" }
+                    if (compactCreate) DocIcon(Lucide.ExternalLink) else Text { "Open in" }
                 }
                 Button(
                     onClick = onGetCode,
                     variant = ButtonVariant.Default,
-                    size = ButtonSize.Sm,
+                    size = if (compactCreate) ButtonSize.IconSm else ButtonSize.Sm,
+                    label = "Get Code",
                 ) {
-                    Text { "Get Code" }
+                    if (compactCreate) {
+                        DocIcon(Lucide.Code, tint = currentTheme.colors.primaryForeground)
+                    } else {
+                        Text { "Get Code" }
+                    }
                 }
             } else {
                 // Non-designer: New → /create (site-header).
