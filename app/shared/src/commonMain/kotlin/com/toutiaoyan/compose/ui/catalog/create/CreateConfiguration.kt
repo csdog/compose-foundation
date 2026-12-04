@@ -57,7 +57,13 @@ internal data class CreateConfiguration(
     val componentBase: String = COMPONENT_BASES.first(),
 ) {
     val isRadiusFixed: Boolean get() = style == StylePreset.Lyra || style == StylePreset.Sera
-    val effectiveRadius: String get() = if (isRadiusFixed) "None" else radius
+    val effectiveRadius: String
+        get() =
+            when {
+                isRadiusFixed -> "None"
+                style == StylePreset.Rhea && radius == "Large" -> "Default"
+                else -> radius
+            }
     val radiusDp: Float get() = radiusValues.getValue(effectiveRadius)
     val resolvedHeadingFont: String get() = if (headingFont == INHERIT_HEADING_FONT) bodyFont else headingFont
     val hasTranslucentMenu: Boolean get() = menuColor.endsWith(" / Translucent")
@@ -90,7 +96,7 @@ internal data class CreateConfiguration(
             iconLibrary = iconLibraryIds.getValue(iconLibrary),
             font = bodyFontId,
             fontHeading = headingFontId,
-            radius = radius.lowercase(),
+            radius = effectiveRadius.lowercase(),
             menuAccent = effectiveMenuAccent.lowercase(),
             menuColor = menuColorIds.getValue(menuColor),
         ).normalized().encodeV2()

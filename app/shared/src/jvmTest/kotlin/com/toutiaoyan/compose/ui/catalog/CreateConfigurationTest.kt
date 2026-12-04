@@ -2,6 +2,7 @@ package com.toutiaoyan.compose.ui.catalog
 
 import com.toutiaoyan.compose.ui.catalog.create.CreateConfiguration
 import com.toutiaoyan.compose.ui.catalog.create.CreatePackageManager
+import com.toutiaoyan.compose.ui.catalog.create.CreateShadcnPreset
 import com.toutiaoyan.compose.ui.catalog.create.CreateWebProject
 import com.toutiaoyan.compose.ui.catalog.create.CreateWebTemplate
 import com.toutiaoyan.compose.ui.catalog.docs.sourceInstallations
@@ -85,6 +86,7 @@ class CreateConfigurationTest {
         val rhea = nova.copy(style = StylePreset.Rhea)
         assertFalse(rhea.canChooseRadius("Large"))
         assertTrue(rhea.canChooseRadius("Medium"))
+        assertEquals("Default", rhea.effectiveRadius)
     }
 
     @Test
@@ -119,6 +121,15 @@ class CreateConfigurationTest {
         val command = "pnpm dlx shadcn@4.24.1 init --preset b2D0wqNxT --base ui-sdk --template "
         assertEquals(command + "vite --monorepo --rtl --pointer", project.command(design))
         assertEquals(command + "laravel --rtl --pointer", project.copy(template = CreateWebTemplate.Laravel).command(design))
+    }
+
+    @Test
+    fun webExportEncodesTheRadiusRenderedInThePreview() {
+        val legacy = CreateConfiguration(style = StylePreset.Lyra, radius = "Full")
+        val command = requireNotNull(CreateWebProject().command(legacy))
+        val code = command.substringAfter("--preset ").substringBefore(' ')
+        assertEquals("none", CreateShadcnPreset.decode(code)?.radius)
+        assertEquals("Full", CreateConfiguration.fromPresetCode(legacy.toPresetCode())?.radius)
     }
 
     @Test
