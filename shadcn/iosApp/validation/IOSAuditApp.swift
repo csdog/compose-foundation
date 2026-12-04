@@ -185,6 +185,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
         let outputDirectory = try prepareOutputDirectory()
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
+        let disclosureCaptures = try Dictionary(uniqueKeysWithValues: ["accordion", "collapsible"]
+            .filter(names.contains).map { name in (name, try loadDisclosureCaptures(name)) })
+        if !popoverCases.isEmpty || disclosureCaptures.values.contains(where: { !$0.isEmpty }) {
+            try registerComparisonFonts()
+        }
         var count = 0
         for name in names.sorted() {
             if name == "popover", !popoverCases.isEmpty {
@@ -198,20 +203,23 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 continue
             }
             guard let fixture = fixtures[name] else { continue }
-            for dark in [false, true] {
+            let captures: [(filename: String, viewport: [Int]?, comparison: (() -> AnyView)?)]
+            if let variants = disclosureCaptures[name], !variants.isEmpty {
+                captures = variants.map { ($0.filename, $0.viewport, $0.comparison) }
+            } else {
+                switch name {
+                case "tabs": captures = [(name, nil, { AnyView(TabsInitialScreenshotFixture()) })]
+                case "button": captures = [(name, nil, { AnyView(ButtonInitialScreenshotFixture()) })]
+                default: captures = [(name, nil, nil)]
+                }
+            }
+            for ((filename, viewport, comparison), dark) in captures.flatMap({ capture in [false, true].map { (capture, $0) } }) {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let palette = Theme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
-                let useComparisonViewport = name == "tabs" || name == "button"
-                let content: AnyView
-                switch name {
-                case "tabs": content = AnyView(TabsInitialScreenshotFixture())
-                case "button": content = AnyView(ButtonInitialScreenshotFixture())
-                default:
-                    content = AnyView(fixture().padding(16)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(palette.background))
-                }
+                let content = comparison?() ?? AnyView(fixture().padding(16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(palette.background))
                 let host = UIHostingController(rootView: content
                     .environment(\.colorScheme, scheme)
                     .environment(\.locale, Locale(identifier: "en_US")))
@@ -224,9 +232,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let format = UIGraphicsImageRendererFormat()
                 format.scale = 1
                 var bounds = root.view.bounds
-                if useComparisonViewport {
+                if comparison != nil {
                     // Compare the shared viewport at one pixel per layout point.
-                    bounds.size.height = min(bounds.height, 520)
+                    if let viewport {
+                        guard viewport.count == 2, viewport[0] > 0, viewport[1] > 0,
+                              CGFloat(viewport[0]) <= bounds.width, CGFloat(viewport[1]) <= bounds.height else {
+                            throw CocoaError(.fileWriteUnknown, userInfo: [
+                                NSLocalizedDescriptionKey: "Viewport \(viewport) does not fit \(bounds.size) for \(filename)"
+                            ])
+                        }
+                        bounds.size = CGSize(width: viewport[0], height: viewport[1])
+                    } else {
+                        bounds.size.height = min(bounds.height, 520)
+                    }
                     format.preferredRange = .standard
                     format.opaque = true
                 }
@@ -238,7 +256,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
                 }
                 let appearance = dark ? "dark" : "light"
-                try data.write(to: outputDirectory.appendingPathComponent("\(name)-\(appearance).png"))
+                try data.write(to: outputDirectory.appendingPathComponent("\(filename)-\(appearance).png"))
                 host.willMove(toParent: nil)
                 host.view.removeFromSuperview()
                 host.removeFromParent()
@@ -249,15 +267,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         return count
     }
 
-    private func loadPopoverCases() throws -> [PopoverAuditCase] {
-        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else {
-            return []
-        }
+    private func registerComparisonFonts() throws {
         for name in ["geist_regular", "geist_medium"] {
             guard let font = Bundle.main.url(forResource: name, withExtension: "ttf"),
                   CTFontManagerRegisterFontsForURL(font as CFURL, .process, nil) else {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: name])
             }
+        }
+    }
+
+    private func loadPopoverCases() throws -> [PopoverAuditCase] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else {
+            return []
         }
         struct Components: Decodable {
             let popover: ScreenshotPlanComponent<PopoverAuditCase>?
@@ -267,6 +288,33 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileReadCorruptFile)
         }
         return cases
+    }
+
+    private typealias DisclosureCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
+
+    private func loadDisclosureCaptures(_ name: String) throws -> [DisclosureCapture] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        let data = try Data(contentsOf: manifest)
+        if name == "accordion" {
+            struct Components: Decodable { let accordion: ScreenshotPlanComponent<DisclosureAuditCase>? }
+            let plan = try JSONDecoder().decode(ScreenshotPlan<Components>.self, from: data)
+            return try (plan.components.accordion?.platformCases?.swiftUIiOS ?? []).map { item in
+                guard let example = AccordionScreenshotFixture.Example(rawValue: item.caseName) else {
+                    throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "accordion-\(item.caseName)"])
+                }
+                return ("accordion-\(item.caseName)", item.viewport, { AnyView(AccordionScreenshotFixture(example: example)) })
+            }
+        }
+        struct Components: Decodable { let collapsible: ScreenshotPlanComponent<DisclosureAuditCase>? }
+        let plan = try JSONDecoder().decode(ScreenshotPlan<Components>.self, from: data)
+        return try (plan.components.collapsible?.platformCases?.swiftUIiOS ?? []).map { item in
+            guard item.variant == "default", item.status == "initial" || item.status == "open" else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "collapsible-\(item.caseName)"])
+            }
+            return ("collapsible-\(item.caseName)", item.viewport, {
+                AnyView(CollapsibleScreenshotFixture(expanded: item.status == "open"))
+            })
+        }
     }
 
     private func capturePopover(
@@ -428,6 +476,14 @@ private struct ScreenshotPlanComponent<AuditCase: Decodable>: Decodable {
     }
 
     let platformCases: PlatformCases?
+}
+
+private struct DisclosureAuditCase: Decodable {
+    let variant: String
+    let status: String
+    let viewport: [Int]
+
+    var caseName: String { "\(variant)-\(status)" }
 }
 
 private struct PopoverAuditCase: Decodable {
