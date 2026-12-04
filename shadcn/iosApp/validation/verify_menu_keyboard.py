@@ -224,7 +224,7 @@ def main():
         viewport = next((label for label in initial if label.startswith("Viewport: ")), None)
         assert viewport, "The overflow fixture must export its viewport coordinates"
         left, right = map(int, viewport.removeprefix("Viewport: ").split())
-        assert 289 <= right - left <= 291, viewport
+        assert 249 <= right - left <= 251, viewport
 
         def visible(elements, label):
             if label not in elements:
