@@ -17,6 +17,9 @@ public struct Drawer<Panel: View>: ViewModifier {
     @State private var novaPanelMounted = false
     @State private var novaPresentation = UUID()
     @State private var pendingNovaDismissal: UUID?
+    #if os(macOS) && DRAWER_CLOSE_REQUEST_AUDIT
+    @State private var closeRequestGate = NovaDrawerCloseRequestGate()
+    #endif
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
 
@@ -84,6 +87,7 @@ public struct Drawer<Panel: View>: ViewModifier {
             .onChange(of: theme.preset) { preset in
                 // Replacing the visible Nova branch leaves the presentation open in the new style.
                 guard styled != nil, preset != .nova, isPresented else { return }
+                observeCloseRequests(presented: false, generation: novaPresentation)
                 pendingNovaDismissal = nil
                 novaPresentation = UUID()
                 novaPanelMounted = false
@@ -92,6 +96,7 @@ public struct Drawer<Panel: View>: ViewModifier {
                 novaExitDuration = novaDrawerDefaultExitDuration
             }
             .onDisappear {
+                observeCloseRequests(presented: false, generation: novaPresentation)
                 pendingNovaDismissal = nil
                 novaPresentation = UUID()
                 novaPanelMounted = false
@@ -167,17 +172,18 @@ public struct Drawer<Panel: View>: ViewModifier {
         }
     }
 
-    private func backdrop(opacity: Double) -> some View {
+    private func backdrop(opacity: Double, dismiss: (() -> Void)? = nil) -> some View {
         Color.black.opacity(opacity)
-            .onTapGesture(perform: close)
+            .onTapGesture(perform: dismiss ?? close)
             .accessibilityHidden(true)
     }
 
     private func novaOverlay(_ styled: Styled, palette: Palette) -> some View {
         let presentation = novaPresentation
+        let dismiss = novaCloseAction(generation: presentation)
         return GeometryReader { geometry in
             ZStack(alignment: .bottom) {
-                backdrop(opacity: 0.10)
+                backdrop(opacity: 0.10, dismiss: dismiss)
                     .opacity(isPresented ? Double(novaVisibleFraction) : 0)
                     .allowsHitTesting(isPresented)
                     .animation(novaAnimation(opening: isPresented, backdrop: true), value: isPresented)
@@ -185,7 +191,7 @@ public struct Drawer<Panel: View>: ViewModifier {
                 // Keep the viewport cap outside the surface that supplies height and travel.
                 ZStack(alignment: .bottom) {
                     if isPresented {
-                        styledPanel(styled, palette: palette, rhea: false)
+                        styledPanel(styled, palette: palette, rhea: false, novaDismiss: dismiss)
                             .foregroundColor(palette.foreground)
                             .background(GeometryReader { panel in
                                 Color.clear.preference(key: NovaDrawerPanelHeight.self, value: panel.size.height)
@@ -193,7 +199,7 @@ public struct Drawer<Panel: View>: ViewModifier {
                             .offset(y: novaDrag)
                             .transition(novaSlide)
                             .accessibilityElement(children: .contain)
-                            .accessibilityAction(.escape) { close() }
+                            .accessibilityAction(.escape) { dismiss() }
                             .onAppear { novaPanelMounted = true }
                             .onDisappear {
                                 guard !isPresented else { return }
@@ -229,12 +235,20 @@ public struct Drawer<Panel: View>: ViewModifier {
             }
         }
         .onChange(of: isPresented) { presented in
-            guard presented else { return }
+            guard presented else {
+                observeCloseRequests(presented: false, generation: presentation)
+                return
+            }
             pendingNovaDismissal = nil
-            novaPresentation = UUID()
+            let reopened = UUID()
+            novaPresentation = reopened
+            observeCloseRequests(presented: true, generation: reopened)
             novaExitDuration = novaDrawerDefaultExitDuration
             if novaDrag > 0 { settleNovaDrag() }
         }
+        #if os(macOS) && DRAWER_CLOSE_REQUEST_AUDIT
+        .onAppear { observeCloseRequests(presented: isPresented, generation: presentation) }
+        #endif
     }
 
     private var novaExitRetainsInput: Bool {
@@ -286,7 +300,8 @@ public struct Drawer<Panel: View>: ViewModifier {
     }
 
     private var novaDragGesture: some Gesture {
-        DragGesture(coordinateSpace: .global)
+        let presentation = novaPresentation
+        return DragGesture(coordinateSpace: .global)
             .updating($novaDragActive) { _, active, _ in active = true }
             .onChanged { value in
                 guard isPresented else { return }
@@ -298,7 +313,8 @@ public struct Drawer<Panel: View>: ViewModifier {
                 let projectedTravel = max(value.translation.height, value.predictedEndTranslation.height)
                 if novaPanelHeight > 0, value.translation.height > 0, projectedTravel > novaPanelHeight / 2 {
                     let remaining = novaPanelHeight - novaDrag
-                    close(novaDuration: novaSwipeExitDuration(remaining: remaining, velocity: value.velocity.height))
+                    let duration = novaSwipeExitDuration(remaining: remaining, velocity: value.velocity.height)
+                    novaCloseAction(generation: presentation, duration: duration)()
                 } else {
                     settleNovaDrag()
                 }
@@ -355,11 +371,14 @@ public struct Drawer<Panel: View>: ViewModifier {
     }
 
     @ViewBuilder
-    private func styledPanel(_ config: Styled, palette: Palette, rhea: Bool) -> some View {
+    private func styledPanel(
+        _ config: Styled, palette: Palette, rhea: Bool, novaDismiss: (() -> Void)? = nil
+    ) -> some View {
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
             .accessibilityAddTraits(.isHeader)
-        let closeButton = Button(action: close) {
+        let dismiss = novaDismiss ?? close
+        let closeButton = Button(action: dismiss) {
             Text(config.closeTitle).frame(maxWidth: .infinity)
         }
         .buttonStyle(Shadcn.ButtonStyle(config.actions == nil ? .primary : .outline))
@@ -368,14 +387,14 @@ public struct Drawer<Panel: View>: ViewModifier {
 
         let layout = Group {
             if #available(iOS 15, macOS 12, *) {
-                FoundationPresentationFocus(heading: heading, close: closeButton, onActivate: close) { heading, close in
+                FoundationPresentationFocus(heading: heading, close: closeButton, onActivate: dismiss) { heading, close in
                     regions(config, heading: heading, close: close, palette: palette, rhea: rhea)
                 }
             } else {
                 regions(config, heading: heading, close: closeButton, palette: palette, rhea: rhea)
             }
         }
-        .environment(\.drawerCloseAction, closeFromSlot)
+        .environment(\.drawerCloseAction, novaDismiss ?? closeFromSlot)
         if !rhea, #available(iOS 17, macOS 14, *) {
             let shape = UnevenRoundedRectangle(topLeadingRadius: theme.cornerRadius + 2,
                                                topTrailingRadius: theme.cornerRadius + 2)
@@ -447,6 +466,31 @@ public struct Drawer<Panel: View>: ViewModifier {
         close()
     }
 
+    private func observeCloseRequests(presented: Bool, generation: UUID) {
+        #if os(macOS) && DRAWER_CLOSE_REQUEST_AUDIT
+        guard CommandLine.arguments.contains("--drawer-close-interlock") else { return }
+        let ownerSource = $isPresented
+        closeRequestGate.observe(generation: generation, presented: presented) { ownerSource.wrappedValue }
+        #endif
+    }
+
+    private func novaCloseAction(generation: UUID, duration: Double = novaDrawerDefaultExitDuration) -> () -> Void {
+        #if os(macOS) && DRAWER_CLOSE_REQUEST_AUDIT
+        if CommandLine.arguments.contains("--drawer-close-interlock") {
+            let gate = closeRequestGate
+            return {
+                let outcome = gate.request(generation: generation) {
+                    novaExitDuration = duration
+                    isPresented = false
+                }
+                if outcome == .vetoed { novaExitDuration = novaDrawerDefaultExitDuration }
+                print("DRAWER_CLOSE_GATE generation=\(generation) outcome=\(outcome.rawValue)")
+            }
+        }
+        #endif
+        return { close(novaDuration: duration) }
+    }
+
     private func close(novaDuration: Double) {
         if styled != nil, theme.preset == .nova {
             guard isPresented else { return }
@@ -459,6 +503,47 @@ public struct Drawer<Panel: View>: ViewModifier {
         }
     }
 }
+
+#if os(macOS) && DRAWER_CLOSE_REQUEST_AUDIT
+// Shared by the persistent owner and handlers captured by a departing Nova panel.
+private final class NovaDrawerCloseRequestGate {
+    enum Outcome: String { case blocked, vetoed, accepted, invalidated }
+    private enum Phase { case open, requesting, closed }
+
+    private var generation: UUID?
+    private var phase = Phase.closed
+    private var readPresented: (() -> Bool)?
+
+    func observe(generation: UUID, presented: Bool, readPresented: @escaping () -> Bool) {
+        if presented {
+            guard self.generation != generation else { return }
+            self.generation = generation
+            self.readPresented = readPresented
+            phase = .open
+        } else if self.generation == generation {
+            phase = .closed
+        }
+    }
+
+    func request(generation: UUID, write: () -> Void) -> Outcome {
+        guard self.generation == generation, phase == .open, let readPresented else { return .blocked }
+        guard readPresented() else {
+            phase = .closed
+            return .blocked
+        }
+        phase = .requesting
+        write()
+        guard self.generation == generation else { return .invalidated }
+        if phase == .closed { return .accepted }
+        if readPresented() {
+            phase = .open
+            return .vetoed
+        }
+        phase = .closed
+        return .accepted
+    }
+}
+#endif
 
 /// A native button that toggles the binding passed to a `Drawer`.
 /// A caller can restore trigger focus in the drawer's `onDismiss` callback.
