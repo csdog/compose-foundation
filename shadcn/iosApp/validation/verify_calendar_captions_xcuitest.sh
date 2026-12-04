@@ -124,24 +124,31 @@ def flatten_activities(activities):
         yield from flatten_activities(activity.get("childActivities", []))
 
 
+def kept_payloads(activity):
+    return [
+        attachment["payloadId"] for attachment in activity.get("attachments", [])
+        if attachment.get("lifetime") == "keepAlways" and attachment.get("payloadId")
+    ]
+
+
 try:
     summary = json.loads(Path(summary_path).read_text())
     record = json.loads(Path(activities_path).read_text())
     runs = record["testRuns"]
     if len(runs) != 1:
         inconclusive("did not record exactly one test run")
-    activities = list(flatten_activities(runs[0]["activities"]))
-    titles = [activity.get("title") for activity in activities]
+    # XCTest 26.2 adds a same-titled child for each attachment. The parent owns the payload.
+    activities = [
+        (activity.get("title"), payload)
+        for activity in flatten_activities(runs[0]["activities"])
+        for payload in kept_payloads(activity)
+    ]
+    titles = [title for title, _ in activities]
 except (OSError, ValueError, KeyError, TypeError, AttributeError):
     inconclusive("had unreadable XCTest checkpoint records")
 
 for title, suffix in [("Calendar AppKit menu events", "appkit-events"), ("XCTest startup control tree", "startup-tree")]:
-    payloads = [
-        attachment["payloadId"]
-        for activity in activities if activity.get("title") == title
-        for attachment in activity.get("attachments", [])
-        if attachment.get("name") == title and attachment.get("payloadId")
-    ]
+    payloads = [payload for activity_title, payload in activities if activity_title == title]
     if len(payloads) == 1:
         destination = Path(summary_path).with_name(f"{mode}-{suffix}.txt")
         with destination.open("wb") as stream:
