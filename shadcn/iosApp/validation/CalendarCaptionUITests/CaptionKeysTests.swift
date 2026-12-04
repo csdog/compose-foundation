@@ -90,6 +90,16 @@ final class CaptionKeysTests: XCTestCase {
         let window = app.windows["Calendar Caption Keyboard Audit"]
         try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
         record("Calendar resizable viewport ready", text: "Initial November and December captions at \(window.frame.width) pt")
+        try tabTo(["calendar-stock-advance", "Stock advance"], app: app, ledger: ledger)
+        try resize(window, narrower: true)
+        let priorClicks = ledger.events.filter { $0.kind == "stock-advance" }.count
+        let stockTree = app.debugDescription
+        app.typeKey(key, modifierFlags: [])
+        let retainedStockFocus = (try? observe("stock NSButton receiving the same key after resizing") {
+            ledger.events.filter { $0.kind == "stock-advance" }.count == priorClicks + 1 ? true : nil
+        }) == true
+        record("Calendar stock focus after resize", text: "key activated retained stock focus: \(retainedStockFocus)\n\(stockTree)")
+        try resize(window, narrower: false)
         for wide in [true, false] {
             try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
             try assertNextPlacement(nextMatches, app: app, wide: wide, rtl: rtl)
@@ -97,17 +107,7 @@ final class CaptionKeysTests: XCTestCase {
             try tabTo(["Next month"], backward: true, app: app, ledger: ledger)
             record("Calendar Next keyboard focus ready", text: "The single heading button has native focus before resizing from \(window.frame.width) pt")
 
-            let oldWidth = window.frame.width
-            let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -2, dy: 0))
-            edge.click(forDuration: 0.12, thenDragTo: edge.withOffset(CGVector(dx: wide ? -310 : 310, dy: 0)))
-            do {
-                _ = try observe("native AppKit window width changed in the requested direction") {
-                    let delta = window.frame.width - oldWidth
-                    return (wide ? -delta : delta) >= 250 ? true : nil
-                }
-            } catch {
-                throw XCTSkip("INCONCLUSIVE: the hosted XCUITest drag did not resize the AppKit window: \(error)")
-            }
+            try resize(window, narrower: wide)
             do {
                 try assertNextPlacement(nextMatches, app: app, wide: !wide, rtl: rtl)
             } catch {
@@ -115,12 +115,17 @@ final class CaptionKeysTests: XCTestCase {
                 throw error
             }
             let resizedWidth = window.frame.width
-            _ = try observe("Next has native keyboard focus at the resized window width") { () -> Bool? in
-                if let focus = ledger.focusedControl, let width = Double(focus.value),
-                   abs(CGFloat(width) - resizedWidth) <= 1, focus.label == "Next month" {
-                    return true
+            do {
+                _ = try observe("Next has native keyboard focus at the resized window width") { () -> Bool? in
+                    if let focus = ledger.focusedControl, let width = Double(focus.value),
+                       abs(CGFloat(width) - resizedWidth) <= 1, focus.label == "Next month" {
+                        return true
+                    }
+                    return self.xcuiFocus(in: app.debugDescription, matches: ["Next month", "chevron.forward"]) ? true : nil
                 }
-                return self.xcuiFocus(in: app.debugDescription, matches: ["Next month", "chevron.forward"]) ? true : nil
+            } catch {
+                record("Calendar tree after resize focus failure", text: app.debugDescription)
+                throw error
             }
             app.typeKey(key, modifierFlags: [])
             try assertViewport(app, months: ["Dec", "Jan"], absent: "Nov")
@@ -129,6 +134,21 @@ final class CaptionKeysTests: XCTestCase {
             record("Calendar resize kept Next focused", text: "\(wide ? "wide to stacked" : "stacked to wide"), \(rtl ? "RTL" : "LTR"), \(key), \(window.frame.width) pt, one step")
 
             if wide { app.buttons["Previous month"].click() }
+        }
+    }
+
+    @MainActor
+    private func resize(_ window: XCUIElement, narrower: Bool) throws {
+        let oldWidth = window.frame.width
+        let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -2, dy: 0))
+        edge.click(forDuration: 0.12, thenDragTo: edge.withOffset(CGVector(dx: narrower ? -310 : 310, dy: 0)))
+        do {
+            _ = try observe("native AppKit window width changed in the requested direction") {
+                let delta = window.frame.width - oldWidth
+                return (narrower ? -delta : delta) >= 250 ? true : nil
+            }
+        } catch {
+            throw XCTSkip("INCONCLUSIVE: the hosted XCUITest drag did not resize the AppKit window: \(error)")
         }
     }
 

@@ -173,6 +173,8 @@ for title, suffix in [
     ("XCTest startup control tree", "startup-tree"),
     ("Calendar tree after failed keyboard traversal", "keyboard-tree"),
     ("Calendar tree after resize placement failure", "resize-placement-tree"),
+    ("Calendar tree after resize focus failure", "resize-focus-tree"),
+    ("Calendar stock focus after resize", "resize-stock-focus"),
 ]:
     payloads = [payload for activity_title, payload in activities if activity_title == title]
     if len(payloads) == 1:

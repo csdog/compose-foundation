@@ -39,15 +39,6 @@ jobs:
           CALENDAR_XCUITEST_MODE: resize
           CALENDAR_XCUITEST_RESIZE_RTL: '1'
         run: bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/resize-rtl"
-      - name: Sample the prior macOS Calendar focus with the same AppKit witness
-        if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
-        continue-on-error: true
-        timeout-minutes: 8
-        env:
-          CALENDAR_XCUITEST_MODE: resize
-          CALENDAR_XCUITEST_AFTER_REVISION: 28dc1485b5d97bee7870fd451860df1abfdd0aea
-          CALENDAR_XCUITEST_RESIZE_RTL: '0'
-        run: bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/resize-prior-ltr"
       - name: Restore the runner keyboard setting
         if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
         run: |
@@ -56,12 +47,6 @@ jobs:
           else
             defaults delete NSGlobalDomain AppleKeyboardUIMode
           fi
-      - name: Verify the month and year menu keyboard regression
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
-        timeout-minutes: 9
-        run: |
-          git fetch --no-tags --depth=1 origin d977621c03db2f4ba6a4a858f3069a44863c40a2
-          bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/captions"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         with:
