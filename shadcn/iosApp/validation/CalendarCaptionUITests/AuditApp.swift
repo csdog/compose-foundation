@@ -41,7 +41,8 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
         let environment = ProcessInfo.processInfo.environment
         let resize = environment["CALENDAR_XCUITEST_RESIZE"] == "1"
         let rtl = resize && environment["CALENDAR_XCUITEST_RESIZE_RTL"] == "1"
-        let height: CGFloat = resize ? 700 : 464
+        // Keep both full month grids visible when the narrow window stacks them.
+        let height: CGFloat = resize ? 940 : 464
         let calendarHeight = height - (resize ? 112 : 78)
         let styles: NSWindow.StyleMask = resize ? [.titled, .closable, .resizable] : [.titled, .closable]
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 740, height: height),

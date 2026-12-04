@@ -172,6 +172,7 @@ for title, suffix in [
     ("Calendar AppKit menu events", "appkit-events"),
     ("XCTest startup control tree", "startup-tree"),
     ("Calendar tree after failed keyboard traversal", "keyboard-tree"),
+    ("Calendar tree after resize placement failure", "resize-placement-tree"),
 ]:
     payloads = [payload for activity_title, payload in activities if activity_title == title]
     if len(payloads) == 1:

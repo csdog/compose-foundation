@@ -108,7 +108,12 @@ final class CaptionKeysTests: XCTestCase {
             } catch {
                 throw XCTSkip("INCONCLUSIVE: the hosted XCUITest drag did not resize the AppKit window: \(error)")
             }
-            try assertNextPlacement(nextMatches, app: app, wide: !wide, rtl: rtl)
+            do {
+                try assertNextPlacement(nextMatches, app: app, wide: !wide, rtl: rtl)
+            } catch {
+                record("Calendar tree after resize placement failure", text: app.debugDescription)
+                throw error
+            }
             let resizedWidth = window.frame.width
             _ = try observe("Next has native keyboard focus at the resized window width") { () -> Bool? in
                 if let focus = ledger.focusedControl, let width = Double(focus.value),
