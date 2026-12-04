@@ -35,7 +35,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | --- | --- |
 | accordion | 支持单开或多开、禁用项、绑定展开集合。Compose 另有横向布局和独立组装的触发器、面板。 |
 | alert | 标题、说明、图标、操作和 destructive 样式齐备。Compose 可用多个独立 slot 自定义排布。 |
-| alert-dialog | 原生确认框支持取消、确认和 destructive 操作。Compose 的自定义面板、媒体、页脚和叠层由系统确认框替代。 |
+| alert-dialog | 保留系统确认框入口；样式化面板提供取消、确认、媒体、独立底部和受控关闭。Nova 使用缩放与遮罩透明度过渡。历史 macOS 实测覆盖键盘取消、确认、程序化关闭、反向复开、焦点归还和退场指针拦截。当前候选的受控拒绝关闭、较低系统、iOS 硬件键盘和实际 VoiceOver 待原生验收。 [样式化面板](https://github.com/csdog/compose-foundation/actions/runs/47101926453/job/144237718130) |
 | aspect-ratio | 固定宽高比、裁剪，非法比例回退到 1:1。窄容器和无界布局的精确测量规则需另行比较。 |
 | attachment | 有上传进度、处理、失败和完成状态，并支持移除。缺少 Compose 的尺寸、纵向布局、附件组与预览触发器。 |
 | avatar | 支持本地 `Image` 和姓名首字母回退。缺少内建异步 URL 加载、错误状态、徽标和头像组。 |
