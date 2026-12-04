@@ -99,13 +99,16 @@ async function recordScreencast(session, page, frames, act) {
 async function record(side) {
   const target = scenario[side];
   const url = new URL(target.url);
-  if (!["http:", "https:"].includes(url.protocol)) throw new Error(`${side} must use HTTP or HTTPS.`);
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+    throw new Error(`${side} must use HTTP or HTTPS without embedded credentials.`);
+  }
   const context = await browser.newContext({ viewport, deviceScaleFactor: 1, colorScheme: theme, reducedMotion });
   try {
     if (target.localStorage) {
-      await context.addInitScript((entries) => {
+      await context.addInitScript(({ entries, origin }) => {
+        if (window.top !== window || location.origin !== origin) return;
         for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
-      }, target.localStorage);
+      }, { entries: target.localStorage, origin: url.origin });
     }
     const page = await context.newPage();
     const response = await page.goto(url.href, { waitUntil: "load" });
