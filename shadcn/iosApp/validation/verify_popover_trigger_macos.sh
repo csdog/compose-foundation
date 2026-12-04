@@ -16,7 +16,12 @@ repo=$(git -C "$validation" rev-parse --show-toplevel)
 source_path=shadcn/iosApp/Sources/ComposeFoundationSwiftUI
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-printf 'before %s\nafter %s\nfallback-keyboard-setup %s\n' "$before" "$after" "$keyboard_setup" > "$output/revisions.txt"
+build_flags=()
+if [[ "${CAPTURE_POPOVER_PRODUCT_TRACKING:-0}" == 1 ]]; then
+  build_flags+=(-D POPOVER_TRACKING_AUDIT)
+fi
+printf 'before %s\nafter %s\nfallback-keyboard-setup %s\nproduct-tracking %s\n' \
+  "$before" "$after" "$keyboard_setup" "${CAPTURE_POPOVER_PRODUCT_TRACKING:-0}" > "$output/revisions.txt"
 
 build_audit() {
   local mode=$1 revision=$2
@@ -34,6 +39,7 @@ build_audit() {
     fi
   done
   if ! xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+    ${build_flags[@]+"${build_flags[@]}"} \
     "$sources"/Foundation{Theme,Popover}.swift "$validation/MacPopoverTriggerAudit.swift" \
     -o "$app/Contents/MacOS/PopoverTriggerAudit" > "$compile_log" 2>&1; then
     cat "$compile_log"
@@ -82,11 +88,23 @@ if build_audit before "$before"; then
 fi
 
 pointer_status=1
+drag_status=1
+veto_status=1
+outside_status=1
 stock_status=1
 keyboard_status=1
 if build_audit after "$after"; then
   pointer_status=0
-  run_audit after-pointer after 'PASS: after pointer preserves release-time close, veto, drag-off, and outside dismissal' || pointer_status=$?
+  run_audit after-pointer after 'PASS: second trigger click closes exactly once on release' || pointer_status=$?
+  drag_status=0
+  run_audit after-drag-off after 'PASS: drag-off cancels activation and keeps the same key panel' \
+    --args --pointer-scenario drag-off || drag_status=$?
+  veto_status=0
+  run_audit after-veto after 'PASS: a controlled veto rejects one trigger activation and keeps the same key panel' \
+    --args --pointer-scenario veto || veto_status=$?
+  outside_status=0
+  run_audit after-outside after 'PASS: distinct outside sibling click closes once' \
+    --args --pointer-scenario outside || outside_status=$?
   stock_status=0
   run_audit stock-keyboard after 'PASS: stock Button receives restored native Space after Escape' \
     --args --keyboard --stock-trigger || stock_status=$?
@@ -99,7 +117,7 @@ if build_audit after "$after"; then
     echo 'INCONCLUSIVE: The stock keyboard control did not prove restored native Space activation.' | tee "$output/after-keyboard.log"
   fi
 fi
-printf 'before-pointer\t%d\nafter-pointer\t%d\nstock-keyboard\t%d\nafter-keyboard\t%d\n' \
-  "$before_status" "$pointer_status" "$stock_status" "$keyboard_status" > "$output/results.tsv"
-if (( before_status == 1 || pointer_status == 1 || stock_status == 1 || keyboard_status == 1 )); then exit 1; fi
-if (( before_status == 2 || pointer_status == 2 || stock_status == 2 || keyboard_status == 2 )); then exit 2; fi
+printf 'before-pointer\t%d\nafter-pointer\t%d\nafter-drag-off\t%d\nafter-veto\t%d\nafter-outside\t%d\nstock-keyboard\t%d\nafter-keyboard\t%d\n' \
+  "$before_status" "$pointer_status" "$drag_status" "$veto_status" "$outside_status" "$stock_status" "$keyboard_status" > "$output/results.tsv"
+if grep -q $'\t1$' "$output/results.tsv"; then exit 1; fi
+if grep -q $'\t2$' "$output/results.tsv"; then exit 2; fi
