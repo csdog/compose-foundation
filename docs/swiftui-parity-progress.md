@@ -1026,3 +1026,5 @@
 | macOS Popover 应用切换发生在松键之后 | 辅助应用成功启动并进入活跃状态，父窗口确认鼠标跟踪。真实失焦、关闭和单次回调在平衡鼠标松开以后才出现，因此该轮没有覆盖跟踪期间的应用失焦。 | 增加可关联的时间戳和系统通知证据，保持原生失焦先于松键的验收条件。 [应用切换记录](https://github.com/csdog/compose-foundation/actions/runs/47285642254/artifacts/15820707568) |
 | Carousel 改用独立 UIKit 校准应用 | 缩小应用，只编译与正式夹具相同的 UIKit 记录窗口，保留同一设备、注入方式、触点生命周期与交接限制。 | `da5ed854` 已排队，先确认可以安装且接收原生触控。 [隔离重跑](https://github.com/csdog/compose-foundation/actions/runs/47294185201) |
 | Navigation Menu 无可用操作的焦点补位 | 本地 `99af883e` 在空分组及动作均禁用时使用面板焦点，保留普通操作行的焦点路径。语法和 LTR、RTL 的输入验证模型通过。 | 尚未推送。待 iPad 和 iPhone 真实 Escape 归焦、左右跨组和零选择核对。 [PR #102](https://github.com/csdog/compose-foundation/pull/102) |
+| Table、InputOTP 与 Popover 合用 macOS runner 复验 | `b163f8a4` 固定 Table `4a70940b`、InputOTP `2c9706f7` 和 Popover 时间线 `878fbdea`。Table 和 InputOTP 保留原断言。Popover 用同一单调时钟对齐两个进程的前台状态和退活通知，区分系统切换较晚或通知延迟。 | 三项分别产出证据。当前合批仍在排队。 [合批作业](https://github.com/csdog/compose-foundation/actions/runs/47294473448) |
+| 当前提交顺序与共用采集入口 | 以 main `166d76a4` 预演，#99、#102、#104、#105 本地合并候选、#108、#109、#110 及选择组件／Drawer 截图候选分别可与主线干净合并。 | Field 与 Alert／Card，以及 Input／Radio 与 Calendar／Toast 会在共用 iOS 审计入口相遇。合入前以实际通过的当前提交重新预演，按批保留双方用例。 |
