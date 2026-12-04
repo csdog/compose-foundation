@@ -123,6 +123,28 @@ SwiftUI iOS 的计划包含默认态的收起、展开、键盘聚焦和键盘�
 
 在 iPhone 17 Pro（iOS 26.2）上，两轮各 24 张 PNG 逐文件一致。展开图同时保留触发器、背景和完整面板。当时的候选图使用固定深色填充。当前描边触发器使用 `input.opacity(0.3)`，与 shadcn 的 `input/30` 配方一致。Web 和 iOS 的文字光栅化、圆角与阴影仍有像素差异，逐项差异图收录在审核附件。macOS Swift Package 构建通过。[验证运行](https://github.com/csdog/compose-foundation/actions/runs/45988767609) · [24 张实拍与 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/45988767609/artifacts/15192533031)
 
+### SwiftUI `PopoverTrigger` 入口
+
+将同一个绑定传给 `PopoverTrigger` 和 `Popover`，并把 modifier 应用到触发器以定位面板。触发器使用原生按钮，向辅助技术报告 Expanded 或 Collapsed。
+
+```swift
+import ComposeFoundationSwiftUI
+import SwiftUI
+
+struct PopoverExample: View {
+    @State private var opened = false
+
+    var body: some View {
+        PopoverTrigger("Open popover", isPresented: $opened)
+            .modifier(Popover(isPresented: $opened) {
+                Button("Close popover") { opened = false }
+            })
+    }
+}
+```
+
+在 iPhone 17 Pro（iOS 26.2）上使用 `--popover-focus --popover-trigger` 入口，确认点按打开、Escape 与点按关闭、收起状态和再次点按打开。在 macOS 的完整键盘导航中，原生 Button 对照和 `PopoverTrigger` 均通过 Escape 后第一次 Space 复开，并各回调一次。iPhone 完全键盘控制的 Space 复开与真机 VoiceOver 待验。 [iPhone 报告](https://github.com/csdog/compose-foundation/actions/runs/47247519270/artifacts/15795505883) · [macOS 原生日志](https://github.com/csdog/compose-foundation/actions/runs/47248400773/job/144757473908)
+
 ## 复现
 
 运行 `python3 scripts/verify_swiftui_parity_audit.py` 可在 Linux 或 macOS 核对逐项表和生成的 SwiftUI registry。脚本报告缺项、多项及重复条目。原生验收结果见各条目的运行记录。
