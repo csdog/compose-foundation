@@ -4,35 +4,29 @@ permissions:
   contents: read
 jobs:
   drawer-exit:
-    name: Compare caller focus restoration in a Drawer
+    name: Compare Drawer overlay and sibling layers in one window
     runs-on: macos-15
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 8
           persist-credentials: false
-      - name: Compare the caller's assignment and scoped default focus
+      - name: Compare the same Drawer presentation with two view hierarchies
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           swiftui=shadcn/iosApp
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-          reference="$RUNNER_TEMP/drawer-before"
-          mkdir -p "$reference"
-          git show "ae548db755f00d46863973ea7f0e37d7997fd7e8:$sources/FoundationDrawer.swift" > "$reference/FoundationDrawer.swift"
-
           build_audit() {
             local app="$1"
-            local drawer="$2"
-            shift 2
             mkdir -p "$app/Contents/MacOS"
             local plist="$app/Contents/Info.plist"
             plutil -create xml1 "$plist" &&
               plutil -insert CFBundleExecutable -string DrawerFocus "$plist" &&
               plutil -insert CFBundleIdentifier -string com.composefoundation.drawer-focus "$plist" &&
               plutil -insert CFBundlePackageType -string APPL "$plist" &&
-              xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" "$@" \
-                "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Dialog,Sheet}.swift "$drawer" \
+              xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+                -D DRAWER_SIBLING_LAYOUT_AUDIT \
+                "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Dialog,Sheet,Drawer}.swift \
                 "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/DrawerFocus"
           }
 
@@ -67,13 +61,8 @@ jobs:
             cat "$log" || result=1
             grep -Fxq "macOS Reduce Motion=$reduced" "$log" || result=1
             grep -q 'result observedFocus=' "$log" || result=1
-            if [[ "$label" == scoped-assignment ]]; then
-              grep -Fxq 'DRAWER_SCOPE initial Tab moved from decoy to exact opener mode=--drawer-scoped-assignment' "$log" || result=1
-              grep -Fxq 'DRAWER_SCOPE initial opener handled D mode=--drawer-scoped-assignment' "$log" || result=1
-            elif [[ "$label" == scoped-reset-* ]]; then
-              grep -Fxq 'DRAWER_SCOPE initial Tab moved from decoy to exact opener mode=--drawer-scoped-reset' "$log" || result=1
-              grep -Fxq 'DRAWER_SCOPE initial opener handled D mode=--drawer-scoped-reset' "$log" || result=1
-              [[ $(grep -c '^DRAWER_SCOPE resetFocus callback=1 ' "$log") == 1 ]] || result=1
+            if [[ "$label" == sibling-* ]]; then
+              grep -Eq '^DRAWER_SIBLINGS layerCount=3 callerProposal=.* bounds=420(\.0+)?,330(\.0+)?$' "$log" || result=1
             fi
             grep -Fxq 'PASS: Nova Drawer isolates background keyboard input and restores it after dismissal' "$log" || result=1
             printf '%s\t%s\t%s\n' "$label" "$reduced" "$result" | tee -a "$RUNNER_TEMP/drawer-results.tsv"
@@ -82,19 +71,24 @@ jobs:
 
           app="$RUNNER_TEMP/DrawerFocus.app"
           uname -m
-          build_audit "$app" "$reference/FoundationDrawer.swift"
-          run_trace unscoped-assignment false --without-reversal || true
-          run_trace scoped-assignment false --without-reversal --drawer-scoped-assignment || true
+          build_audit "$app"
           result=0
-          run_trace scoped-reset-reversal false --drawer-scoped-reset || result=1
-          run_trace scoped-reset-normal false --without-reversal --drawer-scoped-reset || result=1
-          run_trace scoped-reset-reduced true --drawer-scoped-reset || result=1
+          run_trace overlay-reversal false || true
+          run_trace overlay-normal false --without-reversal || true
+          for control in reversal normal; do
+            grep -q 'result observedFocus=false nativeReopen=false backgroundRestored=true BLeaks=0' \
+              "$RUNNER_TEMP/drawer-overlay-$control.log" || result=1
+          done
+          run_trace overlay-reduced true || result=1
+          run_trace sibling-reversal false --drawer-sibling-layout || result=1
+          run_trace sibling-normal false --without-reversal --drawer-sibling-layout || result=1
+          run_trace sibling-reduced true --drawer-sibling-layout || result=1
           exit "$result"
       - name: Save keyboard and Reduce Motion evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-drawer-scoped-focus
+          name: swiftui-drawer-sibling-layout
           retention-days: 7
           path: |
             ${{ runner.temp }}/drawer-*.log

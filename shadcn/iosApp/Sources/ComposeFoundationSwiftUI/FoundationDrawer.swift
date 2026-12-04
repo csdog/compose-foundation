@@ -120,9 +120,10 @@ public struct Drawer<Panel: View>: ViewModifier {
             let animation: Animation? = isNova ? novaAnimation(opening: isPresented)
                 : (reduceMotion ? nil : .easeInOut(duration: 0.2))
             // Keep caller content in the same view tree when the themed panel changes.
-            background
+            let caller = background
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? blur : 0)
+            let overlays = caller
                 .overlay(Group {
                     if isNova {
                         novaOverlay(styled, palette: palette)
@@ -145,6 +146,21 @@ public struct Drawer<Panel: View>: ViewModifier {
                 .overlay(Group {
                     if isNova { novaExitShield }
                 })
+            #if os(macOS) && DRAWER_SIBLING_LAYOUT_AUDIT
+            if #available(macOS 13, *), isNova, CommandLine.arguments.contains("--drawer-sibling-layout") {
+                // Move the modal and shield out of the caller's overlay chain without changing their bounds.
+                NovaDrawerSiblingLayers {
+                    caller
+                    novaOverlay(styled, palette: palette)
+                    novaExitShield
+                }
+                .animation(animation, value: isPresented)
+            } else {
+                overlays
+            }
+            #else
+            overlays
+            #endif
         } else {
             ZStack(alignment: .bottom) {
                 background
@@ -199,18 +215,6 @@ public struct Drawer<Panel: View>: ViewModifier {
                                 guard !isPresented else { return }
                                 DispatchQueue.main.async {
                                     guard !isPresented, novaPresentation == presentation else { return }
-                                    #if os(macOS) && DRAWER_RELEASE_TRANSACTION
-                                    if !reduceMotion {
-                                        var release = Transaction(animation: nil)
-                                        release.disablesAnimations = true
-                                        withTransaction(release) {
-                                            novaDrag = 0
-                                            novaPanelMounted = false
-                                            pendingNovaDismissal = presentation
-                                        }
-                                        return
-                                    }
-                                    #endif
                                     // Keep the released drag until the departing panel is gone.
                                     novaDrag = 0
                                     novaPanelMounted = false
@@ -472,6 +476,32 @@ public struct Drawer<Panel: View>: ViewModifier {
     }
 }
 
+#if os(macOS) && DRAWER_SIBLING_LAYOUT_AUDIT
+@available(macOS 13, *)
+private struct NovaDrawerSiblingLayers: Layout {
+    func makeCache(subviews: Subviews) -> Bool { false }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Bool) -> CGSize {
+        subviews.first?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Bool) {
+        guard let caller = subviews.first else { return }
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let layerProposal = ProposedViewSize(width: bounds.width, height: bounds.height)
+        caller.place(at: center, anchor: .center, proposal: proposal)
+        for layer in subviews.dropFirst() {
+            layer.place(at: center, anchor: .center, proposal: layerProposal)
+        }
+        if !cache {
+            cache = true
+            let callerProposal = "\(String(describing: proposal.width)),\(String(describing: proposal.height))"
+            print("DRAWER_SIBLINGS layerCount=\(subviews.count) callerProposal=\(callerProposal) bounds=\(bounds.width),\(bounds.height)")
+        }
+    }
+}
+#endif
+
 /// A native button that toggles the binding passed to a `Drawer`.
 /// A caller can restore trigger focus in the drawer's `onDismiss` callback.
 public struct DrawerTrigger<Label: View>: View {
@@ -569,20 +599,11 @@ private struct NovaDrawerDismissalObserver: ViewModifier {
     let deliver: @MainActor (UUID) -> Void
 
     func body(content: Content) -> some View {
-        let ready = isEnabled == inheritedIsEnabled ? dismissal : nil
-        return content
-            .onChange(of: ready) { ready in
-                guard let ready else { return }
-                // Wait for the background update before the caller requests focus.
-                DispatchQueue.main.async { deliver(ready) }
-            }
-            #if os(macOS) && DRAWER_RELEASE_TRANSACTION
-            .transaction { transaction in
-                guard let ready else { return }
-                print("DRAWER_TRANSACTION \(ProcessInfo.processInfo.systemUptime) ready=\(ready) "
-                    + "animation=\(transaction.animation != nil) disabled=\(transaction.disablesAnimations)")
-            }
-            #endif
+        content.onChange(of: isEnabled == inheritedIsEnabled ? dismissal : nil) { ready in
+            guard let ready else { return }
+            // Wait for the background update before the caller requests focus.
+            DispatchQueue.main.async { deliver(ready) }
+        }
     }
 }
 
