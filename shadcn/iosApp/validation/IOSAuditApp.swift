@@ -1217,6 +1217,7 @@ private struct CardScreenshotFixture: View {
 
     let example: Example
     @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .subheadline) private var scaledFieldHeight: CGFloat = 32
     @State private var email = ""
     @State private var password = ""
 
@@ -1298,17 +1299,22 @@ private struct CardScreenshotFixture: View {
     }
 
     private func passwordField(theme: Theme, palette: Palette) -> some View {
-        // Mirror the current resting Input chrome around the native secure editor in this preview.
+        // Match the adjacent Input's resting chrome for the native secure editor.
+        let fieldHeight = theme.preset.map { preset in
+            let height = preset.metrics.inputHeight
+            return max(height, scaledFieldHeight * height / 32)
+        }
         let shape = RoundedRectangle(cornerRadius: min(theme.cornerRadius, 22))
         return SecureField("", text: $password)
             .textFieldStyle(.plain)
             .font(theme.font(.body))
             .foregroundColor(palette.foreground)
             .padding(.horizontal, theme.preset?.metrics.inputPadding ?? 12)
-            .padding(.vertical, 6)
-            .frame(minHeight: 44)
-            .background(shape.fill(palette.card))
-            .overlay(shape.strokeBorder(palette.input).allowsHitTesting(false))
+            .padding(.vertical, fieldHeight == nil ? 6 : 0)
+            .frame(minHeight: max(44, fieldHeight ?? 0))
+            .contentShape(Rectangle())
+            .background(shape.fill(palette.card).frame(height: fieldHeight))
+            .overlay(shape.strokeBorder(palette.input).frame(height: fieldHeight).allowsHitTesting(false))
             .accessibilityLabel(Text("Password"))
     }
 
