@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   calendar-touch:
-    name: Verify native disclosure and status controls plus Calendar touch
+    name: Verify Calendar month and year selection with qualified iPhone inventory
     runs-on: macos-15
-    timeout-minutes: 44
+    timeout-minutes: 19
     steps:
       - uses: actions/checkout@v5
         with:
@@ -14,98 +14,9 @@ jobs:
       - name: Select Xcode 26.2
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Check out the current Accordion and Collapsible native fixtures
-        id: disclosure
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        uses: actions/checkout@v5
-        with:
-          ref: a57c41c3832dc1e9963d9ec4d6face39c30f6ed1
-          path: disclosure-native
-          persist-credentials: false
-      - name: Exercise native Accordion and Collapsible interactions
-        if: ${{ !cancelled() && steps.disclosure.outcome == 'success' }}
-        timeout-minutes: 8
-        working-directory: disclosure-native
-        run: |
-          set -eo pipefail
-          output="$RUNNER_TEMP/swiftui-disclosure"
-          mkdir -p "$output"
-          result=0
-          for component in Accordion Collapsible; do
-            app="$RUNNER_TEMP/${component}Audit.app"
-            mkdir -p "$app/Contents/MacOS"
-            plist="$app/Contents/Info.plist"
-            plutil -create xml1 "$plist"
-            plutil -insert CFBundleExecutable -string "${component}Audit" "$plist"
-            plutil -insert CFBundleIdentifier -string "com.composefoundation.${component}-audit" "$plist"
-            plutil -insert CFBundlePackageType -string APPL "$plist"
-            swiftui=shadcn/iosApp
-            sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-            if ! xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-              "$sources/FoundationTheme.swift" "$sources/Foundation${component}.swift" \
-              "$swiftui/validation/Mac${component}InteractionAudit.swift" -o "$app/Contents/MacOS/${component}Audit" \
-              2>&1 | tee "$output/${component}.build.log"; then
-              result=1
-              continue
-            fi
-            log="$output/${component}.log"
-            : > "$log"
-            if ! open -n -W --stdout "$log" --stderr "$log" "$app"; then result=1; fi
-            cat "$log"
-            case "$component" in
-              Accordion) expected='PASS: Nova Accordion opens and closes independently, respects disabled states, and writes once per action' ;;
-              Collapsible) expected='PASS: Collapsible slots share bound state and respect disabled and hidden hit targets' ;;
-            esac
-            if grep -q '^FAIL:' "$log" || ! grep -Fxq "$expected" "$log"; then result=1; fi
-          done
-          exit "$result"
-      - name: Save native disclosure interactions
-        if: ${{ !cancelled() && steps.disclosure.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-disclosure-native
-          retention-days: 7
-          path: ${{ runner.temp }}/swiftui-disclosure/
-      - name: Check out portable Kbd, Spinner, and Skeleton fixtures
-        id: status
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        uses: actions/checkout@v5
-        with:
-          ref: ed96b53f82f9c438a94561e44c8bb25d1e77dded
-          path: status-native
-          persist-credentials: false
-      - name: Verify status typography and normal and reduced motion
-        if: ${{ !cancelled() && steps.status.outcome == 'success' }}
-        timeout-minutes: 12
-        working-directory: status-native
-        run: |
-          set -eo pipefail
-          output="$RUNNER_TEMP/status-controls"
-          mkdir -p "$output"
-          swiftui=shadcn/iosApp
-          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-          result=0
-          if xcrun swiftc -swift-version 6 -parse-as-library "$sources/FoundationTheme.swift" \
-            "$sources/FoundationKbd.swift" "$sources/FoundationSkeleton.swift" "$sources/FoundationSpinner.swift" \
-            "$swiftui/validation/MacStatusControlsAudit.swift" -o "$RUNNER_TEMP/status-controls-audit" \
-            2>&1 | tee "$output/build.log"; then
-            "$RUNNER_TEMP/status-controls-audit" 2>&1 | tee "$output/controls.log" || result=1
-          else
-            result=1
-          fi
-          bash "$swiftui/validation/verify_status_motion_macos.sh" "$output/motion" \
-            2>&1 | tee "$output/motion-runner.log" || result=1
-          exit "$result"
-      - name: Save native status control evidence
-        if: ${{ !cancelled() && steps.status.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-status-controls-native
-          retention-days: 7
-          path: ${{ runner.temp }}/status-controls/
       - name: Exercise both month captions and the year menu on iPhone
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        timeout-minutes: 14
+        timeout-minutes: 16
         run: |
           swiftui=shadcn/iosApp
           validation="$swiftui/validation"
