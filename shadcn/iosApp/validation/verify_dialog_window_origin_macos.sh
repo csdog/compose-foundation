@@ -6,7 +6,7 @@ mkdir -p "$output"
 output=$(cd "$output" && pwd)
 validation=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(git -C "$validation" rev-parse --show-toplevel)
-revision=a61f942786b9a229f422c8053ad4e8d4ba53ddab
+revision=$(git -C "$repo" rev-parse --verify "${2:-HEAD}^{commit}")
 source_path=shadcn/iosApp/Sources/ComposeFoundationSwiftUI
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT

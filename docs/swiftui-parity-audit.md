@@ -109,6 +109,14 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 
 新版使用 SwiftUI `ButtonStyle` 的原生按压状态，以 150 ms 曲线平移 1 pt。开启减少动态效果后直接切换位置。新版模拟器复拍 39 帧，按住时文字下移约 3 个物理像素且亮度保持稳定，松手后回到起始位置。无障碍树确认触控区域仍高 44 pt，实际按钮动作只执行一次。iOS 14 模拟器目标编译、macOS 11 部署目标的 Swift Package 构建及 69 项 SwiftUI registry 重新生成均通过。当前对比覆盖触屏输入，Web 和 SwiftUI 下移动作的时机仍有差异。
 
+## 居中 Dialog 原生验收
+
+`DialogTrigger` 与 `Dialog` 共用受控绑定。将 `Dialog(presentation: .centered, ...)` 应用到覆盖预期呈现区域的容器。`DialogClose` 使用当前呈现的关闭操作，可放在自定义页脚。较早的构造器仍使用系统 Sheet。
+
+iPhone 17 Pro（iOS 26.2）验证系统 Dialog 和居中 Dialog 的触控打开、关闭与复开。macOS 原生窗口验证 Return、Escape、受控否决、接受后归焦和直接按 D 复开。双窗口对照中，鼠标事件来自非键窗口时，真正的键窗口继续保留同一个 AppKit 编辑器并接收按键。仅把鼠标来源改为全局键窗口的对照会结束该编辑会话。 [iPhone 和 macOS 验收](https://github.com/csdog/compose-foundation/actions/runs/47242590291) · [双窗口原生日志](https://github.com/csdog/compose-foundation/actions/runs/47249022147/job/144759625537)
+
+在 macOS 的活动 GUI 会话中运行 `bash shadcn/iosApp/validation/verify_dialog_window_origin_macos.sh <证据目录>` 复验双窗口场景。真机 VoiceOver、完整键盘控制和最低系统运行仍待单独验收。
+
 ## Popover 收起态视觉验收
 
 验收范围为 Nova 默认变体的收起态，覆盖浅色和深色。SwiftUI 审计应用用 `Shadcn.ButtonStyle(.outline)` 和 `Popover` 组装可打开的触发器。审计应用复用仓库内的 Geist Medium 字体。按钮外观与点击区域分别高 32 pt 和 44 pt。
