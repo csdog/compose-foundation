@@ -1,5 +1,25 @@
 import SwiftUI
 
+private struct ResizableDividerRegion: Equatable, Sendable {
+    let horizontal: Bool
+    let bounds: CGRect
+    let center: CGFloat
+    let halfWidth: CGFloat
+
+    func contains(_ point: CGPoint) -> Bool {
+        let position = horizontal ? point.x : point.y
+        return bounds.contains(point) && abs(position - center) <= halfWidth
+    }
+}
+
+private struct ResizableDividerRegionsKey: PreferenceKey {
+    static let defaultValue: [ResizableDividerRegion] = []
+
+    static func reduce(value: inout [ResizableDividerRegion], nextValue: () -> [ResizableDividerRegion]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
 public struct ResizablePanelGroup<First: View, Second: View>: View {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -7,6 +27,7 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     @Binding private var fraction: CGFloat
     @GestureState private var displacement: CGFloat = 0
+    @State private var descendantDividers: [ResizableDividerRegion] = []
 
     private let axis: Axis
     private let limits: ClosedRange<CGFloat>
@@ -51,26 +72,51 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
             let available = max(full - handle, 0)
             let dragOffset = isEnabled ? delta(displacement, available: available) : 0
             let firstSize = available * clamped(clamped(fraction) + dragOffset)
+            let bounds = geometry.frame(in: .global)
 
-            if nova {
-                novaSplit(size: geometry.size, firstSize: firstSize, available: available, divider: handle)
-            } else if horizontal {
-                HStack(spacing: 0) {
-                    first.frame(width: firstSize).clipped()
-                    separator(available: available).frame(width: handle)
-                    second.frame(width: available - firstSize).clipped()
-                }
-            } else {
-                VStack(spacing: 0) {
-                    first.frame(height: firstSize).clipped()
-                    separator(available: available).frame(height: handle)
-                    second.frame(height: available - firstSize).clipped()
+            let hitSize = nova ? min(44, full) : handle
+            let region = dividerRegion(bounds: bounds, length: full, hitSize: hitSize,
+                                       position: available * clamped(fraction) + handle / 2)
+            Group {
+                if nova {
+                    novaSplit(size: geometry.size, region: region, firstSize: firstSize,
+                              available: available, divider: handle, hitSize: hitSize)
+                } else if horizontal {
+                    HStack(spacing: 0) {
+                        first.frame(width: firstSize).clipped()
+                        separator(available: available, directDrag: true).frame(width: handle)
+                        second.frame(width: available - firstSize).clipped()
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        first.frame(height: firstSize).clipped()
+                        separator(available: available, directDrag: true).frame(height: handle)
+                        second.frame(height: available - firstSize).clipped()
+                    }
                 }
             }
+            // Publish outside the group's observer so only ancestor groups see this divider.
+            .background(Color.clear
+                .allowsHitTesting(false)
+                .preference(key: ResizableDividerRegionsKey.self, value: isEnabled && available > 0 ? [region] : []))
         }
     }
 
-    private func novaSplit(size: CGSize, firstSize: CGFloat, available: CGFloat, divider: CGFloat) -> some View {
+    private func dividerRegion(bounds: CGRect, length: CGFloat, hitSize: CGFloat, position: CGFloat) -> ResizableDividerRegion {
+        let horizontal = axis == .horizontal
+        let scale = length > 0 ? (horizontal ? bounds.width : bounds.height) / length : 0
+        let center: CGFloat
+        if horizontal {
+            center = layoutDirection == .rightToLeft ? bounds.maxX - position * scale : bounds.minX + position * scale
+        } else {
+            center = bounds.minY + position * scale
+        }
+        return ResizableDividerRegion(horizontal: horizontal, bounds: bounds, center: center, halfWidth: hitSize * scale / 2)
+    }
+
+    private func novaSplit(
+        size: CGSize, region: ResizableDividerRegion, firstSize: CGFloat, available: CGFloat, divider: CGFloat, hitSize: CGFloat
+    ) -> some View {
         let horizontal = axis == .horizontal
         let position = firstSize + divider / 2
         return ZStack {
@@ -80,23 +126,41 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
                     Color.clear.frame(width: divider).accessibilityHidden(true)
                     second.frame(width: available - firstSize, height: size.height).clipped()
                 }
-                separator(available: available)
-                    .frame(width: min(44, size.width), height: size.height)
+                separator(available: available, directDrag: false)
+                    .frame(width: hitSize, height: size.height)
                     .position(x: position, y: size.height / 2)
+                    .allowsHitTesting(false)
             } else {
                 VStack(spacing: 0) {
                     first.frame(width: size.width, height: firstSize).clipped()
                     Color.clear.frame(height: divider).accessibilityHidden(true)
                     second.frame(width: size.width, height: available - firstSize).clipped()
                 }
-                separator(available: available)
-                    .frame(width: size.width, height: min(44, size.height))
+                separator(available: available, directDrag: false)
+                    .frame(width: size.width, height: hitSize)
                     .position(x: size.width / 2, y: position)
+                    .allowsHitTesting(false)
             }
+        }
+        .contentShape(Rectangle())
+        // Observe alongside the hit-tested content so taps and orthogonal nested drags still reach it.
+        .simultaneousGesture(
+            resizeGesture(available: available) { event in
+                guard region.contains(event.startLocation), !descendantDividers.contains(where: {
+                    $0.horizontal == horizontal && $0.contains(event.startLocation)
+                }) else { return false }
+                let x = abs(event.translation.width)
+                let y = abs(event.translation.height)
+                return horizontal ? x > y : y > x
+            },
+            including: isEnabled && available > 0 ? .all : .none
+        )
+        .onPreferenceChange(ResizableDividerRegionsKey.self) { regions in
+            Task { @MainActor in descendantDividers = regions }
         }
     }
 
-    private func separator(available: CGFloat) -> some View {
+    private func separator(available: CGFloat, directDrag: Bool) -> some View {
         let palette = theme.palette(for: colorScheme)
         let horizontal = axis == .horizontal
         let surface = ZStack {
@@ -119,16 +183,8 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .gesture(
-            DragGesture(coordinateSpace: .global)
-                .updating($displacement) { event, value, _ in
-                    value = horizontal ? event.translation.width : event.translation.height
-                }
-                .onEnded { event in
-                    guard isEnabled, available > 0 else { return }
-                    let translation = horizontal ? event.translation.width : event.translation.height
-                    fraction = clamped(clamped(fraction) + delta(translation, available: available))
-                },
-            including: isEnabled && available > 0 ? .all : .none
+            resizeGesture(available: available) { _ in true },
+            including: directDrag && isEnabled && available > 0 ? .all : .none
         )
         .accessibilityLabel(Text("Resize panels"))
         .accessibilityValue(Text(NumberFormatter.localizedString(from: NSNumber(value: Double(clamped(fraction))), number: .percent)))
@@ -141,6 +197,21 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
             }
         }
         return keyboardResize(surface, available: available)
+    }
+
+    private func resizeGesture(
+        available: CGFloat, accepts: @escaping (DragGesture.Value) -> Bool
+    ) -> some Gesture {
+        let horizontal = axis == .horizontal
+        return DragGesture(coordinateSpace: .global)
+            .updating($displacement) { event, value, _ in
+                value = accepts(event) ? (horizontal ? event.translation.width : event.translation.height) : 0
+            }
+            .onEnded { event in
+                guard isEnabled, available > 0, accepts(event) else { return }
+                let translation = horizontal ? event.translation.width : event.translation.height
+                fraction = clamped(clamped(fraction) + delta(translation, available: available))
+            }
     }
 
     @ViewBuilder

@@ -5,6 +5,10 @@ import SwiftUI
 private final class ResizableAuditState: ObservableObject {
     @Published var fraction: CGFloat = 0.25
     @Published var enabled = true
+    @Published var nestedFraction: CGFloat = 0.25
+    var outerWrites = 0
+    var innerWrites = 0
+    var buttonActions = 0
 }
 
 private struct ResizableAuditFixture: View {
@@ -25,6 +29,39 @@ private struct ResizableAuditFixture: View {
     }
 }
 
+private struct NestedResizableAuditFixture: View {
+    @ObservedObject var state: ResizableAuditState
+    let rightToLeft: Bool
+    let parallel: Bool
+
+    var body: some View {
+        let outer = Binding(get: { state.fraction }, set: {
+            state.outerWrites += 1
+            state.fraction = $0
+        })
+        let inner = Binding(get: { state.nestedFraction }, set: {
+            state.innerWrites += 1
+            state.nestedFraction = $0
+        })
+        return ResizablePanelGroup(fraction: outer) {
+            Text("One")
+        } second: {
+            ResizablePanelGroup(parallel ? .horizontal : .vertical, fraction: inner) {
+                Button { state.buttonActions += 1 } label: {
+                    Text("Two").frame(width: 28, height: 30).contentShape(Rectangle())
+                }
+                .buttonStyle(PlainButtonStyle())
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            } second: {
+                Text("Three")
+            }
+        }
+        .padding(1)
+        .shadcnTheme(Theme(preset: .nova))
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+    }
+}
+
 @main @MainActor
 enum MacResizableInteractionAudit {
     static func main() {
@@ -32,12 +69,22 @@ enum MacResizableInteractionAudit {
         let state = ResizableAuditState()
         let vertical = CommandLine.arguments.contains("--vertical")
         let rightToLeft = CommandLine.arguments.contains("--rtl")
-        let size = CGSize(width: 320, height: 180)
+        let nested = CommandLine.arguments.contains("--nested")
+        let parallel = CommandLine.arguments.contains("--parallel")
+        let size = nested ? CGSize(width: 384, height: 202) : CGSize(width: 320, height: 180)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.contentView = NSHostingView(rootView: ResizableAuditFixture(
-            state: state, vertical: vertical, rightToLeft: rightToLeft
-        ))
+        if nested {
+            state.fraction = 0.5
+            if parallel { state.nestedFraction = 0.15 }
+            window.contentView = NSHostingView(rootView: NestedResizableAuditFixture(
+                state: state, rightToLeft: rightToLeft, parallel: parallel
+            ))
+        } else {
+            window.contentView = NSHostingView(rootView: ResizableAuditFixture(
+                state: state, vertical: vertical, rightToLeft: rightToLeft
+            ))
+        }
         app.setActivationPolicy(.regular)
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -48,6 +95,11 @@ enum MacResizableInteractionAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(450))
             guard window.isKeyWindow else { fail("The audit window needs focus") }
+
+            if nested {
+                await auditNested(state, size: size, rightToLeft: rightToLeft, parallel: parallel, in: window)
+                exit(0)
+            }
 
             let forward: (UInt16, String) = vertical ? (125, "\u{F701}") :
                 rightToLeft ? (123, "\u{F702}") : (124, "\u{F703}")
@@ -93,6 +145,33 @@ enum MacResizableInteractionAudit {
         app.run()
     }
 
+    private static func auditNested(
+        _ state: ResizableAuditState, size: CGSize, rightToLeft: Bool, parallel: Bool, in window: NSWindow
+    ) async {
+        let available = size.height - 3 // The pinned fixture has a 1 pt border on both edges and a 1 pt divider.
+        let direction: CGFloat = rightToLeft ? -1 : 1
+        let x = size.width / 2 + direction * 14
+        let button = CGPoint(x: x, y: parallel ? size.height / 2 : size.height - 1 - available * 0.25 / 2)
+        await pointer([(.leftMouseDown, button), (.leftMouseUp, button)], window)
+        guard state.buttonActions == 1, state.outerWrites == 0, state.innerWrites == 0 else {
+            fail("Native tap 14 pt inside the second pane must activate its button without resizing")
+        }
+
+        if parallel {
+            let innerAvailable = (size.width - 3) / 2 - 1
+            await drag(button, CGPoint(x: x + direction * innerAvailable * 0.1, y: button.y), window)
+        } else {
+            let intersection = CGPoint(x: x, y: size.height - 1 - available * 0.25 - 0.5)
+            await drag(intersection, CGPoint(x: x, y: intersection.y - available * 0.1), window)
+        }
+        guard abs(state.nestedFraction - (parallel ? 0.25 : 0.35)) < 0.015, state.innerWrites == 1,
+              state.fraction == 0.5, state.outerWrites == 0, state.buttonActions == 1 else {
+            fail("Native drag at the crossing must resize only the inner panel. Inner \(state.nestedFraction), "
+                 + "outer \(state.fraction), writes \(state.innerWrites)/\(state.outerWrites), actions \(state.buttonActions)")
+        }
+        print("PASS: Resizable nested divider and adjacent button, RTL=\(rightToLeft), parallel=\(parallel)")
+    }
+
     private static func press(_ key: (UInt16, String), _ window: NSWindow) async {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
@@ -106,9 +185,12 @@ enum MacResizableInteractionAudit {
 
     private static func drag(_ start: CGPoint, _ end: CGPoint, _ window: NSWindow) async {
         let middle = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
-        let events: [(NSEvent.EventType, CGPoint)] = [
+        await pointer([
             (.leftMouseDown, start), (.leftMouseDragged, middle), (.leftMouseDragged, end), (.leftMouseUp, end),
-        ]
+        ], window)
+    }
+
+    private static func pointer(_ events: [(NSEvent.EventType, CGPoint)], _ window: NSWindow) async {
         for (type, point) in events {
             if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                                              timestamp: ProcessInfo.processInfo.systemUptime,
