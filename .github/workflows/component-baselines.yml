@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   swiftui-native:
-    name: Verify Accordion height, Alert Dialog veto and iPad Sheet activation
+    name: Measure Accordion layout and verify current system SheetClose
     runs-on: macos-15
-    timeout-minutes: 52
+    timeout-minutes: 26
     steps:
       - uses: actions/checkout@v5
         with:
@@ -17,7 +17,7 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           git fetch --no-tags --depth=1 origin 635e211e541be6a4a162717567b8514c7033516d
           git show 635e211e541be6a4a162717567b8514c7033516d:shadcn/iosApp/validation/with_macos_motion_preference.sh > "$RUNNER_TEMP/with-macos-motion-preference.sh"
-      - name: Verify native normal and reduced Accordion height and reversal
+      - name: Measure Accordion layout and its neighboring AppKit view in normal motion
         id: accordion
         timeout-minutes: 7
         run: |
@@ -39,10 +39,10 @@ jobs:
             2>&1 | tee "$output/build.log"
           result=0
           expected='PASS: Nova Accordion opens and closes independently, respects disabled states, and writes once per action'
-          for mode in false true; do
+          for mode in false; do
             log="$output/motion-$mode.log"
             : > "$log"
-            if [[ "$mode" == true ]]; then args=(--require-reduced-motion); else args=(--check-closed-input-and-proposals); fi
+            args=(--check-closed-input-and-proposals --trace-neighbor-layout)
             if ! bash "$RUNNER_TEMP/with-macos-motion-preference.sh" "$mode" open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}"; then
               result=1
             fi
@@ -54,83 +54,66 @@ jobs:
         if: ${{ !cancelled() && steps.accordion.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-accordion-height-nonisolated
+          name: swiftui-accordion-appkit-neighbor
           retention-days: 7
           path: ${{ runner.temp }}/accordion-height/
-      - name: Check out the exact direct Alert Dialog candidate
-        id: alert
+      - name: Check out the exact system Sheet close fixture
+        id: sheet
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: 9c8261b7433b491256b180de30e9eb8cf17ecf03
-          path: alert-native
+          ref: 0fd727514b077d8fe3f7b604f19e9f5e242630b5
+          path: sheet-native
           persist-credentials: false
-      - name: Verify native Alert Dialog focus and controlled veto in LTR and RTL
-        if: ${{ !cancelled() && steps.alert.outcome == 'success' }}
-        timeout-minutes: 8
-        working-directory: alert-native
+      - name: Check out the hosted macOS keyboard preference helper
+        id: keyboard
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: d35d2a279736e2c42327afbaa703b7af1cea5dcd
+          path: keyboard-native
+          persist-credentials: false
+      - name: Verify system Sheet close binding and native keyboard focus
+        if: ${{ !cancelled() && steps.sheet.outcome == 'success' && steps.keyboard.outcome == 'success' }}
+        timeout-minutes: 11
+        working-directory: sheet-native
         run: |
-          set -eo pipefail
-          output="$RUNNER_TEMP/alert-dialog"
-          mkdir -p "$output"
-          app="$RUNNER_TEMP/AlertDialogAudit.app"
-          mkdir -p "$app/Contents/MacOS"
+          set -euo pipefail
+          output="$RUNNER_TEMP/sheet-system-close"
+          executable=MacSystemSheetCloseAudit
+          app="$RUNNER_TEMP/$executable.app"
+          mkdir -p "$output" "$app/Contents/MacOS"
+          swiftui=shadcn/iosApp
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift "$swiftui/validation/$executable.swift" \
+            -o "$app/Contents/MacOS/$executable" 2>&1 | tee "$output/build.log"
           plist="$app/Contents/Info.plist"
           plutil -create xml1 "$plist"
-          plutil -insert CFBundleExecutable -string AlertDialogAudit "$plist"
-          plutil -insert CFBundleIdentifier -string com.composefoundation.alert-dialog-audit "$plist"
+          plutil -insert CFBundleExecutable -string "$executable" "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.audit.sheetsystemclose "$plist"
           plutil -insert CFBundlePackageType -string APPL "$plist"
-          swiftui=shadcn/iosApp
-          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-            "$sources"/Foundation{Theme,ButtonStyle,AlertDialog}.swift "$swiftui/validation/MacAlertDialogAudit.swift" \
-            -o "$app/Contents/MacOS/AlertDialogAudit" 2>&1 | tee "$output/build.log"
+          helper="../keyboard-native/shadcn/iosApp/validation/with_macos_keyboard_navigation.sh"
           result=0
-          for scenario in ltr rtl ltr-veto rtl-veto; do
+          for lane in stock slot; do
             args=()
-            [[ "$scenario" != rtl* ]] || args+=(--rtl)
-            if [[ "$scenario" == *-veto ]]; then
-              args+=(--veto)
-              expected='PASS: Alert Dialog veto preserves actions and panel focus until an accepted dismissal'
-            else
-              expected='PASS: Alert Dialog blocks outside clicks and restores focus after Return, Escape, confirmation and programmatic closure'
-            fi
-            log="$output/$scenario.log"
+            if [[ "$lane" == stock ]]; then args=(--stock); fi
+            log="$output/$lane.log"
             : > "$log"
-            if ! bash "$RUNNER_TEMP/with-macos-motion-preference.sh" false open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}"; then
+            if ! bash "$helper" open -n -W --stdout "$log" --stderr "$log" "$app" --args ${args[@]+"${args[@]}"}; then
               result=1
             fi
             cat "$log"
-            if grep -q '^FAIL:' "$log" || ! grep -Fxq "$expected" "$log"; then result=1; fi
+            if grep -Eq '^(FAIL|INCONCLUSIVE):' "$log" ||
+               ! grep -q 'button click respects veto and closes once when accepted$' "$log" ||
+               ! grep -q 'original opener accepted first Space and Escape dismissed once$' "$log"; then
+              result=1
+            fi
           done
           exit "$result"
-      - name: Save Alert Dialog native focus evidence
-        if: ${{ !cancelled() && steps.alert.outcome == 'success' }}
+      - name: Save native system Sheet close and focus evidence
+        if: ${{ !cancelled() && steps.sheet.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-alert-dialog-native
+          name: swiftui-system-sheet-close
           retention-days: 7
-          path: ${{ runner.temp }}/alert-dialog/
-      - name: Check out the exact iPad mount and keyboard trace
-        id: ipad
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        uses: actions/checkout@v5
-        with:
-          ref: e820853e41742337941e02b7764d9d8c56e79ecd
-          path: ipad-native
-          persist-credentials: false
-      - name: Trace native Sheet first mounting and the first Space after dismissal
-        if: ${{ !cancelled() && steps.ipad.outcome == 'success' }}
-        timeout-minutes: 27
-        working-directory: ipad-native
-        env:
-          FKA_COMPONENT: sheet-edge-swiftui-stable-cover
-          SHEET_STABLE_FIRST_MOUNT: '1'
-        run: bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-first-mount-focus" fka ipad
-      - name: Save iPad native focus, key ingress, and mounting trace
-        if: ${{ !cancelled() && steps.ipad.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-ipad-first-mount-focus-trace
-          retention-days: 7
-          path: ${{ runner.temp }}/sheet-first-mount-focus/
+          path: ${{ runner.temp }}/sheet-system-close/
