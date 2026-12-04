@@ -33,7 +33,7 @@ private final class CompactMenuAuditWindow: UIWindow {
     }
 
     override func sendEvent(_ event: UIEvent) {
-        if let event = event as? UIPressesEvent {
+        if #available(iOS 15, *), let event = event as? UIPressesEvent {
             for press in event.allPresses {
                 guard let key = press.key, Self.menuUsages.contains(Int(key.keyCode.rawValue)) else { continue }
                 let focused = UIFocusSystem.focusSystem(for: self)?.focusedItem
