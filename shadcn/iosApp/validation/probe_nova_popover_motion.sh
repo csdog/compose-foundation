@@ -63,12 +63,25 @@ PYTHON
 
 record_cycle() (
   local scenario="$1" destination="$output/$2" attempt
+  local args=("--popover-$scenario")
+  if [[ "$scenario" == normal ]]; then args+=(--popover-warmed); fi
   trap stop_recording EXIT
   mkdir "$destination" || exit 1
-  rm -f "$documents"/{open-popover,close-popover,popover-open-ready,popover-trace.json} || exit 1
-  xcrun simctl launch --terminate-running-process "$device" "$bundle" "--popover-$scenario" || exit 1
+  rm -f "$documents"/{open-popover,close-popover,popover-open-ready,popover-warm-ready,popover-trace.json} || exit 1
+  xcrun simctl launch --terminate-running-process "$device" "$bundle" "${args[@]}" || exit 1
+  if [[ "$scenario" == normal ]]; then
+    for attempt in {1..40}; do
+      [[ ! -s "$documents/popover-warm-ready" ]] || break
+      sleep 0.25
+    done
+    if [[ ! -s "$documents/popover-warm-ready" ]]; then
+      echo "The audit app did not complete its warm-up dismissal" >&2
+      exit 1
+    fi
+    cp "$documents/popover-warm-ready" "$destination/" || exit 1
+  fi
   wait_for_marker 0 "$destination/before.png" || exit 1
-  xcrun simctl io "$device" recordVideo --codec=hevc "$destination/recording.mov" >"$destination/recording.log" 2>&1 &
+  xcrun simctl io "$device" recordVideo --codec=h264 "$destination/recording.mov" >"$destination/recording.log" 2>&1 &
   recording=$!
   for attempt in {1..30}; do
     if grep -q 'Recording started' "$destination/recording.log"; then break; fi
@@ -112,6 +125,8 @@ if sys.argv[2] == "reversal":
     assert 0 < interval < 100, trace
     assert trace["firstOverlay"] == trace["reopenedOverlay"], trace
     print(f"PASS: reopened the same overlay after {interval:.1f} ms")
+else:
+    assert trace["warmupCompleted"] < trace["opened"], trace
 print("PASS: final Popover close returned the key window and invoked onDismiss once")
 PYTHON
   if [[ "$scenario" == normal ]]; then

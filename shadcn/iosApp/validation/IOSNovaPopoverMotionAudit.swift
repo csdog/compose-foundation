@@ -50,7 +50,10 @@ final class IOSNovaPopoverMotionScene: NSObject, UIWindowSceneDelegate {
 
 @MainActor
 private final class NovaPopoverMotionState: ObservableObject {
+    private enum WarmupError: Error { case missingOverlay, failedDismissal }
+
     private struct Trace: Encodable {
+        var warmupCompleted: Double?
         var opened: Double?
         var closed: Double?
         var didDismiss: Double?
@@ -95,6 +98,21 @@ private final class NovaPopoverMotionState: ObservableObject {
         return String(describing: ObjectIdentifier(key))
     }
 
+    private func warmUp(reduceMotion: Bool) async throws {
+        presented = true
+        for _ in 0..<40 where keyOverlay == nil {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard keyOverlay != nil else { throw WarmupError.missingOverlay }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        presented = false
+        for _ in 0..<40 where !trace.returnedKey {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard trace.dismissals == 1, trace.returnedKey, keyOverlay == nil else { throw WarmupError.failedDismissal }
+        trace = Trace(warmupCompleted: CACurrentMediaTime(), reduceMotion: reduceMotion)
+    }
+
     func awaitCommands(reduceMotion: Bool) async {
         guard !awaitingCommands else { return }
         awaitingCommands = true
@@ -102,6 +120,10 @@ private final class NovaPopoverMotionState: ObservableObject {
         do {
             let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                          appropriateFor: nil, create: true)
+            if CommandLine.arguments.contains("--popover-warmed") {
+                try await warmUp(reduceMotion: reduceMotion)
+                try Data("ready\n".utf8).write(to: documents.appendingPathComponent("popover-warm-ready"), options: .atomic)
+            }
             let opens = documents.appendingPathComponent("open-popover").path
             let closes = documents.appendingPathComponent("close-popover").path
             let ready = documents.appendingPathComponent("popover-open-ready")
