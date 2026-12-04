@@ -10,6 +10,7 @@ internal val catalogInstallationCode =
 
 private const val REGISTRY_BASE_URL = "https://compose-foundation.devops.cn.toutiaoyan.com/r"
 private const val SWIFT_PACKAGE_PATH = "Packages/ComposeFoundationSwiftUI"
+internal const val CREATE_PROFILE_FILENAME = "compose-foundation-preset.json"
 
 internal data class SourceInstallation(
     val title: String,
@@ -17,19 +18,23 @@ internal data class SourceInstallation(
     val code: String,
 )
 
-internal fun sourceInstallations(componentId: String): List<SourceInstallation> {
+internal fun sourceInstallations(
+    componentId: String,
+    includeCreateProfile: Boolean = false,
+): List<SourceInstallation> {
     val items = if (componentId == "date-picker") listOf("calendar", "popover") else listOf(componentId)
+    val profile = if (includeCreateProfile) listOf("\"\$PWD/$CREATE_PROFILE_FILENAME\"") else emptyList()
     return listOf(
         SourceInstallation(
             title = "Compose Multiplatform",
             description = "Run from your project root and point the CLI at the module containing `src/commonMain`.",
-            code = registryAddCommand(REGISTRY_BASE_URL, items, "path/to/composeApp"),
+            code = registryAddCommand(REGISTRY_BASE_URL, items, "path/to/composeApp", profile),
         ),
         SourceInstallation(
             title = "Jetpack Compose",
             description =
                 "Point the CLI at a standard Android module with Compose enabled. Sources go into `src/main/kotlin`.",
-            code = registryAddCommand("$REGISTRY_BASE_URL/android", items, "path/to/app"),
+            code = registryAddCommand("$REGISTRY_BASE_URL/android", items, "path/to/app", profile),
         ),
         SourceInstallation(
             title = "SwiftUI",
@@ -38,7 +43,7 @@ internal fun sourceInstallations(componentId: String): List<SourceInstallation> 
                     "and select the `ComposeFoundationSwiftUI` product.",
             code =
                 "mkdir -p $SWIFT_PACKAGE_PATH\n" +
-                    registryAddCommand("$REGISTRY_BASE_URL/swiftui", items, SWIFT_PACKAGE_PATH),
+                    registryAddCommand("$REGISTRY_BASE_URL/swiftui", items, SWIFT_PACKAGE_PATH, profile),
         ),
     )
 }
@@ -47,6 +52,7 @@ private fun registryAddCommand(
     baseUrl: String,
     items: List<String>,
     directory: String,
+    profile: List<String>,
 ): String =
-    (listOf("npx shadcn@latest add") + items.map { "  $baseUrl/$it.json" } + "  --cwd $directory")
+    (listOf("npx shadcn@latest add") + (profile + items.map { "$baseUrl/$it.json" }).map { "  $it" } + "  --cwd $directory")
         .joinToString(" \\\n")

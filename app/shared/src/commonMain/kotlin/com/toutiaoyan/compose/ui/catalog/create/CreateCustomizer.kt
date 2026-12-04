@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.style.MutableStyleState
@@ -45,7 +46,9 @@ import com.toutiaoyan.compose.tailwind.core.TwColors
 import com.toutiaoyan.compose.tailwind.core.twSpacing
 import com.toutiaoyan.compose.tailwind.style.ringShadow
 import com.toutiaoyan.compose.ui.catalog.docs.CopyLabel
+import com.toutiaoyan.compose.ui.catalog.docs.CREATE_PROFILE_FILENAME
 import com.toutiaoyan.compose.ui.catalog.docs.DocIcon
+import com.toutiaoyan.compose.ui.catalog.docs.sourceInstallations
 import com.toutiaoyan.compose.ui.components.button.Button
 import com.toutiaoyan.compose.ui.components.button.ButtonSize
 import com.toutiaoyan.compose.ui.components.button.ButtonVariant
@@ -410,13 +413,9 @@ internal fun CreateCustomizer(
         DialogContent {
             DialogHeader {
                 DialogTitle("Get Code")
-                DialogDescription("Copy the theme setup or a preset for the current configuration.")
+                DialogDescription("Copy the current preset or install it with the component registry.")
             }
-            Text(
-                variant = TextVariant.BodySmall,
-                textStyle = TextColors.Muted,
-                modifier = Modifier.padding(top = twSpacing.md),
-            ) { snippet }
+            CreateRegistryExport(configuration)
             DialogFooter(modifier = Modifier.padding(top = twSpacing.md)) {
                 Button(onClick = { onDialogChange(null) }, variant = ButtonVariant.Outline) {
                     Text { "Close" }
@@ -427,6 +426,54 @@ internal fun CreateCustomizer(
                 Button(onClick = codeCopy.copy) {
                     CopyLabel(codeCopy.justCopied, "Copy Code")
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateRegistryExport(configuration: CreateConfiguration) {
+    val installs = remember { sourceInstallations("theme", includeCreateProfile = true) }
+    var target by remember { mutableStateOf(RegistryProfileTarget.ComposeMultiplatform) }
+    val installation = installs[target.ordinal]
+    val profile =
+        remember(configuration, target) {
+            createRegistryProfile(
+                target = target,
+                style = configuration.style,
+                baseColor = configuration.baseColor,
+                accent = configuration.accent,
+                radiusDp = configuration.radiusDp.takeUnless { configuration.effectiveRadius == "Default" },
+            )
+        }
+    val profileCopy = rememberCopyToClipboard(profile)
+    val commandCopy = rememberCopyToClipboard(installation.code)
+    Column(verticalArrangement = Arrangement.spacedBy(twSpacing.sm), modifier = Modifier.padding(top = twSpacing.md)) {
+        PresetSelectorRow(
+            label = "Registry target",
+            value = installation.title,
+            options = RegistryProfileTarget.entries,
+            onValueChange = { target = it },
+            optionLabel = { installs[it.ordinal].title },
+            swatch = {},
+            lockable = false,
+        )
+        Text(variant = TextVariant.BodySmall) {
+            "Save the registry JSON as $CREATE_PROFILE_FILENAME in your project root."
+        }
+        Text(variant = TextVariant.BodySmall, textStyle = TextColors.Muted) {
+            if (target == RegistryProfileTarget.SwiftUI) {
+                "Apply .shadcnTheme(.createPreset) for style and radius."
+            } else {
+                "Wrap your root content in ComposeFoundationPreset for style, colors and radius."
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(twSpacing.sm)) {
+            Button(onClick = profileCopy.copy, variant = ButtonVariant.Outline) {
+                CopyLabel(profileCopy.justCopied, "Copy Registry JSON")
+            }
+            Button(onClick = commandCopy.copy, variant = ButtonVariant.Outline) {
+                CopyLabel(commandCopy.justCopied, "Copy Install Command")
             }
         }
     }
@@ -607,6 +654,7 @@ internal fun <T> PresetSelectorRow(
     optionSwatch: (@Composable (T) -> Unit)? = null,
     enabled: Boolean = true,
     optionEnabled: (T) -> Boolean = { true },
+    lockable: Boolean = true,
 ) {
     var open by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
@@ -647,27 +695,29 @@ internal fun <T> PresetSelectorRow(
         }
 
         // lock-button.tsx: absolute top-1/2 right-8, size-4 hit target
-        Button(
-            onClick = {
-                open = false
-                locked = !locked
-            },
-            variant = ButtonVariant.Ghost,
-            size = ButtonSize.IconXs,
-            modifier =
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 32.dp),
-        ) {
-            Icon(
-                if (locked) Lucide.Lock else Lucide.LockOpen,
-                variant = IconVariant.Small,
-                contentDescription = if (locked) "Unlock" else "Lock",
-            )
+        if (lockable) {
+            Button(
+                onClick = {
+                    open = false
+                    locked = !locked
+                },
+                variant = ButtonVariant.Ghost,
+                size = ButtonSize.IconXs,
+                modifier =
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 32.dp),
+            ) {
+                Icon(
+                    if (locked) Lucide.Lock else Lucide.LockOpen,
+                    variant = IconVariant.Small,
+                    contentDescription = if (locked) "Unlock" else "Lock",
+                )
+            }
         }
 
         AnchoredPopup(open = open && enabled && !locked, onDismissRequest = { open = false }) {
-            CreateSettingsPanel(Modifier.widthIn(min = 140.dp, max = 280.dp)) {
+            CreateSettingsPanel(Modifier.widthIn(min = 140.dp, max = 280.dp).selectableGroup()) {
                 options.forEach { option ->
                     val isSelected = optionLabel(option) == value
                     val itemInteractionSource = remember { MutableInteractionSource() }
