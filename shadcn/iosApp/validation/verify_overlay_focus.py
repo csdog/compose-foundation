@@ -20,8 +20,14 @@ def main():
                         help="Verify the original system and centered Dialog with simulator touch only.")
     parser.add_argument("--sheet-close-touch", action="store_true",
                         help="Verify a stock close button and SheetClose in the native system Sheet.")
+    parser.add_argument("--sheet-launch-controls", action="store_true",
+                        help="Use the standalone UIKit, SwiftUI .sheet and product Sheet launch fixture.")
     parser.add_argument("--launch-diagnostics", type=Path, help="Keep bounded launch evidence for each SheetClose role.")
     args = parser.parse_args()
+    if args.sheet_launch_controls and (
+        args.launch_diagnostics is None or args.sheet_close_touch or args.dialog_touch
+    ):
+        parser.error("Standalone launch controls need --launch-diagnostics and their own audit bundle.")
     client = [args.idb, "--companion", args.companion]
 
     def elements(timeout):
@@ -124,6 +130,14 @@ def main():
         tap(close)
         expect(trigger, "System sheet close requests: 3", "System sheet dismissals: 2", absent=panel)
 
+    def sheet_launch_control(role):
+        flags = (f"--sheet-launch-{role}", "-AppleLanguages", "(en)", "-AppleLocale", "en_US")
+        with capture_launch(args.device, args.bundle, flags, args.launch_diagnostics / role, checkpoint_role=role):
+            if role == "uikit":
+                expect("UIKit launch control ready")
+            else:
+                verify_sheet_close_touch()
+
     def sheet_trigger():
         tap("Open sheet by touch")
         expect("Audit sheet", "Done")
@@ -136,7 +150,7 @@ def main():
         key(key_code)
         expect(f"{trigger} dismissals: 1", f"Trigger focus: {trigger}", absent=(title, close))
 
-    touch_only = args.dialog_touch or args.sheet_close_touch
+    touch_only = args.dialog_touch or args.sheet_close_touch or args.sheet_launch_controls
     cases = []
     if not touch_only:
         # SheetTrigger Space activation uses the separate Full Keyboard Access audit.
@@ -157,13 +171,19 @@ def main():
             ("Stock Sheet content button honors veto and closes after reopening", partial(system_sheet_close_touch, True)),
             ("Native SheetClose honors veto and closes after reopening", partial(system_sheet_close_touch, False)),
         ])
+    if args.sheet_launch_controls:
+        cases.extend([
+            ("Standalone UIKit app reaches an active window", partial(sheet_launch_control, "uikit")),
+            ("Standalone SwiftUI .sheet opens, vetoes and closes", partial(sheet_launch_control, "stock")),
+            ("Standalone product Sheet and SheetClose open, veto and close", partial(sheet_launch_control, "slot")),
+        ])
     failures = []
     for label, check in cases:
         try:
             if not touch_only:
                 launch()
             check()
-        except (AssertionError, KeyError, subprocess.SubprocessError) as error:
+        except (AssertionError, KeyError, OSError, subprocess.SubprocessError) as error:
             failures.append(f"{label}: {error}")
             print(f"FAIL: {failures[-1]}", flush=True)
         else:

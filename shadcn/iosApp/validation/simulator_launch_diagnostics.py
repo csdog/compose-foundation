@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+from threading import Event, Thread
 import time
 
 
@@ -57,6 +58,51 @@ def _matching_crash(directories, pid, bundle, started):
     return None
 
 
+def _process_alive(pid):
+    try:
+        ps = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "comm="], capture_output=True, text=True, timeout=3)
+        return ps.returncode == 0 and Path(ps.stdout.strip()).name == EXECUTABLE
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _watch_process(pid, stopped, observations, started):
+    previous = None
+    while not stopped.is_set():
+        alive = _process_alive(pid)
+        if alive is not previous:
+            observations.append({"millisecondsSinceLaunchRequest": round((time.monotonic() - started) * 1000),
+                                 "auditProcessAlive": alive})
+            previous = alive
+        if stopped.wait(0.25):
+            break
+
+
+def _verify_checkpoints(path, pid, role):
+    required = {"main", "didFinishLaunching", "scene willConnect", "root assigned", "window made visible", "scene active"}
+    if role != "uikit":
+        required.update(("fixture appeared", "sheet content appeared"))
+    recorded = set()
+    if pid is not None and path.is_file():
+        recorded.update(re.findall(rf"^\S+ pid={pid} (.+)$", path.read_text(), re.MULTILINE))
+    if missing := required - recorded:
+        raise AssertionError(f"Missing launch checkpoints for PID {pid}: {sorted(missing)}")
+
+
+def _retain_bundle_lifecycle(device, bundle, scratch, output):
+    log = Path(scratch) / "bundle-lifecycle.log"
+    predicate = ('process IN {"runningboardd", "SpringBoard", "launchd_sim", "backboardd"} '
+                 f'AND eventMessage CONTAINS {json.dumps(bundle)}')
+    try:
+        with log.open("wb") as stream:
+            subprocess.run([*SIMCTL, "spawn", device, "log", "show", "--style", "compact", "--last", "1m",
+                            "--predicate", predicate], stdout=stream, stderr=subprocess.DEVNULL, timeout=8, check=True)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if log.is_file() and log.stat().st_size:
+        _tail(log, output / log.name)
+
+
 def _report_failure(device, bundle, pid, started, output):
     screenshot = output / "failure.png"
     try:
@@ -64,13 +110,7 @@ def _report_failure(device, bundle, pid, started, output):
     except (OSError, subprocess.SubprocessError):
         screenshot.unlink(missing_ok=True)
 
-    notes = {"launchPID": pid, "auditProcessAlive": None}
-    if pid is not None:
-        try:
-            ps = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "comm="], capture_output=True, text=True, timeout=3)
-            notes["auditProcessAlive"] = ps.returncode == 0 and Path(ps.stdout.strip()).name == EXECUTABLE
-        except (OSError, subprocess.SubprocessError):
-            pass
+    notes = {"launchPID": pid, "auditProcessAlive": _process_alive(pid) if pid is not None else None}
     (output / "process.json").write_text(json.dumps(notes, indent=2) + "\n")
     if pid is None or notes["auditProcessAlive"] is True:
         return
@@ -96,13 +136,24 @@ def _report_failure(device, bundle, pid, started, output):
 
 
 @contextmanager
-def capture_launch(device, bundle, flags, output):
+def capture_launch(device, bundle, flags, output, *, checkpoint_role=None):
     output.mkdir(parents=True, exist_ok=False)
     started = time.time()
     pid = None
+    checkpoints = None
+    observations = []
+    monitor = None
+    stopped = Event()
+    if checkpoint_role is not None:
+        container = Path(subprocess.check_output(
+            [*SIMCTL, "get_app_container", device, bundle, "data"], text=True, timeout=5,
+        ).strip())
+        checkpoints = container / "Documents" / f"sheet-launch-{checkpoint_role}.log"
+        checkpoints.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="sheet-launch-") as scratch:
         stdout, stderr = (Path(scratch) / f"app-{stream}.log" for stream in ("stdout", "stderr"))
         try:
+            launch_requested = time.monotonic()
             result = subprocess.run(
                 [*SIMCTL, "launch", "--terminate-running-process", f"--stdout={stdout}", f"--stderr={stderr}",
                  device, bundle, *flags], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=15,
@@ -111,16 +162,29 @@ def capture_launch(device, bundle, flags, output):
             if match := re.search(rf"^{re.escape(bundle)}: (\d+)$", result.stdout, re.MULTILINE):
                 pid = int(match[1])
             result.check_returncode()
+            if checkpoints is not None and pid is not None:
+                monitor = Thread(target=_watch_process, args=(pid, stopped, observations, launch_requested))
+                monitor.start()
             yield
+            if checkpoints is not None:
+                _verify_checkpoints(checkpoints, pid, checkpoint_role)
         except (AssertionError, KeyError, OSError, subprocess.SubprocessError):
             try:
                 _report_failure(device, bundle, pid, started, output)
+                if checkpoints is not None:
+                    _retain_bundle_lifecycle(device, bundle, scratch, output)
             except OSError as error:
                 print(f"Could not retain Sheet launch evidence: {error}", flush=True)
             raise
         finally:
+            if monitor is not None:
+                stopped.set()
+                monitor.join()
+                (output / "lifetime.json").write_text(json.dumps({"launchPID": pid, "observations": observations}, indent=2) + "\n")
             try:
                 for log in (stdout, stderr):
                     _tail(log, output / log.name)
+                if checkpoints is not None and checkpoints.is_file():
+                    _tail(checkpoints, output / "lifecycle.log")
             except OSError as error:
                 print(f"Could not retain Sheet process output: {error}", flush=True)
