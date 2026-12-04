@@ -403,10 +403,15 @@ private enum MacPopoverTriggerAudit {
 
         let deadline = ContinuousClock.now + .seconds(3)
         let balance = Timer(timeInterval: 0.025, repeats: true) { timer in
-            MainActor.assumeIsolated {
+            let activationLoss = MainActor.assumeIsolated { () -> Bool? in
                 let lost = witness.resignedActive && !trace.isActive
-                guard (lost && !state.presented) || ContinuousClock.now >= deadline else { return }
-                timer.invalidate()
+                guard (lost && !state.presented) || ContinuousClock.now >= deadline else { return nil }
+                return lost
+            }
+            guard let lost = activationLoss else { return }
+            // The Foundation callback owns its non-Sendable timer.
+            timer.invalidate()
+            MainActor.assumeIsolated {
                 witness.closedBeforeRelease = lost && !state.presented && state.writes.map(\.presented) == [true, false]
                 witness.postedRelease = true
                 print("TRACE: balancing mouse-up for tag \(tag) after activation loss=\(lost), closed=\(witness.closedBeforeRelease)")
