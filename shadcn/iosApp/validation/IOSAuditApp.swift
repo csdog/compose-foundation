@@ -16,6 +16,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let window = UIWindow(windowScene: windowScene)
         self.window = window
 
+        if ProcessInfo.processInfo.arguments.contains("--chart-interaction") {
+            let showsTooltip = ProcessInfo.processInfo.arguments.contains("--chart-tooltip")
+            window.rootViewController = UIHostingController(rootView: ChartTouchFixture(showsTooltip: showsTooltip))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--progress-motion") {
             window.rootViewController = UIHostingController(rootView: IOSProgressMotionFixture())
             window.makeKeyAndVisible()
@@ -846,6 +853,25 @@ private struct ChartAuditCase: Decodable {
     let variant: Variant
     let status: Status
     let viewport: [Int]
+}
+
+private struct ChartTouchFixture: View {
+    let showsTooltip: Bool
+    @State private var selection: Int?
+
+    var body: some View {
+        BarChart(labels: ["January", "February", "March", "April", "May", "June"], series: [
+            .init("Desktop", values: [186, 305, 237, 73, 209, 214], color: Color(rgb: 0x2563eb)),
+            .init("Mobile", values: [80, 200, 120, 190, 130, 140], color: Color(rgb: 0x60a5fa)),
+        ], selection: $selection, axes: BarChart.Axes(preferredUpperBound: 320) { String($0.prefix(3)) },
+           showsLegend: true, showsTooltip: showsTooltip)
+            .frame(height: 260)
+            .padding(.horizontal, 29)
+            .padding(.top, 96)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .shadcnTheme(Theme(preset: .nova))
+            .ignoresSafeArea()
+    }
 }
 
 private struct ChartScreenshotFixture: View {
