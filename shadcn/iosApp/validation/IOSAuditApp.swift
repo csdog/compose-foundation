@@ -285,15 +285,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else {
             return []
         }
-        struct Plan: Decodable {
-            struct Components: Decodable {
-                struct Popover: Decodable { let platformCases: [String: [PopoverAuditCase]]? }
-                let popover: Popover?
-            }
-            let components: Components
+        struct Components: Decodable {
+            let popover: ScreenshotPlanComponent<PopoverAuditCase>?
         }
-        let plan = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: manifest))
-        guard let cases = plan.components.popover?.platformCases?["swiftui-ios"], !cases.isEmpty else {
+        let plan = try JSONDecoder().decode(ScreenshotPlan<Components>.self, from: Data(contentsOf: manifest))
+        guard let cases = plan.components.popover?.platformCases?.swiftUIiOS, !cases.isEmpty else {
             throw CocoaError(.fileReadCorruptFile)
         }
         return cases
@@ -509,6 +505,22 @@ private struct SheetAnimationFixture: View {
             })
             .onAppear { Task { await state.waitForCapture() } }
     }
+}
+
+private struct ScreenshotPlan<Components: Decodable>: Decodable {
+    let components: Components
+}
+
+private struct ScreenshotPlanComponent<AuditCase: Decodable>: Decodable {
+    struct PlatformCases: Decodable {
+        let swiftUIiOS: [AuditCase]?
+
+        enum CodingKeys: String, CodingKey {
+            case swiftUIiOS = "swiftui-ios"
+        }
+    }
+
+    let platformCases: PlatformCases?
 }
 
 private struct PopoverAuditCase: Decodable {
