@@ -286,13 +286,16 @@ private enum MacCalendarCaptionAudit {
                 ancestorLabels: entry.ancestorLabels, frame: frame
             )
             rows.append(row)
-            // SwiftUI can expose its content through raw accessibility containers rather than NSView children.
-            let childSources: [[Any]?] = [
-                node?.accessibilityChildren() ?? attribute("AXChildren", getter: "accessibilityChildren", of: object) as? [Any],
-                node?.accessibilityContents() ?? attribute("AXContents", getter: "accessibilityContents", of: object) as? [Any],
-                node?.accessibilityChildrenInNavigationOrder()
+            // The SDK's navigation-order array type excludes some virtual SwiftUI child proxies.
+            // Read the Objective-C arrays without imposing a Swift element type.
+            let childSources = [
+                attribute("AXChildren", getter: "accessibilityChildren", of: object),
+                attribute("AXContents", getter: "accessibilityContents", of: object),
+                attribute("AXChildrenInNavigationOrder", getter: "accessibilityChildrenInNavigationOrder", of: object)
             ]
-            let children = childSources.compactMap { $0 }.flatMap { $0 }
+            let children = childSources.compactMap { $0 as? NSArray }.flatMap { array in
+                (0..<array.count).map { array.object(at: $0) }
+            }
             let inherited = row.labels.filter { !$0.isEmpty } + entry.ancestorLabels
             pending.append(contentsOf: children.reversed().map { ($0, entry.depth + 1, inherited) })
         }
