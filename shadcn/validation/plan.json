@@ -53,6 +53,37 @@
       "accessibility": "verify transcript order and the Jump to latest message control",
       "motion": "verify genuine user scrolling and append separately from the static capture"
     },
+    "label": {
+      "title": "Label",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/label-demo.tsx",
+      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
+      "visual": "compare the complete checkbox and terms label",
+      "behavior": "the label is part of the bound native checkbox",
+      "accessibility": "a named checkbox with a checked value",
+      "motion": "static settled frames"
+    },
+    "field": {
+      "title": "Field",
+      "variant": "input",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "input", "status": "initial", "viewport": [402, 520]},
+          {"variant": "textarea", "status": "initial", "viewport": [402, 520]},
+          {"variant": "fieldset", "status": "initial", "viewport": [440, 520], "swiftuiDevice": "iPhone-17-Pro-Max"},
+          {"variant": "switch", "status": "initial", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/field-input.tsx",
+      "visual": "compare both input fields, feedback textarea, address fieldset and horizontal switch field",
+      "behavior": "support descriptions and preserve field state across responsive layouts",
+      "accessibility": "section legend heading, named editors and readable descriptions",
+      "motion": "static settled frames"
+    },
     "button": {
       "title": "Button",
       "variant": "variants",

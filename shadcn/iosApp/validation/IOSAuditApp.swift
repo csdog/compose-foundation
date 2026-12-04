@@ -183,7 +183,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileReadCorruptFile)
         }
 
-        let requested = ProcessInfo.processInfo.arguments.compactMap { argument -> String? in
+        let arguments = ProcessInfo.processInfo.arguments
+        let requested = arguments.compactMap { argument -> String? in
             let prefix = "--audit-component="
             return argument.hasPrefix(prefix) ? String(argument.dropFirst(prefix.count)) : nil
         }
@@ -196,11 +197,15 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         let outputDirectory = try prepareOutputDirectory()
-        let hasComparisonPlan = Bundle.main.url(forResource: "parity-plan", withExtension: "json") != nil
-        if hasComparisonPlan, !names.isDisjoint(with: ["popover", "progress"]) {
-            try registerComparisonFonts()
-        }
-        let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
+        let fieldsetDevice = arguments.contains("--audit-fieldset-device")
+        // The unfiltered standalone audit also supports a registry-only bundle.
+        let comparisonCapture = !requested.isEmpty || fieldsetDevice || hasComparisonResources
+        let popoverCases = try comparisonCapture && names.contains("popover") ? loadPopoverCases() : []
+        let fieldReview = try comparisonCapture && !names.isDisjoint(with: ["field", "label"])
+            ? loadFieldReviewPlan() : nil
+        let progressComparison = names.contains("progress")
+            && Bundle.main.url(forResource: "parity-plan", withExtension: "json") != nil
+        if fieldReview != nil || !popoverCases.isEmpty || progressComparison { try registerComparisonFonts() }
         var count = 0
         for name in names.sorted() {
             if name == "popover", !popoverCases.isEmpty {
@@ -214,26 +219,39 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 continue
             }
             guard let fixture = fixtures[name] else { continue }
-            for dark in [false, true] {
-                let scheme: ColorScheme = dark ? .dark : .light
-                let palette = Theme().palette(for: scheme)
-                window.overrideUserInterfaceStyle = dark ? .dark : .light
-                let comparisonCases: [(String, AnyView)]
-                switch name {
-                case "tabs": comparisonCases = [(name, AnyView(TabsInitialScreenshotFixture()))]
-                case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()))]
-                case "progress" where hasComparisonPlan:
-                    comparisonCases = ProgressScreenshotFixture.Example.allCases.map { example in
-                        ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)))
-                    }
-                default:
-                    comparisonCases = [(name, AnyView(fixture().padding(16)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(palette.background)))]
+            let captures: [(filename: String, viewport: [Int]?, comparison: (() -> AnyView)?)]
+            switch name {
+            case "tabs": captures = [(name, nil, { AnyView(TabsInitialScreenshotFixture()) })]
+            case "button": captures = [(name, nil, { AnyView(ButtonInitialScreenshotFixture()) })]
+            case "progress" where progressComparison:
+                captures = ProgressScreenshotFixture.Example.allCases.map { example in
+                    ("progress-\(example.rawValue)-initial", nil,
+                     { AnyView(ProgressScreenshotFixture(example: example)) })
                 }
-                let useComparisonViewport = ["tabs", "button"].contains(name)
-                    || (name == "progress" && hasComparisonPlan)
-                for (key, content) in comparisonCases {
+            case "label" where comparisonCapture:
+                guard let viewport = fieldReview?.components.label?.shadcnComparisonViewport?["swiftui-ios"] else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                captures = [(name, viewport, { AnyView(LabelFieldScreenshotFixture(example: .label)) })]
+            case "field" where comparisonCapture:
+                guard let cases = fieldReview?.components.field?.platformCases?["swiftui-ios"] else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                captures = cases.filter { ($0.swiftuiDevice != nil) == fieldsetDevice }.map { item in
+                    ("field-\(item.variant.rawValue)-\(item.status)", item.viewport,
+                     { AnyView(LabelFieldScreenshotFixture(example: item.variant)) })
+                }
+                guard !captures.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            default: captures = [(name, nil, nil)]
+            }
+            for (filename, viewport, comparison) in captures {
+                for dark in [false, true] {
+                    let scheme: ColorScheme = dark ? .dark : .light
+                    let palette = Theme().palette(for: scheme)
+                    window.overrideUserInterfaceStyle = dark ? .dark : .light
+                    let content = comparison?() ?? AnyView(fixture().padding(16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(palette.background))
                     let host = UIHostingController(rootView: content
                         .environment(\.colorScheme, scheme)
                         .environment(\.locale, Locale(identifier: "en_US")))
@@ -246,9 +264,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     let format = UIGraphicsImageRendererFormat()
                     format.scale = 1
                     var bounds = root.view.bounds
-                    if useComparisonViewport {
+                    if comparison != nil {
                         // Compare the shared viewport at one pixel per layout point.
-                        bounds.size.height = min(bounds.height, 520)
+                        if let viewport {
+                            guard viewport.count == 2, viewport[0] > 0, viewport[1] > 0,
+                                  CGFloat(viewport[0]) == bounds.width, CGFloat(viewport[1]) <= bounds.height else {
+                                throw CocoaError(.fileWriteUnknown, userInfo: [
+                                    NSLocalizedDescriptionKey: "Viewport \(viewport) does not fit \(bounds.size) for \(filename)"
+                                ])
+                            }
+                            bounds.size = CGSize(width: viewport[0], height: viewport[1])
+                        } else {
+                            bounds.size.height = min(bounds.height, 520)
+                        }
                         format.preferredRange = .standard
                         format.opaque = true
                     }
@@ -260,7 +288,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                         throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
                     }
                     let appearance = dark ? "dark" : "light"
-                    try data.write(to: outputDirectory.appendingPathComponent("\(key)-\(appearance).png"))
+                    try data.write(to: outputDirectory.appendingPathComponent("\(filename)-\(appearance).png"))
                     host.willMove(toParent: nil)
                     host.view.removeFromSuperview()
                     host.removeFromParent()
@@ -272,13 +300,48 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         return count
     }
 
+    private static let comparisonFontNames = ["geist_regular", "geist_medium"]
+
+    private var hasComparisonResources: Bool {
+        Bundle.main.url(forResource: "parity-plan", withExtension: "json") != nil &&
+            Self.comparisonFontNames.allSatisfy { Bundle.main.url(forResource: $0, withExtension: "ttf") != nil }
+    }
+
     private func registerComparisonFonts() throws {
-        for name in ["geist_regular", "geist_medium"] {
+        for name in Self.comparisonFontNames {
             guard let font = Bundle.main.url(forResource: name, withExtension: "ttf"),
                   CTFontManagerRegisterFontsForURL(font as CFURL, .process, nil) else {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: name])
             }
         }
+    }
+
+    private struct FieldReviewPlan: Decodable {
+        struct Component: Decodable {
+            struct FieldCase: Decodable {
+                let variant: LabelFieldScreenshotFixture.Example
+                let status: String
+                let viewport: [Int]
+                let swiftuiDevice: String?
+            }
+
+            let platformCases: [String: [FieldCase]]?
+            let shadcnComparisonViewport: [String: [Int]]?
+        }
+
+        struct Components: Decodable {
+            let field: Component?
+            let label: Component?
+        }
+
+        let components: Components
+    }
+
+    private func loadFieldReviewPlan() throws -> FieldReviewPlan {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        return try JSONDecoder().decode(FieldReviewPlan.self, from: Data(contentsOf: manifest))
     }
 
     private func loadPopoverCases() throws -> [PopoverAuditCase] {
@@ -946,5 +1009,101 @@ private struct ButtonInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
+    }
+}
+
+private struct LabelFieldScreenshotFixture: View {
+    enum Example: String, Decodable {
+        case label, input, textarea, fieldset
+        case horizontalSwitch = "switch"
+    }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+    @State private var accepted = false
+    @State private var username = ""
+    @State private var password = ""
+    @State private var feedback = ""
+    @State private var street = ""
+    @State private var city = ""
+    @State private var postalCode = ""
+    @State private var requiresSecondFactor = false
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        let theme = Theme(preset: .nova, light: light)
+
+        return Group {
+            switch example {
+            case .label:
+                Toggle(isOn: $accepted) {
+                    Shadcn.Label("Accept terms and conditions")
+                }
+                .toggleStyle(CheckboxStyle())
+                .font(.custom("Geist-Medium", size: 14))
+            case .input:
+                VStack(alignment: .leading, spacing: 20) {
+                    Field("Username", description: "Choose a unique username for your account.") {
+                        Input("Max Leiter", text: $username)
+                            .accessibilityLabel(Text("Username"))
+                            .font(editorFont)
+                    }
+                    Field("Password", description: "Must be at least 8 characters long.",
+                                    descriptionPlacement: .beforeContent) {
+                        Input("••••••••", text: $password)
+                            .accessibilityLabel(Text("Password"))
+                            .font(editorFont)
+                    }
+                }
+                .font(.custom("Geist-Regular", size: 14))
+                .frame(width: 320)
+            case .textarea:
+                Field("Feedback", description: "Share your thoughts about our service.") {
+                    Textarea("Feedback", text: $feedback)
+                        .font(editorFont)
+                        .frame(height: 64)
+                }
+                .font(.custom("Geist-Regular", size: 14))
+                .frame(width: 320)
+            case .fieldset:
+                FieldSet("Address Information", description: "We need your address to deliver your order.") {
+                    FieldGroup {
+                        addressField("Street Address", text: $street, placeholder: "123 Main St")
+                        HStack(alignment: .top, spacing: 16) {
+                            addressField("City", text: $city, placeholder: "New York")
+                            addressField("Postal Code", text: $postalCode, placeholder: "90502")
+                        }
+                    }
+                }
+                .font(.custom("Geist-Medium", size: 16))
+                .frame(width: 384)
+            case .horizontalSwitch:
+                Field("Multi-factor authentication", orientation: .horizontal) {
+                    Toggle(isOn: $requiresSecondFactor) { EmptyView() }
+                        .toggleStyle(SwitchStyle())
+                        .accessibilityLabel(Text("Multi-factor authentication"))
+                }
+                .font(.custom("Geist-Regular", size: 14))
+            }
+        }
+        .shadcnTheme(theme)
+        .padding(.leading, 24)
+        .padding(.top, example == .label ? 10 : 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+
+    private var editorFont: Font { .custom("Geist-Regular", size: 16) }
+
+    private func addressField(_ title: String, text: Binding<String>, placeholder: String) -> some View {
+        Field(title) {
+            Input(placeholder, text: text)
+                .accessibilityLabel(Text(title))
+                .font(editorFont)
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

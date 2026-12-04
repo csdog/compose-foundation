@@ -113,11 +113,7 @@ capture_ios_group() {
   local type="com.apple.CoreSimulator.SimDeviceType.$1"
   shift
   local runtime='com.apple.CoreSimulator.SimRuntime.iOS-26-2'
-  local -a audit_components=()
-  local component pass container mobile_output attempt
-  for component in "$@"; do
-    audit_components+=("--audit-component=$component")
-  done
+  local pass container mobile_output attempt
   device="$(xcrun simctl create 'Compose Foundation screenshots' "$type" "$runtime")"
   printf '%s %s\n' "$runtime" "$type"
   xcrun simctl boot "$device"
@@ -133,7 +129,7 @@ capture_ios_group() {
     mkdir -p "$work/$pass"
     rm -rf "$mobile_output"
     xcrun simctl launch --terminate-running-process "$device" "$bundle" \
-      -AppleLanguages '(en)' -AppleLocale en_US "${audit_components[@]}"
+      -AppleLanguages '(en)' -AppleLocale en_US "$@"
     for ((attempt = 0; attempt < 180; attempt++)); do
       [[ ! -s "$mobile_output/result.txt" ]] || break
       sleep 1
@@ -162,20 +158,25 @@ import json
 import sys
 
 components = json.load(open(sys.argv[1]))["components"]
+requested = sys.argv[2:]
 groups = {}
-for component in sys.argv[2:]:
+for component in requested:
     device = components[component].get("swiftuiDevice", "iPhone-17-Pro")
-    groups.setdefault(device, []).append(component)
-for device, slugs in groups.items():
-    print(device, *slugs)
+    groups.setdefault(device, []).append(f"--audit-component={component}")
+if "field" in requested:
+    cases = components["field"]["platformCases"]["swiftui-ios"]
+    fieldset_device = next(case["swiftuiDevice"] for case in cases if case["variant"] == "fieldset")
+    groups.setdefault(fieldset_device, []).extend(("--audit-component=field", "--audit-fieldset-device"))
+for device, flags in groups.items():
+    print(device, *flags)
 PYTHON
 )"
   for pass in "${passes[@]}"; do
     : > "$output/$pass-render.txt"
   done
   while read -r device_type group; do
-    read -ra slugs <<< "$group"
-    capture_ios_group "$device_type" "${slugs[@]}"
+    read -ra audit_args <<< "$group"
+    capture_ios_group "$device_type" "${audit_args[@]}"
   done <<< "$groups"
 fi
 
