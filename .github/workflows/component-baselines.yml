@@ -1,26 +1,45 @@
-name: SwiftUI Sheet opaque body native acceptance
+name: Component baselines
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  sheet-acceptance:
+  presentation-lifecycle:
+    name: Verify macOS Dialog exit and iPad Sheet presentation lifecycles
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 29
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Compare stock dismissal and per-presentation Sheet completion
-        env:
-          FKA_COMPONENT: sheet-edge-swiftui-cover-generation
+      - name: Select Xcode
+        id: xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Check out the centered Dialog exit audit
+        id: dialog
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: 68246db8ef0165fb9b42d8fdcbd7d06530ef2b60
+          path: dialog-native
+          persist-credentials: false
+      - name: Exercise native background input and rapid Dialog reversal
+        if: ${{ !cancelled() && steps.dialog.outcome == 'success' }}
+        working-directory: dialog-native
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad
-      - name: Keep the keyboard evidence
-        if: always()
+          product=4ecb1ae1fbfe7ddd1950ad88fb553531ee571c54
+          git fetch --no-tags --depth=1 origin "$product"
+          bash shadcn/iosApp/validation/verify_dialog_exit_macos.sh "$RUNNER_TEMP/dialog-exit" "$product"
+      - name: Calibrate the iPad shortcut and distinguish Sheet appearance epochs
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        env:
+          FKA_COMPONENT: sheet-edge-swiftui-cover-epoch
+        run: bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad
+      - name: Save AppKit and iPad lifecycle evidence
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-ipad-sheet-keyboard-retry
-          path: ${{ runner.temp }}/sheet-keyboard/
+          name: swiftui-dialog-and-sheet-native-lifecycles
           retention-days: 7
-          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/dialog-exit/
+            ${{ runner.temp }}/sheet-keyboard/
