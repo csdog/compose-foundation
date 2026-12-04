@@ -541,7 +541,7 @@ private struct CalendarNativeNextButton: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSButton {
-        let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.press))
+        let button = CalendarNextAppKitButton(title: "", target: context.coordinator, action: #selector(Coordinator.press))
         button.setButtonType(.momentaryPushIn)
         button.isBordered = false
         button.imagePosition = .imageOnly
@@ -563,6 +563,19 @@ private struct CalendarNativeNextButton: NSViewRepresentable {
         var activate: () -> Void = {}
 
         @objc func press() { activate() }
+    }
+}
+
+private final class CalendarNextAppKitButton: NSButton {
+    override func keyDown(with event: NSEvent) {
+        let modifiers: NSEvent.ModifierFlags = [.capsLock, .shift, .control, .option, .command, .function]
+        guard event.charactersIgnoringModifiers == "\r",
+              event.modifierFlags.intersection(modifiers).isEmpty,
+              isEnabled, window?.isKeyWindow == true, window?.firstResponder === self else {
+            super.keyDown(with: event)
+            return
+        }
+        if !event.isARepeat { performClick(nil) }
     }
 }
 #endif
