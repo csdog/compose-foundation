@@ -26,7 +26,7 @@ private final class TriggerAuditState: ObservableObject {
     private func accept(_ value: Bool) {
         let event = NSApp.currentEvent
         writes.append(Write(presented: value, event: event?.type))
-        print("TRACE: binding requested \(value) during type=\(event.map { Int($0.type.rawValue) } ?? -1); eventWindow=\(event?.windowNumber ?? -1) veto=\(veto)")
+        print("TRACE: binding requested \(value) during type=\(event.map { Int($0.type.rawValue) } ?? -1); eventWindow=\(event?.windowNumber ?? -1) veto=\(veto) uptime=\(ProcessInfo.processInfo.systemUptime)")
         if value || !veto { presented = value }
     }
 }
@@ -94,7 +94,7 @@ private final class PopoverPointerTraceApplication: NSApplication {
                 releasePoints[event.eventNumber] = event.locationInWindow
                 if nested && mode == .eventTracking { dequeuedWhileTracking.insert(event.eventNumber) }
             }
-            print("TRACE: queue tag=\(event.eventNumber) type=\(event.type.rawValue) mode=\(mode.rawValue) nestedDown=\(nested) point=\(event.locationInWindow)")
+            print("TRACE: queue tag=\(event.eventNumber) type=\(event.type.rawValue) mode=\(mode.rawValue) nestedDown=\(nested) point=\(event.locationInWindow) uptime=\(ProcessInfo.processInfo.systemUptime)")
         }
         return event
     }
@@ -117,7 +117,7 @@ private final class PopoverPointerTraceApplication: NSApplication {
             releaseAtDownReturn.insert(tag)
             releasePoints[tag] = currentEvent.locationInWindow
         }
-        print("TRACE: down returned tag=\(tag) currentType=\(currentEvent.map { Int($0.type.rawValue) } ?? -1) key=\(keyWindow?.windowNumber ?? -1)")
+        print("TRACE: down returned tag=\(tag) currentType=\(currentEvent.map { Int($0.type.rawValue) } ?? -1) key=\(keyWindow?.windowNumber ?? -1) uptime=\(ProcessInfo.processInfo.systemUptime)")
     }
 
     func summarize(_ tag: Int) -> NSPoint? {
@@ -130,7 +130,7 @@ private final class PopoverPointerTraceApplication: NSApplication {
     @objc private func windowKeyChanged(_ notification: Notification) {
         guard let window = notification.object as? NSWindow,
               window.windowNumber == parentNumber || knownPanels.contains(window.windowNumber) else { return }
-        print("TRACE: key notification \(notification.name.rawValue) window=\(window.windowNumber) currentType=\(currentEvent.map { Int($0.type.rawValue) } ?? -1) key=\(keyWindow?.windowNumber ?? -1)")
+        print("TRACE: key notification \(notification.name.rawValue) window=\(window.windowNumber) currentType=\(currentEvent.map { Int($0.type.rawValue) } ?? -1) key=\(keyWindow?.windowNumber ?? -1) uptime=\(ProcessInfo.processInfo.systemUptime)")
     }
 }
 
@@ -150,6 +150,18 @@ private final class ActivationWitness {
     var handedOffBeforeRelease = false
     var closedBeforeRelease = false
     var postedRelease = false
+    private var lastActivationSample: String?
+
+    func record(_ stage: String, tag: Int, app: NSApplication, frontmost: NSRunningApplication?, changedOnly: Bool = false) {
+        let mode = RunLoop.current.currentMode?.rawValue ?? "none"
+        let currentType = app.currentEvent.map { Int($0.type.rawValue) } ?? -1
+        let sample = "tag=\(tag) appActive=\(app.isActive) frontmost=\(frontmost?.processIdentifier ?? -1) "
+            + "frontmostActive=\(frontmost?.isActive == true) appResignObserved=\(resignedActive) "
+            + "releasePosted=\(postedRelease) mode=\(mode) currentType=\(currentType)"
+        guard !changedOnly || sample != lastActivationSample else { return }
+        lastActivationSample = sample
+        print("TRACE: activation \(stage) \(sample) uptime=\(ProcessInfo.processInfo.systemUptime)")
+    }
 }
 
 @MainActor
@@ -169,7 +181,7 @@ private struct TriggerAuditFixture: View {
                 .modifier(Popover(isPresented: state.binding, arrowEdge: .top, onDismiss: {
                     state.dismissals += 1
                     if !passive { focused = true }
-                    print("TRACE: Popover onDismiss \(state.dismissals)")
+                    print("TRACE: Popover onDismiss \(state.dismissals) uptime=\(ProcessInfo.processInfo.systemUptime)")
                 }) {
                     if keyboard && !passive {
                         KeyboardAuditPanel(state: state)
@@ -409,13 +421,28 @@ private enum MacPopoverTriggerAudit {
         print("TRACE: isolated activation target ready, pid=\(pid)")
         let tag = trace.tag()
         let witness = ActivationWitness()
+        // Observe the actual posting mode without changing the queued observer that qualifies the result.
+        let lifecycleTrace = [NSApplication.willResignActiveNotification, NSApplication.didResignActiveNotification]
+            .map { name in
+                NotificationCenter.default.addObserver(forName: name, object: trace, queue: nil) { _ in
+                    guard Thread.isMainThread else {
+                        print("TRACE: activation synchronous \(name.rawValue) off main uptime=\(ProcessInfo.processInfo.systemUptime)")
+                        return
+                    }
+                    MainActor.assumeIsolated {
+                        witness.record("synchronous \(name.rawValue)", tag: tag, app: trace,
+                                       frontmost: NSWorkspace.shared.frontmostApplication)
+                    }
+                }
+            }
+        defer { lifecycleTrace.forEach { NotificationCenter.default.removeObserver($0) } }
         let observer = NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification, object: trace, queue: .main
         ) { _ in
             MainActor.assumeIsolated {
                 if witness.trackedInKeyParent && witness.requestedHandoff && !witness.postedRelease {
                     witness.resignedActive = true
-                    print("TRACE: AppKit didResignActive before balancing tagged press \(tag)")
+                    print("TRACE: AppKit didResignActive before balancing tagged press \(tag) uptime=\(ProcessInfo.processInfo.systemUptime)")
                 }
             }
         }
@@ -425,6 +452,9 @@ private enum MacPopoverTriggerAudit {
         let balance = Timer(timeInterval: 0.025, repeats: true) { timer in
             let activationLoss = MainActor.assumeIsolated { () -> Bool? in
                 let frontmost = NSWorkspace.shared.frontmostApplication
+                if witness.requestedHandoff {
+                    witness.record("sample", tag: tag, app: trace, frontmost: frontmost, changedOnly: true)
+                }
                 let lost = witness.resignedActive && !trace.isActive
                     && frontmost?.processIdentifier == pid && frontmost?.isActive == true
                 guard (lost && !state.presented) || ContinuousClock.now >= deadline else { return nil }
@@ -437,7 +467,7 @@ private enum MacPopoverTriggerAudit {
                 witness.handedOffBeforeRelease = lost
                 witness.closedBeforeRelease = lost && !state.presented && state.writes.map(\.presented) == [true, false]
                 witness.postedRelease = true
-                print("TRACE: balancing mouse-up for tag \(tag) after activation loss=\(lost), closed=\(witness.closedBeforeRelease), callback=\(state.dismissals), panelVisible=\(panel(of: window) != nil)")
+                print("TRACE: balancing mouse-up for tag \(tag) after activation loss=\(lost), closed=\(witness.closedBeforeRelease), callback=\(state.dismissals), panelVisible=\(panel(of: window) != nil) uptime=\(ProcessInfo.processInfo.systemUptime)")
                 postMouse(.leftMouseUp, at: outside, in: window, tag: tag)
             }
         }
@@ -453,12 +483,12 @@ private enum MacPopoverTriggerAudit {
                 && state.writes.map(\.presented) == [true]
                 && down?.type == .leftMouseDown && down?.window === window && down?.eventNumber == tag
             if witness.trackedInKeyParent {
-                print("TRACE: actual parent key window \(window.windowNumber) is tracking trigger down \(tag)")
+                print("TRACE: actual parent key window \(window.windowNumber) is tracking trigger down \(tag) uptime=\(ProcessInfo.processInfo.systemUptime)")
                 trace.yieldActivation(to: target)
                 do {
                     try Data().write(to: request, options: .atomic)
                     witness.requestedHandoff = true
-                    print("TRACE: requested cooperative activation for target pid=\(pid) during down \(tag)")
+                    print("TRACE: requested cooperative activation for target pid=\(pid) during down \(tag) uptime=\(ProcessInfo.processInfo.systemUptime)")
                 } catch {
                     print("TRACE: activation request failed: \(error)")
                 }

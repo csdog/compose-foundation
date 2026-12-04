@@ -86,7 +86,7 @@ private final class MacPopoverActivationTarget: NSObject, NSApplicationDelegate 
                 return
             }
             window.makeKeyAndOrderFront(nil)
-            log("TRACE: helper became active and ordered its own witness window")
+            log("TRACE: helper became active and ordered its own witness window, key=\(window.isKeyWindow), frontmost=\(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1)")
             let shutdownDeadline = ContinuousClock.now + .seconds(10)
             while !files.fileExists(atPath: stop.path), ContinuousClock.now < shutdownDeadline {
                 try? await Task.sleep(for: .milliseconds(20))
@@ -94,7 +94,15 @@ private final class MacPopoverActivationTarget: NSObject, NSApplicationDelegate 
         }
     }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        log("TRACE: helper AppKit didBecomeActive, frontmost=\(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1)")
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        log("TRACE: helper AppKit didResignActive, frontmost=\(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? -1)")
+    }
+
     private func log(_ message: String) {
-        FileHandle.standardOutput.write(Data((message + "\n").utf8))
+        FileHandle.standardOutput.write(Data("\(message) uptime=\(ProcessInfo.processInfo.systemUptime)\n".utf8))
     }
 }
