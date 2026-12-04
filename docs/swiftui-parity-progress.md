@@ -958,3 +958,4 @@
 | Carousel 宿主触点校准待验 | `0411e6f8` 在独立 UIKit 窗口尝试每根触点分别派发阶段，计划交接 45 ms。实际六阶段、真实交接与触点不移动仍由原断言核对。此轮先跑普通 UIKit 校准，不启动 WDA、不录视频，也不进入 Carousel 产品验收。 | 使用单独模拟器与固定 Xcode 26.2，私有宿主接口的 Apple 构建及实际派发待验。 [校准作业](https://github.com/csdog/compose-foundation/actions/runs/47284161753) |
 | Resizable 与 Sidebar 当前 main 批次整理 | `423b27d5` 源码保持三个 Resizable 和八个 Sidebar 已验收的 AppKit 用例版本，加入十个已有固定 shadcn 参考的 iOS 图面。与 #107、#99 分别合并预演无冲突。 | 已进入独立复审。当前 iOS 触控与紧凑 Sidebar 后台键盘隔离、关闭归焦待验。 |
 | #99 当前 SwiftUI iOS 日常回归通过 | `e7737ccb` 在 Xcode 模拟器上采集 54 张，锁定 `ad1392c` 的 Button、Tabs 和 Popover 六张逐像素通过，48 张在这次锁定版本中无已发布基准。该锁定发生在 Progress 发布前。 | 当前报告仍在等待 CMP iOS，先前桌面依赖 HTTP 429 待父运行结束后单独重跑。 [SwiftUI iOS 作业](https://github.com/csdog/compose-foundation/actions/runs/47276850302/job/144852719503) |
+| Resizable 独立审查确认嵌套命中风险 | `423b27d5` 的 Nova 分隔条预留 1 pt，却在两个面板上方覆盖 44 pt。固定示例的嵌套分隔条在靠近交叉处时，外层透明命中区可能截获内层方向的拖动。现有原生作业验收的是独立轴。 | 本地修复将用交叉点附近的真实内层拖动、外层绑定保持和边缘按钮点击验证，当前批次暂缓推送。 |
