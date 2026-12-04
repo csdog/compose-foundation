@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   native:
-    name: Verify iPhone Dialog and system SheetClose touch
+    name: Compare isolated iPhone UIKit and SwiftUI Sheet startup
     runs-on: macos-15
     timeout-minutes: 29
     steps:
@@ -14,31 +14,27 @@ jobs:
       - name: Select Xcode 26.2
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Verify both SheetClose controls and retain launch evidence
+      - name: Run UIKit, system sheet, and product Sheet in the same simulator
         id: audit
         timeout-minutes: 24
         run: |
           set -euo pipefail
-          output="$RUNNER_TEMP/dialog-sheet-touch"
-          app="$RUNNER_TEMP/DialogSheetAudit.app"
-          bundle="com.toutiaoyan.compose.foundation.audit.dialogsheet.r${GITHUB_RUN_ID}a${GITHUB_RUN_ATTEMPT}"
+          output="$RUNNER_TEMP/sheet-isolated-launch"
           model=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-2
           swiftui=shadcn/iosApp
           validation="$swiftui/validation"
-          mkdir -p "$output" "$app"
+          mkdir -p "$output"
           exec > >(tee -a "$output/runner.log") 2>&1
           device=$(python3 "$validation/select_ready_simulator.py" "$model" "$runtime" "$output")
           created=false
           if [[ -z "$device" ]]; then
-            device=$(xcrun simctl create "Dialog and Sheet audit $GITHUB_RUN_ID" "$model" "$runtime")
+            device=$(xcrun simctl create "Sheet launch comparison $GITHUB_RUN_ID" "$model" "$runtime")
             created=true
           fi
           cleanup() {
             if [[ "$created" == true ]]; then
               xcrun simctl delete "$device" || true
-            else
-              xcrun simctl uninstall "$device" "$bundle" || true
             fi
           }
           trap cleanup EXIT
@@ -48,38 +44,11 @@ jobs:
 
           subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], check=True, timeout=180)
           PY
-          cp "$validation/IOSAuditInfo.plist" "$app/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle" "$app/Info.plist"
-          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
-          xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
-            -target "$(uname -m)-apple-ios14.0-simulator" "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
-            "$validation"/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
-          python3 - "$device" "$app" "$bundle" <<'PY'
-          from pathlib import Path
-          import plistlib
-          import subprocess
-          import sys
-
-          device, app, bundle = sys.argv[1:]
-          simctl = ["xcrun", "simctl"]
-          try:
-              subprocess.run([*simctl, "install", device, app], check=True, timeout=90)
-          except subprocess.TimeoutExpired:
-              print("Install command timed out; checking its unique app container", flush=True)
-          installed = Path(subprocess.check_output(
-              [*simctl, "get_app_container", device, bundle, "app"], text=True, timeout=25,
-          ).strip())
-          with (installed / "Info.plist").open("rb") as info:
-              manifest = plistlib.load(info)
-          if not installed.is_absolute() or manifest.get("CFBundleIdentifier") != bundle or not (installed / "ComposeFoundationAudit").is_file():
-              raise ValueError(f"Unexpected installed app container for {bundle}")
-          PY
-          bash "$validation/with_simulator_hid.sh" "$device" "$output" "$validation/verify_overlay_focus.py" \
-            "$bundle" --sheet-close-touch --launch-diagnostics "$output/launch"
-      - name: Save native system SheetClose touch evidence
+          bash "$validation/verify_system_sheet_launch_ios.sh" "$device" "$output"
+      - name: Save exact process, scene, and touch evidence
         if: ${{ !cancelled() && steps.audit.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-dialog-sheet-touch
+          name: swiftui-sheet-isolated-launch
           retention-days: 7
-          path: ${{ runner.temp }}/dialog-sheet-touch/
+          path: ${{ runner.temp }}/sheet-isolated-launch/
