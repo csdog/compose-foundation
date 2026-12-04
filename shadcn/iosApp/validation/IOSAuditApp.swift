@@ -50,8 +50,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             marker.rootViewController?.view.backgroundColor = .clear
             marker.rootViewController?.view.addSubview(signal)
             marker.rootViewController?.view.addSubview(heartbeat)
+            let requestSignal: UIView? = ProcessInfo.processInfo.arguments.contains("--sheet-animation-timing-audit")
+                ? UIView(frame: CGRect(x: 40, y: 64, width: 16, height: 16)) : nil
+            if let requestSignal {
+                requestSignal.backgroundColor = .red
+                marker.rootViewController?.view.addSubview(requestSignal)
+            }
             animationMarker = marker
-            let state = SheetAnimationState {
+            let state = SheetAnimationState(markRequest: requestSignal.map { signal in
+                { signal.backgroundColor = .green }
+            }) {
                 signal.backgroundColor = .green
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) {
                     signal.backgroundColor = .blue
@@ -625,12 +633,14 @@ private struct MessageScrollerTouchFixture: View {
 @MainActor
 private final class SheetAnimationState: ObservableObject {
     @Published var presented = false
+    private let markRequest: (() -> Void)?
     private let markTrigger: () -> Void
     private var waiting = false
     private var measuring = false
     private var marked = false
 
-    init(markTrigger: @escaping () -> Void) {
+    init(markRequest: (() -> Void)?, markTrigger: @escaping () -> Void) {
+        self.markRequest = markRequest
         self.markTrigger = markTrigger
     }
 
@@ -660,6 +670,7 @@ private final class SheetAnimationState: ObservableObject {
                 }
                 if FileManager.default.fileExists(atPath: capture.path) {
                     measuring = true
+                    markRequest?()
                     presented = true
                     return
                 }

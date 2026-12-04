@@ -4,8 +4,13 @@ cd "$(dirname "$0")/../.."
 platform="${1:?Pass cmp-ios or swiftui-ios}"
 output="${2:?Pass the output root}"
 mode="${3:-}"
+timing_audit="${SHEET_CAPTURE_TIMING_AUDIT:-0}"
 if [[ -n "$mode" && "$mode" != --recording ]]; then
   echo "Unknown capture option: $mode" >&2
+  exit 2
+fi
+if [[ "$timing_audit" != 0 && ( "$timing_audit" != 1 || "$platform" != swiftui-ios ) ]]; then
+  echo 'SHEET_CAPTURE_TIMING_AUDIT=1 is available for SwiftUI iOS only.' >&2
   exit 2
 fi
 work="$(mktemp -d)"
@@ -79,7 +84,9 @@ fi
 
 record_sheet() {
   rm -f "$documents"/{warm-sheet,sheet-warmed,open-sheet}
-  xcrun simctl launch --terminate-running-process "$device" "$bundle" --sheet-animation
+  local launch_arguments=(--sheet-animation)
+  if [[ "$timing_audit" == 1 ]]; then launch_arguments+=(--sheet-animation-timing-audit); fi
+  xcrun simctl launch --terminate-running-process "$device" "$bundle" "${launch_arguments[@]}"
   ready=false
   for ((attempt = 0; attempt < 30; attempt++)); do
     xcrun simctl io "$device" screenshot "$work/ready.png" >/dev/null 2>&1
@@ -135,6 +142,20 @@ PY
   cp "$work/sheet.mov" "$diagnostics"
   ffprobe -v error -select_streams v:0 -show_entries stream=width,height,avg_frame_rate,duration "$diagnostics"
 }
+
+if [[ "$timing_audit" == 1 ]]; then
+  measurements="$(dirname "$diagnostics")/timing.jsonl"
+  mkdir -p "$(dirname "$measurements")"
+  : > "$measurements"
+  timing_status=0
+  for trial in 1 2 3; do
+    record_sheet
+    video="${diagnostics%.mov}-timing-$trial.mov"
+    mv "$diagnostics" "$video"
+    python3 shadcn/validation/measure_sheet_capture_timing.py "$video" | tee -a "$measurements" || timing_status=1
+  done
+  exit "$timing_status"
+fi
 
 capture_attempts=3
 if [[ "$platform" == swiftui-ios ]]; then capture_attempts=5; fi
