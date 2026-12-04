@@ -10,7 +10,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          # The source guard compares against the main revision below the diagnostic commits.
+          fetch-depth: 8
           persist-credentials: false
       - name: Select Xcode 26.2
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
