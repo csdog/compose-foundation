@@ -368,6 +368,7 @@ struct MenuGroupsInteractionFixture: View {
     var scope: Scope = .both
     var includesOutsideInput = false
     var usesEmptyPanels = false
+    var constrainsEmptyNavigation = false
 
     private let docsURL = URL(string: "https://ui.shadcn.com/docs")!
 
@@ -377,7 +378,16 @@ struct MenuGroupsInteractionFixture: View {
                 if usesEmptyPanels { Menubar(groups: emptyPanelGroups) } else { menubar }
             }
             if scope != .menubar {
-                if usesEmptyPanels { NavigationMenu(groups: emptyPanelGroups) } else { navigationMenu }
+                if usesEmptyPanels && constrainsEmptyNavigation {
+                    NavigationMenu(groups: emptyPanelGroups)
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                        .frame(width: 290, alignment: .leading)
+                        .clipped()
+                } else if usesEmptyPanels {
+                    NavigationMenu(groups: emptyPanelGroups)
+                } else {
+                    navigationMenu
+                }
             }
             if #available(iOS 15, macOS 12, *), includesOutsideInput {
                 MenuOutsideInputFixture()

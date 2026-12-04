@@ -86,6 +86,9 @@ fi
 if [[ "${CAPTURE_MENU_EMPTY_PANELS_TOUCH_ENTRY:-0}" == 1 ]]; then
     driver_flags+=(--empty-panels-touch-entry)
 fi
+if [[ "${CAPTURE_MENU_EMPTY_NAVIGATION_OVERFLOW:-0}" == 1 ]]; then
+    driver_flags+=(--empty-navigation-overflow)
+fi
 mkdir -p "$output"
 
 work="$(mktemp -d)"

@@ -581,7 +581,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture(
                 rightToLeft: arguments.contains("--menus-rtl"), scope: scope,
                 includesOutsideInput: arguments.contains("--menus-outside-input"),
-                usesEmptyPanels: arguments.contains("--menus-empty-panels")
+                usesEmptyPanels: arguments.contains("--menus-empty-panels"),
+                constrainsEmptyNavigation: arguments.contains("--menus-narrow-empty-navigation")
             ))
             window.makeKeyAndVisible()
             return

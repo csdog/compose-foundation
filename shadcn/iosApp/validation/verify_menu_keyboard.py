@@ -250,6 +250,8 @@ def main():
                         help="Exercise empty and all-disabled Menubar and Navigation Menu panels in both directions.")
     parser.add_argument("--empty-panels-touch-entry", action="store_true",
                         help="Open the first empty panel by touch before sending ordinary hardware keys.")
+    parser.add_argument("--empty-navigation-overflow", action="store_true",
+                        help="Exercise the same touch-opened navigation groups in a genuinely overflowing row.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
@@ -284,6 +286,8 @@ def main():
     if args.empty_panels_touch_entry and (not ordinary_empty_trace or args.full_keyboard_access
                                           or not args.compact_routing_trace):
         parser.error("--empty-panels-touch-entry requires the ordinary compact adaptive empty-panel trace")
+    if args.empty_navigation_overflow and not args.empty_panels_touch_entry:
+        parser.error("--empty-navigation-overflow requires --empty-panels-touch-entry")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -1082,7 +1086,7 @@ def main():
             raise MenuPanelInputNotObserved(f"HID {key} did not reach the {group} fallback in the trace")
         return screenshot
 
-    def check_empty_panels(forward, backward, entry_key):
+    def check_empty_panels(forward, backward, entry_key, verify_opener=None):
         undelivered_activation = []
 
         def check_activation(group, label, absent=()):
@@ -1105,6 +1109,8 @@ def main():
         check_activation("empty", "Empty menu", absent=("Locked action", "Copy"))
         navigate(41, "empty")  # Escape must restore the opener without another Tab.
         expect("Empty", "Result: No action", absent=("Empty menu", "Locked menu", "Copy"))
+        if verify_opener is not None:
+            verify_opener("Empty")
         press(entry_key)
         expect_fallback("Empty menu")
         print(f"TRACE: {trace_folder.name}: Empty Escape restored its opener and it reopened", flush=True)
@@ -1120,6 +1126,8 @@ def main():
         expect("Copy", absent=("Empty menu", "Locked menu", "Locked action"))
         press(41)
         expect("Edit", "Result: No action", absent=("Copy",))
+        if verify_opener is not None:
+            verify_opener("Edit")
         press(entry_key)
         expect("Copy")
         press(entry_key)
@@ -1133,20 +1141,36 @@ def main():
         directions = (("LTR", 79, 80), ("RTL", 80, 79))
         triggers = ("Empty", "Locked", "Edit")
 
-        def fitting_navigation():
-            return navigation_adaptive_geometry((trace_folder / "routing.log").read_text(encoding="utf-8"), True)
+        def measured_navigation():
+            return navigation_adaptive_geometry(
+                (trace_folder / "routing.log").read_text(encoding="utf-8"), not args.empty_navigation_overflow
+            )
+
+        def verify_overflow_opener(label):
+            for _ in range(12):
+                row = measured_navigation()
+                element = read_elements().get(label)
+                if row is not None and element is not None:
+                    viewport_x, _, viewport_width, _ = row["nativeScroll"]["windowFrame"]
+                    frame = element["frame"]
+                    center = frame["x"] + frame["width"] / 2
+                    if frame["width"] > 0 and viewport_x <= center <= viewport_x + viewport_width:
+                        return
+                time.sleep(0.2)
+            raise AssertionError(f"Keyboard return did not reveal {label} in the native scroll viewport")
 
         def qualify_target(target, initial, adaptive=False):
             def tab(_phase, _attempt):
                 outlined = focus_outlines(press(43), triggers, role="AXButton")
-                if adaptive and fitting_navigation() is None:
+                if adaptive and measured_navigation() is None:
                     raise NavigationScrollPolicyError("The fitting Navigation Menu regained a native scroll host")
                 return outlined
 
             calibrate_ingress(focus_outlines(initial, triggers, role="AXButton"), tab, target,
                               tuple(label for label in triggers if label != target))
 
-        for wrapper, (direction, forward, backward) in product(("menubar", "navigation"), directions):
+        wrappers = ("navigation",) if args.empty_navigation_overflow else ("menubar", "navigation")
+        for wrapper, (direction, forward, backward) in product(wrappers, directions):
             case = f"{direction.lower()}-{wrapper}-empty-panels"
             trace_folder = trace_root / case
             trace_folder.mkdir(parents=True, exist_ok=True)
@@ -1157,9 +1181,12 @@ def main():
             try:
                 adaptive = wrapper == "navigation" and args.compact_navigation_adaptive
                 variant = ("--menus-navigation-adaptive-fit", "--menus-navigation-scroll-geometry") if adaptive else ()
+                if args.empty_navigation_overflow:
+                    variant += ("--menus-narrow-empty-navigation",)
                 launch_menu_fixture(direction, f"--menus-{wrapper}-only", "--menus-empty-panels", *variant)
                 layouts = (args.size_class,) if args.size_class else ("compact", "regular")
-                wait_for_launch("Empty", "Edit", "Result: No action", layouts=layouts)
+                initial_labels = ("Empty", "Result: No action") if args.empty_navigation_overflow else ("Empty", "Edit", "Result: No action")
+                wait_for_launch(*initial_labels, layouts=layouts)
                 initial_rows = expect("Restricted", absent=("Empty menu", "Locked menu", "Copy"))
                 if initial_rows["Restricted"]["enabled"]:
                     status = "FAIL"
@@ -1167,18 +1194,20 @@ def main():
                 if adaptive:
                     deadline = time.monotonic() + 6
                     while time.monotonic() < deadline and geometry is None:
-                        geometry = fitting_navigation()
+                        geometry = measured_navigation()
                         if geometry is None:
                             time.sleep(0.2)
                     if geometry is None:
-                        raise NavigationScrollPolicyError("Empty-panel Navigation Menu did not measure a fitting row without a native scroll host")
+                        raise NavigationScrollPolicyError("Empty-panel Navigation Menu did not measure the required scroll policy")
+                    if args.empty_navigation_overflow and geometry["nativeScroll"]["horizontalOverflow"] < 30:
+                        raise NavigationScrollPolicyError("The diagnostic row must overflow by at least 30 pt")
                 if args.full_keyboard_access:
                     initial = trace("adaptive-before-tab") if adaptive else trace_folder / "01-launch.png"
                     qualify_target("Empty", initial, adaptive)
                     assert focus_outlines(trace("before-space"), triggers, role="AXButton") == ("Empty",), (
                         "Empty lost its unique outline before Space"
                     )
-                    if adaptive and fitting_navigation() is None:
+                    if adaptive and measured_navigation() is None:
                         raise NavigationScrollPolicyError("The fitting Navigation Menu changed before qualified Space")
                     status = "FAIL"
                     entry_key = 44
@@ -1190,12 +1219,15 @@ def main():
                 # On the calibrated FKA route any later failure is after focus reached the actual trigger.
                 # Ordinary HID still needs to show it opened the fallback before judging routing.
                 if args.empty_panels_touch_entry:
+                    if args.empty_navigation_overflow:
+                        verify_overflow_opener("Empty")
                     tap("Empty", trace_name="touch-open-empty")
                 else:
                     press(entry_key)
                 expect_fallback("Empty menu")
                 status = "FAIL"
-                check_empty_panels(forward, backward, entry_key)
+                check_empty_panels(forward, backward, entry_key,
+                                   verify_overflow_opener if args.empty_navigation_overflow else None)
                 status, detail = "PASS", "Fallbacks did not select, Escape restored focus, and Copy activated"
             except MenuPanelInputNotObserved as error:
                 trace("delivery-unverified")

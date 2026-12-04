@@ -4,21 +4,21 @@ permissions:
   contents: read
 jobs:
   native:
-    name: Verify ordinary keyboard input in touch-opened iPhone menus
+    name: Verify keyboard return in an overflowing iPhone Navigation Menu
     runs-on: macos-15
     timeout-minutes: 39
     steps:
       - name: Select Xcode 26.2
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Check out the Navigation Menu resize fixture
+      - name: Check out the Navigation Menu fixture
         id: menu
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
           path: menu-native
           persist-credentials: false
-      - name: Run empty and disabled groups with ordinary hardware keyboard input
+      - name: Run overflow groups with touch entry and ordinary hardware keys
         if: ${{ !cancelled() && steps.menu.outcome == 'success' }}
         timeout-minutes: 33
         working-directory: menu-native
@@ -26,11 +26,12 @@ jobs:
           CAPTURE_COMPACT_NAVIGATION_ADAPTIVE: '1'
           CAPTURE_MENU_EMPTY_PANELS_ONLY: '1'
           CAPTURE_MENU_EMPTY_PANELS_TOUCH_ENTRY: '1'
-        run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-navigation-empty-ordinary" ordinary
+          CAPTURE_MENU_EMPTY_NAVIGATION_OVERFLOW: '1'
+        run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-navigation-overflow-ordinary" ordinary
       - name: Save iPhone ordinary keyboard input evidence
         if: ${{ !cancelled() && steps.menu.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-compact-navigation-touch-open-ordinary
+          name: swiftui-compact-navigation-overflow-ordinary
           retention-days: 7
-          path: ${{ runner.temp }}/compact-navigation-empty-ordinary/
+          path: ${{ runner.temp }}/compact-navigation-overflow-ordinary/
