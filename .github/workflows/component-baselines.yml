@@ -4,14 +4,15 @@ permissions:
   contents: read
 jobs:
   calendar:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 26
     env:
       CALENDAR_XCUITEST_AFTER_REVISION: 8ce4c97692bda9f272ee30de20ae4d2ccca46acf
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          # Include the fixed product revision beneath the workflow-only commits.
+          fetch-depth: 4
           persist-credentials: false
       - name: Prepare the same Xcode and XCTest environment
         id: prepare
