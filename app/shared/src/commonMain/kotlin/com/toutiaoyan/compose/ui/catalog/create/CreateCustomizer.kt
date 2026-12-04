@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.style.MutableStyleState
 import androidx.compose.foundation.style.Style
+import androidx.compose.foundation.style.contentPadding
 import androidx.compose.foundation.style.fillWidth
 import androidx.compose.foundation.style.focused
 import androidx.compose.foundation.style.styleable
@@ -44,6 +45,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -52,6 +54,7 @@ import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.LockOpen
 import com.composables.icons.lucide.Lucide
 import com.toutiaoyan.compose.tailwind.core.TwColors
+import com.toutiaoyan.compose.tailwind.core.TwTextSize
 import com.toutiaoyan.compose.tailwind.core.twSpacing
 import com.toutiaoyan.compose.tailwind.style.ringShadow
 import com.toutiaoyan.compose.ui.catalog.docs.CopyLabel
@@ -81,10 +84,10 @@ import com.toutiaoyan.compose.ui.components.input.Input
 import com.toutiaoyan.compose.ui.components.overlay.AnchoredPopup
 import com.toutiaoyan.compose.ui.components.overlay.PopupAlign
 import com.toutiaoyan.compose.ui.components.overlay.PopupPlacement
-import com.toutiaoyan.compose.ui.components.select.rememberSelectItemStyle
 import com.toutiaoyan.compose.ui.components.text.Text
 import com.toutiaoyan.compose.ui.components.text.TextColors
 import com.toutiaoyan.compose.ui.components.text.TextVariant
+import com.toutiaoyan.compose.ui.styles.disabledDim
 import com.toutiaoyan.compose.ui.theme.Theme
 import com.toutiaoyan.compose.ui.theme.currentTheme
 import com.toutiaoyan.compose.ui.tokens.Accent
@@ -782,14 +785,14 @@ internal fun <T> PresetSelectorRow(
     val triggerFocused by interactionSource.collectIsFocusedAsState()
     val colors = currentTheme.colors
     val triggerBorder = if (triggerFocused && !popupOpen) colors.ring else colors.foreground.copy(alpha = 0.10f)
-    val itemFocusStyle =
-        remember(colors) {
-            Style {
-                focused {
-                    background(colors.accent)
-                    contentColor(colors.accentForeground)
-                }
-            }
+    val optionSpacing = twSpacing
+    val optionStyle =
+        Style {
+            shape(RoundedCornerShape(optionSpacing.scale2))
+            contentPadding(horizontal = optionSpacing.scale2, vertical = optionSpacing.scale1p5)
+            contentColor(TwColors.neutral100)
+            focused { background(TwColors.neutral700.copy(alpha = 0.8f)) }
+            disabledDim()
         }
     // picker.tsx PickerTrigger: rounded-lg + ring-foreground/10; lock absolute (style-picker.tsx)
     val triggerShape = RoundedCornerShape(10.dp)
@@ -891,7 +894,7 @@ internal fun <T> PresetSelectorRow(
                                     onValueChange(option)
                                     close(CreatePickerKeyboard.Exit.Pointer)
                                 }
-                                .styleable(itemStyleState, rememberSelectItemStyle(), itemFocusStyle),
+                                .styleable(itemStyleState, optionStyle),
                         horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -931,7 +934,7 @@ private fun RowScope.CreatePickerOptionContent(
     swatch: @Composable () -> Unit,
 ) {
     swatch()
-    Text(modifier = Modifier.weight(1f), variant = TextVariant.BodySmall) { label }
+    Text(modifier = Modifier.weight(1f), textStyle = TwTextSize.sm.copy(fontWeight = FontWeight.Medium)) { label }
     Box(modifier = Modifier.size(currentTheme.icons.smallSize)) {
         if (selected) DocIcon(Lucide.Check)
     }
