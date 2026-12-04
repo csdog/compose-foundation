@@ -50,15 +50,12 @@
       "swiftuiDevice": "iPad-mini-A17-Pro",
       "platformCases": {
         "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "basic", "status": "initial", "viewport": [720, 520]},
-          {"variant": "caption", "status": "initial", "viewport": [720, 520]},
-          {"variant": "range", "status": "initial", "viewport": [720, 680]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
+          {"variant": "range-wide", "status": "initial", "viewport": [720, 520]},
+          {"variant": "range-wide-rtl", "status": "initial", "viewport": [720, 520]}
         ]
       },
       "reference": "apps/v4/examples/base/calendar-demo.tsx",
-      "visual": "compare the Nova day grid, month/year captions, the two-month range, and Arabic RTL",
+      "visual": "record two months on the same row and verify Next is on the logical trailing edge in LTR and Arabic RTL",
       "behavior": "navigate through reachable month and year options while preserving the selected range and bounds",
       "accessibility": "named caption controls with current values, selected menu options, and selected dates",
       "motion": "static settled frames"

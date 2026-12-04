@@ -654,7 +654,14 @@ private struct ToastScreenshotFixture: View {
 }
 
 private struct CalendarScreenshotFixture: View {
-    enum Example: String, Decodable { case `default`, basic, caption, range, rtl }
+    enum Example: String, Decodable {
+        case `default`, basic, caption, range, rtl
+        case rangeWide = "range-wide"
+        case rangeWideRTL = "range-wide-rtl"
+
+        var showsWideRange: Bool { self == .rangeWide || self == .rangeWideRTL }
+        var isRightToLeft: Bool { self == .rtl || self == .rangeWideRTL }
+    }
 
     private static var calendar: Calendar {
         var value = Calendar(identifier: .gregorian)
@@ -679,12 +686,11 @@ private struct CalendarScreenshotFixture: View {
 
     var body: some View {
         let theme = Theme(preset: .nova)
-        let rightToLeft = example == .rtl
         return calendarView
-            .frame(width: 324)
+            .frame(width: example.showsWideRange ? 650 : 324)
             .environment(\.calendar, Self.calendar)
-            .environment(\.locale, Locale(identifier: rightToLeft ? "ar_SA@numbers=latn" : "en_US"))
-            .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+            .environment(\.locale, Locale(identifier: example.isRightToLeft ? "ar_SA@numbers=latn" : "en_US"))
+            .environment(\.layoutDirection, example.isRightToLeft ? .rightToLeft : .leftToRight)
             .shadcnTheme(theme)
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -694,7 +700,7 @@ private struct CalendarScreenshotFixture: View {
 
     @ViewBuilder
     private var calendarView: some View {
-        if example == .range {
+        if example == .range || example.showsWideRange {
             Shadcn.Calendar(range: $range, initialMonth: Self.date(1, 1), numberOfMonths: 2)
         } else {
             Shadcn.Calendar(selection: $selection, captionLayout: example == .basic ? .label : .dropdown,
