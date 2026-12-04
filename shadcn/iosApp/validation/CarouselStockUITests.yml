@@ -1,0 +1,40 @@
+name: CarouselStockAudit
+options:
+  deploymentTarget:
+    iOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  CarouselStockContacts:
+    type: application
+    platform: iOS
+    sources:
+      - CarouselStockContacts.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: __STOCK_BUNDLE__
+        INFOPLIST_FILE: IOSAuditInfo.plist
+        OTHER_SWIFT_FLAGS: "$(inherited) -parse-as-library"
+  CarouselStockUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - CarouselStockUITests.swift
+    dependencies:
+      - target: CarouselStockContacts
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: __STOCK_BUNDLE__.uitests
+        TEST_TARGET_NAME: CarouselStockContacts
+schemes:
+  CarouselStockAudit:
+    build:
+      targets:
+        CarouselStockContacts: all
+        CarouselStockUITests: [test]
+    test:
+      targets:
+        - CarouselStockUITests

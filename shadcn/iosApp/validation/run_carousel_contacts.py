@@ -10,6 +10,7 @@ Use --fresh-stock-simulator with the isolated app to create a separate simulator
 and record install failure evidence before cleaning up that simulator.
 Use --require-preprovisioned-stock-simulator to require an existing matching
 device and remove only this audit's random bundle after the run.
+Add --stock-xctest-install to let Xcode install and launch the isolated app.
 """
 
 import argparse
@@ -48,6 +49,10 @@ RECORDER_READY_TIMEOUT_SECONDS = 25
 
 
 class RecorderUnavailable(RuntimeError):
+    pass
+
+
+class StockXCTestUnavailable(RuntimeError):
     pass
 
 
@@ -285,13 +290,112 @@ def build_app(scratch, output, bundle, *, sdk_timeout=15, isolated_stock=False):
     return app
 
 
-def calibrate_host_contacts(host, device, bundle, container, output):
+def prepare_stock_xctest(scratch, output, bundle):
+    validation = Path(__file__).resolve().parent
+    project = scratch / "stock-xctest"
+    project.mkdir()
+    source = stock_app_source((validation / "IOSAuditApp.swift").read_text(encoding="utf-8"))
+    (output / "stock-app-source.swift").write_text(source, encoding="utf-8")
+    (project / "CarouselStockContacts.swift").write_text(source, encoding="utf-8")
+    info = plistlib.loads((validation / "IOSAuditInfo.plist").read_bytes())
+    info.update(CFBundleIdentifier=bundle, CFBundleExecutable="CarouselStockContacts", CFBundleName="Carousel Stock Contacts")
+    (project / "IOSAuditInfo.plist").write_bytes(plistlib.dumps(info))
+    spec = (validation / "CarouselStockUITests.yml").read_text(encoding="utf-8").replace("__STOCK_BUNDLE__", bundle)
+    (project / "project.yml").write_text(spec, encoding="utf-8")
+    shutil.copyfile(validation / "CarouselStockUITests.swift", project / "CarouselStockUITests.swift")
+    run(["xcodegen", "generate", "--spec", "project.yml"], output / "xcodegen.log", 30, cwd=project)
+    return project / "CarouselStockAudit.xcodeproj"
+
+
+def simulator_container(device, bundle, output):
+    container = Path(run([*SIMCTL, "get_app_container", device, bundle, "data"], output, 8))
+    if not container.is_absolute() or not container.is_dir():
+        raise StockXCTestUnavailable(f"No data container for {bundle}; see {output.name}")
+    return container
+
+
+def calibrate_stock_with_xctest(project, host, device, bundle, runner_bundle, output, result):
+    scratch = project.parent
+    log = output / "stock-xctest.log"
+    bundle_path = scratch / "stock.xcresult"
+    evidence = result["stockXCTest"] = {"device": device, "runnerBundleId": runner_bundle, "foreground": "unverified"}
+    command = ["xcodebuild", "test", "-project", project, "-scheme", "CarouselStockAudit",
+               "-destination", f"platform=iOS Simulator,id={device}", "-derivedDataPath", scratch / "build",
+               "-parallel-testing-enabled", "NO", "-test-timeouts-enabled", "YES",
+               "-default-test-execution-time-allowance", "120", "-maximum-test-execution-time-allowance", "180",
+               "-only-testing:CarouselStockUITests/CarouselStockUITests/testStockContactForegroundLease",
+               "-resultBundlePath", bundle_path, "CODE_SIGNING_ALLOWED=NO"]
+    contact_error = None
+    try:
+        with background(command, log) as process:
+            def test_started():
+                if process.poll() is not None:
+                    raise StockXCTestUnavailable("XCTest ended before the stock UIKit app could be qualified; see stock-xctest.log")
+                with log.open(encoding="utf-8", errors="replace") as contents:
+                    contents.seek(max(0, log.stat().st_size - 16_384))
+                    return "testStockContactForegroundLease]' started." in contents.read()
+
+            wait_for(test_started, 330, "the Apple stock install and XCTest start")
+            runner = simulator_container(device, runner_bundle, output / "stock-xctest-runner-container.log")
+            receipt = runner / "Documents" / "stock-carousel-foreground.json"
+            wait_for(receipt.is_file, 45, "the XCTest foreground window")
+            data = simulator_container(device, bundle, output / "stock-xctest-app-container.log")
+            evidence["installed"] = True
+            result["isolatedStockApp"].update(build="passed", install="passed")
+            initial = json.loads(receipt.read_text())
+            started = initial["started"]
+            if "ended" in initial or process.poll() is not None or not 0 <= time.time() - started < 20:
+                raise StockXCTestUnavailable("XCTest did not have sufficient foreground time left for the one stock contact sequence")
+            try:
+                dispatch_start = time.time()
+                handoff, _ = calibrate_host_contacts(host, device, bundle, data, output, xctest_foreground=True)
+                dispatch_end = time.time()
+            except (AssertionError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+                contact_error = error
+
+            def finished_foreground():
+                mark = json.loads(receipt.read_text())
+                return mark if "ended" in mark else None
+
+            foreground = wait_for(finished_foreground, 55, "XCTest's final stock foreground receipt")
+            save(output / "stock-xctest-foreground.json", foreground)
+            if process.wait(timeout=90):
+                raise StockXCTestUnavailable("XCTest did not finish successfully after the stock foreground interval")
+    except (KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        raise StockXCTestUnavailable(str(error)) from error
+    finally:
+        if bundle_path.is_dir():
+            try:
+                run(["xcrun", "xcresulttool", "get", "test-results", "summary", "--path", bundle_path],
+                    output / "stock-xctest-summary.json", 15)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                evidence["resultExportError"] = str(error)
+    summary_path = output / "stock-xctest-summary.json"
+    if not summary_path.is_file() or "resultExportError" in evidence:
+        raise StockXCTestUnavailable("The stock XCTest result summary could not be verified")
+    try:
+        summary = json.loads(summary_path.read_text())
+    except (OSError, ValueError) as error:
+        raise StockXCTestUnavailable("The stock XCTest result summary is unreadable") from error
+    if summary.get("passedTests") != 1 or summary.get("totalTestCount") != 1:
+        raise StockXCTestUnavailable("One successful stock XCTest is required, with no skipped or additional tests")
+    evidence["foreground"] = "verified"
+    if contact_error is not None:
+        raise contact_error
+    if not started == foreground["started"] <= dispatch_start < dispatch_end <= foreground["ended"]:
+        raise StockXCTestUnavailable("The one stock contact sequence did not stay inside the measured foreground interval")
+    evidence["contactIntervalEpochSeconds"] = [dispatch_start, dispatch_end]
+    return handoff
+
+
+def calibrate_host_contacts(host, device, bundle, container, output, *, xctest_foreground=False):
     stock = output / "stock"
     stock.mkdir()
     documents = container / "Documents"
     journal = documents / "stock-carousel-contact-journal.json"
     geometry = documents / "stock-carousel-geometry.json"
-    assert not journal.exists() and not geometry.exists(), "The stock contact fixture was already used"
+    if not xctest_foreground:
+        assert not journal.exists() and not geometry.exists(), "The stock contact fixture was already used"
     timings = {}
 
     @contextmanager
@@ -311,9 +415,10 @@ def calibrate_host_contacts(host, device, bundle, container, output):
     primary_failed = False
     termination_failure = None
     try:
-        with observe("launch"):
-            run([*SIMCTL, "launch", "--terminate-running-process", device, bundle, "--carousel-stock-contacts"],
-                stock / "launch.log", 25)
+        if not xctest_foreground:
+            with observe("launch"):
+                run([*SIMCTL, "launch", "--terminate-running-process", device, bundle, "--carousel-stock-contacts"],
+                    stock / "launch.log", 25)
         with observe("waitForWindow"):
             wait_for(lambda: journal.is_file() and geometry.is_file(), 10, "stock native UIKit contact window")
             assert json.loads(journal.read_text()) == [], "Unexpected input in the stock calibration window"
@@ -348,12 +453,13 @@ def calibrate_host_contacts(host, device, bundle, container, output):
         except (OSError, RuntimeError) as error:
             retention_failure = error
             print(f"Stock journal retention: {error}", flush=True)
-        try:
-            with observe("terminate"):
-                run([*SIMCTL, "terminate", device, bundle], stock / "terminate.log", 10)
-        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-            termination_failure = str(error)
-            print(f"Stock simulator cleanup: {error}", flush=True)
+        if not xctest_foreground:
+            try:
+                with observe("terminate"):
+                    run([*SIMCTL, "terminate", device, bundle], stock / "terminate.log", 10)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                termination_failure = str(error)
+                print(f"Stock simulator cleanup: {error}", flush=True)
         try:
             save(stock / "timings.json", timings)
         except OSError as error:
@@ -652,7 +758,7 @@ def capture_failed_install(device, bundle, output, trace):
 
 def audit(scratch, output, transport_only, result, *,
           allow_unrecorded_transport=False, host_mode=None, isolated_stock_app=False, fresh_stock_simulator=False,
-          require_preprovisioned_stock_simulator=False):
+          require_preprovisioned_stock_simulator=False, stock_xctest_install=False):
     env = dict(os.environ, NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
     env.pop("APPIUM_HOME", None)
     run(["xcodebuild", "-version"], output / "xcode.log", 15)
@@ -662,6 +768,8 @@ def audit(scratch, output, transport_only, result, *,
     bundle = f"{BUNDLE}.{bundle_role}-{token.hex}"
     host = None
     app = None
+    stock_project = None
+    runner_bundle = f"{bundle}.uitests.xctrunner"
     if isolated_stock_app:
         result["isolatedStockApp"] = {"bundleId": bundle, "build": "unverified", "install": "unverified"}
     if host_mode:
@@ -670,11 +778,15 @@ def audit(scratch, output, transport_only, result, *,
         host = HostContacts.build(scratch, output, run)
         if isolated_stock_app:
             result["isolatedStockApp"]["build"] = "started"
-        app = build_app(scratch, output, bundle, sdk_timeout=45, isolated_stock=isolated_stock_app)
-        if isolated_stock_app:
-            result["isolatedStockApp"].update(
-                build="passed", executableBytes=(app / "CarouselStockContacts").stat().st_size,
-            )
+        if stock_xctest_install:
+            stock_project = prepare_stock_xctest(scratch, output, bundle)
+            result["isolatedStockApp"].update(build="staged", installer="xctest")
+        else:
+            app = build_app(scratch, output, bundle, sdk_timeout=45, isolated_stock=isolated_stock_app)
+            if isolated_stock_app:
+                result["isolatedStockApp"].update(
+                    build="passed", executableBytes=(app / "CarouselStockContacts").stat().st_size,
+                )
     trace = None
     if fresh_stock_simulator:
         trace = result["simulatorTrace"] = {}
@@ -697,6 +809,12 @@ def audit(scratch, output, transport_only, result, *,
         with observe_simulator_stage(trace, "boot"):
             run([*SIMCTL, "bootstatus", device, "-b"], output / "boot-ready.log", 180)
         result["simulator"]["bootStatus"] = "ready"
+        if stock_xctest_install:
+            installed_bundle = bundle
+            handoff = calibrate_stock_with_xctest(stock_project, host, device, bundle, runner_bundle, output, result)
+            result["stockCalibration"] = {"status": "passed", "handoffMilliseconds": handoff}
+            print(f"PASS: stock UIKit received three independent lifetimes ({handoff:.1f} ms handoff)", flush=True)
+            return
         if app is None:
             install_appium(scratch, output, env)
             app = build_app(scratch, output, bundle)
@@ -773,6 +891,11 @@ def audit(scratch, output, transport_only, result, *,
                 except (OSError, RuntimeError, ValueError) as error:
                     print(f"Session cleanup: {error}", flush=True)
     finally:
+        if stock_xctest_install and installed_bundle:
+            try:
+                run([*SIMCTL, "uninstall", device, runner_bundle], output / "uninstall-xctrunner.log", 12)
+            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+                print(f"Stock test runner cleanup: {error}", flush=True)
         clean_device(device, name, owned, installed_bundle, output)
 
 
@@ -792,6 +915,8 @@ def main():
                            help="Use a newly created iPhone simulator; requires --isolated-stock-app")
     simulator.add_argument("--require-preprovisioned-stock-simulator", action="store_true",
                            help="Use an existing matching iPhone simulator; requires --isolated-stock-app")
+    parser.add_argument("--stock-xctest-install", action="store_true",
+                        help="Use XcodeGen and XCTest to install and launch the isolated stock calibration on a borrowed simulator")
     args = parser.parse_args()
     if args.fresh_stock_simulator and not args.isolated_stock_app:
         parser.error("--fresh-stock-simulator requires --isolated-stock-app")
@@ -799,6 +924,8 @@ def main():
         parser.error("--require-preprovisioned-stock-simulator requires --isolated-stock-app")
     if args.isolated_stock_app and args.host_hid != "stock":
         parser.error("--isolated-stock-app requires --host-hid stock")
+    if args.stock_xctest_install and not (args.isolated_stock_app and args.require_preprovisioned_stock_simulator):
+        parser.error("--stock-xctest-install requires --isolated-stock-app and --require-preprovisioned-stock-simulator")
     if platform.system() != "Darwin":
         parser.error("This runner requires an Apple host")
     output = args.output.resolve()
@@ -816,7 +943,12 @@ def main():
             audit(Path(temp), output, args.transport_only, result,
                   allow_unrecorded_transport=args.allow_unrecorded_transport, host_mode=args.host_hid,
                   isolated_stock_app=args.isolated_stock_app, fresh_stock_simulator=args.fresh_stock_simulator,
-                  require_preprovisioned_stock_simulator=args.require_preprovisioned_stock_simulator)
+                  require_preprovisioned_stock_simulator=args.require_preprovisioned_stock_simulator,
+                  stock_xctest_install=args.stock_xctest_install)
+    except StockXCTestUnavailable as error:
+        result["error"] = str(error)
+        print(f"INCONCLUSIVE: {error}", flush=True)
+        return 2
     except (AssertionError, IndexError, KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
         print(f"FAIL: {error}", flush=True)
