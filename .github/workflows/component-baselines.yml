@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   native:
-    name: Compare isolated iPhone UIKit and SwiftUI Sheet startup
+    name: Compare frozen and wrapped SwiftUI Sheet startup via XCTest
     runs-on: macos-15
-    timeout-minutes: 29
+    timeout-minutes: 38
     steps:
       - uses: actions/checkout@v5
         with:
@@ -14,12 +14,14 @@ jobs:
       - name: Select Xcode 26.2
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Run UIKit, system sheet, and product Sheet in the same simulator
+      - name: Install XcodeGen if needed
+        run: command -v xcodegen || brew install xcodegen
+      - name: Run cold-start controls in the same simulator
         id: audit
-        timeout-minutes: 24
+        timeout-minutes: 29
         run: |
           set -euo pipefail
-          output="$RUNNER_TEMP/sheet-isolated-launch"
+          output="$RUNNER_TEMP/sheet-xctest-witness-ab"
           model=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-2
           swiftui=shadcn/iosApp
@@ -44,11 +46,11 @@ jobs:
 
           subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], check=True, timeout=180)
           PY
-          bash "$validation/verify_system_sheet_launch_ios.sh" "$device" "$output" --symbolicate-attachment
+          bash "$validation/verify_sheet_startup_xctest_ab.sh" "$device" "$output"
       - name: Save exact process, scene, and touch evidence
         if: ${{ !cancelled() && steps.audit.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-sheet-isolated-launch
+          name: swiftui-sheet-xctest-witness-ab
           retention-days: 7
-          path: ${{ runner.temp }}/sheet-isolated-launch/
+          path: ${{ runner.temp }}/sheet-xctest-witness-ab/
