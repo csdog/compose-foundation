@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   native-japanese-input:
-    name: Verify Japanese Combobox input on a fresh Apple runner
+    name: Verify Japanese Combobox input and Toast edge motion
     runs-on: macos-15
-    timeout-minutes: 23
+    timeout-minutes: 38
     steps:
       - uses: actions/checkout@v5
         with:
@@ -26,3 +26,25 @@ jobs:
           name: swiftui-iphone-japanese-choice
           retention-days: 7
           path: ${{ runner.temp }}/choice-ime/
+      - name: Check out the exact mirrored and reduced-motion Toast audit
+        id: toast
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v5
+        with:
+          ref: 32f12f19f27f997e146c0bd81db4dae01b7a11db
+          path: toast-native
+          persist-credentials: false
+      - name: Verify top queue dismissal and system Reduce Motion
+        if: ${{ !cancelled() && steps.toast.outcome == 'success' }}
+        working-directory: toast-native
+        timeout-minutes: 14
+        run: |
+          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
+          bash shadcn/iosApp/validation/probe_toast_motion.sh "$RUNNER_TEMP/toast-exit-edges" exit-edges
+      - name: Save the native Toast recordings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-toast-exit-edges
+          retention-days: 7
+          path: ${{ runner.temp }}/toast-exit-edges/
