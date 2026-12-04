@@ -21,7 +21,7 @@
 
 | 范围 | 当前状态 |
 | --- | --- |
-| 六组件与工作流作用域 | #95 `6ff191d3` 与 #100 `f88aedd4` 无冲突，现行检查均已通过，可进入人工审核。 [#95](https://github.com/csdog/compose-foundation/pull/95) · [#100](https://github.com/csdog/compose-foundation/pull/100) |
+| 六组件与工作流作用域 | #100 `f88aedd4` 无冲突且当前检查通过。#95 `56fb0f52` 补写对应的原生审查证据，SwiftUI 产品与全绿的 `6ff191d3` 一致，等待现行文档提交检查及复审。 [#95](https://github.com/csdog/compose-foundation/pull/95) · [#100](https://github.com/csdog/compose-foundation/pull/100) |
 | 菜单及 Calendar | #102 `30d51f9f`、#110 `8f7eed3c` 当前正式检查通过，暂保留草稿。紧凑 iPhone 空组的 Space 路由和 macOS Calendar 缩窄后的键盘焦点需各自取得原生结果。 [菜单专项](https://github.com/csdog/compose-foundation/actions/runs/47371972634) · [Calendar 专项](https://github.com/csdog/compose-foundation/actions/runs/47388538735) |
 | Create Web | Sites 第 4 版已发布。#111 `f76f5463` 的标准 CI 和 SwiftUI iOS 动效通过，仍等 SwiftUI iOS 组件截图、CMP iOS 动效重跑与 macOS 检查。 [Create](https://compose-foundation.r8smtvbm6v.chatgpt.site/create) · [#111](https://github.com/csdog/compose-foundation/pull/111) |
 
@@ -1210,3 +1210,4 @@
 | #116 SwiftUI iOS 动效严格回归通过 | `c14f8682` 的 Node 24 工作流成功采集 SwiftUI iPhone Sheet，用 v7 上传 49 张采样 PNG。正式比较匹配全部 7 个关键帧，496 ms 稳定。下载同一候选，用当前 PR 比较脚本和固定公开基准 `8169aec8` 离线重放，结果一致。 [正式作业](https://github.com/csdog/compose-foundation/actions/runs/47390793214/job/145243452683) · [候选帧](https://github.com/csdog/compose-foundation/actions/runs/47390793214/artifacts/15871498310) | CMP iOS 动效和组件截图的 Apple 作业仍处于队列。 |
 | Textarea 与原生菜单合批的 iOS 14 编译修正 | 首轮 `05d5eb4f` 在构建审计应用时选择了 iOS 15 的 SwiftUI `background` 重载，十项 XCTest 尚未执行。`6c371db4` 改为明确的 `background(Color.white, alignment: .center)`，修正范围只有夹具的一行。SwiftUI 产品和 registry Git 树均与首轮相同。 [原构建日志](https://github.com/csdog/compose-foundation/actions/runs/47307275723/job/144953379158) | 同一十项 Context Menu、Dropdown Menu、Command、Textarea iPhone 触控和输入用例已重新派发，等原生编译和执行。 [复验](https://github.com/csdog/compose-foundation/actions/runs/47395917543) |
 | #111 Create 发布包的 Registry 清单安全复核 | Sites 第 4 版的三个线上索引及各自 `theme.json` 与对应部署检出文件的 SHA-256 一致。遍历部署检出的三端全部 207 个组件清单，69 个 slug 一一对应，文件内容非空，单清单内目标路径唯一，目标均限制在 `~/` 下且无上级跳转。SwiftUI 清单共 289 个文件记录、77 个不同目标路径。 | 此项覆盖线上抽样内容和发布包全部清单结构。当前 Cloud 对既有 DevOps 私网安装域名仍无远程 CLI 验收。 [生产 Create](https://compose-foundation.r8smtvbm6v.chatgpt.site/create) |
+| #95 两条未关闭审查的证据补录 | 对照原生归档中 `before/tray-and-tab-state.json`，原版 attachment 在 LTR／RTL 的第二张稳定卡各有 4 pt 逻辑前端内距，末卡各有 4 pt 逻辑末端内距。原版、现行 PR 的 Attachment Git blob 相同。已将六组件的静态、交互和待验范围补入当前 PR 自身的进度表，`56fb0f52` 只改文档。 [原生归档](https://github.com/csdog/compose-foundation/actions/runs/47027470384/artifacts/15683975361) · [PR #95](https://github.com/csdog/compose-foundation/pull/95) | 审查线程和新提交的检查仍需跟踪。 |
