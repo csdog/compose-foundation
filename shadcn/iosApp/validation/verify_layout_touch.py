@@ -204,11 +204,15 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--lane", choices=("sidebar", "resizable-ltr", "resizable-rtl"),
+                        help="Run only the selected touch lane")
     args = parser.parse_args()
     results = {}
     for lane, check in (("sidebar", lambda audit: audit.sidebar()),
                         ("resizable-ltr", lambda audit: audit.resizable("LTR")),
                         ("resizable-rtl", lambda audit: audit.resizable("RTL"))):
+        if args.lane is not None and args.lane != lane:
+            continue
         audit = Audit(args, lane)
         try:
             check(audit)
