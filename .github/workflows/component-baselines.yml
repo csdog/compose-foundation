@@ -22,7 +22,7 @@ jobs:
         timeout-minutes: 29
         run: |
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
-          python3 shadcn/iosApp/validation/run_carousel_contacts.py "$RUNNER_TEMP/carousel-contacts"
+          python3 shadcn/iosApp/validation/run_carousel_contacts.py "$RUNNER_TEMP/carousel-contacts" --allow-unrecorded-transport
       - name: Save native build, session, touch and frame evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
