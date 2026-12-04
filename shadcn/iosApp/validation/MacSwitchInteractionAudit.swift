@@ -21,14 +21,55 @@ private final class SwitchAuditState: ObservableObject {
     @Published private(set) var isOn = false
     @Published var isEnabled = true
     var focus: SwitchAuditFocus?
+    var targetEnvironmentEnabled: Bool?
     var beforeActivations = 0
     var afterActivations = 0
     var deliveredKeyDown: NSEvent?
     private(set) var writes = 0
 
-    func set(_ value: Bool) {
+    func set(_ value: Bool, source: String, actionEnabled: Bool) {
+        let event = NSApp.currentEvent
+        var key = "none"
+        if let event, event.type == .keyDown || event.type == .keyUp {
+            key = "\(event.keyCode)/\(event.type.rawValue)"
+        }
+        print("TARGET WRITE source=\(source) actionEnabled=\(actionEnabled) key=\(key) requested=\(value) "
+              + "before \(keyboardState)")
         isOn = value
         writes += 1
+    }
+
+    var keyboardState: String {
+        "requestedEnabled=\(isEnabled) targetEnvironmentEnabled=\(String(describing: targetEnvironmentEnabled)) "
+            + "focus=\(focus?.rawValue ?? "none") isOn=\(isOn) writes=\(writes) "
+            + "beforeActivations=\(beforeActivations) afterActivations=\(afterActivations)"
+    }
+}
+
+private struct SwitchAuditTarget: View {
+    @Environment(\.isEnabled) private var enabled
+    @ObservedObject var state: SwitchAuditState
+    let stock: Bool
+
+    var body: some View {
+        Group {
+            if stock {
+                Button("Software Updates") {
+                    state.set(!state.isOn, source: "stock button", actionEnabled: enabled)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Switch(isOn: Binding(get: { state.isOn }, set: {
+                    state.set($0, source: "Switch binding", actionEnabled: enabled)
+                })) {
+                    Text("Software Updates")
+                }
+            }
+        }
+        .onChange(of: enabled, initial: true) { _, value in
+            state.targetEnvironmentEnabled = value
+            print("TARGET ENVIRONMENT \(state.keyboardState)")
+        }
     }
 }
 
@@ -47,19 +88,10 @@ private struct SwitchAuditFixture: View {
             } else {
                 Text("Before switch").frame(height: 44)
             }
-            Group {
-                if stock {
-                    Button("Software Updates") { state.set(!state.isOn) }
-                        .buttonStyle(.plain)
-                } else {
-                    Switch(isOn: Binding(get: { state.isOn }, set: { state.set($0) })) {
-                        Text("Software Updates")
-                    }
-                }
-            }
-            .disabled(!state.isEnabled)
-            .focusedValue(\.switchAuditFocus, .target)
-            .frame(height: 44)
+            SwitchAuditTarget(state: state, stock: stock)
+                .disabled(!state.isEnabled)
+                .focusedValue(\.switchAuditFocus, .target)
+                .frame(height: 44)
             if keyboard {
                 Button("After switch") { state.afterActivations += 1 }
                     .focusedValue(\.switchAuditFocus, .after)
@@ -96,7 +128,7 @@ private struct MacSwitchInteractionAudit {
             if event.window === window, event.keyCode == 48 || event.keyCode == 49 {
                 state.deliveredKeyDown = event
                 print("KEY code=\(event.keyCode) shift=\(event.modifierFlags.contains(.shift)) "
-                      + "focus=\(state.focus?.rawValue ?? "none") enabled=\(state.isEnabled)")
+                      + state.keyboardState)
             }
             return event
         }
@@ -171,7 +203,11 @@ private struct MacSwitchInteractionAudit {
 
         state.isEnabled = false
         try? await Task.sleep(for: .milliseconds(180))
+        require(state.targetEnvironmentEnabled == false,
+                "The target must observe the disabled SwiftUI environment before Space", inconclusive: true)
+        print("DISABLED SPACE before \(state.keyboardState)")
         await press(space, state: state, in: window)
+        print("DISABLED SPACE after \(state.keyboardState)")
         require(state.isOn && state.writes == 1, "Space while disabled leaves the binding alone", inconclusive: stock)
         // Disabling can leave focus on the target or move it before the next keyboard event.
         if state.focus == nil || state.focus == .target {
@@ -190,6 +226,8 @@ private struct MacSwitchInteractionAudit {
 
         state.isEnabled = true
         try? await Task.sleep(for: .milliseconds(180))
+        require(state.targetEnvironmentEnabled == true,
+                "The target must observe the restored SwiftUI environment before Space", inconclusive: true)
         expectFocus(.after, "Re-enabling the target preserves focus on the following button")
         await press(backTab, modifiers: .shift, state: state, in: window)
         expectFocus(.target, "One native Shift-Tab returns to the re-enabled target")
