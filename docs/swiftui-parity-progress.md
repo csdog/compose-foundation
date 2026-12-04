@@ -4,6 +4,8 @@
 
 ## 当前验收
 
+固定 shadcn 参考仓库为 69 项中的 63 项提供对应目录和 PNG。Chip、Emoji Text、Icon、Stepper、Text 的原生用例缺少直接对应截图。Theme 的八套预设按固定上游 CSS 验收。 [固定 shadcn 参考](https://github.com/csdog/shadcn-baselines/tree/429887bae043acd4d3ea70bfbce924bc77353a7e)
+
 | 验收项 | 最新证据 | 待完成 |
 | --- | --- | --- |
 | iOS 截图与基准发布 | 集成候选 `bff2c87a` 对 69 项采集 378 张，两种主题各 189 张。已发布的 6 张图逐像素一致。#99 的 Field／Label 定向 Review 另有 10 张深浅色图，复拍逐文件一致，索引已匹配固定 shadcn 参考。 [69 项回归](https://github.com/csdog/compose-foundation/actions/runs/47139504578/job/144370916126) · [Field／Label 报告](https://github.com/csdog/compose-foundation/actions/runs/47253975322/artifacts/15805353447) | 后续采集计划有新增用例。分别在交付提交复验对应截图，候选完成审核后发布。 [现行基准索引](https://github.com/csdog/compose-foundation-baselines/blob/1496b969c82ef9d1ce8900c4f631b03ac71793fa/mobile/swiftui/Index.md) |
