@@ -155,7 +155,7 @@ private enum MacCalendarCaptionAudit {
             window.makeKeyAndOrderFront(nil)
             await wait("Audit window did not become active") { app.isActive && window.isKeyWindow }
 
-            func expect(_ first: String, _ second: String) async {
+            @MainActor func expect(_ first: String, _ second: String) async {
                 let labels = [first, second].flatMap { ["Month for \($0)", "Year for \($0)"] }
                 await wait("Missing active caption pair \(first) + \(second)") {
                     labels.allSatisfy { matchingFrames(label: $0, root: host).count == 1 }
@@ -164,7 +164,7 @@ private enum MacCalendarCaptionAudit {
                 print("TRACE: visible caption pair \(first) + \(second), day selection unchanged")
             }
 
-            func drive(_ label: String, choices: [String], target: String?, absent: String? = nil) async {
+            @MainActor func drive(_ label: String, choices: [String], target: String?, absent: String? = nil) async {
                 let frames = matchingFrames(label: label, root: host)
                 guard frames.count == 1, let frame = frames.first else {
                     fail("Expected exactly one accessibility frame for \(label), got \(frames)")
@@ -220,7 +220,7 @@ private enum MacCalendarCaptionAudit {
         return frames
     }
 
-    private static func wait(_ message: String, until condition: () -> Bool) async {
+    private static func wait(_ message: String, until condition: @MainActor () -> Bool) async {
         let deadline = ContinuousClock.now + .seconds(5)
         while !condition() {
             demand(ContinuousClock.now < deadline, message)
