@@ -39,7 +39,14 @@ jobs:
           git rev-parse HEAD > "$output/revision.txt"
           git ls-tree HEAD -- "$sources/FoundationTheme.swift" "$sources/FoundationTable.swift" \
             "$swiftui/validation/MacTableWidthAudit.swift" >> "$output/revision.txt"
-          git diff --exit-code 075c5d3fe3105768b9dacce51c4c8de994a273c5 HEAD -- "$sources"
+          # This is the Swift source tree from PR #112 at 075c5d3f.
+          expected_sources=1f74996949d80e4f0ac26f2c2f5156355055226a
+          actual_sources="$(git rev-parse "HEAD:$sources")"
+          printf 'Swift sources: %s\n' "$actual_sources" | tee -a "$output/revision.txt"
+          if [[ "$actual_sources" != "$expected_sources" ]]; then
+            echo "Unexpected Swift source tree for PR #112: $actual_sources" >&2
+            exit 1
+          fi
           plutil -create xml1 "$plist"
           plutil -insert CFBundleExecutable -string "$executable" "$plist"
           plutil -insert CFBundleIdentifier -string com.composefoundation.mac-audit.MacTableWidthAudit "$plist"
