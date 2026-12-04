@@ -20,6 +20,84 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "toast": {
+      "title": "Toast",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "default", "status": "visible", "viewport": [720, 520]},
+          {"variant": "types", "status": "initial", "viewport": [720, 520]},
+          {"variant": "types", "status": "success", "viewport": [720, 520]},
+          {"variant": "types", "status": "error", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/toast-demo.tsx",
+      "visual": "compare the Nova notification card, action, close control and status icons",
+      "behavior": "backfill the visible queue and preserve per-toast timers and actions",
+      "accessibility": "expose the action and named dismiss controls",
+      "motion": "static settled frames"
+    },
+    "select": {
+      "title": "Select",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "groups", "status": "initial", "viewport": [720, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [720, 520]},
+          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/select-demo.tsx",
+      "visual": "compare the Nova input outline, placeholder, disabled state, and logical chevron placement",
+      "behavior": "activate an enabled native menu choice across group sections",
+      "accessibility": "preserve native section labels and expose the selection",
+      "motion": "static initial frames"
+    },
+    "combobox": {
+      "title": "Combobox",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "groups", "status": "initial", "viewport": [720, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/combobox-demo.tsx",
+      "visual": "compare the Nova input outline, placeholder, trailing arrow, and disabled appearance",
+      "behavior": "skip disabled choices across groups and submit with Return",
+      "accessibility": "preserve group headings and report the selected value",
+      "motion": "static initial frames"
+    },
+    "navigation-menu": {
+      "title": "Navigation Menu",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/navigation-menu-demo.tsx",
+      "visual": "compare Nova trigger and link typography, chevrons, and Arabic RTL order",
+      "behavior": "navigate enabled groups and items, activate with Return, and restore focus after Escape",
+      "accessibility": "expose expanded and disabled button states without decorative icons",
+      "motion": "static initial frames"
+    },
     "menubar": {
       "title": "Menubar",
       "variant": "default",

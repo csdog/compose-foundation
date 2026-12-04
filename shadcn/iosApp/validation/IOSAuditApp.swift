@@ -46,7 +46,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--menus-interaction") {
-            window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture())
+            let arguments = ProcessInfo.processInfo.arguments
+            let scope: MenuGroupsInteractionFixture.Scope
+            if arguments.contains("--menus-menubar-only") {
+                scope = .menubar
+            } else if arguments.contains("--menus-navigation-only") {
+                scope = .navigation
+            } else {
+                scope = .both
+            }
+            window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture(
+                rightToLeft: arguments.contains("--menus-rtl"), scope: scope,
+                includesOutsideInput: arguments.contains("--menus-outside-input")
+            ))
             window.makeKeyAndVisible()
             return
         }
@@ -150,6 +162,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         ]
         typealias Capture = (filename: String, content: (() -> AnyView)?)
         let variantFixtures: [String: [Capture]] = [
+            "toast": ToastScreenshotFixture.Example.allCases.map { example in
+                ("toast-\(example.rawValue)", { AnyView(ToastScreenshotFixture(example: example)) })
+            },
+            "select": SelectScreenshotFixture.Example.allCases.map { example in
+                ("select-\(example.rawValue)-initial", { AnyView(SelectScreenshotFixture(example: example)) })
+            },
+            "combobox": ComboboxScreenshotFixture.Example.allCases.map { example in
+                ("combobox-\(example.rawValue)-initial", { AnyView(ComboboxScreenshotFixture(example: example)) })
+            },
+            "navigation-menu": [
+                ("navigation-menu-default-initial", { AnyView(NavigationMenuScreenshotFixture(rightToLeft: false)) }),
+                ("navigation-menu-rtl-initial", { AnyView(NavigationMenuScreenshotFixture(rightToLeft: true)) }),
+            ],
             "menubar": [
                 ("menubar-default-initial", { AnyView(MenubarScreenshotFixture(rightToLeft: false)) }),
                 ("menubar-rtl-initial", { AnyView(MenubarScreenshotFixture(rightToLeft: true)) }),
@@ -876,6 +901,167 @@ private struct SeparatorInitialScreenshotFixture: View {
     }
 }
 
+private struct ToastScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case defaultInitial = "default-initial"
+        case defaultVisible = "default-visible"
+        case typesInitial = "types-initial"
+        case typesSuccess = "types-success"
+        case typesError = "types-error"
+
+        var showsTypes: Bool { self != .defaultInitial && self != .defaultVisible }
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @StateObject private var toasts: FoundationToastState
+    let example: Example
+
+    init(example: Example) {
+        self.example = example
+        let toasts = FoundationToastState()
+        switch example {
+        case .defaultVisible: Self.showEvent(in: toasts)
+        case .typesSuccess: toasts.show("", message: "Event has been created.", variant: .success, durationMilliseconds: 0)
+        case .typesError: toasts.show("", message: "The event could not be created.", variant: .error, durationMilliseconds: 0)
+        default: break
+        }
+        _toasts = StateObject(wrappedValue: toasts)
+    }
+
+    var body: some View {
+        var light = FoundationPalette.neutralLight
+        light.foreground = .black
+        let theme = FoundationTheme(preset: .nova, light: light)
+        return Group {
+            if example.showsTypes {
+                HStack(spacing: 8) {
+                    typeButton("Default", message: "Event has been created.")
+                    typeButton("Success", message: "Event has been created.", variant: .success)
+                    typeButton("Info", message: "Be at the area 10 minutes before the event time.", variant: .info)
+                    typeButton("Warning", message: "Event start time cannot be earlier than 8am.", variant: .warning)
+                    typeButton("Error", message: "The event could not be created.", variant: .error)
+                }
+            } else {
+                Button("Show Toast") { Self.showEvent(in: toasts) }
+                    .buttonStyle(FoundationButtonStyle(.outline, size: .regular))
+            }
+        }
+        .padding(.leading, 24)
+        .padding(.top, 18)
+        .frame(width: 720, height: 520, alignment: .topLeading)
+        .modifier(FoundationToaster(state: toasts))
+        .foundationTheme(theme)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+
+    private func typeButton(_ title: String, message: String, variant: FoundationToastVariant? = nil) -> some View {
+        Button(title) { toasts.show("", message: message, variant: variant, durationMilliseconds: 0) }
+            .buttonStyle(FoundationButtonStyle(.outline, size: .regular))
+    }
+
+    private static func showEvent(in toasts: FoundationToastState) {
+        toasts.show("Event created", message: "Sunday, December 3 at 9:00 AM", durationMilliseconds: 0,
+                    action: FoundationToastAction("Undo") {})
+    }
+}
+
+private struct SelectScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, groups, disabled, rtl }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    private var groups: [FoundationChoiceGroup<String>] {
+        if example == .rtl {
+            return [
+                .init("الفواكه", choices: [.init("تفاح", value: "apple"), .init("موز", value: "banana")]),
+                .init("الخضروات", choices: [.init("جزر", value: "carrot")]),
+            ]
+        }
+        let fruits = FoundationChoiceGroup("Fruits", choices: [
+            FoundationChoice("Apple", value: "apple"), FoundationChoice("Banana", value: "banana"),
+        ])
+        if example == .groups {
+            return [fruits, .init("Vegetables", choices: [.init("Carrot", value: "carrot")])]
+        }
+        return [fruits]
+    }
+
+    var body: some View {
+        let theme = FoundationTheme(preset: .nova)
+        let rightToLeft = example == .rtl
+        return FoundationSelect(rightToLeft ? "اختر فاكهة" : "Select a fruit", groups: groups,
+                                selection: .constant(nil as String?))
+            .disabled(example == .disabled)
+            .frame(width: rightToLeft ? 128 : 192)
+            .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+            .foundationTheme(theme)
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+}
+
+private struct ComboboxScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, groups, disabled }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        let theme = FoundationTheme(preset: .nova)
+        return Group {
+            if example == .groups {
+                FoundationCombobox("Select a timezone", groups: [
+                    .init("Americas", choices: ["(GMT-5) New York", "(GMT-8) Los Angeles"].map { FoundationChoice($0, value: $0) }),
+                    .init("Europe", choices: ["(GMT+0) London", "(GMT+1) Paris"].map { FoundationChoice($0, value: $0) }),
+                    .init("Asia/Pacific", choices: ["(GMT+9) Tokyo", "(GMT+8) Shanghai"].map { FoundationChoice($0, value: $0) }),
+                ], selection: .constant(nil))
+            } else {
+                FoundationCombobox("Select a framework",
+                                   choices: ["Next.js", "SvelteKit", "Nuxt.js", "Remix", "Astro"].map {
+                                       FoundationChoice($0, value: $0)
+                                   }, selection: .constant(nil))
+                    .disabled(example == .disabled)
+            }
+        }
+        .frame(width: 672)
+        .foundationTheme(theme)
+        .padding(.horizontal, 24)
+        .padding(.top, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct NavigationMenuScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    let rightToLeft: Bool
+
+    var body: some View {
+        let theme = FoundationTheme(preset: .nova)
+        FoundationNavigationMenu(items: [
+            .group(.init(id: "start", title: rightToLeft ? "البدء" : "Getting started",
+                         actions: [.init(id: "intro", title: rightToLeft ? "مقدمة" : "Introduction") {}])),
+            .group(.init(id: "icons", title: rightToLeft ? "مع أيقونة" : "With Icon",
+                         actions: [.init(id: "resources", title: rightToLeft ? "الموارد" : "Resources") {}])),
+            .link(id: "docs", title: rightToLeft ? "الوثائق" : "Docs", destination: URL(string: "https://ui.shadcn.com/docs")!),
+        ])
+        .frame(width: rightToLeft ? 216 : 320)
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+        .foundationTheme(theme)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
 private struct MenubarScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
     let rightToLeft: Bool
@@ -887,7 +1073,7 @@ private struct MenubarScreenshotFixture: View {
         let titles = rightToLeft ? ["ملف", "تعديل", "عرض", "الملفات الشخصية"] : ["File", "Edit", "View", "Profiles"]
         let groups = titles.map { FoundationMenuGroup(id: $0, title: $0, actions: []) }
         return FoundationMenubar {
-            FoundationMenuGroups(groups: groups, spacing: 6, isMenubar: true)
+            FoundationMenuGroups(groups: groups, spacing: 6, novaStyle: .novaMenubar)
                 .frame(width: 282, alignment: .leading)
         }
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)

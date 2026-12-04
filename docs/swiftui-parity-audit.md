@@ -284,6 +284,14 @@ iPad mini（A17 Pro，iOS 26.2）的 16 张 Sheet 图复拍逐字节一致。两
 
 macOS 实际窗口中点击 RTL Sheet 的 `FoundationInput`，从 `Pedro` 末尾向左移动光标后输入 `a`，绑定值为 `Pedrao`。点击遮罩关闭后焦点归还，其他呈现组件的回归通过。该 macOS runner 使用系统原有对齐策略，iOS 截图用于验收新策略。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46080927172/job/140779538561)
 
+2026-12-03，在同一 macOS 15.8.2 runner 上对照复验 RTL Sheet。输入文字后点击遮罩，旧版两次都只调用一次关闭回调，但触发器未恢复焦点，按 `D` 无法重开。将关闭延后到当前 AppKit 鼠标事件处理完毕后，两个 RTL 用例均恢复焦点并可按 `D` 重开。右侧 Sheet 在重复点击遮罩时仍只关闭一次，背景按钮未触发，键盘可重开。常规 macOS 回归现在也检查 RTL 触发器的实际按键结果。[同机对照日志](https://github.com/csdog/compose-foundation/actions/runs/47008902079/job/143921323184)
+
+随后在 macOS 26 实际 AppKit 窗口做双窗对照。窗口 A 的 Sheet 遮罩接到鼠标事件后，窗口 B 在回调前取得键盘焦点并开始编辑。旧实现结束了窗口 B 的字段编辑，按鼠标来源窗口限定编辑清理的候选保留了窗口 B 的编辑和后续键入。同一构建的两组单窗 RTL 均通过编辑后遮罩关闭、按 D 复开、面板获焦后按 Escape 及最终焦点归还。此运行使用命名版候选，#46 的旧公开命名分支沿用同一窗口范围修复，仍需在该提交复验。 [原生 A/B 日志](https://github.com/csdog/compose-foundation/actions/runs/47112687656/job/144275332448)
+
+在 #46 的 `eb6a99cb` 源码上，尾侧和 RTL Sheet 在普通、减少动态效果及调用方禁用动画时均通过真实鼠标关闭、面板卸载后单次回调和键盘复开。独立 RTL 用例确认，绑定拒绝第一次关闭时面板仍打开且没有回调，但 AppKit 把原字段编辑器换成了宿主视图。[原生复现](https://github.com/csdog/compose-foundation/actions/runs/47301441498/artifacts/15826101190)
+
+`6bfd3e69` 通过同一原生 RTL 否决用例，拒绝关闭后原编辑器仍能继续输入。它也通过五条接受关闭用例。RTL 减少动态效果用例中，SwiftUI 面板先消失，约 4 ms 后 AppKit 才卸载原生视图，关闭回调落在两者之间。本次候选等待原生面板视图脱离窗口后再回调，保留原验收的七条断言，待原生复验。[候选复跑](https://github.com/csdog/compose-foundation/actions/runs/47305579636/artifacts/15827298938)
+
 ### Calendar Nova 单月、当天和月份年份标题
 
 对照 shadcn Base UI / Nova 的 `calendar-demo.tsx`、`calendar-basic.tsx` 和 `calendar-caption.tsx`。截图固定为参考中的 2026 年 11 月 27 日。Nova 使用日历边框、英文短星期名、选中日填色和当天标记，显示首尾周的相邻月份日期。邻月补位只用于提示当前网格的日期排列。现有选区绑定、月份年份原生菜单和翻页边界继续使用原有逻辑。
@@ -308,6 +316,42 @@ macOS 实际窗口的 Menubar LTR、Menubar RTL 和 Navigation Menu LTR 均通�
 
 iPad mini（A17 Pro，iOS 26.2）的 4 张 720 × 520 候选图复拍逐字节一致。LTR 与阿拉伯语 RTL 审核用例的菜单栏宽 288 pt，高 44 pt，shadcn 对照为 288 × 32 CSS px。两边浅色画布为 `#FFFFFF`，深色为 `#0A0A0A`。截图应用以 iOS 14 模拟器部署目标编译。[iOS 截图与参考图](https://github.com/csdog/compose-foundation/actions/runs/46085948252/artifacts/15239227471)
 
+### Navigation Menu Nova 默认和阿拉伯语 RTL
+
+对照 shadcn Base UI / Nova 的 `navigation-menu-demo.tsx`、RTL 示例和同版本样式。Nova 横排使用可缩放的 14 pt Medium 字号、零列间距和 10 pt 触发器水平内边距。分组箭头位于逻辑末端，展开时翻转，辅助技术以按钮的展开值读取状态。iOS 触发器至少高 44 pt，macOS 至少高 36 pt。截图用例混排两个分组按钮和一个原生 `Link`。
+
+macOS 实际窗口通过了 Navigation Menu 和 Menubar 各自的 LTR、RTL 按键回归。测试覆盖按布局方向移动、跳过禁用组和禁用项、用 Return 执行、Escape 收起并归还焦点，以及停用整栏时关闭当前面板。[macOS 键盘日志](https://github.com/csdog/compose-foundation/actions/runs/46087089785/job/140799174351)
+
+iPad mini（A17 Pro，iOS 26.2）的 4 张 720 × 520 候选图复拍逐字节一致。浅色画布与参考同为 `#FFFFFF`，深色同为 `#0A0A0A`。iOS 使用系统字形和 44 pt 触控行，RTL 内容在该截图中比参考右移约 9 pt。审计应用以 iOS 14 模拟器部署目标编译。[iOS 截图与 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/46087089785/artifacts/15239234065)
+
+`FoundationNavigationMenu(items:)` 让分组按钮与原生链接共用方向键顺序。焦点从已打开的分组移到独立链接时关闭面板，Return 打开链接。从链接可继续移动到下一分组。已补充 macOS 和 iOS 的 LTR／RTL 回归入口，覆盖禁用链接跳过、Return、触控打开链接、Escape 和选中后的焦点归还。该混排用例的 macOS 与 iPhone／iPad 实测、VoiceOver 和更新后的默认配色截图待验。
+
+### Combobox Nova 描边、占位和分组
+
+对照 shadcn Base UI / Nova 的 `combobox-demo.tsx`、`combobox-disabled.tsx` 和 `combobox-groups.tsx`。触发器使用 32 pt 输入描边、可缩放的 16 pt 文字、弱化占位文案及末端向下箭头。点按区域至少高 44 pt。分组标题保留标题语义，Nova 在筛选后可见的组之间绘制分隔线。macOS 的选项行至少高 28 pt，iOS 至少高 44 pt。
+
+macOS 实际窗口的 Nova 分组用例通过了点击展开、方向键跨空组并跳过禁用项、Return 更新绑定、Escape 保留已选值，以及重新打开后用上键跳到最后一项。[macOS 交互日志](https://github.com/csdog/compose-foundation/actions/runs/46089020495/job/140805392257)
+
+iPad mini（A17 Pro，iOS 26.2）在默认、分组和禁用初始态采集 6 张深浅色图，复拍逐字节一致。触发器在 720 × 520 画布中的宽度为 672 pt。禁用态中心底色与参考一致，浅色为 `#F8F8F8`，深色为 `#181818`。默认和分组图与调整禁用色前的候选图像素一致。审计应用以 iOS 14 模拟器部署目标编译。[iOS 截图与 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/46089020495/artifacts/15239799106)
+
+### Select Nova 默认、分组、禁用和阿拉伯语 RTL
+
+对照 shadcn Base UI / Nova 的 `select-demo.tsx`、分组、禁用和 RTL 示例。Nova 使用可缩放的 14 pt 文字、32 pt 描边和至少 44 pt 的点按区。占位文字和箭头使用弱化色，箭头处于逻辑末端。分组映射到原生菜单分区，空分组在构造时过滤，选中项保留勾选图标及选择语义。
+
+macOS 实际窗口验证了外部绑定切换蔬菜与水果时的触发器重绘、未知值回退到占位文字和整控件禁用时的外观。托管运行器的合成事件未能触发原生菜单项，本轮仍待复验菜单内点选。[macOS 窗口日志](https://github.com/csdog/compose-foundation/actions/runs/46091495270/job/140813282875)
+
+iPad mini（A17 Pro，iOS 26.2）的 8 张深浅色截图复拍逐字节一致。默认、分组与禁用触发器宽 192 pt，阿拉伯语 RTL 宽 128 pt。与 shadcn 对照，浅色中心底面均为 `#FFFFFF`，深色启用为 `#141414`，深色禁用为 `#0F0F0F`。禁用调整前后的 6 张启用用例像素一致。截图程序以 iOS 14 模拟器部署目标编译。[iOS 截图和对照报告](https://github.com/csdog/compose-foundation/actions/runs/46091495270/artifacts/15241042954)
+
+### Toast Nova 卡片、状态图标与队列
+
+对照 shadcn Base UI / Nova 的 `toast-demo.tsx`、类型示例及 Sonner 的卡片样式。Nova 使用 16 pt 圆角、16 pt 起始内边距和可缩放的 14 pt 文案。Undo 使用紧凑描边按钮，Undo 与关闭操作保留至少 44 pt 高的点击区域。成功图标保留圆形标记，错误图标改用八角形并使用主题错误色。
+
+状态类型与文案角色独立。Nova 标题使用 medium 字重和主题前景色，说明使用常规字重和 muted 前景色。上游的类型样例只传说明，iOS 对照样例传空标题和说明，保持单行布局。
+
+macOS 实际窗口点击 Undo 后回调恰好执行一次，对应通知退出队列，最早的排队通知补位。关闭按钮只移除当前通知。另验证单条到期和清空队列后的计时器取消。[macOS 队列日志](https://github.com/csdog/compose-foundation/actions/runs/46092913983/job/140817763434)
+
+iPad mini（A17 Pro，iOS 26.2）在 720 × 520 画布上采集默认触发和展开、类型触发、成功及错误共 10 张深浅色图。复拍逐字节一致。通知卡片的取样底色与 shadcn 一致，浅色为 `#FFFFFF`，深色为 `#171717`。Nova 的阴影应用于卡片轮廓。审计应用以 iOS 14 模拟器部署目标编译。[iOS 截图及 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/46092913983/artifacts/15241424116)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
@@ -331,7 +375,7 @@ iPad mini（A17 Pro，iOS 26.2）的 4 张 720 × 520 候选图复拍逐字节�
 | chip | 可切换选中状态，支持内容标签和选中语义。缺少 Compose 的独立 chip 样式变体。 |
 | code-block | 支持横向滚动、语言标签和行号。缺少复制按钮、行状态、页脚和操作栏。 |
 | collapsible | 保留原生 DisclosureGroup，支持可单独摆放的按钮和内容 slots、共享展开状态和自定义标签。展开动画由调用方决定。 |
-| combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。iOS 模拟器和 macOS 已验证方向键跨组、跳过禁用项、Return 选择、Escape 关闭、多选、移除 chips 和搜索隐藏空分组。iOS 平铺模式此前还验证了软键盘提交和 VoiceOver 朗读。 |
+| combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。Nova 已接入默认、分组和禁用初始态对照。此前已验证分组导航、隐藏空组、多选、软键盘提交和 VoiceOver 朗读。Nova 展开面板的 iOS 截图和定位待验收。 |
 | command | 支持分组过滤、空态、禁用项和回车选择首个可用结果。缺少对话框、加载状态、footer 和逐项快捷键。 |
 | context-menu | 使用系统右键或长按菜单。调用方可传入系统菜单视图，Compose 的位置、portal、子菜单和条目 DSL 有独立 API。 |
 | dialog | 支持系统 sheet 及带遮罩的可选居中面板、滚动内容和固定页脚。默认编辑资料示例覆盖深浅色。其他变体、iOS 居中版触控、键盘焦点和 VoiceOver 待验收。 |
@@ -352,7 +396,7 @@ iPad mini（A17 Pro，iOS 26.2）的 4 张 720 × 520 候选图复拍逐字节�
 | menubar | 分组入口支持共享打开状态、键盘移动、跳过禁用项、Return 执行和 Escape 关闭。Nova 菜单栏覆盖默认和阿拉伯语 RTL。展开面板对照、子菜单、复选和单选项待补齐。 |
 | message | 收发对齐、作者、时间和内容。没有 Compose 的头像、消息组、独立 header/footer slots。 |
 | message-scroller | 内容更新时跟随末尾、触摸拖动暂停、恢复跟随和到达顶部回调。缺少 Compose 的任意锚点寻址、可见 ID，以及对桌面滚轮的完整跟随判定。 |
-| navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。iOS 26.2 模拟器已验证打开后通过方向键切换导航组和以 Return 执行操作。Compose 另有独立 viewport 和 indicator API。 |
+| navigation-menu | 支持横向内容 slot、分组触发器、独立链接和关联弹层。新版混排方向键回归待运行。Nova 初始态覆盖默认和阿拉伯语 RTL。展开面板对照、共享 viewport 和 indicator 待补齐。 |
 | pagination | 支持前后页图标或文字、纯页码布局、标准和紧凑窗口、省略及当前页绑定。独立的首末按钮和自定义内容 slots 待对齐。 |
 | popover | iOS 和 macOS 使用锚定的无箭头圆角面板，默认居中显示在触发器下方，间距 4 pt，并根据可用空间翻转或调整位置。`arrowEdge` 指定首选方向，`onDismiss` 在窗口关闭后调用。iOS 模拟器已验证面板内键盘焦点、Return、Escape、触控关闭和跨窗口还原触发器焦点。 |
 | progress | 支持范围归一化、动画、减少动态效果与百分比无障碍语义。Compose 可插入 label、value、track 和 indicator。 |
@@ -361,7 +405,7 @@ iPad mini（A17 Pro，iOS 26.2）的 4 张 720 × 520 候选图复拍逐字节�
 | resizable | 支持双窗格纵向/横向比例、拖动限制、RTL 和无障碍增减。拖动读取全局坐标，避免手柄移动改变手势参考点。Compose 另有专门的状态与面板 slots。 |
 | scroll-area | 使用原生 ScrollView，支持滚动轴、系统指示器与可选主题边框和圆角裁剪。自定义滚动条及其显隐和拖动配置待对齐。 |
 | scroll-fade | 按所选边缘和固定距离加渐变遮罩。和 Compose 的静态 overload 对应，缺少按可滚动方向和偏移量驱动的 overload。 |
-| select | 原生 Menu 支持单选、占位、选中图标、禁用项和原生分区标题。iOS 模拟器及 macOS 已验证分区、禁用状态、指针选择及无障碍值。Compose 另有尺寸、变体及不同面板位置。 |
+| select | 原生 Menu 支持单选、占位、选中图标、禁用项和原生分区标题。Nova 已接入默认、分组、禁用及阿拉伯语 RTL 初始态截图。展开样式、尺寸和面板位置待对齐。 |
 | separator | 横纵向装饰性分隔线可用。边缘颜色和屏幕像素由 SwiftUI/theme 决定。 |
 | sheet | 支持系统 sheet 及四个逻辑边的面板。可设最大高度，正文可滚动，页脚固定。四个方向和阿拉伯语 RTL 示例覆盖深浅色。iOS 实际触控、滚动及 VoiceOver 待验收。 |
 | shimmer | 支持开关、穿过内容的光带、减少动态效果。Compose 另有文本遮罩及可调颜色、宽度、方向、时序。 |
@@ -376,7 +420,7 @@ iPad mini（A17 Pro，iOS 26.2）的 4 张 720 × 520 候选图复拍逐字节�
 | text | 支持标题、headline、正文、caption 和 muted 文本。Compose 有更多主题字体角色及自定义内容和样式参数。 |
 | textarea | 原生 TextEditor 支持多行绑定、独立占位文字及错误边框。Nova 最小高 64 pt，iOS 16 和 macOS 13 起隐藏系统滚动背景。自动增高和自定义焦点样式仍待补齐。 |
 | theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、卡片和 Popover 间距、部分字体和动效提供默认值。Compose 的配色集合、图表色及各组件状态样式仍有差别。 |
-| toast | 支持原有单条通知和 `FoundationToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。面板目前纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 |
+| toast | 支持单条通知和 `FoundationToastState` 队列，默认显示最新三条，支持操作、逐条关闭、清空及独立计时。Nova 已接入默认、成功和错误样式的截图。堆叠展开、滑动关闭、优先级播报和多操作待对齐。 |
 | toggle | 可绑定选中、禁用及自定义标签。Nova 支持普通、描边和三个尺寸。描边书签的状态已截图。 |
 | toggle-group | 支持单选、多选、是否允许空选择、禁用以及自定义图标标签。Nova 与 Toggle 共用外观。纵向布局和组内方向键导航仍待补齐。 |
 | tooltip | Nova 支持反色气泡、方向配置、悬停延迟和绑定显示。iOS 继续提供长按提示及无障碍 hint。共享 provider、边界自动换边、滚动容器裁剪、自动键盘焦点触发和 RTL 上屏验收待补。 |
@@ -494,11 +538,15 @@ done
 
 启动审计应用时传入 `--menus-interaction` 可打开 Menubar 和 Navigation Menu 测试页。上述 iOS 14 部署目标构建在 iPhone 17 Pro（iOS 26.2）上通过 `validation/verify_menu_keyboard.py`。实测 Menubar 触控打开后 Down 跳过禁用项，Return 执行选项，右键跳过禁用分组后切至 Edit，Escape 关闭后保留原操作结果。Navigation Menu 的右键从 Project 切至 Resources，Return 执行 User guide。
 
+常规宽度 iPad 上，若系统在弹层关闭后将焦点送回最初的按钮，Menubar 和 Navigation Menu 会在确认这次自动更新后尝试归还给实际目标。只在呈现菜单的 UIKit 窗口场景处于前台时处理一次恢复。方向输入、菜单重开、呈现场景失活或可用项变化会取消请求。iPad 键盘验收覆盖 LTR、RTL、禁用项跳过和关闭后用方向键回到 File。文本框验收先点开 File，再用硬件键切换到 Edit 并关闭。脚本逐次检查 Tab 是否聚焦菜单外的文本框。如未进入，则记录 Tab 未到达，并单独验证触控接管后两次输入是否仍留在文本框。
+
+在 macOS runner 上选择 Component parity 的 `component=navigation-menu-hid-ipad`、`platform=swiftui-ios`、`update=no`。也可从仓库根目录运行 `bash shadcn/iosApp/validation/probe_menu_hid.sh ipad build/shadcn-audit/menu-hid`，查看逐键截图、无障碍树与日志。
+
 iPhone 紧凑布局在原生 sheet 的关闭回调里归还焦点。模拟器回归用硬件 Down 验证两类菜单的焦点归还。Menubar 从 File 切到 Edit 后按 Escape，再按 Down 会重开 Edit。Navigation Menu 从 Project 切到 Resources 后，Escape 或 Return 关闭，再按 Down 都会重开 Resources。每次关闭也会检查菜单项已经退出无障碍树。完全键盘控制服务开启时，系统可能接管横向键。
 
 macOS 15.6.1 上，触发器栏和打开的菜单面板各持有自己的键盘焦点。两者记录方向键选定的活动项，按该项绘制焦点环并处理 Return。Menubar 和 Navigation Menu 都通过了 AppKit 完整回归。Down 跳过禁用项并执行 Save。Right 跳过禁用组切到 Edit，Escape 关闭后 Down 重开 Edit 并执行 Copy。在面板中切回 File 后可直接按 Return 执行 New。
 
-使用 `validation/MacMenuKeyboardAudit.swift` 可独立复验。下例编译 macOS 14 及以上运行的审计应用，完整用例也检查整组禁用时关闭已打开的菜单，以及禁用期间的方向键和 Return。传入 `--actions-only` 可单独运行菜单内的禁用项跳过用例。
+使用 `validation/MacMenuKeyboardAudit.swift` 可独立复验。下例编译 macOS 14 及以上运行的审计应用，完整用例也检查整组禁用时关闭已打开的菜单，以及禁用期间的方向键和 Return。传入 `--actions-only` 可单独运行菜单内的禁用项跳过用例。传入 `--mixed-navigation` 可运行分组与链接混排用例，可和 `--rtl` 一起使用。
 
 ```sh
 mkdir -p build/shadcn-audit
@@ -515,8 +563,9 @@ xcrun swiftc -whole-module-optimization -parse-as-library -target "$(uname -m)-a
 open -F -n -W --stdout "$audit_dir/menubar.log" "$app_bundle"
 open -F -n -W --stdout "$audit_dir/menubar-rtl.log" "$app_bundle" --args --rtl
 open -F -n -W --stdout "$audit_dir/navigation.log" "$app_bundle" --args --navigation
-for log in "$audit_dir/menubar.log" "$audit_dir/menubar-rtl.log" "$audit_dir/navigation.log"; do
-  grep '^PASS' "$log" || exit 1
+open -F -n -W --stdout "$audit_dir/navigation-rtl.log" "$app_bundle" --args --navigation --rtl
+for mode in menubar menubar-rtl navigation navigation-rtl; do
+  grep '^PASS' "$audit_dir/$mode.log" || exit 1
 done
 ```
 

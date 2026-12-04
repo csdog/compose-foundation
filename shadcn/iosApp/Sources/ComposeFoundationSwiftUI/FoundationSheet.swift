@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct FoundationSheet<SheetContent: View>: ViewModifier {
     @Environment(\.foundationTheme) private var theme
@@ -10,7 +13,26 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     @Binding private var isPresented: Bool
     #if os(macOS)
     @State private var pendingDismissal: Task<Void, Never>?
-    @State private var backdropDismissalID: UUID?
+    @State private var pendingBackdropClose: BackdropClose?
+    @State private var panelAttachment = FoundationSheetPanelAttachment.Tracker()
+
+    private struct BackdropClose {
+        let id: UUID
+        weak var window: NSWindow?
+        weak var editor: NSTextView?
+        weak var editorDelegate: AnyObject?
+        var didRequestDismissal = false
+    }
+
+    private struct BackdropObservation: Equatable {
+        let isPresented: Bool
+        let request: UUID?
+    }
+
+    private var backdropObservation: BackdropObservation {
+        let request = pendingBackdropClose.flatMap { $0.didRequestDismissal ? $0.id : nil }
+        return BackdropObservation(isPresented: isPresented, request: request)
+    }
     #endif
 
     private let transitionDuration: TimeInterval = 0.20
@@ -114,13 +136,11 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
                 })
                 .animation(reduceMotion ? nil : .easeInOut(duration: transitionDuration), value: isPresented)
                 #if os(macOS)
-                .onChange(of: isPresented) { presented in
-                    if presented {
-                        pendingDismissal?.cancel()
-                        backdropDismissalID = nil
-                    }
+                .onChange(of: backdropObservation, perform: observeBackdropDismissal)
+                .onDisappear {
+                    pendingBackdropClose = nil
+                    pendingDismissal?.cancel()
                 }
-                .onDisappear { pendingDismissal?.cancel() }
                 #endif
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
@@ -147,6 +167,13 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
 
         let height = min(size.height, panelHeightLimit ?? size.height)
         return styledPanel(palette, fullHeight: horizontal)
+            #if os(macOS)
+            .background(
+                FoundationSheetPanelAttachment(tracker: panelAttachment)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            )
+            #endif
             .frame(width: max(1, width), height: horizontal ? height : nil)
             .frame(maxHeight: horizontal ? nil : height)
             .background(palette.card)
@@ -253,37 +280,59 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
 
     private func closeFromBackdrop() {
         guard isPresented else { return }
-        foundationEndEditingBeforeBackdropDismissal()
         #if os(macOS)
-        if #available(macOS 14, *) {
-            // Wait for the panel and its native field to leave the hierarchy before the caller sets focus.
-            let id = UUID()
-            backdropDismissalID = id
-            withAnimation(
-                reduceMotion ? nil : .easeInOut(duration: transitionDuration), completionCriteria: .removed,
-                { close() },
-                completion: {
-                    DispatchQueue.main.async {
-                        guard !isPresented, backdropDismissalID == id else { return }
-                        onDismiss()
-                    }
-                }
-            )
-            return
+        guard pendingBackdropClose == nil else { return }
+        let request = UUID()
+        let clickWindow = NSApplication.shared.currentEvent.flatMap { event -> NSWindow? in
+            guard event.type == .leftMouseDown || event.type == .leftMouseUp else { return nil }
+            return event.window
         }
-        #endif
+        pendingBackdropClose = BackdropClose(id: request, window: clickWindow)
+        // Let AppKit finish routing the click before sending the binding request.
+        DispatchQueue.main.async {
+            guard var pending = pendingBackdropClose, pending.id == request else { return }
+            guard isPresented else {
+                pendingBackdropClose = nil
+                return
+            }
+            pending.editor = pending.window?.firstResponder as? NSTextView
+            pending.editorDelegate = pending.editor?.delegate
+            pending.didRequestDismissal = true
+            pendingBackdropClose = pending
+            isPresented = false
+        }
+        #else
         close()
+        #endif
     }
+
+    #if os(macOS)
+    private func observeBackdropDismissal(_ observation: BackdropObservation) {
+        // SwiftUI's next update settles the request even when the caller keeps the sheet open.
+        if let pending = pendingBackdropClose, observation.request == pending.id {
+            pendingBackdropClose = nil
+            if !observation.isPresented, let window = pending.window, let editor = pending.editor,
+               window.firstResponder === editor, editor.delegate === pending.editorDelegate {
+                foundationEndEditingBeforeBackdropDismissal(in: window)
+            }
+        } else if !observation.isPresented {
+            pendingBackdropClose = nil
+        }
+        if observation.isPresented { pendingDismissal?.cancel() }
+    }
+    #endif
 
     private func notifyAfterDismissal() {
         guard !isPresented else { return }
         #if os(macOS)
-        guard backdropDismissalID == nil else { return }
         // A departing AppKit field editor can clear focus while the edge transition is still running.
         pendingDismissal?.cancel()
         let delay = reduceMotion ? 0 : UInt64(transitionDuration * 1_000_000_000)
+        let panel = panelAttachment.view
         pendingDismissal = Task { @MainActor in
             do { try await Task.sleep(nanoseconds: delay) } catch { return }
+            // SwiftUI disappearance can precede AppKit detachment, even without animation.
+            await panel?.waitUntilDetached()
             guard !Task.isCancelled, !isPresented else { return }
             onDismiss()
         }
@@ -295,6 +344,48 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     }
 
     private func close() {
+        #if os(macOS)
+        pendingBackdropClose = nil
+        #endif
         isPresented = false
     }
 }
+
+#if os(macOS)
+private struct FoundationSheetPanelAttachment: NSViewRepresentable {
+    @MainActor
+    final class Tracker {
+        weak var view: AttachmentView?
+    }
+
+    final class AttachmentView: NSView {
+        private var detachContinuation: AsyncStream<Void>.Continuation?
+
+        func waitUntilDetached() async {
+            guard window != nil, !Task.isCancelled else { return }
+            let (stream, continuation) = AsyncStream<Void>.makeStream()
+            detachContinuation = continuation
+            var iterator = stream.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil {
+                detachContinuation?.finish()
+                detachContinuation = nil
+            }
+        }
+    }
+
+    let tracker: Tracker
+
+    func makeNSView(context: Context) -> AttachmentView {
+        let view = AttachmentView()
+        tracker.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: AttachmentView, context: Context) {}
+}
+#endif
