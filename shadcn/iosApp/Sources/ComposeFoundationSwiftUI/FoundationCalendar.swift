@@ -230,6 +230,7 @@ public extension Shadcn {
             ) {
                 if let destination { showMonth(destination) }
             }
+            .focusable(destination != nil)
             .frame(width: 44, height: 44)
             .opacity(destination == nil ? 0.4 : 1)
             #else
