@@ -30,4 +30,4 @@
 
 已发布 Web 源码 `88061c7d` 在相同 Nova 预设、1440 × 1000、DPR 1 下重拍 Heading。生产包记录了 151 次显示读取，参考沿用同环境先前的 121 次 shadcn 官网读取。两边浮层实测宽 210 px。Geist 选项在生产包中高 28 px，上游为 32 px。固定参考的设置项使用 `text-sm font-medium`、`py-1.5` 的面板专用布局。用相同 token 修正该行，并在下一次原生读屏中核对。 [固定 Picker 源码](https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/apps/v4/app/%28app%29/%28create%29/components/picker.tsx#L228-L271)
 
-上游桌面 Font 和 Heading 还支持鼠标停留及键盘高亮的临时预览，点击后保持面板打开。窄屏关闭面板，且不应用临时预览。后续实现要验证预览复原、实际提交一次、导出和撤销只使用已提交值，并录制对应阶段。当前 Heading 对照只覆盖打开。 [固定字体选择器](https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/apps/v4/app/%28app%29/%28create%29/components/font-picker.tsx#L123-L167)
+上游桌面 Font 和 Heading 还支持鼠标停留及键盘高亮的临时预览，点击后保持面板打开。窄屏关闭面板，且不应用临时预览。本地实现把 50 毫秒稳定后的临时值只应用于画布，鼠标和键盘共用选项焦点。移出、关闭以及打开其他弹窗会清除未提交的预览。预设导出、Registry 和撤销仍读取已提交配置。当前双端 Heading 对照只覆盖打开，提交和关闭的逐帧对照待补。 [固定字体选择器](https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/apps/v4/app/%28app%29/%28create%29/components/font-picker.tsx#L123-L167)

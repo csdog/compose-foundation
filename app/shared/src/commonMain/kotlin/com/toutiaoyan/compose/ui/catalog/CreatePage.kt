@@ -28,11 +28,13 @@ import com.toutiaoyan.compose.tailwind.core.twSpacing
 import com.toutiaoyan.compose.ui.catalog.create.CreateConfiguration
 import com.toutiaoyan.compose.ui.catalog.create.CreateCustomizer
 import com.toutiaoyan.compose.ui.catalog.create.CreateDialog
+import com.toutiaoyan.compose.ui.catalog.create.CreateFontPreview
 import com.toutiaoyan.compose.ui.catalog.create.CreatePreviewCanvas
 import com.toutiaoyan.compose.ui.catalog.create.CreatePreviewTheme
 import com.toutiaoyan.compose.ui.catalog.create.CreateHistoryActions
 import com.toutiaoyan.compose.ui.catalog.create.CreateSettingsHistory
 import com.toutiaoyan.compose.ui.catalog.create.CreateShuffleField
+import com.toutiaoyan.compose.ui.catalog.create.withFontPreview
 import com.toutiaoyan.compose.ui.catalog.create.CreateWelcomeDialog
 import com.toutiaoyan.compose.ui.components.command.Command
 import com.toutiaoyan.compose.ui.components.command.CommandGroup
@@ -76,6 +78,7 @@ fun CreatePage(
     var choices by remember { mutableStateOf(CreateConfiguration(baseColor = baseColor)) }
     var lockedFields by remember { mutableStateOf(emptySet<CreateShuffleField>()) }
     var history by remember { mutableStateOf(CreateSettingsHistory()) }
+    var fontPreview by remember { mutableStateOf<CreateFontPreview?>(null) }
     val renderedChoices = choices
     val configuration = renderedChoices.changeBase(baseColor).copy(style = stylePreset, accent = accent)
 
@@ -107,17 +110,23 @@ fun CreatePage(
             redo = ({ applyHistory(history.redo(latestConfiguration())) }).takeIf { history.canRedo },
         )
     val shuffle = { updateConfiguration(latestConfiguration().shuffled(lockedFields)) }
-    LaunchedEffect(getCodeRequest) {
-        if (getCodeRequest > 0) dialog = CreateDialog.GetCode
+
+    val changeDialog: (CreateDialog?) -> Unit = { next ->
+        fontPreview = null
+        dialog = next
     }
 
-    val currentConfiguration by rememberUpdatedState(configuration)
+    LaunchedEffect(getCodeRequest) {
+        if (getCodeRequest > 0) changeDialog(CreateDialog.GetCode)
+    }
+
+    val previewConfiguration by rememberUpdatedState(configuration.withFontPreview(fontPreview, dialog))
     val preview =
         remember {
             movableContentOf<Modifier> { placement ->
-                CreatePreviewTheme(currentConfiguration) {
+                CreatePreviewTheme(previewConfiguration) {
                     CreatePreviewCanvas(
-                        chartColor = currentConfiguration.chartColor,
+                        chartColor = previewConfiguration.chartColor,
                         previewIndex = previewIndex,
                         onPreviewChange = { previewIndex = it },
                         modifier = placement,
@@ -132,6 +141,7 @@ fun CreatePage(
                 CreateCustomizer(
                     configuration = configuration,
                     onConfigurationChange = updateConfiguration,
+                    onFontPreviewChange = { fontPreview = it },
                     lockedFields = lockedFields,
                     onToggleLock = { field ->
                         lockedFields = if (field in lockedFields) lockedFields - field else lockedFields + field
@@ -139,7 +149,7 @@ fun CreatePage(
                     onShuffle = shuffle,
                     historyActions = actions,
                     dialog = dialog,
-                    onDialogChange = { dialog = it },
+                    onDialogChange = changeDialog,
                     onToggleTheme = onToggleTheme,
                     docked = docked,
                     railWidth = railWidth,
@@ -192,7 +202,7 @@ fun CreatePage(
             onDismissRequest = { welcomeOpen = false },
         )
 
-        CreateCommands(dialog, { dialog = it }, { previewIndex = it }, shuffle, actions)
+        CreateCommands(dialog, changeDialog, { previewIndex = it }, shuffle, actions)
     }
 }
 

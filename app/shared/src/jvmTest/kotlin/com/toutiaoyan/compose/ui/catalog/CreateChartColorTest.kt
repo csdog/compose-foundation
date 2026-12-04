@@ -63,7 +63,9 @@ class CreateChartColorTest {
         rule.onNode(hasText("Serif") and fontOption).assertIsFocused().performKeyInput { pressKey(Key.MoveHome) }
         rule.onNode(hasText("Inter (Body font)") and fontOption).assertIsFocused()
         rule.onNode(hasText("Geist") and fontOption).performClick()
-        trigger.assert(hasText("Geist")).performClick()
+        trigger.assert(
+            hasText("Geist"),
+        ).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
         rule.onNode(hasText("Geist") and fontOption).assertIsSelected()
         rule.onNode(hasText("Inter (Body font)") and fontOption).performClick()
         trigger.assert(hasText("Inter"))

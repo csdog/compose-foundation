@@ -154,8 +154,12 @@ internal class CreatePickerKeyboard {
                 Key.MoveEnd -> options.last()
                 else -> typeAhead(event.utf16CodePoint.toChar(), options, index)
             }
-        rows[next]?.requestFocus()
+        if (next != null) highlightOption(next)
         return next != null
+    }
+
+    val highlightOption: (String) -> Unit = { label ->
+        if (active != label) rows[label]?.requestFocus()
     }
 
     private fun typeAhead(

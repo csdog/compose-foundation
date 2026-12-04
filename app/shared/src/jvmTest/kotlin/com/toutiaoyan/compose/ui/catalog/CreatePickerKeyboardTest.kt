@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -30,8 +31,12 @@ class CreatePickerKeyboardTest {
     private val enabled = setOf("Amber", "Indigo")
     private val changes = mutableListOf<String>()
 
-    private fun showPicker(preset: StylePreset = StylePreset.Nova) {
+    private fun showPicker(
+        preset: StylePreset = StylePreset.Nova,
+        previewEnabled: Boolean = false,
+    ) {
         var selected by mutableStateOf("Amber")
+        var preview by mutableStateOf<String?>(null)
         rule.setContent {
             Theme(preset = preset, minTouchTarget = null) {
                 OverlayHost {
@@ -49,9 +54,11 @@ class CreatePickerKeyboardTest {
                                 optionLabel = { it },
                                 modifier = Modifier.size(180.dp, 66.dp),
                                 optionEnabled = { it in enabled },
+                                onPreviewChange = if (previewEnabled) ({ value -> preview = value }) else null,
                                 swatch = {},
                             )
                             BasicText("Next setting", Modifier.clickable {})
+                            if (previewEnabled) BasicText("Preview: ${preview ?: "none"}")
                         }
                     }
                 }
@@ -105,6 +112,62 @@ class CreatePickerKeyboardTest {
         trigger.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
         rule.onNode(hasText("Amber") and !hasText("Color choice")).assertIsFocused()
         rule.runOnIdle { assertEquals(emptyList(), changes) }
+    }
+
+    @Test
+    fun desktopHighlightPreviewsBeforeCommitAndKeepsPickerOpen() {
+        showPicker(previewEnabled = true)
+        val trigger = rule.onNodeWithText("Color choice")
+        trigger.requestFocus().performKeyInput { pressKey(Key.DirectionUp) }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Preview: Indigo").fetchSemanticsNodes().isNotEmpty() }
+        trigger.assert(hasText("Amber"))
+        rule.runOnIdle { assertEquals(emptyList(), changes) }
+
+        rule.onNodeWithText("Indigo").assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        rule.onNodeWithText("Cedar").assertIsDisplayed()
+        trigger.assert(hasText("Indigo"))
+        rule.onNodeWithText("Preview: none").assertExists()
+        rule.runOnIdle { assertEquals(listOf("Indigo"), changes) }
+
+        rule.onNode(hasText("Indigo") and !hasText("Color choice")).performKeyInput {
+            pressKey(Key.DirectionUp)
+            pressKey(Key.DirectionUp)
+        }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Preview: Amber").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasText("Amber") and !hasText("Color choice")).performKeyInput { pressKey(Key.Escape) }
+        trigger.assertIsFocused().assert(hasText("Indigo"))
+        rule.onNodeWithText("Preview: none").assertExists()
+        rule.runOnIdle { assertEquals(listOf("Indigo"), changes) }
+    }
+
+    @Test
+    fun desktopPointerOpensAndCommitsWithoutDismissing() {
+        showPicker(previewEnabled = true)
+        rule.onNodeWithText("Color choice").performClick()
+        rule.onNodeWithText("Indigo").performMouseInput { moveTo(center) }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Preview: Indigo").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnIdle { assertEquals(emptyList(), changes) }
+        rule.onNodeWithText("Prior setting").performMouseInput { moveTo(center) }
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Preview: none").fetchSemanticsNodes().isNotEmpty() }
+
+        val indigo = rule.onNode(hasText("Indigo") and !hasText("Color choice"))
+        indigo.performMouseInput { moveTo(center) }
+        indigo.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        rule.onNodeWithText("Cedar").assertIsDisplayed()
+        rule.onNodeWithText("Color choice").assert(hasText("Indigo"))
+
+        val amber = rule.onNode(hasText("Amber") and !hasText("Color choice"))
+        indigo.performKeyInput {
+            pressKey(Key.DirectionUp)
+            pressKey(Key.DirectionUp)
+        }
+        amber.assertIsFocused()
+        indigo.performMouseInput { moveTo(center + Offset(1f, 0f)) }
+        indigo.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        amber.performClick()
+        rule.onNodeWithText("Cedar").assertIsDisplayed()
+        rule.onNodeWithText("Color choice").assert(hasText("Amber"))
+        rule.runOnIdle { assertEquals(listOf("Indigo", "Indigo", "Amber"), changes) }
     }
 
     @Test

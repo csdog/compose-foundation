@@ -106,6 +106,7 @@ import com.toutiaoyan.compose.ui.utils.clipboard.rememberCopyToClipboard
 internal fun CreateCustomizer(
     configuration: CreateConfiguration,
     onConfigurationChange: (CreateConfiguration) -> Unit,
+    onFontPreviewChange: (CreateFontPreview?) -> Unit,
     lockedFields: Set<CreateShuffleField>,
     onToggleLock: (CreateShuffleField) -> Unit,
     onShuffle: () -> Unit,
@@ -137,6 +138,9 @@ internal fun CreateCustomizer(
     val codeCopy = rememberCopyToClipboard(snippet)
     val requestReset = { onDialogChange(CreateDialog.Reset) }
     val settingsModifier = modifier.createSettingsShortcuts(dialog != null, historyActions, requestReset)
+    val pickerLock: (CreateShuffleField) -> PickerLock = { field ->
+        PickerLock(field in lockedFields) { onToggleLock(field) }
+    }
 
     Theme(
         preset = configuration.style,
@@ -187,8 +191,8 @@ internal fun CreateCustomizer(
                             configuration = configuration,
                             onConfigurationChange = onConfigurationChange,
                             compact = true,
-                            lockedFields = lockedFields,
-                            onToggleLock = onToggleLock,
+                            onFontPreviewChange = null,
+                            pickerLock = pickerLock,
                         )
                     }
                     Row(
@@ -242,8 +246,8 @@ internal fun CreateCustomizer(
                         configuration = configuration,
                         onConfigurationChange = onConfigurationChange,
                         compact = false,
-                        lockedFields = lockedFields,
-                        onToggleLock = onToggleLock,
+                        onFontPreviewChange = onFontPreviewChange.takeIf { dialog == null },
+                        pickerLock = pickerLock,
                     )
 
                     Column(
@@ -543,12 +547,10 @@ private fun CreateRegistryExport(configuration: CreateConfiguration) {
 private fun CreateCustomizerPickers(
     configuration: CreateConfiguration,
     onConfigurationChange: (CreateConfiguration) -> Unit,
+    onFontPreviewChange: ((CreateFontPreview?) -> Unit)?,
     compact: Boolean,
-    lockedFields: Set<CreateShuffleField>,
-    onToggleLock: (CreateShuffleField) -> Unit,
+    pickerLock: (CreateShuffleField) -> PickerLock,
 ) {
-    fun pickerLock(field: CreateShuffleField) = PickerLock(field in lockedFields) { onToggleLock(field) }
-
     val stylePreset = configuration.style
     val baseColor = configuration.baseColor
     val accent = configuration.accent
@@ -641,6 +643,10 @@ private fun CreateCustomizerPickers(
         displayValue = configuration.resolvedHeadingFont,
         options = HEADING_FONTS,
         onValueChange = { onConfigurationChange(configuration.copy(headingFont = it)) },
+        onPreviewChange =
+            onFontPreviewChange?.let { preview ->
+                { value -> preview(value?.let { CreateFontPreview(CreateFontTarget.Heading, it) }) }
+            },
         optionLabel = ::headingOptionLabel,
         optionGroup = ::createFontOptionGroup,
         modifier = rowModifier,
@@ -656,6 +662,10 @@ private fun CreateCustomizerPickers(
         value = configuration.bodyFont,
         options = BODY_FONTS,
         onValueChange = { onConfigurationChange(configuration.copy(bodyFont = it)) },
+        onPreviewChange =
+            onFontPreviewChange?.let { preview ->
+                { value -> preview(value?.let { CreateFontPreview(CreateFontTarget.Body, it) }) }
+            },
         optionLabel = { it },
         optionGroup = ::createFontOptionGroup,
         modifier = rowModifier,
@@ -765,6 +775,7 @@ internal fun <T> PresetSelectorRow(
     optionSwatch: (@Composable (T) -> Unit)? = null,
     displayValue: String = value,
     optionGroup: (T) -> String? = { null },
+    onPreviewChange: ((T?) -> Unit)? = null,
     enabled: Boolean = true,
     optionEnabled: (T) -> Boolean = { true },
     lock: PickerLock? = null,
@@ -776,8 +787,20 @@ internal fun <T> PresetSelectorRow(
     val popupOpen = open && enabled
     val optionGroups = options.groupBy(optionGroup)
     val orderedOptions = optionGroups.values.flatten()
-    val optionsByLabel = orderedOptions.associateBy(optionLabel)
-    val close: (CreatePickerKeyboard.Exit) -> Unit = { dismissal -> keyboard.close(dismissal) { open = false } }
+    val preview = rememberCreatePickerPreview<T>(popupOpen, onPreviewChange)
+    val close: (CreatePickerKeyboard.Exit) -> Unit = { dismissal ->
+        preview?.clear()
+        keyboard.close(dismissal) { open = false }
+    }
+
+    fun select(
+        option: T,
+        dismissal: CreatePickerKeyboard.Exit,
+    ) {
+        preview?.clear()
+        onValueChange(option)
+        if (preview == null) close(dismissal)
+    }
     keyboard.Focus(popupOpen, orderedOptions.filter(optionEnabled).map(optionLabel))
     val interactionSource = remember { MutableInteractionSource() }
     val sideBySide = placement == PopupPlacement.Start || placement == PopupPlacement.End
@@ -785,15 +808,6 @@ internal fun <T> PresetSelectorRow(
     val triggerFocused by interactionSource.collectIsFocusedAsState()
     val colors = currentTheme.colors
     val triggerBorder = if (triggerFocused && !popupOpen) colors.ring else colors.foreground.copy(alpha = 0.10f)
-    val optionSpacing = twSpacing
-    val optionStyle =
-        Style {
-            shape(RoundedCornerShape(optionSpacing.scale2))
-            contentPadding(horizontal = optionSpacing.scale2, vertical = optionSpacing.scale1p5)
-            contentColor(TwColors.neutral100)
-            focused { background(TwColors.neutral700.copy(alpha = 0.8f)) }
-            disabledDim()
-        }
     // picker.tsx PickerTrigger: rounded-lg + ring-foreground/10; lock absolute (style-picker.tsx)
     val triggerShape = RoundedCornerShape(10.dp)
 
@@ -859,50 +873,100 @@ internal fun <T> PresetSelectorRow(
             offset = if (sideBySide) twSpacing.scale5 else twSpacing.scale1,
             alignOffset = if (sideBySide) twSpacing.scale2 else 0.dp,
         ) {
-            CreateSettingsPanel(
-                modifier =
-                    keyboard
-                        .panelModifier(optionsByLabel.keys.toList(), close) { selected ->
-                            optionsByLabel[selected]?.takeIf(optionEnabled)?.let {
-                                onValueChange(it)
-                                close(CreatePickerKeyboard.Exit.ReturnToTrigger)
-                            }
-                        }.then(panelWidth)
-                        .heightIn(max = twSpacing.scale96)
-                        .selectableGroup(),
-            ) {
-                CreatePickerOptionGroups(optionGroups) { option ->
-                    val itemLabel = optionLabel(option)
-                    val isSelected = itemLabel == value
-                    val itemEnabled = optionEnabled(option)
-                    val itemInteractionSource = remember { MutableInteractionSource() }
-                    val itemFocus =
-                        keyboard.optionModifier(itemLabel, itemEnabled, popupOpen, itemInteractionSource)
-                    val itemStyleState = remember { MutableStyleState(itemInteractionSource) }
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .then(itemFocus)
-                                .selectable(
-                                    selected = isSelected,
-                                    enabled = popupOpen && itemEnabled,
-                                    interactionSource = itemInteractionSource,
-                                    indication = null,
-                                    role = Role.RadioButton,
-                                ) {
-                                    onValueChange(option)
-                                    close(CreatePickerKeyboard.Exit.Pointer)
-                                }
-                                .styleable(itemStyleState, optionStyle),
-                        horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CreatePickerOptionContent(itemLabel, isSelected) { optionSwatch?.invoke(option) }
+            CreatePickerPopup(
+                groups = optionGroups,
+                panelWidth = panelWidth,
+                value = value,
+                open = popupOpen,
+                optionLabel = optionLabel,
+                optionEnabled = optionEnabled,
+                optionSwatch = optionSwatch,
+                keyboard = keyboard,
+                preview = preview,
+                close = close,
+                select = ::select,
+            )
+        }
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun <T> CreatePickerPopup(
+    groups: Map<String?, List<T>>,
+    panelWidth: Modifier,
+    value: String,
+    open: Boolean,
+    optionLabel: (T) -> String,
+    optionEnabled: (T) -> Boolean,
+    optionSwatch: (@Composable (T) -> Unit)?,
+    keyboard: CreatePickerKeyboard,
+    preview: CreatePickerPreview<T>?,
+    close: (CreatePickerKeyboard.Exit) -> Unit,
+    select: (T, CreatePickerKeyboard.Exit) -> Unit,
+) {
+    val optionsByLabel = groups.values.flatten().associateBy(optionLabel)
+    val optionStyle = createPickerOptionStyle()
+    CreateSettingsPanel(
+        modifier =
+            keyboard
+                .panelModifier(optionsByLabel.keys.toList(), close) { selected ->
+                    optionsByLabel[selected]?.takeIf(optionEnabled)?.let {
+                        select(it, CreatePickerKeyboard.Exit.ReturnToTrigger)
                     }
+                }.then(preview?.clearOnPointerExit() ?: Modifier)
+                .then(panelWidth)
+                .heightIn(max = twSpacing.scale96)
+                .selectableGroup(),
+    ) {
+        CreatePickerOptionGroups(groups) { option ->
+            val itemLabel = optionLabel(option)
+            val itemEnabled = optionEnabled(option)
+            val isSelected = itemLabel == value
+            val interaction = remember { MutableInteractionSource() }
+            val itemFocus = keyboard.optionModifier(itemLabel, itemEnabled, open, interaction)
+            val styleState = remember { MutableStyleState(interaction) }
+            val previewModifier =
+                if (itemEnabled) {
+                    preview?.previewOnHighlight(option) {
+                        keyboard.highlightOption(itemLabel)
+                    } ?: Modifier
+                } else {
+                    Modifier
                 }
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .then(previewModifier)
+                        .then(itemFocus)
+                        .selectable(
+                            selected = isSelected,
+                            enabled = open && itemEnabled,
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.RadioButton,
+                        ) {
+                            select(option, CreatePickerKeyboard.Exit.Pointer)
+                        }.styleable(styleState, optionStyle),
+                horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CreatePickerOptionContent(itemLabel, isSelected) { optionSwatch?.invoke(option) }
             }
         }
+    }
+}
+
+@Composable
+private fun createPickerOptionStyle(): Style {
+    val optionSpacing = twSpacing
+    return Style {
+        shape(RoundedCornerShape(optionSpacing.scale2))
+        contentPadding(horizontal = optionSpacing.scale2, vertical = optionSpacing.scale1p5)
+        contentColor(TwColors.neutral100)
+        focused { background(TwColors.neutral700.copy(alpha = 0.8f)) }
+        disabledDim()
     }
 }
 
