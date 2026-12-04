@@ -258,12 +258,20 @@ struct MacPresentationFocusAudit {
         }
 
         if let recovery = state.drawerFocusRecovery {
-            guard await waitUntil({ state.triggerFocused && !state.drawerDecoyFocused }) else {
-                fail("The scoped caller did not initially focus the preferred opener", state)
+            guard let window = state.auditWindow,
+                  await waitUntil({ app.keyWindow === window && !state.presented && state.drawerDecoyFocused && !state.triggerFocused }) else {
+                fail("The scoped caller did not initially focus the control before the opener", state)
             }
+            // Calibrate the caller's opener before presenting. The final reopen below uses D alone.
+            press(48, "\t", app: app)
+            guard await waitUntil({ app.keyWindow === window && !state.presented && state.triggerFocused && !state.drawerDecoyFocused }),
+                  state.dismissals == 0, state.dismissalRequests == 0, state.triggerKeyActivations == 0 else {
+                fail("A single calibration Tab did not move from the other control to the opener", state)
+            }
+            print("DRAWER_SCOPE initial Tab moved from decoy to exact opener mode=\(recovery.rawValue)")
             press(2, "d", app: app)
-            guard await waitUntil({ state.triggerKeyActivations == 1 && state.presented }) else {
-                fail("The scoped caller's preferred opener did not receive the initial D", state)
+            guard await waitUntil({ app.keyWindow === window && state.triggerKeyActivations == 1 && state.presented }) else {
+                fail("The calibrated caller opener did not receive the initial D", state)
             }
             print("DRAWER_SCOPE initial opener handled D mode=\(recovery.rawValue)")
         } else {

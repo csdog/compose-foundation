@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 6
+          fetch-depth: 8
           persist-credentials: false
       - name: Compare the caller's assignment and scoped default focus
         run: |
@@ -67,7 +67,11 @@ jobs:
             cat "$log" || result=1
             grep -Fxq "macOS Reduce Motion=$reduced" "$log" || result=1
             grep -q 'result observedFocus=' "$log" || result=1
-            if [[ "$label" == scoped-reset-* ]]; then
+            if [[ "$label" == scoped-assignment ]]; then
+              grep -Fxq 'DRAWER_SCOPE initial Tab moved from decoy to exact opener mode=--drawer-scoped-assignment' "$log" || result=1
+              grep -Fxq 'DRAWER_SCOPE initial opener handled D mode=--drawer-scoped-assignment' "$log" || result=1
+            elif [[ "$label" == scoped-reset-* ]]; then
+              grep -Fxq 'DRAWER_SCOPE initial Tab moved from decoy to exact opener mode=--drawer-scoped-reset' "$log" || result=1
               grep -Fxq 'DRAWER_SCOPE initial opener handled D mode=--drawer-scoped-reset' "$log" || result=1
               [[ $(grep -c '^DRAWER_SCOPE resetFocus callback=1 ' "$log") == 1 ]] || result=1
             fi
