@@ -97,7 +97,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | text | 支持标题、headline、正文、caption 和 muted 文本。Compose 有更多主题字体角色及自定义内容和样式参数。 |
 | textarea | 原生 TextEditor，多行绑定与错误边框齐备。Compose 的变体、placeholder/尺寸参数及自定义焦点样式未对齐。 |
 | theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、卡片和 Popover 间距、部分字体和动效提供默认值。Compose 的配色集合、图表色及各组件状态样式仍有差别。 当前命名候选的 iPhone 复验覆盖预设编辑保留，macOS 原生验证八预设深浅色切换、状态与自定义颜色角色。 [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47215286262) · [macOS](https://github.com/csdog/compose-foundation/actions/runs/47136703746) |
-| toast | 支持原有单条通知和 `ToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。基础样式为纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 当前 Nova 候选的队列、关闭补位、Undo 与计时在 macOS 通过。iPhone 居中 Toast 进出无可见位移，中间卡片退场仍待更精确取证。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47225080733) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47231040611) |
+| toast | 支持原有单条通知和 `ToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。基础样式为纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 当前 Nova 候选的队列、关闭补位、Undo 与计时在 macOS 通过。iPhone 居中 Toast 进出无可见位移，堆叠中间卡片标记在视口内消失，另外两张保留。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47225080733) · [居中动效](https://github.com/csdog/compose-foundation/actions/runs/47231040611) · [堆叠动效](https://github.com/csdog/compose-foundation/actions/runs/47237155072/artifacts/15790987099) |
 | toggle | 可绑定选中、禁用及 slot 内容。Compose 还提供多种样式、尺寸和图标位置。 |
 | toggle-group | 支持单选、多选、是否允许空选择、禁用。Compose 另有方向、附加状态与样式变体。 |
 | tooltip | macOS 使用系统 help，iOS 使用长按提示和无障碍 hint。Compose 支持 provider、延迟、位置与更广的触发策略。 |
