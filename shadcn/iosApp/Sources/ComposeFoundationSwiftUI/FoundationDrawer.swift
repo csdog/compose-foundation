@@ -175,6 +175,7 @@ public struct Drawer<Panel: View>: ViewModifier {
 
     private func novaOverlay(_ styled: Styled, palette: Palette) -> some View {
         let presentation = novaPresentation
+        let holdPanel = holdsNovaPanelForAudit && novaPanelMounted
         return GeometryReader { geometry in
             ZStack(alignment: .bottom) {
                 backdrop(opacity: 0.10)
@@ -184,19 +185,19 @@ public struct Drawer<Panel: View>: ViewModifier {
                     .zIndex(1)
                 // Keep the viewport cap outside the surface that supplies height and travel.
                 ZStack(alignment: .bottom) {
-                    if isPresented {
-                        styledPanel(styled, palette: palette, rhea: false)
+                    if isPresented || holdPanel {
+                        let panel = styledPanel(styled, palette: palette, rhea: false)
                             .foregroundColor(palette.foreground)
                             .background(GeometryReader { panel in
                                 Color.clear.preference(key: NovaDrawerPanelHeight.self, value: panel.size.height)
                             })
                             .offset(y: novaDrag)
-                            .transition(novaSlide)
+                        novaPanelMotion(panel, presentation: presentation)
                             .accessibilityElement(children: .contain)
                             .accessibilityAction(.escape) { close() }
                             .onAppear { novaPanelMounted = true }
                             .onDisappear {
-                                guard !isPresented else { return }
+                                guard !holdsNovaPanelForAudit, !isPresented else { return }
                                 DispatchQueue.main.async {
                                     guard !isPresented, novaPresentation == presentation else { return }
                                     // Keep the released drag until the departing panel is gone.
@@ -235,6 +236,42 @@ public struct Drawer<Panel: View>: ViewModifier {
             novaExitDuration = novaDrawerDefaultExitDuration
             if novaDrag > 0 { settleNovaDrag() }
         }
+    }
+
+    private var holdsNovaPanelForAudit: Bool {
+        #if os(macOS) && DRAWER_MOUNTED_FOCUS_AUDIT
+        if #available(macOS 14, *) {
+            return !reduceMotion && CommandLine.arguments.contains("--hold-drawer-panel-focus")
+        }
+        #endif
+        return false
+    }
+
+    @ViewBuilder
+    private func novaPanelMotion<Surface: View>(_ panel: Surface, presentation: UUID) -> some View {
+        #if os(macOS) && DRAWER_MOUNTED_FOCUS_AUDIT
+        if #available(macOS 14, *), holdsNovaPanelForAudit {
+            panel
+                .modifier(NovaDrawerSlide(progress: isPresented ? 0 : 1, releasedOffset: novaDrag))
+                .transition(.asymmetric(insertion: novaSlide, removal: .identity))
+                .transaction(value: isPresented) { transaction in
+                    guard !isPresented, novaPanelMounted else { return }
+                    transaction.addAnimationCompletion(criteria: .removed) {
+                        DispatchQueue.main.async {
+                            guard !isPresented, novaPanelMounted, novaPresentation == presentation else { return }
+                            print("DRAWER_MOUNTED releasing completed panel id=\(presentation)")
+                            novaDrag = 0
+                            novaPanelMounted = false
+                            pendingNovaDismissal = presentation
+                        }
+                    }
+                }
+        } else {
+            panel.transition(novaSlide)
+        }
+        #else
+        panel.transition(novaSlide)
+        #endif
     }
 
     private var novaExitRetainsInput: Bool {
@@ -417,6 +454,9 @@ public struct Drawer<Panel: View>: ViewModifier {
             let content = panel()
                 .frame(maxWidth: .infinity)
                 .padding(16)
+                #if os(macOS) && DRAWER_MOUNTED_FOCUS_AUDIT
+                .disabled(theme.preset == .nova && holdsNovaPanelForAudit && !isPresented)
+                #endif
             if #available(iOS 16, macOS 13, *) {
                 ViewThatFits(in: .vertical) {
                     content.fixedSize(horizontal: false, vertical: true)
@@ -429,6 +469,9 @@ public struct Drawer<Panel: View>: ViewModifier {
             VStack(spacing: 8) {
                 if let actions = config.actions {
                     actions
+                        #if os(macOS) && DRAWER_MOUNTED_FOCUS_AUDIT
+                        .disabled(theme.preset == .nova && holdsNovaPanelForAudit && !isPresented)
+                        #endif
                 }
                 close
             }

@@ -34,6 +34,9 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @FocusState private var closeFocused: Bool
     @AccessibilityFocusState(for: .voiceOver) private var headingFocused: Bool
+    #if os(macOS) && DRAWER_MOUNTED_FOCUS_AUDIT
+    @State private var closeAuditMount = UUID()
+    #endif
 
     let heading: Heading
     let close: Close
@@ -51,6 +54,11 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
 
     var body: some View {
         content
+            #if os(macOS) && DRAWER_MOUNTED_FOCUS_AUDIT
+            .onAppear { DrawerMountedCloseWitness.update(closeAuditMount, focused: closeFocused) }
+            .onChange(of: closeFocused) { DrawerMountedCloseWitness.update(closeAuditMount, focused: $0) }
+            .onDisappear { DrawerMountedCloseWitness.remove(closeAuditMount) }
+            #endif
             .task {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
@@ -73,6 +81,9 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
                     guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
                         return .ignored
                     }
+                    #if os(macOS) && DRAWER_MOUNTED_FOCUS_AUDIT
+                    DrawerMountedCloseWitness.recordKey(closeAuditMount)
+                    #endif
                     onActivate()
                     return .handled
                 }))
@@ -82,6 +93,37 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
         }
     }
 }
+
+#if os(macOS) && DRAWER_MOUNTED_FOCUS_AUDIT
+@MainActor
+enum DrawerMountedCloseWitness {
+    static let enabled = CommandLine.arguments.contains("--probe-drawer-mounted-focus")
+    private static var focus: [UUID: Bool] = [:]
+    private(set) static var keyMounts: [UUID] = []
+
+    static var focusedMount: UUID? {
+        let focused = focus.filter { $0.value }
+        return focused.count == 1 ? focused.first?.key : nil
+    }
+
+    static func update(_ mount: UUID, focused: Bool) {
+        guard enabled, focus[mount] != focused else { return }
+        focus[mount] = focused
+        print("DRAWER_PRIMARY_FOCUS mount=\(mount) focused=\(focused)")
+    }
+
+    static func remove(_ mount: UUID) {
+        guard enabled, focus.removeValue(forKey: mount) != nil else { return }
+        print("DRAWER_PRIMARY_FOCUS unmounted=\(mount)")
+    }
+
+    static func recordKey(_ mount: UUID) {
+        guard enabled else { return }
+        keyMounts.append(mount)
+        print("DRAWER_PRIMARY_KEY mount=\(mount) focused=\(focus[mount] == true)")
+    }
+}
+#endif
 
 private struct FoundationPresentationHeaderRow<Heading: View, Close: View>: View {
     let heading: Heading
