@@ -83,6 +83,7 @@ jobs:
         timeout-minutes: 16
         env:
           SHIMMER_FIRST_IDB_LTR: '1'
+          SHIMMER_FIRST_FRAME_CLOCK: '1'
         run: |
           python3 -m pip install --target "$RUNNER_TEMP/shimmer-py" Pillow==11.3.0
           export PYTHONPATH="$RUNNER_TEMP/shimmer-py"

@@ -3,6 +3,7 @@
 import argparse
 from contextlib import contextmanager
 import json
+import math
 import os
 from pathlib import Path
 import plistlib
@@ -262,6 +263,89 @@ def frames_and_times(directory, x, ruler_y, movie="recording.mov", *, report_dir
         yield (timestamp, "active", center_pt, max(map(abs, contrast)))
 
 
+def marker_positions(video, metadata):
+    stream = metadata["streams"][0]
+    width = stream["width"]
+    # The validation marker is centered at 110 pt, outside the Shimmer crop.
+    raw = subprocess.check_output(
+        ["ffmpeg", "-nostdin", "-v", "error", "-i", str(video),
+         "-vf", f"format=rgb24,crop={width}:1:0:{110 * SCALE}", "-fps_mode", "passthrough",
+         "-enc_time_base:v", stream["time_base"], "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+        timeout=30,
+    )
+    row_size = width * 3
+    if len(raw) != row_size * len(metadata["frames"]):
+        raise CaptureUnavailable("Calibration pixels do not align with original video PTS")
+    for index, frame in enumerate(metadata["frames"]):
+        row = memoryview(raw)[index * row_size:(index + 1) * row_size]
+        hits = [x for x in range(16 * SCALE, 352 * SCALE)
+                if row[3 * x] > 180 and row[3 * x + 1] < 110 and row[3 * x + 2] > 180]
+        # Reject clipped, ambiguous or unrelated color samples.
+        if 24 <= len(hits) <= 40 and hits[-1] - hits[0] <= 41:
+            yield float(frame["pts_time"]) * 1000, (hits[0] + hits[-1] + 1) / (2 * SCALE)
+
+
+def marker_phase_ms(x):
+    # The independent Core Animation marker moves from 24 to 344 pt in 4 seconds.
+    return (x - 24) * 12.5
+
+
+def clock_gap_evidence(frames, first_video_ms, markers, trace):
+    gap_ms, left_ms, right_ms = max(
+        (b["ms"] - a["ms"], a["ms"], b["ms"]) for a, b in zip(frames, frames[1:])
+    )
+    left, right = (first_video_ms + delta for delta in (left_ms, right_ms))
+    report = {"video_gap_ms": round(gap_ms, 3), "video_edge_pts_ms": [left, right],
+              "status": "unresolved", "shimmer_pixels_inside_gap": "unobserved"}
+    optical = [next((x for pts, x in markers if abs(pts - edge) < 0.01), None) for edge in (left, right)]
+    if any(x is None or not 26 < x < 342 for x in optical):
+        report["reason"] = "Missing usable optical clock at a video gap edge"
+        return report
+    start, end = map(marker_phase_ms, optical)
+    drift = abs((end - start) - gap_ms)
+    report.update(optical_marker_x=optical, optical_edge_ms=[start, end], optical_gap_error_ms=round(drift, 3))
+    if end <= start or drift > 50:
+        report["reason"] = "Optical clock did not calibrate against the recorder's video gap"
+        return report
+
+    callbacks = [row["callbackMS"] for row in trace]
+    if not all(math.isfinite(t) for t in callbacks) or any(a >= b for a, b in zip(callbacks, callbacks[1:])):
+        raise CaptureUnavailable("App callback times are invalid or out of order")
+    before = next((i for i in reversed(range(len(callbacks))) if callbacks[i] <= start), None)
+    after = next((i for i, t in enumerate(callbacks) if t >= end), None)
+    if before is None or after is None or after <= before:
+        report["reason"] = "In-process trace does not bracket both optically measured edges"
+        return report
+    local = trace[before:after + 1]
+    observed = [(row["callbackMS"], marker_phase_ms(row["markerX"])) for row in local
+                if row.get("markerX") is not None and math.isfinite(row["markerX"])]
+    local_gaps = [b["callbackMS"] - a["callbackMS"] for a, b in zip(local, local[1:])]
+    progressing = [b[1] for a, b in zip(observed, observed[1:]) if b[1] - a[1] >= 4]
+    report.update(callback_count=len(local), app_max_callback_gap_ms=round(max(local_gaps), 3),
+                  intermediate_ca_phases=sum(start < phase < end for phase in progressing))
+    if (max(local_gaps) <= MAX_FRAME_GAP_MS and len(observed) == len(local)
+            and all(abs(t - phase) <= 65 for t, phase in observed)
+            and report["intermediate_ca_phases"] >= 2):
+        report["status"] = "app-clock-and-ca-presentation-values-progressed"
+    else:
+        report["reason"] = "App clock or independent Core Animation progress could not cover the video gap"
+    return report
+
+
+def save_clock_analysis(case, movie):
+    try:
+        motion = json.loads((case / "motion.json").read_text())
+        activation = json.loads((case / "activation.json").read_text())
+        metadata = json.loads((case / "pts.json").read_text())
+        trace = json.loads((case / "shimmer-frame-clock.json").read_text())
+        markers = list(marker_positions(case / movie, metadata))
+        report = clock_gap_evidence(motion["frames"], activation["first_active_pts_ms"], markers, trace)
+    except (AssertionError, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+        report = {"status": "unresolved", "reason": str(error), "shimmer_pixels_inside_gap": "unobserved"}
+    (case / "frame-clock-analysis.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(f"App frame clock {case.name}: {report['status']}", flush=True)
+
+
 def direction_evidence(points, sign):
     advances, span = 0, 0.0
     largest = (0, 0.0)
@@ -379,6 +463,9 @@ def main():
     returned_idb_scope = os.environ.get("SHIMMER_RETURNED_IDB_ONLY")
     returned_idb_only = returned_idb_scope in ("1", "ltr")
     first_idb_only = os.environ.get("SHIMMER_FIRST_IDB_LTR") == "1"
+    frame_clock = os.environ.get("SHIMMER_FIRST_FRAME_CLOCK") == "1"
+    if frame_clock and not first_idb_only:
+        parser.error("The frame clock requires the single first-run LTR recording")
     if returned_idb_only and first_idb_only:
         parser.error("Select either the first-run or returned idb recording")
     idb_recorder = [*companion, "record-video"] if first_idb_only or returned_idb_only else None
@@ -458,8 +545,12 @@ def main():
             try:
                 origin = prepare(case)
                 movie = "recording.mp4" if idb_recorder else "recording.mov"
-                verify(case, *crop_origin(origin / "inactive.png"), direction, reduced, movie,
-                       require_activation=first_idb_only)
+                try:
+                    verify(case, *crop_origin(origin / "inactive.png"), direction, reduced, movie,
+                           require_activation=first_idb_only)
+                finally:
+                    if frame_clock:
+                        save_clock_analysis(case, movie)
                 return
             except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
                 (case / "failure.txt").write_text(f"{error}\n")
@@ -480,6 +571,11 @@ def main():
             settings_path = documents / "shimmer-settings.json"
             command = documents / "start-shimmer"
             launch_command = (*sim, "launch", args.device, args.bundle, f"--shimmer-{direction}")
+            trace_path = documents / "shimmer-frame-clock.json"
+            if frame_clock:
+                launch_command += ("--shimmer-frame-clock",)
+                if trace_path.exists():
+                    raise CaptureUnavailable("The first Shimmer frame clock requires a clean app container")
             with first_simulator_launch(launch_command, settings_path, command, case):
                 settings = read_settings(settings_path, direction, reduced)
                 deadline = first_command_deadline(command)
@@ -497,7 +593,11 @@ def main():
                     print(f"Starting Shimmer with {remaining:.1f}s left in the original command window", flush=True)
                     command.touch(exist_ok=False)
 
-                record_case(case, activate, settings=settings)
+                try:
+                    record_case(case, activate, settings=settings)
+                finally:
+                    if frame_clock and trace_path.is_file():
+                        (case / trace_path.name).write_bytes(trace_path.read_bytes())
             return case
 
         command, settings = launch(direction, reduced)
