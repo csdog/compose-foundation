@@ -27,25 +27,26 @@ COMPOSE_FILE = "shadcn/shared/src/commonMain/kotlin/Field.kt"
 
 class VisualPlatformTest(unittest.TestCase):
     def selected(self, paths, *, registry=FIELD, mode=b"100644",
-                 parents=b"base head", checkout=b"merge", shared_plan=False):
+                 parents=b"base head", checkout=b"merge", shared_plan=False, github_ref=None):
         plan = {"platforms": {"swiftui-ios": "automated", "cmp-android": "automated"}, "components": {}}
         changed_plan = {
             **plan, "components": {"field": {"platforms": ["cmp-android" if shared_plan else "swiftui-ios"]}},
         }
+        first_parent = parents.decode().split()[0]
         results = {
             ("rev-parse", "HEAD"): checkout,
             ("show", "-s", "--format=%P", "merge"): parents,
-            ("diff", "--no-renames", "--name-only", "-z", "base", "merge", "--"):
+            ("diff", "--no-renames", "--name-only", "-z", first_parent, "merge", "--"):
                 b"\0".join(path.encode() for path in paths) + b"\0",
-            ("ls-tree", "base", "--", scope.REGISTRY): b"100644 blob previous",
+            ("ls-tree", first_parent, "--", scope.REGISTRY): b"100644 blob previous",
             ("ls-tree", "merge", "--", scope.REGISTRY): mode + b" blob current",
-            ("show", f"base:{scope.REGISTRY}"): REGISTRY,
+            ("show", f"{first_parent}:{scope.REGISTRY}"): REGISTRY,
             ("show", f"merge:{scope.REGISTRY}"): registry,
-            ("show", f"base:{scope.PLAN}"): json.dumps(plan).encode(),
+            ("show", f"{first_parent}:{scope.PLAN}"): json.dumps(plan).encode(),
             ("show", f"merge:{scope.PLAN}"): json.dumps(changed_plan).encode(),
         }
         with patch.object(scope, "git", side_effect=lambda *args: results[args]):
-            return scope.selected_platform("merge", "base", "head")
+            return scope.selected_platform("merge", "base", "head", github_ref)
 
     def test_field_and_drawer_dependencies_keep_their_swiftui_scope(self):
         for registry in (FIELD, DRAWER):
@@ -83,6 +84,16 @@ class VisualPlatformTest(unittest.TestCase):
         self.assertEqual(self.selected(paths, checkout=b"head"), "")
         self.assertEqual(self.selected(paths, parents=b"another-base head"), "")
         self.assertEqual(self.selected(paths, parents=b"head base"), "")
+
+    def test_generated_merge_uses_actual_first_parent_when_event_base_is_stale(self):
+        args = {"parents": b"current-base head", "github_ref": "refs/pull/102/merge"}
+        paths = [SWIFT_FILE, scope.REGISTRY, scope.PLAN]
+        self.assertEqual(self.selected(paths, **args), scope.SWIFTUI)
+        self.assertEqual(self.selected([*paths, COMPOSE_FILE], **args), "")
+        self.assertEqual(self.selected(paths, shared_plan=True, **args), "")
+        for ref in ("refs/heads/main", "refs/pull/102/head"):
+            self.assertEqual(self.selected(paths, parents=args["parents"], github_ref=ref), "")
+        self.assertEqual(self.selected(paths, parents=b"current-base other-head", github_ref=args["github_ref"]), "")
 
     def test_non_pr_events_do_not_classify(self):
         for event in ("workflow_dispatch", "pull_request_target", "push"):

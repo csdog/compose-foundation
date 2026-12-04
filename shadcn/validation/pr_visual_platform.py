@@ -89,16 +89,21 @@ def registry_projection(revision):
     return mode, shared_source
 
 
-def selected_platform(revision, base, head):
+def selected_platform(revision, base, head, github_ref=None):
     if not revision or not base or not head:
         return ""
     if git("rev-parse", "HEAD").decode().strip() != revision:
         return ""
     parents = git("show", "-s", "--format=%P", revision).decode().split()
-    if parents != [base, head]:
+    if len(parents) != 2 or parents[1] != head:
+        return ""
+    tested_base = parents[0]
+    # GitHub can refresh refs/pull/<number>/merge after the event's base SHA
+    # was recorded. Scope the actual generated merge against its first parent.
+    if tested_base != base and not re.fullmatch(r"refs/pull/[1-9][0-9]*/merge", github_ref or ""):
         return ""
     paths = [os.fsdecode(path) for path in git(
-        "diff", "--no-renames", "--name-only", "-z", base, revision, "--",
+        "diff", "--no-renames", "--name-only", "-z", tested_base, revision, "--",
     ).split(b"\0") if path]
     swiftui_changes = [path for path in paths if path.startswith("shadcn/iosApp/")]
     allowed = PARITY_RECORDS | {PLAN, REGISTRY}
@@ -107,12 +112,12 @@ def selected_platform(revision, base, head):
     if not swiftui_changes and not {PLAN, REGISTRY}.intersection(paths):
         return ""
     if REGISTRY in paths:
-        previous_registry = registry_projection(base)
+        previous_registry = registry_projection(tested_base)
         current_registry = registry_projection(revision)
         if previous_registry is None or previous_registry != current_registry:
             return ""
     if PLAN in paths:
-        previous = json.loads(git("show", f"{base}:{PLAN}"))
+        previous = json.loads(git("show", f"{tested_base}:{PLAN}"))
         current = json.loads(git("show", f"{revision}:{PLAN}"))
         if shared_plan(previous) != shared_plan(current):
             return ""
@@ -126,6 +131,7 @@ if __name__ == "__main__":
                 os.environ.get("GITHUB_SHA"),
                 os.environ.get("PR_BASE_SHA"),
                 os.environ.get("PR_HEAD_SHA"),
+                os.environ.get("GITHUB_REF"),
             ))
         except (subprocess.CalledProcessError, ValueError, KeyError, TypeError, AttributeError):
             print("::warning::Could not verify PR visual scope. Running all platforms.", file=sys.stderr)
