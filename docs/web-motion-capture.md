@@ -53,3 +53,5 @@ node scripts/capture_web_motion_pair.mjs build/web-motion/sheet.json \
 打开输出目录中的 `comparison.html`，拖动同一时间轴查看两边最近采到的一张帧。时间零点是页面收到的可信 `pointerdown` 或 `keydown`。`surface` 模式重复读取浏览器表面像素，在图上标示每次请求与结束的实际时间区间；适用于 Compose Wasm canvas。`screencast` 模式记录 Chromium 发出的合成帧及交换时间，可用于 DOM 动效。画布或静止画面可能不产生 screencast 帧。两种模式都保留实际 PNG，采样密度随浏览器及机器负载变化。
 
 用 `trace.json` 核对浏览器版本、视口、事件顺序和采样间隔。`after.png` 是观测窗口结束后的单独截图。两端分别使用同一浏览器实例和相同采集模式。
+
+录制目标的设置和操作限定在配置的顶层页面来源。报告保存页面来源、路径与场景配置的 SHA-256，省略网址查询参数及片段。保留运行用的原始场景，以便核对预设参数。录制共享时应先检查页面显示的内容。

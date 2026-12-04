@@ -2,13 +2,15 @@
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
 import { moduleSpecifier } from "./component_browser_helpers.mjs";
 
 const [scenarioPath, outputPath, ...extra] = process.argv.slice(2);
 if (!scenarioPath || !outputPath || extra.length) {
   throw new Error("Usage: node scripts/capture_web_motion_pair.mjs scenario.json output-directory");
 }
-const scenario = JSON.parse(await readFile(scenarioPath, "utf8"));
+const scenarioText = await readFile(scenarioPath, "utf8");
+const scenario = JSON.parse(scenarioText);
 const output = resolve(outputPath);
 const viewport = scenario.viewport ?? { width: 1440, height: 1000 };
 const durationMs = scenario.durationMs ?? 600;
@@ -111,10 +113,20 @@ async function record(side) {
       }, { entries: target.localStorage, origin: url.origin });
     }
     const page = await context.newPage();
+    const checkOrigin = () => {
+      const current = new URL(page.url());
+      if (current.origin !== url.origin) throw new Error(`${side}: the top-level page left the requested origin.`);
+      return current.origin + current.pathname;
+    };
     const response = await page.goto(url.href, { waitUntil: "load" });
     if (!response?.ok()) throw new Error(`${side}: navigation returned HTTP ${response?.status()}.`);
+    checkOrigin();
     if (target.ready) await element(page, target.ready).waitFor({ state: "visible" });
-    for (const setup of target.setupClicks ?? []) await element(page, setup).click({ force: target.canvasInput === true });
+    for (const setup of target.setupClicks ?? []) {
+      checkOrigin();
+      await element(page, setup).click({ force: target.canvasInput === true });
+    }
+    checkOrigin();
     const trigger = element(page, target.trigger);
     await trigger.scrollIntoViewIfNeeded();
     await page.evaluate(() => document.fonts.ready);
@@ -144,11 +156,13 @@ async function record(side) {
     const session = await context.newCDPSession(page);
     const frames = [];
     const act = async () => {
+      checkOrigin();
       if (target.action === "press") await page.keyboard.press(target.key);
       else await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     };
     const acquire = captureMode === "surface" ? recordSurface : recordScreencast;
     await acquire(session, page, frames, act);
+    const recordedPage = checkOrigin();
     const events = await page.evaluate(() => globalThis.__motionPairInputs);
     const start = events.find((event) => event.type === inputEvents[0])?.epochMs;
     if (!Number.isFinite(start)) throw new Error(`${side}: the page did not receive a trusted ${inputEvents[0]} event.`);
@@ -168,7 +182,7 @@ async function record(side) {
     }
     await page.screenshot({ path: join(directory, "after.png"), animations: "allow", clip });
     const result = {
-      url: page.url(),
+      url: recordedPage,
       events: events.map((event) => ({ type: event.type, timeMs: event.epochMs - start })),
       timeline,
       distinctAfterInput: new Set(frames.filter((frame) => (frame.window?.[0] ?? frame.epochMs) >= start)
@@ -178,6 +192,7 @@ async function record(side) {
     await writeFile(join(directory, "trace.json"), JSON.stringify(result, null, 2));
     if (target.expect) {
       await element(page, target.expect).waitFor({ state: target.expect.state ?? "visible", timeout: 5000 });
+      checkOrigin();
     }
     return result;
   } finally {
@@ -187,7 +202,11 @@ async function record(side) {
 
 try {
   await mkdir(output);
-  const metadata = { scenario: basename(scenarioPath), browser: browser.version(), viewport, clip, theme, reducedMotion, durationMs, captureMode };
+  const metadata = {
+    scenario: basename(scenarioPath),
+    scenarioSha256: createHash("sha256").update(scenarioText).digest("hex"),
+    browser: browser.version(), viewport, clip, theme, reducedMotion, durationMs, captureMode,
+  };
   for (const side of sides) {
     metadata[side] = await record(side);
     const { timeline, distinctAfterInput, url } = metadata[side];
