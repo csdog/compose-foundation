@@ -9,7 +9,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 3
           persist-credentials: false
       - name: Select Xcode 26.2
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
@@ -26,9 +25,8 @@ jobs:
           trap cleanup EXIT
           mkdir -p "$output"
           git rev-parse HEAD > "$output/revision.txt"
-          textarea=shadcn/iosApp/Sources/ComposeFoundationSwiftUI/FoundationTextarea.swift
-          git diff --exit-code fea1fb855b3e411e484ae3a997ea7fa72b40c8a6 HEAD -- shadcn/iosApp/Sources shadcn/registry ":(exclude)$textarea"
-          git diff --exit-code babe556ff963690b801d86991061a269b0866384 HEAD -- "$textarea"
+          test "$(git rev-parse HEAD:shadcn/iosApp/Sources)" = a77e34d5f39ff45e06503f5ac76f5b4ca9d4b482
+          test "$(git rev-parse HEAD:shadcn/registry)" = 795b9719a83de9e421e863f4ccff8b784eb4ac85
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
           validation=shadcn/iosApp/validation
           (cd "$validation" && xcodegen generate --spec MenuInputAudit.yml) 2>&1 | tee "$output/project.log"
