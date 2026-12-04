@@ -176,6 +176,38 @@ private struct FoundationKeyboardMenuGroups: View {
     }
 
     private var triggers: some View {
+        triggerRow
+            .onChange(of: openGroup?.id) { _, visibleID in
+                if openID != nil, visibleID == nil { dismiss() }
+            }
+            #if os(iOS) && MENU_COMPACT_TRACE
+            .onChange(of: focus, initial: true) { previous, current in
+                CompactMenuKeyTrace.record("trigger focus \(String(describing: previous))->\(String(describing: current))")
+            }
+            .onChange(of: openID) { previous, current in
+                CompactMenuKeyTrace.record("group \(String(describing: previous))->\(String(describing: current))")
+            }
+            #endif
+    }
+
+    @ViewBuilder private var triggerRow: some View {
+        #if os(iOS) && MENU_COMPACT_TRACE
+        if CompactMenuKeyTrace.isEnabled && UIDevice.current.userInterfaceIdiom == .phone
+            && horizontalSizeClass == .compact
+            && ProcessInfo.processInfo.arguments.contains("--menus-compact-native-triggers") {
+            HStack(spacing: spacing) {
+                ForEach(items) { item in trigger(item) }
+            }
+            .onAppear { CompactMenuKeyTrace.record("compact native trigger row") }
+        } else {
+            keyboardTriggerRow
+        }
+        #else
+        keyboardTriggerRow
+        #endif
+    }
+
+    private var keyboardTriggerRow: some View {
         HStack(spacing: spacing) {
             ForEach(items) { item in
                 trigger(item)
@@ -199,17 +231,6 @@ private struct FoundationKeyboardMenuGroups: View {
         }
         #else
         .defaultFocus($focus, enabledItems.first?.id, priority: .userInitiated)
-        #endif
-        .onChange(of: openGroup?.id) { _, visibleID in
-            if openID != nil, visibleID == nil { dismiss() }
-        }
-        #if os(iOS) && MENU_COMPACT_TRACE
-        .onChange(of: focus, initial: true) { previous, current in
-            CompactMenuKeyTrace.record("trigger focus \(String(describing: previous))->\(String(describing: current))")
-        }
-        .onChange(of: openID) { previous, current in
-            CompactMenuKeyTrace.record("group \(String(describing: previous))->\(String(describing: current))")
-        }
         #endif
     }
 

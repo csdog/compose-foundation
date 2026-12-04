@@ -15,6 +15,29 @@ NAVIGATION_TARGETS = {
 }
 
 
+class IngressCalibrationError(AssertionError):
+    def __init__(self, phase, saw_item):
+        super().__init__(f"No unique enabled control for {phase} within five Tabs")
+        self.saw_item = saw_item
+
+
+def calibrate_ingress(initial, tab, target, neighbors):
+    """Prove one real focus handoff away from and back to the same opening control."""
+    saw_item = len(initial) == 1
+    stages = [("distinct neighbor", neighbors), ("return to target", (target,))]
+    if initial != (target,):
+        stages.insert(0, ("target entry", (target,)))
+    for phase, expected in stages:
+        for attempt in range(1, 6):
+            focused = tab(phase, attempt)
+            if len(focused) == 1:
+                saw_item = True
+                if focused[0] in expected:
+                    break
+        else:
+            raise IngressCalibrationError(phase, saw_item)
+
+
 def has_native_focus_outline(image, screen, frame):
     """Require both item-specific side rails so a ScrollView outline cannot count as item focus."""
     x_scale = image.width / screen["width"]
@@ -59,6 +82,8 @@ def main():
                         help="Compare the same Navigation Menu without AX containment or without horizontal scrolling.")
     parser.add_argument("--compact-stock-menubar", action="store_true",
                         help="Compare stock Menubar-shaped buttons and native sheet key routing.")
+    parser.add_argument("--compact-ingress", action="store_true",
+                        help="Compare calibrated native entry on product and diagnostic trigger rows only.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
@@ -69,6 +94,9 @@ def main():
         parser.error("--compact-navigation-comparison requires --compact-routing-trace")
     if args.compact_stock_menubar and not args.compact_routing_trace:
         parser.error("--compact-stock-menubar requires --compact-routing-trace")
+    if args.compact_ingress and (not args.compact_routing_trace
+                                 or args.compact_navigation_comparison or args.compact_stock_menubar):
+        parser.error("--compact-ingress needs --compact-routing-trace and runs separately from the other comparisons")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -159,11 +187,12 @@ def main():
                        f"--stderr={trace_folder.resolve() / 'routing-errors.log'}")
         launch_app("--menus-interaction", *fixture_args, *direction_args, *trace_args, options=options)
 
-    def launch(trigger, direction, outside_input=False, navigation_variant=None):
+    def launch(trigger, direction, outside_input=False, navigation_variant=None, native_trigger=False):
         mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
         outside_args = ["--menus-outside-input"] if outside_input else []
         variant_args = [f"--menus-navigation-{navigation_variant}"] if navigation_variant else []
-        launch_menu_fixture(direction, mode, *outside_args, *variant_args)
+        native_args = ["--menus-compact-native-triggers"] if native_trigger else []
+        launch_menu_fixture(direction, mode, *outside_args, *variant_args, *native_args)
         layouts = (args.size_class,) if args.size_class else ("compact", "regular")
         return wait_for_launch(trigger, "Result: No action", layouts=layouts)
 
@@ -312,7 +341,7 @@ def main():
             check=True, timeout=360,
         )
 
-    def focus_outlines(shot, targets):
+    def focus_outlines(shot, targets, *, role=None):
         from PIL import Image
 
         tree_path = shot.with_suffix(".json")
@@ -326,8 +355,81 @@ def main():
             rgb = png.convert("RGB")
             return tuple(row["AXLabel"] for row in entries
                          if row.get("AXLabel") in targets
+                         and (role is None or row.get("role") == role)
                          and row.get("enabled") and row.get("frame")
                          and has_native_focus_outline(rgb, screen, row["frame"]))
+
+    def compact_ingress():
+        nonlocal trace_folder, trace_step
+        outcomes = []
+        cases = (
+            ("menubar", "File", ("Edit",), "Restricted menu", ("New file", "Locked file", "Save file"), ("Copy", "Paste")),
+            ("navigation", "Project", ("Docs", "Resources"), "Restricted link", ("Overview", "Settings"), ("User guide",)),
+        )
+
+        def run(direction, case, native_trigger, navigation_variant=None):
+            nonlocal trace_folder, trace_step
+            component, target, neighbors, disabled, opened, other_panel = case
+            variant = "native-trigger" if native_trigger else "product"
+            if navigation_variant:
+                variant = f"{variant}-{navigation_variant}"
+            label = f"{direction.lower()}-fka-{component}-{variant}"
+            trace_folder = trace_root / label
+            trace_folder.mkdir(parents=True, exist_ok=True)
+            trace_step = 0
+            controls = (target, *neighbors)
+            panel_rows = opened + other_panel
+            saw_item = None
+            try:
+                launch(target, direction, navigation_variant=navigation_variant, native_trigger=native_trigger)
+                elements = expect(*controls, disabled, "Result: No action", absent=panel_rows)
+                assert not elements[disabled]["enabled"], f"{disabled} must remain disabled"
+                routing = (trace_folder / "routing.log").read_text(encoding="utf-8")
+                assert ("compact native trigger row" in routing) == native_trigger, "Unexpected trigger comparison variant"
+
+                def tab(phase, attempt):
+                    outlined = focus_outlines(press(43), controls, role="AXButton")
+                    print(f"FOCUS: {label} {phase} Tab {attempt}: {outlined!r}", flush=True)
+                    return outlined
+
+                initial = focus_outlines(trace_folder / "01-launch.png", controls, role="AXButton")
+                print(f"FOCUS: {label} launch: {initial!r}", flush=True)
+                calibrate_ingress(initial, tab, target, neighbors)
+                expect(target, "Result: No action", absent=panel_rows)
+                assert focus_outlines(trace("before-space"), controls, role="AXButton") == (target,), (
+                    f"{target} lost its unique outline before Space"
+                )
+            except (AssertionError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                if isinstance(error, IngressCalibrationError):
+                    saw_item = error.saw_item
+                status, detail = "INCONCLUSIVE", str(error)
+            else:
+                try:
+                    press(44)
+                    items = expect(*opened, "Result: No action", absent=other_panel)
+                    if component == "menubar":
+                        assert not items["Locked file"]["enabled"], "Locked file must remain disabled"
+                except (AssertionError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                    status, detail = "FAIL", f"Space after a verified round trip: {error}"
+                else:
+                    status, detail = "PASS", f"One Space on the reselected {target} opened {opened!r}"
+            if status != "PASS":
+                trace("failure")
+            outcomes.append({"case": label, "status": status, "detail": detail})
+            print(f"{status}: {label}: {detail}", flush=True)
+            return saw_item
+
+        for direction in ("LTR", "RTL"):
+            for case in cases:
+                run(direction, case, native_trigger=False)
+                saw_item = run(direction, case, native_trigger=True)
+                if case[0] == "navigation" and saw_item is False:
+                    # Save a separately named result; the matched structural lane remains inconclusive.
+                    run(direction, case, native_trigger=True, navigation_variant="no-scroll")
+        (trace_root / "ingress-results.json").write_text(json.dumps(outcomes, indent=2) + "\n", encoding="utf-8")
+        unresolved = [row for row in outcomes if row["status"] != "PASS"]
+        if unresolved:
+            raise AssertionError("\n".join(f"{row['status']}: {row['case']}: {row['detail']}" for row in unresolved))
 
     def reopen_with_fka(trigger, rows):
         tab_shot = press(43)
@@ -432,6 +534,10 @@ def main():
         except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
             trace("failure")
             raise AssertionError("Full Keyboard Access comparison is inconclusive. Menu checks did not run.") from error
+
+    if args.compact_ingress:
+        compact_ingress()
+        return
 
     failures = []
     for direction, forward, backward in (("LTR", 79, 80), ("RTL", 80, 79)):

@@ -19,7 +19,14 @@ case "$mode" in
         ;;
     *) echo "Select ordinary, stock-focus-control, or full-keyboard-access." >&2; exit 2 ;;
 esac
-if [[ "$mode" == full-keyboard-access && "${CAPTURE_COMPACT_MENU_ROUTING:-0}" == 1 ]]; then
+if [[ "${CAPTURE_COMPACT_MENU_INGRESS:-0}" == 1 && "$mode" != full-keyboard-access ]]; then
+    echo 'Select full-keyboard-access for compact Menu ingress.' >&2
+    exit 2
+fi
+if [[ "$mode" == full-keyboard-access && "${CAPTURE_COMPACT_MENU_INGRESS:-0}" == 1 ]]; then
+    build_flags+=(-D MENU_COMPACT_TRACE)
+    driver_flags+=(--compact-routing-trace --compact-ingress)
+elif [[ "$mode" == full-keyboard-access && "${CAPTURE_COMPACT_MENU_ROUTING:-0}" == 1 ]]; then
     build_flags+=(-D MENU_COMPACT_TRACE)
     driver_flags+=(--compact-routing-trace)
     if [[ "${CAPTURE_COMPACT_NAVIGATION_COMPARISON:-0}" == 1 ]]; then
