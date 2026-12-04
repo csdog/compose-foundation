@@ -7,14 +7,14 @@ private final class PresentationResult: ObservableObject {
         didSet {
             #if DRAWER_WINDOW_KEY_GATE_AUDIT
             guard presented != oldValue, DrawerWindowCloseWitness.enabled,
-                  let window = auditWindow as? DrawerAuditWindow else { return }
+                  let monitor = exitMonitor else { return }
             if presented {
                 presentationEpisode += 1
-                window.exitEpisode = nil
+                monitor.end()
             } else if reduceMotion == false {
-                window.exitEpisode = presentationEpisode
+                monitor.begin(episode: presentationEpisode)
             }
-            print("DRAWER_WINDOW_EDGE episode=\(presentationEpisode) presented=\(presented) armed=\(window.exitEpisode != nil)")
+            print("DRAWER_WINDOW_EDGE episode=\(presentationEpisode) presented=\(presented) armed=\(monitor.exitEpisode != nil)")
             #endif
         }
     }
@@ -31,6 +31,7 @@ private final class PresentationResult: ObservableObject {
     var panelActivations = 0
     var backgroundEnabled: Bool?
     private(set) var presentationEpisode = 0
+    var exitMonitor: DrawerExitMonitor?
     #endif
 
     func traceFocus(_ event: String) {
@@ -48,41 +49,64 @@ private final class PresentationResult: ObservableObject {
 
 #if DRAWER_WINDOW_KEY_GATE_AUDIT
 @MainActor
-private final class DrawerAuditWindow: NSWindow {
-    let interceptsExitKeys = CommandLine.arguments.contains("--shield-drawer-exit-window")
-    var exitEpisode: Int?
+private final class DrawerExitMonitor {
+    let interceptsExitKeys = CommandLine.arguments.contains("--monitor-drawer-exit-window")
+    private weak var owner: NSWindow?
+    private var eventMonitor: Any?
+    private(set) var exitEpisode: Int?
     private(set) var intercepted: [UInt16: Int] = [:]
     private var matchingKeyUps: Set<UInt16> = []
 
-    override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyUp, owns(event), matchingKeyUps.remove(event.keyCode) != nil { return }
-        if intercept(event, route: "sendEvent") { return }
-        super.sendEvent(event)
+    var isInstalled: Bool { eventMonitor != nil }
+
+    init(owner: NSWindow) {
+        self.owner = owner
     }
 
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if intercept(event, route: "performKeyEquivalent") { return true }
-        return super.performKeyEquivalent(with: event)
+    func begin(episode: Int) {
+        end()
+        exitEpisode = episode
+        guard interceptsExitKeys, let owner else { return }
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak owner] event in
+            guard let self, let owner, isInstalled, exitEpisode == episode else { return event }
+            return filter(event, owner: owner, episode: episode)
+        }
+        print("DRAWER_WINDOW_MONITOR episode=\(episode) installed=\(isInstalled) window=\(owner.windowNumber)")
     }
 
-    override func resignKey() {
+    func end() {
+        let episode = exitEpisode
+        exitEpisode = nil
         matchingKeyUps.removeAll()
-        super.resignKey()
+        if let eventMonitor {
+            self.eventMonitor = nil
+            NSEvent.removeMonitor(eventMonitor)
+            print("DRAWER_WINDOW_MONITOR episode=\(episode ?? 0) removed=true")
+        }
     }
 
-    private func owns(_ event: NSEvent) -> Bool {
-        NSApp.keyWindow === self && event.windowNumber == windowNumber
-            && (event.window == nil || event.window === self)
-    }
-
-    private func intercept(_ event: NSEvent, route: String) -> Bool {
-        guard interceptsExitKeys, let exitEpisode, event.type == .keyDown, owns(event),
-              event.modifierFlags.intersection([.command, .control, .option, .shift, .capsLock, .function]).isEmpty,
-              [2, 11, 35, 36].contains(event.keyCode) else { return false }
+    private func filter(_ event: NSEvent, owner: NSWindow, episode: Int) -> NSEvent? {
+        guard event.type == .keyDown || event.type == .keyUp,
+              [2, 11, 35, 36].contains(event.keyCode) else { return event }
+        guard NSApp.keyWindow === owner, event.window === owner, event.windowNumber == owner.windowNumber else {
+            if event.type == .keyDown {
+                print("DRAWER_WINDOW_BYPASS episode=\(episode) reason=foreign owner=\(owner.windowNumber) event=\(event.windowNumber) code=\(event.keyCode)")
+            }
+            return event
+        }
+        let isUnmodified = event.modifierFlags.intersection([.command, .control, .option, .shift, .capsLock, .function]).isEmpty
+        if event.type == .keyUp {
+            let hadInterceptedKeyDown = matchingKeyUps.remove(event.keyCode) != nil
+            return isUnmodified && hadInterceptedKeyDown ? nil : event
+        }
+        guard isUnmodified else {
+            print("DRAWER_WINDOW_BYPASS episode=\(episode) reason=modified code=\(event.keyCode)")
+            return event
+        }
         matchingKeyUps.insert(event.keyCode)
         intercepted[event.keyCode, default: 0] += 1
-        print("DRAWER_WINDOW_INTERCEPT episode=\(exitEpisode) window=\(windowNumber) code=\(event.keyCode) route=\(route)")
-        return true
+        print("DRAWER_WINDOW_INTERCEPT episode=\(episode) window=\(owner.windowNumber) code=\(event.keyCode) route=localMonitor")
+        return nil
     }
 }
 
@@ -217,9 +241,7 @@ private struct PresentationProbe: View {
     private func dismissed() {
         state.dismissals += 1
         #if DRAWER_WINDOW_KEY_GATE_AUDIT
-        if !state.presented, let window = state.auditWindow as? DrawerAuditWindow {
-            window.exitEpisode = nil
-        }
+        if !state.presented { state.exitMonitor?.end() }
         #endif
         state.traceFocus("onDismiss #\(state.dismissals) before FocusState assignment=\(focused)")
         focused = true
@@ -238,18 +260,15 @@ struct MacPresentationFocusAudit {
         let kind = CommandLine.arguments.dropFirst().first.flatMap(PresentationKind.init(rawValue:)) ?? .drawer
         state.tracesDrawerFocus = kind == .novaDrawer && CommandLine.arguments.contains("--trace-drawer-focus")
         let contentRect = NSRect(x: 0, y: 0, width: 420, height: 330)
-        #if DRAWER_WINDOW_KEY_GATE_AUDIT
-        let window = DrawerAuditWindow(
-            contentRect: contentRect, styleMask: [.titled, .closable], backing: .buffered, defer: false
-        )
-        #else
         let window = NSWindow(
             contentRect: contentRect,
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
-        #endif
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
         state.auditWindow = window
+        #if DRAWER_WINDOW_KEY_GATE_AUDIT
+        if DrawerWindowCloseWitness.enabled { state.exitMonitor = DrawerExitMonitor(owner: window) }
+        #endif
         window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind))
         window.center()
         app.activate()
@@ -264,6 +283,9 @@ struct MacPresentationFocusAudit {
 
             if kind == .novaDrawer {
                 await verifyNovaModalGate(state, app: app)
+                #if DRAWER_WINDOW_KEY_GATE_AUDIT
+                state.exitMonitor?.end()
+                #endif
                 exit(0)
             }
 
@@ -304,7 +326,7 @@ struct MacPresentationFocusAudit {
         var isolationFailures: [String] = []
         #if DRAWER_WINDOW_KEY_GATE_AUDIT
         let releasesDisabledState = CommandLine.arguments.contains("--enable-background-while-exiting")
-        let usesWindowShield = (state.auditWindow as? DrawerAuditWindow)?.interceptsExitKeys == true
+        let usesWindowShield = state.exitMonitor?.interceptsExitKeys == true
         var initialMount: UUID?
         var exitEvidence = true
         #endif
@@ -346,8 +368,8 @@ struct MacPresentationFocusAudit {
         }
         #if DRAWER_WINDOW_KEY_GATE_AUDIT
         if DrawerWindowCloseWitness.enabled {
-            guard let window = state.auditWindow as? DrawerAuditWindow, window.exitEpisode == nil,
-                  window.intercepted.isEmpty else { fail("Veto incorrectly armed the window shield", state) }
+            guard let monitor = state.exitMonitor, monitor.exitEpisode == nil, !monitor.isInstalled,
+                  monitor.intercepted.isEmpty else { fail("Veto incorrectly armed the window shield", state) }
             print("DRAWER_WINDOW_VETO armed=false")
         }
         #endif
@@ -384,7 +406,7 @@ struct MacPresentationFocusAudit {
                 #if DRAWER_WINDOW_KEY_GATE_AUDIT
                 let reopenedMount = DrawerWindowCloseWitness.focusedMount
                 if DrawerWindowCloseWitness.enabled {
-                    guard let window = state.auditWindow as? DrawerAuditWindow, window.exitEpisode == nil,
+                    guard let monitor = state.exitMonitor, monitor.exitEpisode == nil, !monitor.isInstalled,
                           state.presentationEpisode == 2 else { fail("Reversal did not clear the first window gate", state) }
                     print("DRAWER_WINDOW_REVERSED armed=false episode=2")
                 }
@@ -421,8 +443,8 @@ struct MacPresentationFocusAudit {
             }
             state.traceFocus("result observedFocus=\(observedFocus) nativeReopen=\(reopened) backgroundRestored=\(restoredBackground) BLeaks=\(isolationFailures.count) reversal=\(!skipReversal && !reduceMotion)")
             #if DRAWER_WINDOW_KEY_GATE_AUDIT
-            if DrawerWindowCloseWitness.enabled, let window = state.auditWindow as? DrawerAuditWindow {
-                print("DRAWER_WINDOW_FINAL eligible=\(exitEvidence) armed=\(window.exitEpisode != nil) panelActivations=\(state.panelActivations) requests=\(state.dismissalRequests) callbacks=\(state.dismissals) intercepted=\(window.intercepted.values.reduce(0, +))")
+            if DrawerWindowCloseWitness.enabled, let monitor = state.exitMonitor {
+                print("DRAWER_WINDOW_FINAL eligible=\(exitEvidence) armed=\(monitor.exitEpisode != nil) panelActivations=\(state.panelActivations) requests=\(state.dismissalRequests) callbacks=\(state.dismissals) intercepted=\(monitor.intercepted.values.reduce(0, +))")
             }
             #endif
             guard isolationFailures.isEmpty, observedFocus, reopened else {
@@ -470,8 +492,9 @@ struct MacPresentationFocusAudit {
         _ state: PresentationResult, app: NSApplication, phase: String, opener: UUID?,
         shouldEnableBackground: Bool, shouldIntercept: Bool
     ) async -> Bool {
-        guard let window = state.auditWindow as? DrawerAuditWindow, app.keyWindow === window,
-              !state.presented, state.dismissals == 0, window.exitEpisode == state.presentationEpisode else {
+        guard let window = state.auditWindow, app.keyWindow === window, let monitor = state.exitMonitor,
+              !state.presented, state.dismissals == 0, monitor.exitEpisode == state.presentationEpisode,
+              monitor.isInstalled == shouldIntercept else {
             print("DRAWER_WINDOW_SAMPLE phase=\(phase) eligible=false")
             return false
         }
@@ -495,8 +518,8 @@ struct MacPresentationFocusAudit {
 
     @MainActor
     private static func verifyWindowControls(_ state: PresentationResult, app: NSApplication) async {
-        guard let owner = state.auditWindow as? DrawerAuditWindow, owner.interceptsExitKeys,
-              owner.exitEpisode == 1, owner === app.keyWindow else { fail("Missing armed owner at start of window controls", state) }
+        guard let owner = state.auditWindow, let monitor = state.exitMonitor, monitor.isInstalled,
+              monitor.exitEpisode == 1, owner === app.keyWindow else { fail("Missing armed owner at start of window controls", state) }
         let originalMenu = app.mainMenu
         let otherInput = DrawerOtherWindowInput()
         let mainMenu = NSMenu()
@@ -511,18 +534,18 @@ struct MacPresentationFocusAudit {
         app.mainMenu = mainMenu
         defer { app.mainMenu = originalMenu }
         press(35, "p", app: app, modifiers: [.command])
-        guard otherInput.modifiedCommandCount == 1, owner.intercepted[35] == nil,
-              owner.exitEpisode == 1 else { fail("Owner window suppressed the modified menu shortcut", state) }
+        guard otherInput.modifiedCommandCount == 1, monitor.intercepted[35] == nil,
+              monitor.isInstalled, monitor.exitEpisode == 1 else { fail("Owner window suppressed the modified menu shortcut", state) }
         let other = NSWindow(contentRect: NSRect(x: 50, y: 50, width: 160, height: 120),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
         other.contentView = otherInput
         defer { other.orderOut(nil) }
         other.makeKeyAndOrderFront(nil)
-        guard other.makeFirstResponder(otherInput), other === app.keyWindow, owner.exitEpisode == 1 else {
+        guard other.makeFirstResponder(otherInput), other === app.keyWindow, monitor.isInstalled, monitor.exitEpisode == 1 else {
             fail("Second native window was not key during the same exit", state)
         }
         press(35, "p", app: app)
-        guard otherInput.keyCount == 1, owner.intercepted[35] == nil, owner.exitEpisode == 1 else {
+        guard otherInput.keyCount == 1, monitor.intercepted[35] == nil, monitor.exitEpisode == 1 else {
             fail("Identical unmodified key did not dispatch to the distinct window during exit", state)
         }
         print("PASS: owning window preserves a modified menu shortcut and the other window receives the same unmodified key")
@@ -548,6 +571,9 @@ struct MacPresentationFocusAudit {
 
     @MainActor
     private static func fail(_ message: String, _ state: PresentationResult) -> Never {
+        #if DRAWER_WINDOW_KEY_GATE_AUDIT
+        state.exitMonitor?.end()
+        #endif
         print("FAIL \(message): presented=\(state.presented), triggerFocused=\(state.triggerFocused), dismissals=\(state.dismissals)")
         exit(1)
     }

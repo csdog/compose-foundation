@@ -38,7 +38,7 @@ trap restore_motion EXIT
 
 run_case() {
   local arm="$1" case_name="$2" reversal=false
-  local log="$RUNNER_TEMP/drawer-window-$arm-$case_name.log"
+  local log="$RUNNER_TEMP/drawer-local-monitor-$arm-$case_name.log"
   local result=0 status=0 phases=(first)
   local flags=(drawer-nova --trace-drawer-focus --probe-drawer-window-key-gate)
   if [[ "$case_name" == reversal ]]; then
@@ -48,7 +48,7 @@ run_case() {
     flags+=(--without-reversal)
   fi
   if [[ "$arm" != disabled ]]; then flags+=(--enable-background-while-exiting); fi
-  if [[ "$arm" == window ]]; then flags+=(--shield-drawer-exit-window); fi
+  if [[ "$arm" == monitor ]]; then flags+=(--monitor-drawer-exit-window); fi
   if [[ "$case_name" == controls ]]; then flags+=(--verify-drawer-other-window); fi
 
   open -n -W --stdout "$log" --stderr "$log" "$app" --args "${flags[@]}" || status=$?
@@ -60,6 +60,8 @@ run_case() {
   if [[ "$case_name" == controls ]]; then
     test "$status" -eq 0 || result=1
     grep -Fxq 'PASS: owning window preserves a modified menu shortcut and the other window receives the same unmodified key' "$log" || result=1
+    grep -Eq '^DRAWER_WINDOW_MONITOR episode=1 installed=true window=[0-9]+$' "$log" || result=1
+    grep -Fxq 'DRAWER_WINDOW_MONITOR episode=1 removed=true' "$log" || result=1
   else
     if [[ "$reversal" == true ]]; then grep -Fxq 'DRAWER_WINDOW_REVERSED armed=false episode=2' "$log" || result=1; fi
     grep -Eq "^DRAWER_WINDOW_FINAL eligible=true armed=false panelActivations=[0-9]+ requests=[0-9]+ callbacks=1 intercepted=[0-9]+$" "$log" || result=1
@@ -70,7 +72,7 @@ run_case() {
           grep -Fxq "DRAWER_WINDOW_SAMPLE phase=$phase eligible=true backgroundEnabled=false exactPrimaryReturn=true primaryKeys=1 panelActivations=1 falseWrites=1" "$log" || result=1 ;;
         split)
           grep -Eq "^DRAWER_WINDOW_SAMPLE phase=$phase eligible=true backgroundEnabled=true exactPrimaryReturn=(true|false) primaryKeys=[0-9]+ panelActivations=[0-9]+ falseWrites=[0-9]+$" "$log" || result=1 ;;
-        window)
+        monitor)
           grep -Fxq "DRAWER_WINDOW_SAMPLE phase=$phase eligible=true backgroundEnabled=true exactPrimaryReturn=false primaryKeys=0 panelActivations=0 falseWrites=0" "$log" || result=1 ;;
       esac
     done
@@ -79,34 +81,36 @@ run_case() {
         grep -Fq "result observedFocus=false nativeReopen=false backgroundRestored=true BLeaks=0 reversal=$reversal" "$log" || result=1 ;;
       split)
         grep -Eq "result observedFocus=(true|false) nativeReopen=(true|false) backgroundRestored=true BLeaks=[0-9]+ reversal=$reversal" "$log" || result=1 ;;
-      window)
+      monitor)
         test "$status" -eq 0 || result=1
         grep -Fq "result observedFocus=true nativeReopen=true backgroundRestored=true BLeaks=0 reversal=$reversal" "$log" || result=1
         grep -Fxq 'PASS: Nova Drawer isolates background keyboard input and restores it after dismissal' "$log" || result=1
         local episode code
         for ((episode = 1; episode <= ${#phases[@]}; episode++)); do
+          test "$(grep -Ec "^DRAWER_WINDOW_MONITOR episode=$episode installed=true window=[0-9]+$" "$log")" -eq 1 || result=1
+          test "$(grep -Fxc "DRAWER_WINDOW_MONITOR episode=$episode removed=true" "$log")" -eq 1 || result=1
           for code in 2 11 35 36; do
-            test "$(grep -Ec "^DRAWER_WINDOW_INTERCEPT episode=$episode window=[0-9]+ code=$code route=(sendEvent|performKeyEquivalent)$" "$log")" -eq 1 || result=1
+            test "$(grep -Ec "^DRAWER_WINDOW_INTERCEPT episode=$episode window=[0-9]+ code=$code route=localMonitor$" "$log")" -eq 1 || result=1
           done
         done
         local requests=$(( 1 + ${#phases[@]} ))
         grep -Fxq "DRAWER_WINDOW_FINAL eligible=true armed=false panelActivations=1 requests=$requests callbacks=1 intercepted=$((4 * ${#phases[@]}))" "$log" || result=1 ;;
     esac
   fi
-  printf '%s\t%s\t%s\t%s\n' "$arm" "$case_name" "$status" "$result" | tee -a "$RUNNER_TEMP/drawer-window-results.tsv"
+  printf '%s\t%s\t%s\t%s\n' "$arm" "$case_name" "$status" "$result" | tee -a "$RUNNER_TEMP/drawer-local-monitor-results.tsv"
   return "$result"
 }
 
-app="$RUNNER_TEMP/DrawerWindowKeyGate.app"
+app="$RUNNER_TEMP/DrawerLocalMonitor.app"
 uname -m
 build_audit "$app"
 defaults write "$preference" reduceMotion -bool false
-printf 'variant\tcase\tprocess_status\tevidence_status\n' > "$RUNNER_TEMP/drawer-window-results.tsv"
+printf 'variant\tcase\tprocess_status\tevidence_status\n' > "$RUNNER_TEMP/drawer-local-monitor-results.tsv"
 result=0
 for scenario in normal reversal; do
-  for arm in disabled split window; do
+  for arm in disabled split monitor; do
     run_case "$arm" "$scenario" || result=1
   done
 done
-run_case window controls || result=1
+run_case monitor controls || result=1
 exit "$result"
