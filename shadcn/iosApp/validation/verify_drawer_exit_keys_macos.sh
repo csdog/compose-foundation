@@ -38,6 +38,7 @@ plutil -insert CFBundleExecutable -string DrawerProductAudit "$plist"
 plutil -insert CFBundleIdentifier -string com.composefoundation.drawer-product-audit "$plist"
 plutil -insert CFBundlePackageType -string APPL "$plist"
 sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+python3 "$validation/verify_drawer_exit_key_model.py" "$sources/FoundationDrawer.swift" 2>&1 | tee "$output/key-model.log"
 xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
   "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Drawer}.swift \
   "$validation/MacNovaDrawerProductAudit.swift" -o "$app/Contents/MacOS/DrawerProductAudit" \
@@ -59,6 +60,7 @@ for scenario in normal reversal external window-controls; do
     grep -Fxq 'DRAWER_PRODUCT_RESULT focus=true reopenedByD=true backgroundB=true callbacks=1 immediateSafe=true exitSafe=true' "$log" || case_result=1
   fi
   if [[ "$scenario" == reversal ]]; then
+    grep -Fxq 'DRAWER_PRODUCT_RELEASES beforeRender=false afterRender=false fresh=true' "$log" || case_result=1
     grep -Fxq 'DRAWER_PRODUCT_REVERSED panelP=true backgroundB=false callbacks=0' "$log" || case_result=1
     grep -Fxq 'DRAWER_PRODUCT_SAMPLE phase=final eligible=true backgroundEnabled=true B=0 P=0 returnWrites=0 D=0' "$log" || case_result=1
   fi

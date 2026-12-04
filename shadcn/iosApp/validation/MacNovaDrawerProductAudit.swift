@@ -84,6 +84,16 @@ private struct BackgroundEnabledWitness: ViewModifier {
 }
 
 @MainActor
+private final class DrawerAuditWindow: NSWindow {
+    private(set) var keyReleases: [UInt16: Int] = [:]
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyUp { keyReleases[event.keyCode, default: 0] += 1 }
+        super.sendEvent(event)
+    }
+}
+
+@MainActor
 private final class WindowControlInput: NSView {
     var ordinaryKeys = 0
     var modifiedCommands = 0
@@ -112,8 +122,8 @@ private struct MacNovaDrawerProductAudit {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let state = DrawerAuditState()
-        let owner = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
-                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let owner = DrawerAuditWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
+                                      styleMask: [.titled, .closable], backing: .buffered, defer: false)
         owner.title = "Nova Drawer product audit"
         owner.contentView = NSHostingView(rootView: DrawerAuditFixture(state: state))
         owner.center()
@@ -135,7 +145,8 @@ private struct MacNovaDrawerProductAudit {
     }
 
     @MainActor
-    private static func audit(_ scenario: Scenario, state: DrawerAuditState, owner: NSWindow, app: NSApplication) async {
+    private static func audit(_ scenario: Scenario, state: DrawerAuditState, owner: DrawerAuditWindow,
+                              app: NSApplication) async {
         press(11, "b", in: owner, app: app)
         guard await wait({ state.actions.background == 1 }) else { fail("Closed background B did not activate") }
         state.presented = true
@@ -178,16 +189,33 @@ private struct MacNovaDrawerProductAudit {
         }
         var exitSafe = await sampleExit("first", state: state, owner: owner, app: app)
         if scenario == .reversal {
+            let panelReleases = owner.keyReleases[35, default: 0]
+            let backgroundReleases = owner.keyReleases[11, default: 0]
+            let beforeHeldKeys = state.actions
+            sendKey(.keyDown, 35, "p", in: owner, app: app)
+            sendKey(.keyDown, 11, "b", in: owner, app: app)
             state.presented = true
+            // Release one key before SwiftUI renders the reversal and the other after it rearms the owner.
+            sendKey(.keyUp, 35, "p", in: owner, app: app)
             try? await Task.sleep(for: .milliseconds(500))
             guard state.presented, state.callbacks == 0, state.backgroundEnabled == false else {
                 fail("Reopening did not cancel the first dismissal")
+            }
+            sendKey(.keyUp, 11, "b", in: owner, app: app)
+            guard owner.keyReleases[35, default: 0] == panelReleases,
+                  owner.keyReleases[11, default: 0] == backgroundReleases, state.actions == beforeHeldKeys else {
+                fail("Reopening leaked a release from a key held during the exit")
             }
             let original = state.actions
             press(35, "p", in: owner, app: app)
             press(11, "b", in: owner, app: app)
             guard await wait({ state.actions.panel == original.panel + 1 }),
-                  state.actions.background == original.background else { fail("Reopened panel did not regain P") }
+                  state.actions.background == original.background,
+                  owner.keyReleases[35, default: 0] == panelReleases + 1,
+                  owner.keyReleases[11, default: 0] == backgroundReleases + 1 else {
+                fail("Reopened Drawer did not receive fresh native key pairs")
+            }
+            print("DRAWER_PRODUCT_RELEASES beforeRender=false afterRender=false fresh=true")
             print("DRAWER_PRODUCT_REVERSED panelP=true backgroundB=false callbacks=0")
             await startClose(state, owner: owner, app: app)
             try? await Task.sleep(for: .milliseconds(80))
@@ -278,15 +306,20 @@ private struct MacNovaDrawerProductAudit {
     @MainActor
     private static func press(_ code: UInt16, _ text: String, in window: NSWindow, app: NSApplication,
                               modifiers: NSEvent.ModifierFlags = []) {
+        sendKey(.keyDown, code, text, in: window, app: app, modifiers: modifiers)
+        sendKey(.keyUp, code, text, in: window, app: app, modifiers: modifiers)
+    }
+
+    @MainActor
+    private static func sendKey(_ phase: NSEvent.EventType, _ code: UInt16, _ text: String,
+                                in window: NSWindow, app: NSApplication, modifiers: NSEvent.ModifierFlags = []) {
         guard app.keyWindow === window else { fail("Native event does not target the actual key window") }
-        for phase in [NSEvent.EventType.keyDown, .keyUp] {
-            guard let event = NSEvent.keyEvent(with: phase, location: .zero, modifierFlags: modifiers,
-                                              timestamp: ProcessInfo.processInfo.systemUptime,
-                                              windowNumber: window.windowNumber, context: nil,
-                                              characters: text, charactersIgnoringModifiers: text,
-                                              isARepeat: false, keyCode: code) else { fail("Could not build AppKit key event") }
-            app.sendEvent(event)
-        }
+        guard let event = NSEvent.keyEvent(with: phase, location: .zero, modifierFlags: modifiers,
+                                          timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: window.windowNumber, context: nil,
+                                          characters: text, charactersIgnoringModifiers: text,
+                                          isARepeat: false, keyCode: code) else { fail("Could not build AppKit key event") }
+        app.sendEvent(event)
     }
 
     @MainActor
