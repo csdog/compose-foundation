@@ -35,6 +35,11 @@ BUNDLE = "com.toutiaoyan.compose.foundation.audit"
 WDA_BUILD_TIMEOUT_SECONDS = 360
 WDA_LAUNCH_TIMEOUT_MS = 180_000
 APPIUM_SESSION_TIMEOUT_SECONDS = 360
+RECORDER_READY_TIMEOUT_SECONDS = 25
+
+
+class RecorderUnavailable(RuntimeError):
+    pass
 
 
 def save(path, data):
@@ -120,6 +125,18 @@ def wait_for(probe, seconds, description):
             return result
         time.sleep(0.2)
     raise RuntimeError(f"Timed out waiting for {description}")
+
+
+def wait_for_recorder(process, log):
+    deadline = time.monotonic() + RECORDER_READY_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        status = process.poll()
+        if status is not None:
+            raise RecorderUnavailable(f"simctl recordVideo exited {status} before recording; see {log.name}")
+        if "Recording started" in log.read_text():
+            return
+        time.sleep(0.2)
+    raise RecorderUnavailable(f"simctl recordVideo did not confirm recording within {RECORDER_READY_TIMEOUT_SECONDS}s; see {log.name}")
 
 
 def parse_elements(source):
@@ -213,7 +230,7 @@ def build_app(scratch, output, bundle):
     return app
 
 
-def perform_session(port, session, device, container, output, transport_only, result):
+def perform_session(port, session, device, container, output, transport_only, result, *, allow_unrecorded_transport=False):
     route = f"/session/{session}"
 
     def visible(expected, absent=()):
@@ -241,7 +258,13 @@ def perform_session(port, session, device, container, output, transport_only, re
     assert settings["animationCoolOffTimeout"] == 0, "WDA still waits for animations after input"
     save(output / "actions-settings.json", {"animationCoolOffTimeout": settings["animationCoolOffTimeout"]})
 
+    actions_attempted = False
+
     def act():
+        nonlocal actions_attempted
+        if actions_attempted:
+            raise RuntimeError("Carousel action requests were already attempted")
+        actions_attempted = True
         receipts = {}
         try:
             for stage in ("seed", "overlap"):
@@ -253,17 +276,34 @@ def perform_session(port, session, device, container, output, transport_only, re
             save(output / "actions-result.json", receipts)
 
     video = output / "contacts.mov"
+    unrecorded = False
     try:
         if transport_only:
             act()
         else:
             log = output / "record.log"
-            with background([*SIMCTL, "io", device, "recordVideo", "--codec=h264", str(video)], log,
-                            shutdown=signal.SIGINT) as recorder:
-                wait_for(lambda: recorder.poll() is None and "Recording started" in log.read_text(), 8, "recorder")
-                time.sleep(0.7)
+            try:
+                started_at = time.monotonic()
+                with background([*SIMCTL, "io", device, "recordVideo", "--codec=h264", str(video)], log,
+                                shutdown=signal.SIGINT) as recorder:
+                    wait_for_recorder(recorder, log)
+                    time.sleep(0.7)
+                    status = recorder.poll()
+                    if status is not None:
+                        raise RecorderUnavailable(f"simctl recordVideo exited {status} before input; see {log.name}")
+                    result["recording"] = {"status": "started", "startupSeconds": round(time.monotonic() - started_at, 3)}
+                    act()
+                    time.sleep(1.5)
+            except RecorderUnavailable as error:
+                result["recording"] = {"status": "unavailable", "detail": str(error)}
+                result["visual"] = "inconclusive"
+                if not allow_unrecorded_transport:
+                    raise
+                if actions_attempted or (output / "actions-result.json").exists() or json.loads(journal.read_text()) != []:
+                    raise RuntimeError("Cannot fall back after any Carousel input attempt or UIKit contact") from error
+                unrecorded = True
+                print(f"INCONCLUSIVE: {error}. Checking unrecorded transport in the same session.", flush=True)
                 act()
-                time.sleep(1.5)
     finally:
         if journal.is_file():
             shutil.copyfile(journal, output / journal.name)
@@ -272,6 +312,8 @@ def perform_session(port, session, device, container, output, transport_only, re
     print(f"PASS: UIKit transport delivered three distinct touch lifetimes ({handoff:.1f} ms handoff)", flush=True)
     if transport_only:
         return
+    if unrecorded:
+        raise RuntimeError("UIKit transport passed, but the Carousel visual check is inconclusive without recording")
     samples = video_samples(video, screen[2], screen[3], sample_y)
     save(output / "frames.json", samples)
     result.update(verify_video(samples, viewport))
@@ -423,7 +465,7 @@ console.log(JSON.stringify({driver: require(driver).version, agent: require(agen
     return derived
 
 
-def audit(scratch, output, transport_only, result):
+def audit(scratch, output, transport_only, result, *, allow_unrecorded_transport=False):
     env = dict(os.environ, NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
     env.pop("APPIUM_HOME", None)
     run(["xcodebuild", "-version"], output / "xcode.log", 15)
@@ -485,7 +527,8 @@ def audit(scratch, output, transport_only, result):
             wda["session"] = "created"
             try:
                 verify_loopback({"Appium": appium_port, "WDA": wda_port, "MJPEG": mjpeg_port}, output / "listeners.log")
-                perform_session(appium_port, session, device, container, output, transport_only, result)
+                perform_session(appium_port, session, device, container, output, transport_only, result,
+                                allow_unrecorded_transport=allow_unrecorded_transport)
             finally:
                 try:
                     request(appium_port, "DELETE", f"/session/{session}", timeout=12)
@@ -498,7 +541,10 @@ def audit(scratch, output, transport_only, result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="New artifact directory")
-    parser.add_argument("--transport-only", action="store_true", help="Verify native contact delivery without recording")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--transport-only", action="store_true", help="Verify native contact delivery without recording")
+    mode.add_argument("--allow-unrecorded-transport", action="store_true",
+                      help="If recording cannot start, verify native transport and report visual proof as inconclusive")
     args = parser.parse_args()
     if platform.system() != "Darwin":
         parser.error("This runner requires an Apple host")
@@ -512,7 +558,8 @@ def main():
     signal.signal(signal.SIGTERM, interrupt)
     try:
         with tempfile.TemporaryDirectory(prefix="carousel-contacts-") as temp:
-            audit(Path(temp), output, args.transport_only, result)
+            audit(Path(temp), output, args.transport_only, result,
+                  allow_unrecorded_transport=args.allow_unrecorded_transport)
     except (AssertionError, IndexError, KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
         print(f"FAIL: {error}", flush=True)
