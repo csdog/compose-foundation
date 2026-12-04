@@ -28,5 +28,5 @@ device="$(xcrun simctl create 'PopoverTrigger hardware keyboard audit' \
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
-POPOVER_FKA_OUTPUT="$output" bash "$validation/with_simulator_hid.sh" \
+POPOVER_FKA_OUTPUT="$output" SIMULATOR_HID_PILLOW=1 bash "$validation/with_simulator_hid.sh" \
     "$device" "$output" "$validation/probe_popover_trigger_fka.py" "$bundle"

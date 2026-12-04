@@ -23,6 +23,9 @@ mkdir "$work/companion"
 tar -xzf "$work/companion.tar.gz" -C "$work/companion"
 python3 -m venv "$work/venv"
 "$work/venv/bin/pip" install "$release/fb_idb-1.7.8-py3-none-any.whl"
+if [[ "${SIMULATOR_HID_PILLOW:-0}" == 1 ]]; then
+  "$work/venv/bin/pip" install Pillow==11.3.0
+fi
 
 port=10882
 "$work/companion/idb_companion" --udid "$device" --grpc-port "$port" > "$output/companion.log" 2>&1 &

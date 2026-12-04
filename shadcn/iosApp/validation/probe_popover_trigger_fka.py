@@ -119,7 +119,8 @@ def main():
         stage = "popover-trigger-space"
         driver = Path(__file__).with_name("verify_popover_focus.py")
         subprocess.run([sys.executable, str(driver), "--trigger-space", "--device", args.device,
-                        "--bundle", args.bundle, "--idb", args.idb, "--companion", args.companion],
+                        "--bundle", args.bundle, "--idb", args.idb, "--companion", args.companion,
+                        "--focus-evidence", str(output / "focus")],
                        check=True, timeout=180)
     except (AssertionError, OSError, ValueError, subprocess.SubprocessError):
         try:

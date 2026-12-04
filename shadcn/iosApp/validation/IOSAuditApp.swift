@@ -105,6 +105,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--popover-fka-plain") {
+            window.rootViewController = UIHostingController(rootView: PopoverKeyboardCalibration())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--popover-focus") {
             let arguments = ProcessInfo.processInfo.arguments
             let entry: PopoverFocusInteractionFixture.Entry

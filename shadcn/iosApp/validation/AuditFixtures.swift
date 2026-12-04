@@ -308,6 +308,48 @@ struct PopoverFocusInteractionFixture: View {
     }
 }
 
+#if os(iOS)
+@available(iOS 17, *)
+struct PopoverKeyboardCalibration: View {
+    private enum Control: Hashable { case target, neighbor }
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @FocusState private var focused: Control?
+    @State private var targetActions = 0
+    @State private var neighborActions = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 16) {
+                button("Target", control: .target) { targetActions += 1 }
+                button("Neighbor", control: .neighbor) { neighborActions += 1 }
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 8)
+            .frame(width: 320, height: 44, alignment: .leading)
+            .defaultFocus($focused, .target, priority: .userInitiated)
+            Text("Target actions: \(targetActions)")
+            Text("Neighbor actions: \(neighborActions)")
+            Text(sizeClass == .compact ? "Layout: compact" : "Layout: other")
+            Spacer()
+        }
+        .padding()
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func button(_ title: String, control: Control, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .padding(.horizontal, 10)
+                .frame(width: 112, height: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+        .focusable()
+        .focused($focused, equals: control)
+    }
+}
+#endif
+
 struct ThemePresetSample: View {
     @Environment(\.shadcnTheme) private var theme
     @State private var name = "Taylor"
