@@ -363,11 +363,12 @@ public extension Shadcn {
             return isNova && locale.languageCode == "en" ? ordered.map { String($0.prefix(2)) } : ordered
         }
 
-        private func monthButton(_ symbol: String, label: String, offset: Int) -> some View {
+        @ViewBuilder private func monthButton(_ symbol: String, label: String, offset: Int) -> some View {
             let destination = navigation.step(from: visibleDate, by: offset)
-            return SwiftUI.Button {
+            let activate = {
                 if let destination { showMonth(destination) }
-            } label: {
+            }
+            let button = SwiftUI.Button(action: activate) {
                 Image(systemName: symbol)
                     .font(isNova ? .system(size: 12, weight: .medium) : nil)
                     .frame(minWidth: 44, minHeight: 44)
@@ -375,8 +376,17 @@ public extension Shadcn {
             }
             .buttonStyle(PlainButtonStyle())
             .accessibilityLabel(SwiftUI.Text(label))
-            .disabled(destination == nil)
             .opacity(destination == nil ? 0.4 : 1)
+            #if os(macOS)
+            if #available(macOS 14, *) {
+                button.modifier(CalendarMonthButtonKeyboard(activate: activate))
+                    .disabled(destination == nil)
+            } else {
+                button.disabled(destination == nil)
+            }
+            #else
+            button.disabled(destination == nil)
+            #endif
         }
 
         private func dayButton(
@@ -565,6 +575,23 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
         return focused ?? responder
     }
 }
+
+#if os(macOS)
+@available(macOS 14, *)
+private struct CalendarMonthButtonKeyboard: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    let activate: () -> Void
+
+    func body(content: Content) -> some View {
+        content.focusable(isEnabled, interactions: .activate)
+            .onKeyPress(keys: [.return, .space], phases: .down) { key in
+                guard isEnabled, key.modifiers.isEmpty else { return .ignored }
+                activate()
+                return .handled
+            }
+    }
+}
+#endif
 
 @available(iOS 17, macOS 14, *)
 private struct FoundationCalendarKeyboardDay: ViewModifier {
