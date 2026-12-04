@@ -73,6 +73,7 @@ for mode in before after; do
         --entries-only "$caption" ${args[@]+"${args[@]}"} || failed=1
     done
   else
+    if [[ "${CALENDAR_CAPTION_BALANCED_POINTER:-0}" == 1 ]]; then args+=(--balanced-pointer); fi
     audit "$mode" "$mode" "$expected" ${args[@]+"${args[@]}"} || failed=1
   fi
 done

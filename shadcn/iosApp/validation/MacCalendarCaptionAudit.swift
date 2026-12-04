@@ -24,11 +24,18 @@ private final class CaptionProbe: NSObject {
     private var actions: [String] = []
     private var failure: String?
     private var sentKey = false
-    private var sentTerminalKey = false
+    private var terminalKey: (code: UInt16, time: TimeInterval)?
+    private var terminalReceived = false
     private var lastHighlight: String?
     private var armed = false
+    let balancePointer: Bool
     private(set) var finished = false
     var windowNumber = 0
+
+    init(balancePointer: Bool) {
+        self.balancePointer = balancePointer
+        super.init()
+    }
 
     func arm(captionLabel: String, choices: [String], target: String?, absent: String?, nativeMenu: NSMenu?,
              entriesOnly: String?) {
@@ -43,7 +50,8 @@ private final class CaptionProbe: NSObject {
         actions = []
         failure = nil
         sentKey = false
-        sentTerminalKey = false
+        terminalKey = nil
+        terminalReceived = false
         lastHighlight = nil
         finished = false
         armed = true
@@ -65,7 +73,6 @@ private final class CaptionProbe: NSObject {
     private func releasePointer() {
         guard let press = pointerPress else { return }
         pointerPress = nil
-        // Balance the press only after tracking ends or times out. An early mouse-up can end tracking.
         postPointer(.leftMouseUp, for: press)
     }
 
@@ -100,6 +107,11 @@ private final class CaptionProbe: NSObject {
             // This independent process observes the tracked menu and makes no keyboard claim.
             exit(0)
         }
+        if balancePointer {
+            // Release at the original trigger point now that the intended menu is tracking.
+            // A release that closes or selects from the menu cannot pass the keyboard audit.
+            releasePointer()
+        }
         if let mode = RunLoop.main.currentMode, mode != .eventTracking, mode != .common, let driver {
             RunLoop.main.add(driver, forMode: mode)
         }
@@ -109,10 +121,13 @@ private final class CaptionProbe: NSObject {
         guard armed, let endedMenu = notification.object as? NSMenu else { return }
         trace("end", endedMenu)
         guard endedMenu === menu else { return }
+        if let event = NSApp.currentEvent { observeKeyboard(event) }
         driver?.invalidate()
         driver = nil
-        if !sentTerminalKey {
+        if terminalKey == nil {
             failure = failure ?? "Native caption menu closed before its requested keyboard action"
+        } else if balancePointer, NSApp.currentEvent?.type == .leftMouseUp {
+            failure = failure ?? "Native caption menu ended during pointer release"
         }
         releasePointer()
         finished = true
@@ -121,6 +136,7 @@ private final class CaptionProbe: NSObject {
     @objc func performed(_ notification: Notification) {
         guard armed, let actionMenu = notification.object as? NSMenu, actionMenu === menu,
               let item = notification.userInfo?["MenuItem"] as? NSMenuItem else { return }
+        if let event = NSApp.currentEvent { observeKeyboard(event, fromMenuAction: true) }
         actions.append(item.title)
         trace("action \(item.title.debugDescription)", actionMenu)
     }
@@ -128,10 +144,21 @@ private final class CaptionProbe: NSObject {
     func confirm() {
         armed = false
         if let failure { fail(failure) }
-        demand(finished && sentTerminalKey, "Caption menu did not finish the native keyboard route")
+        demand(finished && terminalKey != nil, "Caption menu did not finish the native keyboard route")
+        demand(!balancePointer || terminalReceived, "AppKit did not witness the queued terminal key")
         let expectedActions = target.map { [$0] } ?? []
         demand(actions == expectedActions,
                "Native caption action mismatch; expected \(target as Any), dispatched \(actions)")
+    }
+
+    func observeKeyboard(_ event: NSEvent, fromMenuAction: Bool = false) {
+        guard balancePointer, armed, !finished || fromMenuAction, let terminalKey, !terminalReceived,
+              event.type == .keyDown || event.type == .keyUp,
+              event.keyCode == terminalKey.code, event.timestamp >= terminalKey.time else { return }
+        terminalReceived = true
+        print("TRACE: witnessed terminal keyboard code=\(event.keyCode) type=\(event.type.rawValue) "
+              + "window=\(event.windowNumber) time=\(event.timestamp)")
+        fflush(nil)
     }
 
     private func trace(_ stage: String, _ menu: NSMenu) {
@@ -179,7 +206,7 @@ private final class CaptionProbe: NSObject {
         let items = captionItems(in: menu)
         let enabled = items.filter(\.isEnabled)
         let choices = enabled.map(\.title)
-        guard !sentTerminalKey, !items.isEmpty else { return }
+        guard terminalKey == nil, !items.isEmpty else { return }
         if !sentKey {
             trace("advance before keyboard", menu)
             if let problem = validateChoices(items) {
@@ -195,8 +222,7 @@ private final class CaptionProbe: NSObject {
         sentKey = true
         lastHighlight = highlighted
         guard let target else {
-            sentTerminalKey = true
-            post(53, "\u{1b}")
+            post(53, "\u{1b}", terminal: true)
             return
         }
         guard let targetIndex = choices.firstIndex(of: target) else {
@@ -206,8 +232,7 @@ private final class CaptionProbe: NSObject {
         }
         if highlighted == target {
             print("TRACE: Return on native highlight \(target)")
-            sentTerminalKey = true
-            post(36, "\r")
+            post(36, "\r", terminal: true)
         } else if let highlightedItem, let index = enabled.firstIndex(where: { $0 === highlightedItem }), index > targetIndex {
             post(126, "\u{F700}")
         } else {
@@ -215,14 +240,16 @@ private final class CaptionProbe: NSObject {
         }
     }
 
-    private func post(_ code: UInt16, _ key: String) {
-        print("TRACE: queued keyboard code=\(code) time=\(ProcessInfo.processInfo.systemUptime)")
+    private func post(_ code: UInt16, _ key: String, terminal: Bool = false) {
+        let time = ProcessInfo.processInfo.systemUptime
+        if terminal { terminalKey = (code, time) }
+        print("TRACE: queued keyboard code=\(code) time=\(time)")
         fflush(nil)
         let modifiers: NSEvent.ModifierFlags = (code == 125 || code == 126) ? [.function, .numericPad] : []
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: modifiers,
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber, context: nil,
+                timestamp: time, windowNumber: windowNumber, context: nil,
                 characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code
             ) else { fail("Could not make native keyboard event \(code)") }
             NSApp.postEvent(event, atStart: false)
@@ -337,12 +364,13 @@ private enum MacCalendarCaptionAudit {
             _exit(2)
         }
         let unfiltered = CommandLine.arguments.contains("--expect-unfiltered")
+        let balancePointer = CommandLine.arguments.contains("--balanced-pointer")
         let entriesOnly = CommandLine.arguments.drop(while: { $0 != "--entries-only" }).dropFirst().first
         demand(entriesOnly == nil || entriesOnly == "month" || entriesOnly == "year", "Expected month or year entries")
         let evidencePrefix = CommandLine.arguments.drop(while: { $0 != "--evidence-prefix" }).dropFirst().first
         let app = NSApplication.shared
         let selection = CaptionSelection(startingMonth: entriesOnly == "year" ? 12 : 11)
-        let probe = CaptionProbe()
+        let probe = CaptionProbe(balancePointer: balancePointer)
         let host = NSHostingView(rootView: Shadcn.Calendar(
             selection: selection.binding,
             in: CaptionSelection.date(2025, 11, 19)...CaptionSelection.date(2026, 1, 14),
@@ -373,6 +401,14 @@ private enum MacCalendarCaptionAudit {
                     + "time=\(ProcessInfo.processInfo.systemUptime)")
             }
             return event
+        }
+        let keyboardMonitor = if balancePointer {
+            NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+                probe.observeKeyboard(event)
+                return event
+            }
+        } else {
+            nil as Any?
         }
 
         Task { @MainActor in
@@ -433,7 +469,8 @@ private enum MacCalendarCaptionAudit {
                 }
                 let popupCell = popupCells.count == 1 ? popupCells[0] : nil
                 let nativeMenu = popupCell?.menu
-                print("TRACE: opening caption \(label) at \(point) via \(resolved.resolver.rawValue), entry=held pointer, "
+                let entry = balancePointer ? "balanced pointer" : "held pointer"
+                print("TRACE: opening caption \(label) at \(point) via \(resolved.resolver.rawValue), entry=\(entry), "
                     + "expectedMenu=\(nativeMenu.map { ObjectIdentifier($0) } as Any)")
                 fflush(nil)
                 probe.arm(captionLabel: label, choices: choices, target: target, absent: absent,
@@ -466,6 +503,7 @@ private enum MacCalendarCaptionAudit {
             await drive(january[1], in: december + january, choices: ["2025", "2026"], target: "2025")
             await expect(november, december)
             if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }
+            if let keyboardMonitor { NSEvent.removeMonitor(keyboardMonitor) }
             print(unfiltered ? "PASS: before exposes two selectable caption no-ops" :
                                 "PASS: after filters both impossible choices and preserves valid caption navigation")
             exit(0)
