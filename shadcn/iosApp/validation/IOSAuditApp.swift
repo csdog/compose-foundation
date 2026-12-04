@@ -63,6 +63,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--input-otp-interaction") {
+            window.rootViewController = UIHostingController(rootView: InputOtpInteractionFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
+        if ProcessInfo.processInfo.arguments.contains("--numeric-otp-interaction") {
+            window.rootViewController = UIHostingController(rootView: NumericInputOtpInteractionFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--combobox-interaction") {
             window.rootViewController = UIHostingController(rootView: ComboboxInteractionFixture())
             window.makeKeyAndVisible()
@@ -1214,6 +1226,35 @@ private struct ButtonInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
+    }
+}
+
+private struct InputOtpInteractionFixture: View {
+    @State private var code = ""
+
+    var body: some View {
+        VStack(spacing: 16) {
+            InputOTP(code: $code, groupBreaks: [3], pattern: .alphanumeric)
+            Text("Accepted: \(code.isEmpty ? "empty" : code)")
+        }
+        .padding(24)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
+private struct NumericInputOtpInteractionFixture: View {
+    @State private var code = ""
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.ring = Color(red: 1, green: 0, blue: 1)
+        return VStack(spacing: 16) {
+            InputOTP(code: $code, groupBreaks: [3])
+            Text("Accepted: \(code.isEmpty ? "empty" : code)")
+        }
+        .padding(24)
+        .shadcnTheme(Theme(preset: .nova, light: light))
+        .environment(\.colorScheme, .light)
     }
 }
 
