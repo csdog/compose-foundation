@@ -178,11 +178,12 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
         let element = focused as? NSAccessibilityProtocol
         let values = [element?.accessibilityLabel(), element?.accessibilityTitle(), element?.accessibilityIdentifier()]
         let control = values.compactMap { $0 }.first { !$0.isEmpty } ?? "-"
+        let focusType = focused.map { String(describing: type(of: $0)) } ?? "-"
         let width = String(Double(window.frame.width))
-        let sample = "\(control)\t\(width)"
+        let sample = "\(control)\t\(focusType)\t\(width)"
         guard sample != lastFocusSample else { return }
         lastFocusSample = sample
-        record("keyboard-focus", "-", control, width)
+        record("keyboard-focus", focusType, control, width)
     }
 
     private func recordAccessibilityTree() {

@@ -145,6 +145,7 @@ final class CaptionKeysTests: XCTestCase {
                 Thread.sleep(forTimeInterval: 0.05)
             } while ProcessInfo.processInfo.systemUptime < deadline
         }
+        record("Calendar tree after failed keyboard traversal", text: app.debugDescription)
         throw CalendarKeyboardFailure("Native \(backward ? "Shift-Tab" : "Tab") did not reach \(labels.sorted())")
     }
 

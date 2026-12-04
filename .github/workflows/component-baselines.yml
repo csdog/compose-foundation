@@ -7,7 +7,7 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 26
     env:
-      CALENDAR_XCUITEST_AFTER_REVISION: 28dc1485b5d97bee7870fd451860df1abfdd0aea
+      CALENDAR_XCUITEST_AFTER_REVISION: 432c024bfa9fc26010ae4e78203119e84117d4d2
     steps:
       - uses: actions/checkout@v5
         with:
