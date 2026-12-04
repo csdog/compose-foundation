@@ -69,6 +69,14 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if let control = ChoiceGroupsVisualFixture.Control.allCases.first(where: {
+            ProcessInfo.processInfo.arguments.contains("--choice-groups-visual=\($0.rawValue)")
+        }) {
+            window.rootViewController = UIHostingController(rootView: ChoiceGroupsVisualFixture(control: control))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--choice-groups-interaction") {
             window.rootViewController = UIHostingController(rootView: ChoiceGroupsInteractionFixture(
                 usesNativeSelect: ProcessInfo.processInfo.arguments.contains("--native-select-control")

@@ -422,6 +422,55 @@ struct CalendarNavigationFixture: View {
     }
 }
 
+struct ChoiceGroupsVisualFixture: View {
+    enum Control: String, CaseIterable { case combobox, select }
+
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var selection: String?
+    let control: Control
+
+    init(control: Control) {
+        self.control = control
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        Group {
+            switch control {
+            case .combobox:
+                Combobox("Select a timezone", groups: Self.timezones, selection: $selection)
+                    .frame(maxWidth: .infinity)
+            case .select:
+                Select("Select a fruit", groups: Self.produce, selection: $selection)
+                    .frame(width: 192)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: colorScheme).background.ignoresSafeArea())
+        .shadcnTheme(theme)
+    }
+
+    // Use the complete grouped recipes from the pinned upstream examples.
+    private static let timezones = [
+        group("Americas", ["(GMT-5) New York", "(GMT-8) Los Angeles", "(GMT-6) Chicago",
+                            "(GMT-5) Toronto", "(GMT-8) Vancouver", "(GMT-3) São Paulo"]),
+        group("Europe", ["(GMT+0) London", "(GMT+1) Paris", "(GMT+1) Berlin",
+                          "(GMT+1) Rome", "(GMT+1) Madrid", "(GMT+1) Amsterdam"]),
+        group("Asia/Pacific", ["(GMT+9) Tokyo", "(GMT+8) Shanghai", "(GMT+8) Singapore",
+                                "(GMT+4) Dubai", "(GMT+11) Sydney", "(GMT+9) Seoul"]),
+    ]
+
+    private static let produce = [
+        group("Fruits", ["Apple", "Banana", "Blueberry"]),
+        group("Vegetables", ["Carrot", "Broccoli", "Spinach"]),
+    ]
+
+    private static func group(_ title: String, _ labels: [String]) -> ChoiceGroup<String> {
+        ChoiceGroup(title, choices: labels.map { Choice($0, value: $0) })
+    }
+}
+
 struct ChoiceGroupsInteractionFixture: View {
     @State private var combo: String?
     @State private var multi: Set<String> = []
