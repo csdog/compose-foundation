@@ -726,10 +726,12 @@ struct NestedResizableTouchAuditFixture: View {
         let outer = Binding(get: { outerFraction }, set: { fraction in
             outerWrites += 1
             outerFraction = fraction
+            ResizableContactTrace.recordCallback("outer write \(outerWrites) fraction=\(fraction)")
         })
         let inner = Binding(get: { innerFraction }, set: { fraction in
             innerWrites += 1
             innerFraction = fraction
+            ResizableContactTrace.recordCallback("inner write \(innerWrites) fraction=\(fraction)")
         })
         VStack(spacing: 12) {
             Text("Nested resize \(rightToLeft ? "RTL" : "LTR")")
@@ -742,6 +744,7 @@ struct NestedResizableTouchAuditFixture: View {
                 ResizablePanelGroup(.vertical, fraction: inner) {
                     Button {
                         actions += 1
+                        ResizableContactTrace.recordCallback("adjacent action \(actions)")
                     } label: {
                         Text("Tap")
                             .frame(width: 28, height: 30)

@@ -13,7 +13,17 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
-        let window = UIWindow(windowScene: windowScene)
+        let arguments = ProcessInfo.processInfo.arguments
+        let traceFlag = "--layout-touch-trace="
+        let traceLane = arguments.first(where: { $0.hasPrefix(traceFlag) }).map { String($0.dropFirst(traceFlag.count)) }
+        let window: UIWindow
+        if arguments.contains("--layout-resizable-touch"), let traceLane,
+           ["ltr-1", "ltr-2", "rtl-1", "rtl-2"].contains(traceLane) {
+            ResizableContactTrace.start(traceLane)
+            window = ResizableContactTraceWindow(windowScene: windowScene)
+        } else {
+            window = UIWindow(windowScene: windowScene)
+        }
         self.window = window
 
         if ProcessInfo.processInfo.arguments.contains("--progress-motion") {
@@ -144,7 +154,6 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
-        let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("--layout-sidebar-touch") {
             window.rootViewController = UIHostingController(rootView: SidebarTouchAuditFixture())
             window.makeKeyAndVisible()
@@ -534,6 +543,57 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
         }
         try data.write(to: outputDirectory.appendingPathComponent(name + ".png"))
+    }
+}
+
+@MainActor
+enum ResizableContactTrace {
+    private static var destination: URL?
+    private static var lines: [String] = []
+
+    static func start(_ lane: String) {
+        guard let directory = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                           appropriateFor: nil, create: true) else { return }
+        destination = directory.appendingPathComponent("resizable-touch-\(lane).log")
+        lines = []
+        record("trace ready \(lane)")
+        flush()
+    }
+
+    static func record(_ message: @autoclosure () -> String) {
+        guard destination != nil else { return }
+        lines.append("\(ProcessInfo.processInfo.systemUptime) \(message())")
+    }
+
+    static func recordCallback(_ message: @autoclosure () -> String) {
+        guard destination != nil else { return }
+        record(message())
+        DispatchQueue.main.async { flush() }
+    }
+
+    static func flush() {
+        guard let destination else { return }
+        do {
+            try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: destination, options: .atomic)
+        } catch {
+            print("TRACE persistence failed: \(error)")
+        }
+    }
+}
+
+private final class ResizableContactTraceWindow: UIWindow {
+    override func sendEvent(_ event: UIEvent) {
+        let touches = event.allTouches ?? []
+        for touch in touches {
+            let point = touch.location(in: self)
+            ResizableContactTrace.record("touch id=\(ObjectIdentifier(touch)) phase=\(touch.phase.rawValue) "
+                + "x=\(point.x) y=\(point.y) eventTime=\(touch.timestamp)")
+        }
+        super.sendEvent(event)
+        if touches.contains(where: { $0.phase == .ended || $0.phase == .cancelled }) {
+            // Save after UIKit/SwiftUI dispatch without changing the touch stream.
+            DispatchQueue.main.async { ResizableContactTrace.flush() }
+        }
     }
 }
 
