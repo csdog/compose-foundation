@@ -201,7 +201,7 @@ private struct TextareaTouchFixture: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.white)
+        .background(Color.white, alignment: .center)
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
         .environment(\.colorScheme, .light)
         .shadcnTheme(theme)
