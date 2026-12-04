@@ -180,9 +180,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         try result.write(to: outputDirectory.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
     }
 
-    private typealias DisclosureCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
+    private typealias ComparisonCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
-    private func loadDisclosureCaptures(_ name: String, explicit: Bool) throws -> [DisclosureCapture] {
+    private func loadDisclosureCaptures(_ name: String, explicit: Bool) throws -> [ComparisonCapture] {
         guard name == "accordion" || name == "collapsible",
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && ["geist_regular", "geist_medium"].contains(where: {
@@ -206,8 +206,21 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
     }
 
-    private func captureDisclosure(
-        _ item: DisclosureCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    private func loadSidebarCapture() throws -> ComparisonCapture? {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return nil }
+        let plan = try JSONDecoder().decode(SidebarScreenshotPlan.self, from: Data(contentsOf: manifest))
+        guard let sidebar = plan.components.sidebar, let viewport = sidebar.shadcnComparisonViewport?.swiftUIiOS else {
+            return nil
+        }
+        guard sidebar.variant == "default", sidebar.status == "initial",
+              viewport.count == 2, viewport.allSatisfy({ $0 > 0 }) else {
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "sidebar"])
+        }
+        return ("sidebar", viewport, { AnyView(SidebarInitialScreenshotFixture()) })
+    }
+
+    private func captureComparison(
+        _ item: ComparisonCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
     ) async throws {
         let scheme: ColorScheme = dark ? .dark : .light
         window.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -283,10 +296,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 if !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in disclosureCaptures {
                     for dark in [false, true] {
-                        try await captureDisclosure(item, dark: dark, root: root, window: window,
+                        try await captureComparison(item, dark: dark, root: root, window: window,
                                                     outputDirectory: outputDirectory)
                         count += 1
                     }
+                }
+                continue
+            }
+            if name == "sidebar", let item = try loadSidebarCapture() {
+                for dark in [false, true] {
+                    try await captureComparison(item, dark: dark, root: root, window: window,
+                                                outputDirectory: outputDirectory)
+                    count += 1
                 }
                 continue
             }
@@ -1048,6 +1069,49 @@ private struct PopoverAuditTriggerFocus: ViewModifier {
                 .onAppear { if requestFocus { focused = true } }
         }
     }
+}
+
+private struct SidebarInitialScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen = false
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        Sidebar(isOpen: $isOpen) {
+            Text("Projects")
+        } content: {
+            SidebarTrigger(isOpen: $isOpen) {
+                Label("Toggle Sidebar", systemImage: "sidebar.left")
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 16, weight: .medium))
+            }
+            .buttonStyle(Shadcn.ButtonStyle(.ghost, size: .iconSmall))
+            .position(x: 50, y: 56)
+        }
+        .shadcnTheme(theme)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct SidebarScreenshotPlan: Decodable {
+    struct Components: Decodable {
+        struct Sidebar: Decodable {
+            struct Viewports: Decodable {
+                let swiftUIiOS: [Int]?
+
+                enum CodingKeys: String, CodingKey { case swiftUIiOS = "swiftui-ios" }
+            }
+
+            let variant: String
+            let status: String
+            let shadcnComparisonViewport: Viewports?
+        }
+
+        let sidebar: Sidebar?
+    }
+
+    let components: Components
 }
 
 private struct PopoverAuditTextField: UIViewRepresentable {
