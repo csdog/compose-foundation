@@ -208,6 +208,15 @@ private struct MacSwitchInteractionAudit {
         print("DISABLED SPACE before \(state.keyboardState)")
         await press(space, state: state, in: window)
         print("DISABLED SPACE after \(state.keyboardState)")
+        if stock {
+            if state.isOn && state.writes == 1 {
+                print("STOCK DISABLED OBSERVED: Space did not write the stock binding")
+            } else {
+                print("STOCK DISABLED DEFECT: Space wrote the disabled stock binding; \(state.keyboardState)")
+            }
+            await qualifyReenabledStock(state, in: window)
+            return
+        }
         require(state.isOn && state.writes == 1, "Space while disabled leaves the binding alone", inconclusive: stock)
         // Disabling can leave focus on the target or move it before the next keyboard event.
         if state.focus == nil || state.focus == .target {
@@ -233,6 +242,38 @@ private struct MacSwitchInteractionAudit {
         expectFocus(.target, "One native Shift-Tab returns to the re-enabled target")
         await press(space, state: state, in: window)
         require(!state.isOn && state.writes == 2, "Space activates the re-enabled target once", inconclusive: stock)
+    }
+
+    private static func qualifyReenabledStock(_ state: SwitchAuditState, in window: NSWindow) async {
+        let priorValue = state.isOn
+        let priorWrites = state.writes
+        let priorBefore = state.beforeActivations
+        let priorAfter = state.afterActivations
+        state.isEnabled = true
+        try? await Task.sleep(for: .milliseconds(180))
+        require(state.targetEnvironmentEnabled == true,
+                "The stock target must observe the re-enabled SwiftUI environment", inconclusive: true)
+
+        // Acquire an enabled starting anchor independently of how stock handled focus while disabled.
+        for attempt in 1...5 where state.focus != .after {
+            await press((48, "\t"), state: state, in: window)
+            print("STOCK RE-ENABLED Tab \(attempt) focus=\(state.focus?.rawValue ?? "none")")
+        }
+        require(state.focus == .after && state.isOn == priorValue && state.writes == priorWrites
+                && state.beforeActivations == priorBefore && state.afterActivations == priorAfter,
+                "Native Tab must reach the following stock button without activating a control", inconclusive: true)
+        await press((49, " "), state: state, in: window)
+        require(state.focus == .after && state.isOn == priorValue && state.writes == priorWrites
+                && state.beforeActivations == priorBefore && state.afterActivations == priorAfter + 1,
+                "Native Space must activate only the following stock button once", inconclusive: true)
+        await press((48, "\u{19}"), modifiers: .shift, state: state, in: window)
+        require(state.focus == .target && state.isOn == priorValue && state.writes == priorWrites
+                && state.beforeActivations == priorBefore && state.afterActivations == priorAfter + 1,
+                "One native Shift-Tab must reach the re-enabled stock target without activating it", inconclusive: true)
+        await press((49, " "), state: state, in: window)
+        require(state.isOn != priorValue && state.writes == priorWrites + 1
+                && state.beforeActivations == priorBefore && state.afterActivations == priorAfter + 1,
+                "Native Space must toggle only the re-enabled stock target once", inconclusive: true)
     }
 
     private static func click(in window: NSWindow) async {
