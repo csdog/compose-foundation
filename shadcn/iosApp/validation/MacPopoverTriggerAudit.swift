@@ -145,7 +145,9 @@ private enum PointerScenario: String {
 @MainActor
 private final class ActivationWitness {
     var trackedInKeyParent = false
+    var requestedHandoff = false
     var resignedActive = false
+    var handedOffBeforeRelease = false
     var closedBeforeRelease = false
     var postedRelease = false
 }
@@ -387,15 +389,33 @@ private enum MacPopoverTriggerAudit {
     private static func verifyInterruptedPress(_ state: TriggerAuditState, window: NSWindow,
                                                trace: PopoverPointerTraceApplication, trigger: NSPoint,
                                                releaseAt outside: NSPoint) async {
+        let arguments = CommandLine.arguments
+        guard let helperArgument = arguments.firstIndex(of: "--activation-helper-pid"),
+              let pid = arguments.dropFirst(helperArgument + 1).first.flatMap(Int32.init),
+              let requestArgument = arguments.firstIndex(of: "--activation-request"),
+              let requestPath = arguments.dropFirst(requestArgument + 1).first else {
+            print("INCONCLUSIVE: Missing the isolated activation target and request path")
+            exit(2)
+        }
+        let request = URL(fileURLWithPath: requestPath)
+        guard await wait({
+            guard let target = NSRunningApplication(processIdentifier: pid) else { return false }
+            return target.isFinishedLaunching && target.activationPolicy == .regular
+                && target.bundleIdentifier == "com.composefoundation.popover-activation-target"
+        }), let target = NSRunningApplication(processIdentifier: pid), !target.isActive else {
+            print("INCONCLUSIVE: The distinct AppKit activation target did not finish launching in the background")
+            exit(2)
+        }
+        print("TRACE: isolated activation target ready, pid=\(pid)")
         let tag = trace.tag()
         let witness = ActivationWitness()
         let observer = NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification, object: trace, queue: .main
         ) { _ in
             MainActor.assumeIsolated {
-                if witness.trackedInKeyParent && !trace.isActive {
+                if witness.trackedInKeyParent && witness.requestedHandoff && !witness.postedRelease {
                     witness.resignedActive = true
-                    print("TRACE: AppKit didResignActive during tagged press \(tag)")
+                    print("TRACE: AppKit didResignActive before balancing tagged press \(tag)")
                 }
             }
         }
@@ -404,7 +424,9 @@ private enum MacPopoverTriggerAudit {
         let deadline = ContinuousClock.now + .seconds(3)
         let balance = Timer(timeInterval: 0.025, repeats: true) { timer in
             let activationLoss = MainActor.assumeIsolated { () -> Bool? in
+                let frontmost = NSWorkspace.shared.frontmostApplication
                 let lost = witness.resignedActive && !trace.isActive
+                    && frontmost?.processIdentifier == pid && frontmost?.isActive == true
                 guard (lost && !state.presented) || ContinuousClock.now >= deadline else { return nil }
                 return lost
             }
@@ -412,9 +434,10 @@ private enum MacPopoverTriggerAudit {
             // The Foundation callback owns its non-Sendable timer.
             timer.invalidate()
             MainActor.assumeIsolated {
+                witness.handedOffBeforeRelease = lost
                 witness.closedBeforeRelease = lost && !state.presented && state.writes.map(\.presented) == [true, false]
                 witness.postedRelease = true
-                print("TRACE: balancing mouse-up for tag \(tag) after activation loss=\(lost), closed=\(witness.closedBeforeRelease)")
+                print("TRACE: balancing mouse-up for tag \(tag) after activation loss=\(lost), closed=\(witness.closedBeforeRelease), callback=\(state.dismissals), panelVisible=\(panel(of: window) != nil)")
                 postMouse(.leftMouseUp, at: outside, in: window, tag: tag)
             }
         }
@@ -431,15 +454,22 @@ private enum MacPopoverTriggerAudit {
                 && down?.type == .leftMouseDown && down?.window === window && down?.eventNumber == tag
             if witness.trackedInKeyParent {
                 print("TRACE: actual parent key window \(window.windowNumber) is tracking trigger down \(tag)")
-                trace.deactivate()
+                trace.yieldActivation(to: target)
+                do {
+                    try Data().write(to: request, options: .atomic)
+                    witness.requestedHandoff = true
+                    print("TRACE: requested cooperative activation for target pid=\(pid) during down \(tag)")
+                } catch {
+                    print("TRACE: activation request failed: \(error)")
+                }
             }
         }
         postMouse(.leftMouseDown, at: trigger, in: window, tag: tag)
         let balanced = await wait { witness.postedRelease }
         await settle()
         let release = trace.summarize(tag)
-        guard balanced, release == outside, witness.trackedInKeyParent, witness.resignedActive else {
-            print("INCONCLUSIVE: Did not observe tracking in the key parent, AppKit activation loss, and the balanced off-target release")
+        guard balanced, release == outside, witness.trackedInKeyParent, witness.handedOffBeforeRelease else {
+            print("INCONCLUSIVE: Did not observe tracking in the key parent, a frontmost activation target before release, and the balanced off-target release")
             exit(2)
         }
         let closed = await wait { state.dismissals == 1 && panel(of: window) == nil }

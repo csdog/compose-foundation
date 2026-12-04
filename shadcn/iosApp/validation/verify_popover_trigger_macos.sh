@@ -80,6 +80,46 @@ run_audit() {
   [[ "$status" == 0 ]] && ! grep -q '^FAIL:' "$log" && grep -Fxq "$expected" "$log"
 }
 
+run_deactivation_audit() (
+  local app="$scratch/PopoverActivationTarget.app"
+  local plist="$app/Contents/Info.plist"
+  local executable="$app/Contents/MacOS/PopoverActivationTarget"
+  local request="$scratch/activate-target"
+  local compile_log="$output/activation-target-compile.log"
+  local helper_pid
+  mkdir -p "$app/Contents/MacOS" || return 1
+  if ! xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+    "$validation/MacPopoverActivationTarget.swift" -o "$executable" > "$compile_log" 2>&1; then
+    cat "$compile_log"
+    return 1
+  fi
+  plutil -create xml1 "$plist" &&
+    plutil -insert CFBundleExecutable -string PopoverActivationTarget "$plist" &&
+    plutil -insert CFBundleIdentifier -string com.composefoundation.popover-activation-target "$plist" &&
+    plutil -insert CFBundlePackageType -string APPL "$plist" || return 1
+
+  "$executable" "$request" > "$output/activation-target.log" 2>&1 &
+  helper_pid=$!
+  trap 'kill "$helper_pid" 2>/dev/null || true; wait "$helper_pid" 2>/dev/null || true' EXIT
+  run_audit after-deactivation after 'PASS: activation loss closes the tracked Popover before the balancing release' \
+    --args --pointer-scenario deactivation --activation-helper-pid "$helper_pid" --activation-request "$request"
+)
+
+if [[ "${CAPTURE_POPOVER_DEACTIVATION_ONLY:-0}" == 1 ]]; then
+  if [[ "${GITHUB_ACTIONS:-}" != true || "${RUNNER_ENVIRONMENT:-}" != github-hosted ]]; then
+    echo 'INCONCLUSIVE: App deactivation requires an ephemeral GitHub-hosted desktop.' | tee "$output/after-deactivation.log"
+    printf 'after-deactivation\t2\n' > "$output/results.tsv"
+    exit 2
+  fi
+  status=1
+  if build_audit after "$after"; then
+    status=0
+    run_deactivation_audit || status=$?
+  fi
+  printf 'after-deactivation\t%s\n' "$status" > "$output/results.tsv"
+  exit "$status"
+fi
+
 before_status=1
 if build_audit before "$before"; then
   before_status=0
@@ -121,8 +161,7 @@ if build_audit after "$after"; then
   fi
   if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; then
     deactivation_status=0
-    run_audit after-deactivation after 'PASS: activation loss closes the tracked Popover before the balancing release' \
-      --args --pointer-scenario deactivation || deactivation_status=$?
+    run_deactivation_audit || deactivation_status=$?
   else
     echo 'SKIP: App deactivation is only exercised on an ephemeral GitHub-hosted desktop.' | tee "$output/after-deactivation.log"
   fi
