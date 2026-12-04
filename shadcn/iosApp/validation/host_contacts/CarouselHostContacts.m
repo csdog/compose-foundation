@@ -113,6 +113,7 @@ int main(int argc, const char *argv[]) {
         if (!udid || ![frames isKindOfClass:NSArray.class] || [frames count] < 6 || [frames count] > 100) {
             return fail(@"Invalid bounded contact timeline");
         }
+        fprintf(stderr, "TRACE: loading CoreSimulator and the selected SimulatorKit\n");
         if (!dlopen("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator", RTLD_NOW | RTLD_GLOBAL)) {
             return fail(@"CoreSimulator unavailable");
         }
@@ -128,8 +129,10 @@ int main(int argc, const char *argv[]) {
         if (!hand || !finger || !append || !wrap) return fail(@"The pinned Indigo digitizer ABI is unavailable");
 
         @try {
+            fprintf(stderr, "TRACE: resolving the selected simulator's Indigo client\n");
             id client = simulatorClient(developer, udid);
             if (!client) return fail(@"The requested booted simulator did not expose its Indigo HID client");
+            fprintf(stderr, "TRACE: dispatching %lu scheduled frames\n", (unsigned long)[frames count]);
             dispatch_queue_t queue = dispatch_queue_create("composefoundation.carousel.contacts.ack", DISPATCH_QUEUE_SERIAL);
             mach_timebase_info_data_t clock;
             mach_timebase_info(&clock);
@@ -154,7 +157,10 @@ int main(int argc, const char *argv[]) {
                 printf("scheduled=%.2fms sent=%.2fms children=%lu\n", at, actual, (unsigned long)contacts.count);
                 if (actual - at <= 30) {
                     lastContacts = contacts;
-                    if (sendFrame(client, queue, messageForFrame(contacts, hand, finger, append, wrap))) continue;
+                    if (sendFrame(client, queue, messageForFrame(contacts, hand, finger, append, wrap))) {
+                        if (at == 0) fprintf(stderr, "TRACE: Indigo acknowledged the first frame\n");
+                        continue;
+                    }
                 }
                 if (lastContacts.count) {
                     NSMutableArray *releases = [NSMutableArray array];
@@ -170,6 +176,7 @@ int main(int argc, const char *argv[]) {
         } @catch (NSException *error) {
             return fail([NSString stringWithFormat:@"The private simulator ABI rejected input (%@)", error.name]);
         }
+        fprintf(stderr, "TRACE: Indigo acknowledged the entire schedule\n");
         return 0;
     }
 }

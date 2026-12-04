@@ -239,26 +239,77 @@ def calibrate_host_contacts(host, device, bundle, container, output):
     journal = documents / "stock-carousel-contact-journal.json"
     geometry = documents / "stock-carousel-geometry.json"
     assert not journal.exists() and not geometry.exists(), "The stock contact fixture was already used"
-    run([*SIMCTL, "launch", "--terminate-running-process", device, bundle, "--carousel-stock-contacts"],
-        stock / "launch.log", 25)
+    timings = {}
+
+    @contextmanager
+    def observe(name):
+        started = time.monotonic_ns()
+        stage = timings[name] = {"startedMonotonicNs": started}
+        try:
+            yield stage
+        except BaseException as error:
+            stage.update(status="failed", exception=type(error).__name__, error=str(error))
+            raise
+        else:
+            stage["status"] = "passed"
+        finally:
+            stage["elapsedMilliseconds"] = round((time.monotonic_ns() - started) / 1_000_000, 2)
+
+    primary_failed = False
+    termination_failure = None
     try:
-        wait_for(lambda: journal.is_file() and geometry.is_file(), 10, "stock native UIKit contact window")
-        assert json.loads(journal.read_text()) == [], "Unexpected input in the stock calibration window"
-        screen = json.loads(geometry.read_text())
-        shutil.copyfile(geometry, stock / geometry.name)
+        with observe("launch"):
+            run([*SIMCTL, "launch", "--terminate-running-process", device, bundle, "--carousel-stock-contacts"],
+                stock / "launch.log", 25)
+        with observe("waitForWindow"):
+            wait_for(lambda: journal.is_file() and geometry.is_file(), 10, "stock native UIKit contact window")
+            assert json.loads(journal.read_text()) == [], "Unexpected input in the stock calibration window"
+            screen = json.loads(geometry.read_text())
+            shutil.copyfile(geometry, stock / geometry.name)
         _, _, width, height = screen
         midpoint, stride, y = width / 2, width * 0.28, height * 0.4
         timeline = stock / "timeline.json"
         save(timeline, build_timeline(screen, (midpoint + stride, y), (midpoint - stride, y),
                                       (midpoint, y), (midpoint, height * 0.25)))
-        run(host.command(device, timeline), stock / "host-dispatch.log", 10)
-        wait_for(lambda: len(json.loads(journal.read_text())) >= 6, 4, "stock UIKit touch lifetimes")
-        time.sleep(0.3)
-        return verify_journal(json.loads(journal.read_text()))
+        with observe("hostDispatch"):
+            run(host.command(device, timeline), stock / "host-dispatch.log", 10)
+        with observe("waitForTouches"):
+            wait_for(lambda: len(json.loads(journal.read_text())) >= 6, 4, "stock UIKit touch lifetimes")
+        with observe("verifyTouchLifetimes"):
+            time.sleep(0.3)
+            handoff = verify_journal(json.loads(journal.read_text()))
+    except BaseException:
+        primary_failed = True
+        raise
     finally:
-        if journal.is_file():
-            shutil.copyfile(journal, stock / journal.name)
-        run([*SIMCTL, "terminate", device, bundle], stock / "terminate.log", 10)
+        retention_failure = None
+        try:
+            with observe("retainJournal") as stage:
+                stage["present"] = journal.is_file()
+                if stage["present"]:
+                    saved_journal = stock / journal.name
+                    shutil.copyfile(journal, saved_journal)
+                    stage["bytes"] = saved_journal.stat().st_size
+                elif not primary_failed:
+                    raise RuntimeError("The verified stock UIKit journal disappeared")
+        except (OSError, RuntimeError) as error:
+            retention_failure = error
+            print(f"Stock journal retention: {error}", flush=True)
+        try:
+            with observe("terminate"):
+                run([*SIMCTL, "terminate", device, bundle], stock / "terminate.log", 10)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            termination_failure = str(error)
+            print(f"Stock simulator cleanup: {error}", flush=True)
+        try:
+            save(stock / "timings.json", timings)
+        except OSError as error:
+            if not primary_failed and retention_failure is None:
+                raise
+            print(f"Stock timing retention: {error}", flush=True)
+        if retention_failure is not None and not primary_failed:
+            raise retention_failure
+    return handoff, termination_failure
 
 
 def perform_session(port, session, device, container, output, transport_only, result, *,
@@ -541,11 +592,15 @@ def audit(scratch, output, transport_only, result, *, allow_unrecorded_transport
             raise RuntimeError("The installed Carousel audit app has no data container; see container.log")
         result["auditApp"] = {"bundleId": bundle, "containerVerified": True}
         if host is not None:
-            handoff = calibrate_host_contacts(host, device, bundle, container, output)
+            handoff, termination_failure = calibrate_host_contacts(host, device, bundle, container, output)
             result["stockCalibration"] = {"status": "passed", "handoffMilliseconds": handoff}
+            result["stockCleanup"] = ({"status": "failed", "detail": termination_failure}
+                                      if termination_failure else {"status": "passed"})
             print(f"PASS: stock UIKit received three independent lifetimes ({handoff:.1f} ms handoff)", flush=True)
             if host_mode == "stock":
                 return
+            if termination_failure:
+                raise RuntimeError(f"Stock UIKit calibration passed but the audit app did not terminate: {termination_failure}")
             install_appium(scratch, output, env)
         wda = result["webdriverAgent"] = {"build": "started", "session": "unverified"}
         derived = build_wda(scratch, output, env, device)
