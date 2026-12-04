@@ -43,7 +43,7 @@ mkdir "$app"
 cp "$swiftui/validation/IOSAuditInfo.plist" "$app/Info.plist"
 sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
 xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
-    -target "$(uname -m)-apple-ios14.0-simulator" \
+    -target "$(uname -m)-apple-ios14.0-simulator" -D TOAST_STACK_MOTION_AUDIT \
     "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
     "$swiftui/validation/IOSToastMotionAudit.swift" -o "$app/ComposeFoundationAudit"
 device="$(xcrun simctl create 'Nova Toast Motion' com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro \

@@ -77,15 +77,17 @@ def card_runs(column):
     return runs
 
 
-def cyan_bounds(pixels, width, top):
+def measure_cyan_tag(pixels, width, top):
     stride = width * 3
-    rows = [
-        top + offset // stride
-        for offset in range(0, len(pixels), stride)
-        if sum(red < 90 and min(green, blue) > 145
-               for red, green, blue in rgb(pixels[offset:offset + stride])) >= 3
-    ]
-    return [rows[0], rows[-1] + 1] if len(rows) >= 4 else None
+    rows = []
+    area = 0
+    for offset in range(0, len(pixels), stride):
+        count = sum(red < 90 and min(green, blue) > 145
+                    for red, green, blue in rgb(pixels[offset:offset + stride]))
+        if count >= 3:
+            rows.append(top + offset // stride)
+            area += count
+    return ([rows[0], rows[-1] + 1], area) if len(rows) >= 4 else (None, 0)
 
 
 def measured_frames(video, stack_middle=False):
@@ -105,7 +107,8 @@ def measured_frames(video, stack_middle=False):
         top, bottom = viewport[0] - 4, viewport[1] + 4
         tags = samples(video, f"{width}:{bottom - top}:{left}:{top}", len(times), 3 * width * (bottom - top))
         for frame, column, tag in zip(frames, columns, tags):
-            frame.update(cards=card_runs(column), middleTag=cyan_bounds(tag, width, top))
+            bounds, area = measure_cyan_tag(tag, width, top)
+            frame.update(cards=card_runs(column), middleTag=bounds, middleTagArea=area)
     return frames, viewport
 
 
@@ -173,10 +176,29 @@ def diagnose_middle_exit(frames, viewport):
     bounds = [frame["middleTag"] for frame in nearby[:3]]
     elapsed = frames[last]["time"] - frames[close]["time"]
     evidence.update(lastVisibleTag=bounds[-1], lastVisibleMilliseconds=elapsed)
-    if (360 <= elapsed <= 650 and all(bound and inset + 6 <= bound[0] <= bound[1] <= edge - 6 for bound in bounds)
+    if not (360 <= elapsed <= 650
+            and all(bound and inset + 6 <= bound[0] <= bound[1] <= edge - 6 for bound in bounds)
             and max(bound[0] for bound in bounds) - min(bound[0] for bound in bounds) <= 6):
-        return evidence | {"status": "visible-tag-disappeared-inside-viewport"}
-    return evidence | {"reason": "The recording does not distinguish clipping or occlusion from removal"}
+        return evidence | {"reason": "The recording does not distinguish clipping or occlusion from removal"}
+    settled_area = before.get("middleTagArea", 0)
+    visible_areas = [frame.get("middleTagArea", 0) for frame in nearby[:3]]
+    evidence.update(settledTagArea=settled_area, finalTagAreas=visible_areas)
+    if not settled_area or any(area < 0.9 * settled_area for area in visible_areas):
+        return evidence | {"reason": "The middle tag may already have been partially occluded"}
+
+    # Both full-width stack survivors must stay above the last measured tag
+    # throughout the disappearance, including the first frame without it.
+    tag_top = min(bound[0] for bound in bounds)
+    survivors = after["cards"]
+    for frame in nearby:
+        above_tag = [run for run in frame["cards"] if run[1] <= tag_top - 4]
+        if len(above_tag) != len(survivors) or any(
+            abs(endpoint - settled) > 4
+            for run, expected in zip(above_tag, survivors)
+            for endpoint, settled in zip(run, expected)
+        ):
+            return evidence | {"reason": "A surviving card may have moved across the middle tag"}
+    return evidence | {"status": "visible-tag-disappeared-inside-viewport"}
 
 
 def save_middle_frames(video, directory, diagnosis):

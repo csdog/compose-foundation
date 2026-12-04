@@ -71,7 +71,9 @@ private struct ToastMotionFixture: View {
     private var theme: Theme {
         var palette = Palette.neutralLight
         palette.card = Color(red: 1, green: 0, blue: 1)
+        #if !TOAST_STACK_MOTION_AUDIT
         if stackMiddle { palette.destructive = Color(red: 0, green: 1, blue: 1) }
+        #endif
         return Theme(preset: .nova, light: palette)
     }
 
@@ -94,6 +96,9 @@ private struct ToastMotionFixture: View {
         .background(Color(white: 0.12))
         .ignoresSafeArea()
         .shadcnTheme(theme)
+        #if TOAST_STACK_MOTION_AUDIT
+        .environment(\.toastStackMotionMarker, stackMiddle)
+        #endif
         .onAppear { Task { await record() } }
     }
 

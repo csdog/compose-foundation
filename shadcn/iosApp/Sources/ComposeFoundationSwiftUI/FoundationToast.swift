@@ -238,6 +238,9 @@ private struct FoundationToastCard: View {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var inheritedFont
+    #if TOAST_STACK_MOTION_AUDIT
+    @Environment(\.toastStackMotionMarker) private var stackMotionMarker
+    #endif
     @ScaledMetric(relativeTo: .subheadline) private var novaTextSize: CGFloat = 14
 
     let title: String
@@ -259,6 +262,15 @@ private struct FoundationToastCard: View {
                     .font(nova ? .system(size: 14, weight: .medium) : inheritedFont)
                     .frame(width: nova ? 16 : nil, height: nova ? 16 : nil)
                     .foregroundColor(variant == .error ? palette.destructive : palette.foreground)
+                    #if TOAST_STACK_MOTION_AUDIT
+                    .overlay(Group {
+                        if stackMotionMarker && variant == .error {
+                            Color(red: 0, green: 1, blue: 1)
+                                .frame(width: 6, height: 6)
+                                .allowsHitTesting(false)
+                        }
+                    })
+                    #endif
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: nova ? 4 : 3) {
@@ -302,3 +314,16 @@ private struct FoundationToastCard: View {
         .shadow(color: nova ? .clear : .black.opacity(0.12), radius: 6, y: 2)
     }
 }
+
+#if TOAST_STACK_MOTION_AUDIT
+private struct ToastStackMotionMarkerKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var toastStackMotionMarker: Bool {
+        get { self[ToastStackMotionMarkerKey.self] }
+        set { self[ToastStackMotionMarkerKey.self] = newValue }
+    }
+}
+#endif
