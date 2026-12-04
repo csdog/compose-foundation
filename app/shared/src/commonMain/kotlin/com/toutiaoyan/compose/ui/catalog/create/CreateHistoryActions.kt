@@ -137,7 +137,6 @@ private fun CreateMainMenu(
     onDialogChange: (CreateDialog?) -> Unit,
     modifier: Modifier,
 ) {
-    val (onUndo, onRedo) = historyActions
     var menuOpen by remember { mutableStateOf(false) }
     Box(modifier) {
         Row(
@@ -179,13 +178,13 @@ private fun CreateMainMenu(
                     onToggleTheme()
                 }
                 FieldSeparator()
-                MainMenuItem("Undo", "Ctrl/⌘Z", enabled = onUndo != null) {
+                MainMenuItem("Undo", "Ctrl/⌘Z", enabled = historyActions.undo != null) {
                     menuOpen = false
-                    onUndo?.invoke()
+                    historyActions.undo?.invoke()
                 }
-                MainMenuItem("Redo", "Ctrl/⌘⇧Z", enabled = onRedo != null) {
+                MainMenuItem("Redo", "Ctrl/⌘⇧Z", enabled = historyActions.redo != null) {
                     menuOpen = false
-                    onRedo?.invoke()
+                    historyActions.redo?.invoke()
                 }
                 FieldSeparator()
                 MainMenuItem("Reset", "⇧R") {
