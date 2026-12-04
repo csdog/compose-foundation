@@ -83,6 +83,9 @@ fi
 if [[ "${CAPTURE_MENU_EMPTY_PANELS_ONLY:-0}" == 1 ]]; then
     driver_flags+=(--empty-panels)
 fi
+if [[ "${CAPTURE_MENU_EMPTY_PANELS_TOUCH_ENTRY:-0}" == 1 ]]; then
+    driver_flags+=(--empty-panels-touch-entry)
+fi
 mkdir -p "$output"
 
 work="$(mktemp -d)"

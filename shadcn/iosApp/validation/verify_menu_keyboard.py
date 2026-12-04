@@ -248,6 +248,8 @@ def main():
                         help="Compare public UIKit scroll focus delegation with identical stock contents.")
     parser.add_argument("--empty-panels", action="store_true",
                         help="Exercise empty and all-disabled Menubar and Navigation Menu panels in both directions.")
+    parser.add_argument("--empty-panels-touch-entry", action="store_true",
+                        help="Open the first empty panel by touch before sending ordinary hardware keys.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
@@ -279,6 +281,9 @@ def main():
                               or args.compact_navigation_comparison or args.compact_stock_menubar
                               or (args.compact_ingress and not args.compact_navigation_adaptive)):
         parser.error("--empty-panels supports standalone, adaptive, or combined resize runs")
+    if args.empty_panels_touch_entry and (not ordinary_empty_trace or args.full_keyboard_access
+                                          or not args.compact_routing_trace):
+        parser.error("--empty-panels-touch-entry requires the ordinary compact adaptive empty-panel trace")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -1078,23 +1083,24 @@ def main():
         return screenshot
 
     def check_empty_panels(forward, backward, entry_key):
-        undelivered_space = []
+        undelivered_activation = []
 
         def check_activation(group, label, absent=()):
-            press_fallback(40, group)
-            expect_fallback(label, absent=absent)
-            try:
-                press_fallback(44, group)
-            except MenuPanelInputNotObserved as error:
-                # Retain the pending verdict, but still verify the independent Escape and arrow paths.
-                undelivered_space.append(str(error))
-            expect_fallback(label, absent=absent)
+            for key in (40, 44):
+                try:
+                    press_fallback(key, group)
+                except MenuPanelInputNotObserved as error:
+                    if key == 40 and not args.empty_panels_touch_entry:
+                        raise
+                    # Retain the pending verdict while checking Escape and horizontal navigation.
+                    undelivered_activation.append(str(error))
+                expect_fallback(label, absent=absent)
 
         def navigate(key, group):
             try:
                 press_fallback(key, group)
             except MenuPanelInputNotObserved as error:
-                raise MenuPanelInputNotObserved("; ".join([*undelivered_space, str(error)])) from error
+                raise MenuPanelInputNotObserved("; ".join([*undelivered_activation, str(error)])) from error
 
         check_activation("empty", "Empty menu", absent=("Locked action", "Copy"))
         navigate(41, "empty")  # Escape must restore the opener without another Tab.
@@ -1118,8 +1124,8 @@ def main():
         expect("Copy")
         press(entry_key)
         expect("Edit", "Result: Copy", absent=("Copy",))
-        if undelivered_space:
-            raise MenuPanelInputNotObserved("; ".join(undelivered_space))
+        if undelivered_activation:
+            raise MenuPanelInputNotObserved("; ".join(undelivered_activation))
 
     def exercise_empty_panels():
         nonlocal trace_folder, trace_step
@@ -1183,7 +1189,10 @@ def main():
 
                 # On the calibrated FKA route any later failure is after focus reached the actual trigger.
                 # Ordinary HID still needs to show it opened the fallback before judging routing.
-                press(entry_key)
+                if args.empty_panels_touch_entry:
+                    tap("Empty", trace_name="touch-open-empty")
+                else:
+                    press(entry_key)
                 expect_fallback("Empty menu")
                 status = "FAIL"
                 check_empty_panels(forward, backward, entry_key)
@@ -1194,7 +1203,8 @@ def main():
             except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
                 trace("failure")
                 detail = str(error)
-            outcomes.append({"case": case, "status": status, "detail": detail, "scrollGeometry": geometry})
+            outcomes.append({"case": case, "status": status, "detail": detail, "scrollGeometry": geometry,
+                             "entry": "touch" if args.empty_panels_touch_entry else "keyboard"})
             print(f"{status}: {case}: {detail}", flush=True)
         (trace_root / "empty-panels-summary.json").write_text(json.dumps(outcomes, indent=2), encoding="utf-8")
 

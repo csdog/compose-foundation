@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   native:
-    name: Verify compact iPhone empty menu keys with ordinary keyboard input
+    name: Verify ordinary keyboard input in touch-opened iPhone menus
     runs-on: macos-15
     timeout-minutes: 39
     steps:
@@ -25,11 +25,12 @@ jobs:
         env:
           CAPTURE_COMPACT_NAVIGATION_ADAPTIVE: '1'
           CAPTURE_MENU_EMPTY_PANELS_ONLY: '1'
+          CAPTURE_MENU_EMPTY_PANELS_TOUCH_ENTRY: '1'
         run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-navigation-empty-ordinary" ordinary
       - name: Save iPhone ordinary keyboard input evidence
         if: ${{ !cancelled() && steps.menu.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-compact-navigation-empty-ordinary
+          name: swiftui-compact-navigation-touch-open-ordinary
           retention-days: 7
           path: ${{ runner.temp }}/compact-navigation-empty-ordinary/
