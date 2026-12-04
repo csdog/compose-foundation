@@ -276,6 +276,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             try registerComparisonFonts()
         }
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
+        let chartCases = try names.contains("chart") ? loadChartCases() : []
         var count = 0
         for name in names.sorted() {
             let disclosureCaptures = try loadDisclosureCaptures(name, explicit: requested.contains(name))
@@ -305,27 +306,43 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let palette = Theme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
-                let comparisonCases: [(String, AnyView)]
+                let comparisonCases: [(String, AnyView, [Int]?)]
                 switch name {
-                case "tabs": comparisonCases = [(name, AnyView(TabsInitialScreenshotFixture()))]
-                case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()))]
+                case "tabs": comparisonCases = [(name, AnyView(TabsInitialScreenshotFixture()), nil)]
+                case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()), nil)]
                 case "progress" where hasComparisonPlan:
                     comparisonCases = ProgressScreenshotFixture.Example.allCases.map { example in
-                        ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)))
+                        ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)), nil)
+                    }
+                case "chart" where !chartCases.isEmpty:
+                    comparisonCases = chartCases.map { item in
+                        ("chart-\(item.variant.rawValue)-\(item.status.rawValue)",
+                         AnyView(ChartScreenshotFixture(item: item)), item.viewport)
                     }
                 default:
                     comparisonCases = [(name, AnyView(fixture().padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(palette.background)))]
+                        .background(palette.background)), nil)]
                 }
                 let useComparisonViewport = ["tabs", "button"].contains(name)
                     || (name == "progress" && hasComparisonPlan)
-                for (key, content) in comparisonCases {
+                for (key, content, viewport) in comparisonCases {
                     let host = UIHostingController(rootView: content
                         .environment(\.colorScheme, scheme)
                         .environment(\.locale, Locale(identifier: "en_US")))
+                    var hostingFrame = root.view.bounds
+                    if let viewport {
+                        guard viewport.count == 2, viewport[0] > 0, viewport[1] > 0,
+                              CGFloat(viewport[0]) <= hostingFrame.width,
+                              CGFloat(viewport[1]) <= hostingFrame.height else {
+                            throw CocoaError(.fileWriteUnknown, userInfo: [
+                                NSLocalizedDescriptionKey: "Viewport \(viewport) does not fit \(hostingFrame.size) for \(key)"
+                            ])
+                        }
+                        hostingFrame.size = CGSize(width: viewport[0], height: viewport[1])
+                    }
                     root.addChild(host)
-                    host.view.frame = root.view.bounds
+                    host.view.frame = hostingFrame
                     root.view.addSubview(host.view)
                     host.didMove(toParent: root)
                     root.view.layoutIfNeeded()
@@ -333,9 +350,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     let format = UIGraphicsImageRendererFormat()
                     format.scale = 1
                     var bounds = root.view.bounds
-                    if useComparisonViewport {
+                    if viewport != nil || useComparisonViewport {
                         // Compare the shared viewport at one pixel per layout point.
-                        bounds.size.height = min(bounds.height, 520)
+                        if viewport != nil {
+                            bounds.size = hostingFrame.size
+                        } else {
+                            bounds.size.height = min(bounds.height, 520)
+                        }
                         format.preferredRange = .standard
                         format.opaque = true
                     }
@@ -382,6 +403,26 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
         let plan = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: manifest))
         guard let cases = plan.components.popover?.platformCases?["swiftui-ios"], !cases.isEmpty else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return cases
+    }
+
+    private func loadChartCases() throws -> [ChartAuditCase] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else {
+            return []
+        }
+        struct Plan: Decodable {
+            struct Components: Decodable {
+                struct Chart: Decodable { let platformCases: [String: [ChartAuditCase]] }
+                let chart: Chart?
+            }
+            let components: Components
+        }
+        let plan = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: manifest))
+        guard let chart = plan.components.chart else { return [] }
+        guard let cases = chart.platformCases["swiftui-ios"], !cases.isEmpty,
+              cases.allSatisfy({ $0.status == .initial || $0.variant == .tooltip }) else {
             throw CocoaError(.fileReadCorruptFile)
         }
         return cases
@@ -792,6 +833,48 @@ private struct PopoverAuditCase: Decodable {
     let variant: Variant
     let status: Status
     let viewport: [Int]
+}
+
+private struct ChartAuditCase: Decodable {
+    enum Variant: String, Decodable {
+        case axis = "example-axis"
+        case legend = "example-legend"
+        case tooltip = "example-tooltip"
+    }
+    enum Status: String, Decodable { case initial, selected }
+
+    let variant: Variant
+    let status: Status
+    let viewport: [Int]
+}
+
+private struct ChartScreenshotFixture: View {
+    let item: ChartAuditCase
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: Int?
+
+    init(item: ChartAuditCase) {
+        self.item = item
+        // Seed February for the static tooltip comparison. Real input is a separate audit.
+        _selection = State(initialValue: item.status == .selected ? 1 : nil)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        // The upstream examples supply these colors as series data in their ChartConfig.
+        BarChart(labels: ["January", "February", "March", "April", "May", "June"], series: [
+            .init("Desktop", values: [186, 305, 237, 73, 209, 214], color: Color(rgb: 0x2563eb)),
+            .init("Mobile", values: [80, 200, 120, 190, 130, 140], color: Color(rgb: 0x60a5fa)),
+        ], selection: $selection, axes: BarChart.Axes(preferredUpperBound: 320) { String($0.prefix(3)) },
+           showsLegend: item.variant == .legend, showsTooltip: item.variant != .axis)
+            .frame(width: 662, height: 364)
+            .padding(.top, 29)
+            .padding(.leading, 29)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .shadcnTheme(theme)
+            .ignoresSafeArea()
+    }
 }
 
 private struct ProgressAccessibilityFixture: View {

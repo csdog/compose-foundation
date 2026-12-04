@@ -53,6 +53,26 @@
       "accessibility": "verify transcript order and the Jump to latest message control",
       "motion": "verify genuine user scrolling and append separately from the static capture"
     },
+    "chart": {
+      "title": "Chart",
+      "variant": "example-axis",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "reference": "apps/v4/examples/base/chart-example-axis.tsx",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "example-axis", "status": "initial", "viewport": [720, 520]},
+          {"variant": "example-legend", "status": "initial", "viewport": [720, 520]},
+          {"variant": "example-tooltip", "status": "initial", "viewport": [720, 520]},
+          {"variant": "example-tooltip", "status": "selected", "viewport": [720, 520]}
+        ]
+      },
+      "visual": "compare the fixed Base Nova axis, legend and tooltip examples, with February preselected for the settled tooltip screenshot",
+      "behavior": "verify on-device touch separately, starting unselected and checking two successive plot selections while the tooltip is visible",
+      "accessibility": "verify the accessible series summary and selected month and values separately from the static screenshots",
+      "motion": "static settled frames"
+    },
     "button": {
       "title": "Button",
       "variant": "variants",
