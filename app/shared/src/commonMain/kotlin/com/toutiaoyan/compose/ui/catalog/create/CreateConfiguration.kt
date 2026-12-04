@@ -151,7 +151,8 @@ internal data class CreateConfiguration(
                 true
             } else {
                 val design = copy(style = candidate)
-                design.effectiveRadius == effectiveRadius && (design.isRadiusFixed || design.canChooseRadius(design.effectiveRadius))
+                design.effectiveRadius == effectiveRadius &&
+                    (design.isRadiusFixed || design.canChooseRadius(design.effectiveRadius))
             }
         }
         val baseColors = BaseColor.entries.filter { candidate ->
@@ -160,7 +161,8 @@ internal data class CreateConfiguration(
             keepsTheme && keepsChart
         }
         val menuColors = MENU_COLORS.filter { candidate ->
-            CreateShuffleField.MenuAccent !in locks || copy(menuColor = candidate).effectiveMenuAccent == effectiveMenuAccent
+            CreateShuffleField.MenuAccent !in locks ||
+                copy(menuColor = candidate).effectiveMenuAccent == effectiveMenuAccent
         }
 
         val design =
@@ -176,7 +178,8 @@ internal data class CreateConfiguration(
         return design.copy(
             chartColor = pick(CreateShuffleField.ChartColor, chartColor, chartColors(design.baseColor)),
             radius = pick(CreateShuffleField.Radius, radius, RADII.filter(design::canChooseRadius)),
-            menuAccent = pick(CreateShuffleField.MenuAccent, menuAccent, MENU_ACCENTS.filter(design::canChooseMenuAccent)),
+            menuAccent =
+                pick(CreateShuffleField.MenuAccent, menuAccent, MENU_ACCENTS.filter(design::canChooseMenuAccent)),
         )
     }
 
@@ -220,7 +223,8 @@ internal data class CreateConfiguration(
 
 private fun CreateShadcnPreset.toConfiguration(componentBase: String): CreateConfiguration? {
     val base = BaseColor.entries.firstOrNull { it.name.equals(baseColor, ignoreCase = true) } ?: return null
-    val accent = if (theme == baseColor) Accent.Base else Accent.entries.first { it.name.equals(theme, ignoreCase = true) }
+    val accent =
+        if (theme == baseColor) Accent.Base else Accent.entries.first { it.name.equals(theme, ignoreCase = true) }
     return CreateConfiguration(
         style = StylePreset.entries.first { it.name.equals(style, ignoreCase = true) },
         baseColor = base,

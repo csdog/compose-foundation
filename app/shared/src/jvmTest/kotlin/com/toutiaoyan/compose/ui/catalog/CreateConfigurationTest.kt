@@ -129,9 +129,15 @@ class CreateConfigurationTest {
 
         repeat(64) {
             assertEquals(customized.style, customized.shuffled(setOf(CreateShuffleField.Style), random).style)
-            assertEquals(customized.baseColor, customized.shuffled(setOf(CreateShuffleField.BaseColor), random).baseColor)
+            assertEquals(
+                customized.baseColor,
+                customized.shuffled(setOf(CreateShuffleField.BaseColor), random).baseColor,
+            )
             assertEquals(customized.accent, customized.shuffled(setOf(CreateShuffleField.Accent), random).accent)
-            assertEquals(customized.chartColor, customized.shuffled(setOf(CreateShuffleField.ChartColor), random).chartColor)
+            assertEquals(
+                customized.chartColor,
+                customized.shuffled(setOf(CreateShuffleField.ChartColor), random).chartColor,
+            )
             assertEquals(
                 customized.headingFont,
                 customized.shuffled(setOf(CreateShuffleField.HeadingFont), random).headingFont,
@@ -142,8 +148,14 @@ class CreateConfigurationTest {
                 customized.shuffled(setOf(CreateShuffleField.IconLibrary), random).iconLibrary,
             )
             assertEquals(customized.radius, customized.shuffled(setOf(CreateShuffleField.Radius), random).radius)
-            assertEquals(customized.menuColor, customized.shuffled(setOf(CreateShuffleField.MenuColor), random).menuColor)
-            assertEquals(customized.menuAccent, customized.shuffled(setOf(CreateShuffleField.MenuAccent), random).menuAccent)
+            assertEquals(
+                customized.menuColor,
+                customized.shuffled(setOf(CreateShuffleField.MenuColor), random).menuColor,
+            )
+            assertEquals(
+                customized.menuAccent,
+                customized.shuffled(setOf(CreateShuffleField.MenuAccent), random).menuAccent,
+            )
             assertEquals(customized.componentBase, customized.shuffled(emptySet(), random).componentBase)
         }
     }
