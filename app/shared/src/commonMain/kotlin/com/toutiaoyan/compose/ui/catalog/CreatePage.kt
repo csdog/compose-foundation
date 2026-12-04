@@ -61,7 +61,7 @@ import com.toutiaoyan.compose.ui.tokens.StylePreset
  *
  * Theme options remain hoisted to the catalog. This screen owns its preview, dialogs, and shuffle locks.
  */
-@Suppress("LongParameterList", "LongMethod")
+@Suppress("LongParameterList")
 @Composable
 fun CreatePage(
     stylePreset: StylePreset,
@@ -73,8 +73,30 @@ fun CreatePage(
     modifier: Modifier = Modifier,
     /** Bumped by header Get Code (DesignerActions). */
     getCodeRequest: Int = 0,
-    onOpenInV0Change: (String?) -> Unit = {},
     onToggleTheme: () -> Unit = {},
+) {
+    CreatePage(
+        stylePreset, onStylePresetChange, baseColor, onBaseColorChange, accent, onAccentChange,
+        modifier = modifier,
+        getCodeRequest = getCodeRequest,
+        onToggleTheme = onToggleTheme,
+        onOpenInV0Change = {},
+    )
+}
+
+@Suppress("LongParameterList", "LongMethod")
+@Composable
+internal fun CreatePage(
+    stylePreset: StylePreset,
+    onStylePresetChange: (StylePreset) -> Unit,
+    baseColor: BaseColor,
+    onBaseColorChange: (BaseColor) -> Unit,
+    accent: Accent,
+    onAccentChange: (Accent) -> Unit,
+    modifier: Modifier = Modifier,
+    getCodeRequest: Int = 0,
+    onToggleTheme: () -> Unit = {},
+    onOpenInV0Change: (String?) -> Unit,
 ) {
     var welcomeOpen by remember { mutableStateOf(true) }
     var dialog by remember { mutableStateOf<CreateDialog?>(null) }

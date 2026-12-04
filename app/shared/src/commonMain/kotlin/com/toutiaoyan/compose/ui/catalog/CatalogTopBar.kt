@@ -4,7 +4,6 @@ package com.toutiaoyan.compose.ui.catalog
 
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Code
-import com.composables.icons.lucide.ExternalLink
 import com.composables.icons.lucide.Github
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Menu
@@ -170,7 +169,7 @@ fun CatalogTopBar(
                     size = if (compactCreate) ButtonSize.IconSm else ButtonSize.Sm,
                     label = if (onOpenInV0 == null) "Open in v0 unavailable for this preset" else "Open in v0",
                 ) {
-                    if (compactCreate) DocIcon(Lucide.ExternalLink) else Text { "Open in" }
+                    Text { if (compactCreate) "v0" else "Open in v0" }
                 }
                 Button(
                     onClick = onGetCode,
