@@ -222,6 +222,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 switch name {
                 case "tabs": comparisonCases = [(name, AnyView(TabsInitialScreenshotFixture()))]
                 case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()))]
+                case "kbd" where hasComparisonPlan:
+                    comparisonCases = [
+                        ("kbd-default-initial", AnyView(StatusInitialScreenshotFixture(example: .kbd))),
+                        ("kbd-rtl-initial", AnyView(StatusInitialScreenshotFixture(example: .kbd)
+                            .environment(\.layoutDirection, .rightToLeft))),
+                    ]
+                case "skeleton" where hasComparisonPlan:
+                    comparisonCases = [(name, AnyView(StatusInitialScreenshotFixture(example: .skeleton)))]
+                case "spinner" where hasComparisonPlan:
+                    comparisonCases = [(name, AnyView(StatusInitialScreenshotFixture(example: .spinner)))]
                 case "progress" where hasComparisonPlan:
                     comparisonCases = ProgressScreenshotFixture.Example.allCases.map { example in
                         ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)))
@@ -232,7 +242,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                         .background(palette.background)))]
                 }
                 let useComparisonViewport = ["tabs", "button"].contains(name)
-                    || (name == "progress" && hasComparisonPlan)
+                    || (hasComparisonPlan && ["kbd", "skeleton", "spinner", "progress"].contains(name))
                 for (key, content) in comparisonCases {
                     let host = UIHostingController(rootView: content
                         .environment(\.colorScheme, scheme)
@@ -536,6 +546,60 @@ private struct ProgressAccessibilityFixture: View {
         }
         .padding(24)
         .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
+private struct StatusInitialScreenshotFixture: View {
+    enum Example { case kbd, skeleton, spinner }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        return Group {
+            switch example {
+            case .kbd:
+                VStack(spacing: 16) {
+                    KbdGroup {
+                        ForEach(["⌘", "⇧", "⌥", "⌃"], id: \.self) { Kbd($0) }
+                    }
+                    KbdGroup {
+                        Kbd("Ctrl")
+                        Text("+").font(.system(size: 14)).accessibilityHidden(true)
+                        Kbd("B")
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            case .skeleton:
+                HStack(spacing: 16) {
+                    Skeleton(cornerRadius: 24, animates: false).frame(width: 48, height: 48)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Skeleton(animates: false).frame(width: 250, height: 16)
+                        Skeleton(animates: false).frame(width: 200, height: 16)
+                    }
+                }
+            case .spinner:
+                HStack(spacing: 10) {
+                    Spinner(accessibilityLabel: "Processing payment", animates: false)
+                    Text("Processing payment...")
+                        .font(.system(size: 14, weight: .medium))
+                    Spacer(minLength: 0)
+                    Text("$100.00")
+                        .font(.system(size: 14).monospacedDigit())
+                }
+                .padding(.horizontal, 13)
+                .frame(width: 320, height: 42)
+                .background(RoundedRectangle(cornerRadius: 16).fill(palette.muted.opacity(0.5)))
+            }
+        }
+        .foregroundColor(palette.foreground)
+        .shadcnTheme(theme)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
     }
 }
 
