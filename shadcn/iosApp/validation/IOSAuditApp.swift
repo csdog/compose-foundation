@@ -83,6 +83,17 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--resizable-interaction") {
+            let arguments = ProcessInfo.processInfo.arguments
+            window.rootViewController = UIHostingController(rootView: ResizableInteractionFixture(
+                vertical: arguments.contains("--resizable-vertical"),
+                rightToLeft: arguments.contains("--resizable-rtl"),
+                enabled: !arguments.contains("--resizable-disabled")
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--theme-presets") {
             window.rootViewController = UIHostingController(rootView: ThemePresetsInteractionFixture())
             window.makeKeyAndVisible()
@@ -809,5 +820,33 @@ private struct ButtonInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
+    }
+}
+
+private struct ResizableInteractionFixture: View {
+    let vertical: Bool
+    let rightToLeft: Bool
+    let enabled: Bool
+    @State private var fraction: CGFloat = 0.25
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("First pane: \(Int((fraction * 100).rounded()))%")
+            Rectangle()
+                .fill(Color.secondary)
+                .frame(width: 320, height: 1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Resize audit ruler"))
+            ResizablePanelGroup(vertical ? .vertical : .horizontal, fraction: $fraction, limits: 0.2...0.8,
+                                showsHandle: !vertical) {
+                Text("First")
+            } second: {
+                Text("Second")
+            }
+            .frame(width: 320, height: 180)
+            .disabled(!enabled)
+        }
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+        .shadcnTheme(Theme(preset: .nova))
     }
 }
