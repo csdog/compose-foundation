@@ -1,4 +1,4 @@
-"""Run the staged Carousel contacts on one disposable iPhone Simulator.
+"""Run the staged Carousel contacts on one qualified iPhone Simulator.
 
 Requires Xcode 26.2, Node 24.15+, npm 10+, and ffmpeg/ffprobe for the
 visual gate. The Appium project is temporary and all automation listeners
@@ -13,6 +13,8 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
+import re
 import shutil
 import signal
 import socket
@@ -30,6 +32,7 @@ SIMCTL = ("xcrun", "simctl")
 DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
 RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
 BUNDLE = "com.toutiaoyan.compose.foundation.audit"
+SETTINGS = "com.apple.Preferences"
 
 
 def save(path, data):
@@ -193,11 +196,13 @@ def verify_video(samples, viewport):
     return {"heldExposureRange": [min(widths), max(widths)], "releasedExposure": released[-1]}
 
 
-def build_app(scratch, output):
+def build_app(scratch, output, bundle):
     validation = Path(__file__).resolve().parent
     app = scratch / "ComposeFoundationAudit.app"
     app.mkdir()
-    shutil.copyfile(validation / "IOSAuditInfo.plist", app / "Info.plist")
+    info = plistlib.loads((validation / "IOSAuditInfo.plist").read_bytes())
+    info["CFBundleIdentifier"] = bundle
+    (app / "Info.plist").write_bytes(plistlib.dumps(info))
     sdk = run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], output / "sdk.log", 15)
     sources = sorted((validation.parent / "Sources" / "ComposeFoundationSwiftUI").glob("*.swift"))
     run(["xcrun", "--sdk", "iphonesimulator", "swiftc", "-sdk", sdk, "-parse-as-library", "-swift-version", "6",
@@ -206,7 +211,7 @@ def build_app(scratch, output):
     return app
 
 
-def perform_session(port, session, device, output, transport_only, result):
+def perform_session(port, session, device, bundle, output, transport_only, result):
     route = f"/session/{session}"
 
     def visible(expected, absent=()):
@@ -222,7 +227,7 @@ def perform_session(port, session, device, output, transport_only, result):
     screen = tuple(int(bounds[key]) for key in ("x", "y", "width", "height"))
     payload, sample_y, viewport = coordinates(screen, rows)
     save(output / "actions.json", payload)
-    container = run([*SIMCTL, "get_app_container", device, BUNDLE, "data"], output / "container.log", 12)
+    container = run([*SIMCTL, "get_app_container", device, bundle, "data"], output / "container.log", 12)
     journal = Path(container) / "Documents" / "carousel-contact-journal.json"
     assert journal.is_file() and json.loads(journal.read_text()) == [], "Contact fixture was not freshly armed"
 
@@ -260,46 +265,114 @@ def perform_session(port, session, device, output, transport_only, result):
     print("PASS: Carousel held until the primary release and settled on page 2", flush=True)
 
 
-def clean_device(device, name, output):
-    if device is None:
-        # A timed-out simctl create may already have made the uniquely named device.
+def model_devices(inventory):
+    return [row for row in inventory["devices"].get(RUNTIME, []) if row.get("deviceTypeIdentifier") == DEVICE]
+
+
+def provisioned_device(output):
+    inventory = json.loads(run([*SIMCTL, "list", "devices", "available", "--json"], output / "devices.json", 20))
+    candidates = [row for row in model_devices(inventory)
+                  if row.get("isAvailable") and row.get("state") in ("Booted", "Shutdown")]
+    preferred = min(candidates, key=lambda row: (row["state"] != "Booted", row["udid"]), default=None)
+    if preferred:
+        UUID(preferred["udid"])
+        return preferred["udid"]
+    return None
+
+
+def find_created_device(name, output, stage):
+    # Match this attempt's random name as well as its exact model and runtime.
+    inventory = json.loads(run([*SIMCTL, "list", "devices", "--json"], output / f"{stage}.log", 8))
+    matches = [row["udid"] for row in model_devices(inventory) if row["name"] == name]
+    if len(matches) > 1:
+        raise RuntimeError("Multiple devices share the unique create request name")
+    if matches:
+        UUID(matches[0])
+        return matches[0]
+    return None
+
+
+def create_device(name, output):
+    try:
+        created = run([*SIMCTL, "create", name, DEVICE, RUNTIME], output / "create.log", 35).splitlines()[-1]
+        UUID(created)
+        return created
+    except (IndexError, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+        # A timed-out or interrupted create can take effect without returning the UUID.
+        for attempt in (1, 2):
+            try:
+                created = find_created_device(name, output, f"create-recovery-{attempt}")
+            except (KeyError, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+                print(f"Create recovery inventory {attempt}: {error}", flush=True)
+            else:
+                if created:
+                    print(f"Recovered device {created} from the original create request", flush=True)
+                    return created
+            if attempt == 1:
+                time.sleep(0.5)
+        raise
+
+
+def prepare_device(device, output):
+    run([*SIMCTL, "bootstatus", device, "-b"], output / "boot-ready.log", 180)
+    settings = run([*SIMCTL, "launch", device, SETTINGS], output / "settings-ready.log", 70)
+    match = re.search(rf"^{re.escape(SETTINGS)}:\s+([1-9]\d*)$", settings, re.MULTILINE)
+    if not match:
+        raise RuntimeError("Stock Settings launch did not report a process ID; see settings-ready.log")
+    return int(match.group(1))
+
+
+def clean_device(device, name, owned, installed_bundle, output):
+    if owned and device is None:
         try:
-            inventory = json.loads(run([*SIMCTL, "list", "devices", "--json"], output / "cleanup-inventory.log", 10))
-            matches = [row["udid"] for row in inventory["devices"].get(RUNTIME, []) if row["name"] == name]
-            if len(matches) == 1:
-                UUID(matches[0])
-                device = matches[0]
+            device = find_created_device(name, output, "cleanup-inventory")
         except (KeyError, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
             print(f"Simulator cleanup inventory: {error}", flush=True)
     if device is None:
         return
-    for command in ("shutdown", "delete"):
+    if owned:
+        actions = [("shutdown", device), ("delete", device)]
+    elif installed_bundle:
+        # Leave the provisioned simulator and its pre-existing apps intact.
+        actions = [("uninstall", device, installed_bundle)]
+    else:
+        return
+    for action in actions:
         try:
-            run([*SIMCTL, command, device], output / f"{command}.log", 20)
+            run([*SIMCTL, *action], output / f"{action[0]}.log", 20)
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
-            print(f"Simulator {command}: {error}", flush=True)
+            print(f"Simulator {action[0]}: {error}", flush=True)
 
 
-def audit(scratch, output, transport_only, result):
-    env = dict(os.environ, NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
-    env.pop("APPIUM_HOME", None)
+def install_appium(scratch, output, env):
     save(scratch / "package.json", {"private": True, "dependencies": VERSIONS})
-    run(["xcodebuild", "-version"], output / "xcode.log", 15)
     run(["npm", "install", "--no-audit", "--no-fund", "--ignore-scripts", "--engine-strict",
          "--registry=https://registry.npmjs.org", "--cache", scratch / "npm-cache"], output / "npm-install.log", 210,
         cwd=scratch, env=env)
     shutil.copyfile(scratch / "package-lock.json", output / "appium-package-lock.json")
     run(["npm", "ls", "appium", "appium-xcuitest-driver", "appium-webdriveragent", "--json"],
         output / "appium-versions.json", 15, cwd=scratch, env=env)
-    app = build_app(scratch, output)
-    name = f"Carousel contacts {uuid4()}"
-    device = None
+
+
+def audit(scratch, output, transport_only, result):
+    env = dict(os.environ, NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
+    env.pop("APPIUM_HOME", None)
+    run(["xcodebuild", "-version"], output / "xcode.log", 15)
+    token = uuid4()
+    name = f"Carousel contacts {token}"
+    bundle = f"{BUNDLE}.carousel-{token.hex}"
+    device = provisioned_device(output)
+    owned = device is None
+    installed_bundle = None
     try:
-        created = run([*SIMCTL, "create", name, DEVICE, RUNTIME], output / "create.log", 35).splitlines()[-1]
-        UUID(created)
-        device = created
-        run([*SIMCTL, "boot", device], output / "boot.log", 35)
-        run([*SIMCTL, "bootstatus", device, "-b"], output / "boot-ready.log", 180)
+        if owned:
+            device = create_device(name, output)
+        result["simulator"] = {"udid": device, "ownership": "created" if owned else "provisioned"}
+        print(f"Simulator {device} ({result['simulator']['ownership']})", flush=True)
+        result["simulator"]["settingsPID"] = prepare_device(device, output)
+        install_appium(scratch, output, env)
+        app = build_app(scratch, output, bundle)
+        installed_bundle = bundle
         run([*SIMCTL, "install", device, app], output / "install.log", 60)
         appium_port, wda_port, mjpeg_port = loopback_ports()
         command = [scratch / "node_modules" / ".bin" / "appium", "--address", "127.0.0.1", "--port", str(appium_port),
@@ -316,7 +389,7 @@ def audit(scratch, output, transport_only, result):
             wait_for(ready, 30, "Appium loopback status")
             session = request(appium_port, "POST", "/session", timeout=210, body={"capabilities": {"alwaysMatch": {
                 "platformName": "iOS", "appium:automationName": "XCUITest", "appium:udid": device,
-                "appium:bundleId": BUNDLE, "appium:noReset": True, "appium:forceAppLaunch": True,
+                "appium:bundleId": bundle, "appium:noReset": True, "appium:forceAppLaunch": True,
                 "appium:processArguments": {"args": ["--carousel-interaction", "--carousel-contact-audit"]},
                 "appium:wdaBindingIP": "127.0.0.1", "appium:wdaLocalPort": wda_port, "appium:wdaRemotePort": wda_port,
                 "appium:mjpegServerPort": mjpeg_port, "appium:derivedDataPath": str(scratch / "wda"),
@@ -325,14 +398,14 @@ def audit(scratch, output, transport_only, result):
             }}})["sessionId"]
             try:
                 verify_loopback({"Appium": appium_port, "WDA": wda_port, "MJPEG": mjpeg_port}, output / "listeners.log")
-                perform_session(appium_port, session, device, output, transport_only, result)
+                perform_session(appium_port, session, device, bundle, output, transport_only, result)
             finally:
                 try:
                     request(appium_port, "DELETE", f"/session/{session}", timeout=12)
                 except (OSError, RuntimeError, ValueError) as error:
                     print(f"Session cleanup: {error}", flush=True)
     finally:
-        clean_device(device, name, output)
+        clean_device(device, name, owned, installed_bundle, output)
 
 
 def main():
