@@ -116,19 +116,7 @@ jobs:
           exec > >(tee -a "$output/runner.log") 2>&1
           model=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-2
-          device=$(python3 - "$model" "$runtime" <<'PYTHON'
-          import json
-          import subprocess
-          import sys
-
-          model, runtime = sys.argv[1:]
-          data = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"], timeout=25)
-          choices = [d for d in json.loads(data)["devices"].get(runtime, [])
-                     if d["deviceTypeIdentifier"] == model and d["isAvailable"]]
-          if choices:
-              print(min(choices, key=lambda device: device["state"] != "Booted")["udid"])
-          PYTHON
-          )
+          device=$(python3 "$validation/select_ready_simulator.py" "$model" "$runtime" "$output")
           if [[ -z "$device" ]]; then
             device=$(xcrun simctl create "Calendar touch $GITHUB_RUN_ID" "$model" "$runtime")
             trap 'xcrun simctl delete "$device" || true' EXIT
