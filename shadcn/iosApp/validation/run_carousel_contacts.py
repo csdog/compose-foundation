@@ -217,14 +217,14 @@ def verify_video(samples, viewport):
     return {"heldExposureRange": [min(widths), max(widths)], "releasedExposure": released[-1]}
 
 
-def build_app(scratch, output, bundle):
+def build_app(scratch, output, bundle, *, sdk_timeout=15):
     validation = Path(__file__).resolve().parent
     app = scratch / "ComposeFoundationAudit.app"
     app.mkdir()
     info = plistlib.loads((validation / "IOSAuditInfo.plist").read_bytes())
     info["CFBundleIdentifier"] = bundle
     (app / "Info.plist").write_bytes(plistlib.dumps(info))
-    sdk = run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], output / "sdk.log", 15)
+    sdk = run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], output / "sdk.log", sdk_timeout)
     sources = sorted((validation.parent / "Sources" / "ComposeFoundationSwiftUI").glob("*.swift"))
     run(["xcrun", "--sdk", "iphonesimulator", "swiftc", "-sdk", sdk, "-parse-as-library", "-swift-version", "6",
          "-target", f"{platform.machine()}-apple-ios14.0-simulator", *sources, validation / "AuditFixtures.swift",
@@ -514,6 +514,13 @@ def audit(scratch, output, transport_only, result, *, allow_unrecorded_transport
     token = uuid4()
     name = f"Carousel contacts {token}"
     bundle = f"{BUNDLE}.carousel-{token.hex}"
+    host = None
+    app = None
+    if host_mode:
+        result["stockCalibration"] = "unverified"
+        # Compile before CoreSimulator boots so SDK discovery does not contend with migration.
+        host = HostContacts.build(scratch, output, run)
+        app = build_app(scratch, output, bundle, sdk_timeout=45)
     device = provisioned_device(output)
     owned = device is None
     installed_bundle = None
@@ -524,19 +531,16 @@ def audit(scratch, output, transport_only, result, *, allow_unrecorded_transport
         print(f"Simulator {device} ({result['simulator']['ownership']})", flush=True)
         run([*SIMCTL, "bootstatus", device, "-b"], output / "boot-ready.log", 180)
         result["simulator"]["bootStatus"] = "ready"
-        if not host_mode:
+        if app is None:
             install_appium(scratch, output, env)
-        app = build_app(scratch, output, bundle)
+            app = build_app(scratch, output, bundle)
         installed_bundle = bundle
         run([*SIMCTL, "install", device, app], output / "install.log", 60)
         container = Path(run([*SIMCTL, "get_app_container", device, bundle, "data"], output / "container.log", 12))
         if not container.is_absolute() or not container.is_dir():
             raise RuntimeError("The installed Carousel audit app has no data container; see container.log")
         result["auditApp"] = {"bundleId": bundle, "containerVerified": True}
-        host = None
-        if host_mode:
-            result["stockCalibration"] = "unverified"
-            host = HostContacts.build(scratch, output, run)
+        if host is not None:
             handoff = calibrate_host_contacts(host, device, bundle, container, output)
             result["stockCalibration"] = {"status": "passed", "handoffMilliseconds": handoff}
             print(f"PASS: stock UIKit received three independent lifetimes ({handoff:.1f} ms handoff)", flush=True)
