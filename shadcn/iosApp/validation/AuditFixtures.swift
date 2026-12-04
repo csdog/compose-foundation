@@ -59,8 +59,15 @@ enum SwiftUIAuditFixtures {
                 Badge(.destructive) { Text("Error") }
             }) },
             "breadcrumb": { AnyView(Breadcrumb([
-                .init(id: "home", title: "Home") {}, .init(id: "docs", title: "Docs")
-            ])) },
+                .init(id: "home", title: "Home") {},
+                .ellipsis(id: "more", title: "Toggle menu", items: [
+                    .init(id: "docs", title: "Documentation") {},
+                    .init(id: "themes", title: "Themes") {},
+                    .init(id: "github", title: "GitHub") {},
+                ]),
+                .init(id: "components", title: "Components") {},
+                .init(id: "current", title: "Breadcrumb"),
+            ]).shadcnTheme(Theme(preset: .nova))) },
             "bubble": { AnyView(Bubble(.outgoing) { Text("Sent") }) },
             "button": { AnyView(VStack {
                 Button("Primary") {}.buttonStyle(Shadcn.ButtonStyle())
