@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 @MainActor
 enum SwiftUIAuditFixtures {
@@ -292,6 +295,9 @@ struct ThemePresetSample: View {
     @Environment(\.shadcnTheme) private var theme
     @State private var name = "Taylor"
     @State private var saves = 0
+    #if os(iOS)
+    @State private var editorFocusStarts = 0
+    #endif
     let inputGeometrySize: ContentSizeCategory?
 
     init(inputGeometrySize: ContentSizeCategory? = nil) {
@@ -311,6 +317,11 @@ struct ThemePresetSample: View {
                     Button("Reset name") { name = "Taylor" }.buttonStyle(Shadcn.ButtonStyle(.outline))
                 }
                 Text("Saves: \(saves)").font(theme.font(.caption))
+                #if os(iOS)
+                if inputGeometrySize != nil {
+                    Text("Editor focus starts: \(editorFocusStarts)").font(theme.font(.caption))
+                }
+                #endif
             }
         }
     }
@@ -322,6 +333,12 @@ struct ThemePresetSample: View {
             .accessibilityLabel(Text("Display name"))
         if let inputGeometrySize {
             input.environment(\.sizeCategory, inputGeometrySize).background(Color.black)
+                #if os(iOS)
+                .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { notice in
+                    guard let field = notice.object as? UITextField, field.isFirstResponder, field.text == name else { return }
+                    editorFocusStarts += 1
+                }
+                #endif
         } else {
             input
         }

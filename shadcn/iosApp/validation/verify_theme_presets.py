@@ -195,6 +195,9 @@ def main():
         frame = expect(label)[label.casefold()]["frame"]
         x = round(frame["x"] + frame["width"] / 2)
         y = round(frame["y"] + (frame["height"] / 2 if from_bottom is None else frame["height"] - from_bottom))
+        tap_point(x, y)
+
+    def tap_point(x, y):
         subprocess.run([*client, "tap", str(x), str(y)], check=True, timeout=10)
 
     def measure_input(rows, name, style, reference=None):
@@ -210,6 +213,26 @@ def main():
         path.with_suffix(".json").write_text(json.dumps(measurement, indent=2), encoding="utf-8")
         assert_input_geometry(measurement, style, reference)
         print(f"PASS: rendered Input {name} {measurement}")
+        return measurement, path.with_suffix(".png")
+
+    def mira_hit_point(rows):
+        from PIL import Image
+
+        measurement, image_path = measure_input(rows, "mira-before-edit", "Mira")
+        field = rows[field_key]["frame"]
+        screen = rows["__screen"]["frame"]
+        x = round(field["x"] + field["width"] / 2)
+        y = round(field["y"] + field["height"] - 2)
+        assert field["y"] + measurement["borderBottom"] < y < field["y"] + field["height"], (
+            f"The audit tap must be below the measured paint and inside the 44 pt input: {measurement}, {field}, {y}"
+        )
+        with Image.open(image_path) as image:
+            pixel = image.convert("RGB").getpixel((round((x - screen["x"]) * image.width / screen["width"]),
+                                                   round((y - screen["y"]) * image.height / screen["height"])))
+        evidence = {"field": field, "screen": screen, "paint": measurement, "tap": {"x": x, "y": y}, "pixel": pixel}
+        (args.input_geometry / "mira-edge-tap.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        print(f"Mira outer tap {evidence}", flush=True)
+        return x, y
 
     initial = expect(
         "Style preset", "Use dark appearance", "Saves: 0", field_label,
@@ -224,14 +247,37 @@ def main():
     tap("Style preset")
     expect(*styles)
     tap("Mira")
-    field = expect(field_label, preset="Mira", name=initial_name)[field_key]["frame"]
+    mira = expect(field_label, preset="Mira", name=initial_name)
+    field = mira[field_key]["frame"]
     assert field["height"] >= 43.5, ("Mira", field)
     # At the default text size Mira paints a centered 28 pt input within the touch area.
     # Start editing near the lower touch edge before this field has ever acquired focus.
-    tap(field_label, from_bottom=2)
+    if args.input_geometry is None:
+        tap(field_label, from_bottom=2)
+    else:
+        expect("Editor focus starts: 0", field_label, preset="Mira", name=initial_name)
+        tap_point(*mira_hit_point(mira))
     marker = "ParityProbe"
-    subprocess.run([*client, "text", marker], check=True, timeout=10)
-    edited_name = expect(field_label, name_fragment=marker)[field_key]["AXValue"]
+    try:
+        if args.input_geometry is not None:
+            expect("Editor focus starts: 1", field_label, preset="Mira", name=initial_name)
+        subprocess.run([*client, "text", marker], check=True, timeout=10)
+        edited_name = expect(field_label, name_fragment=marker)[field_key]["AXValue"]
+    except (AssertionError, subprocess.SubprocessError):
+        if args.input_geometry is not None:
+            print("Mira edge activation failed; trying the center separately to diagnose input transport", flush=True)
+            try:
+                tap(field_label)
+                expect("Editor focus starts: 1", field_label, preset="Mira")
+                subprocess.run([*client, "text", "ParityCenterControl"], check=True, timeout=10)
+                expect(field_label, name_fragment="ParityCenterControl")
+                print("CONTROL: the center tap focused Mira and received text; edge failure retained", flush=True)
+            except (AssertionError, subprocess.SubprocessError) as error:
+                print(f"CONTROL: Mira center could not establish native input: {error}", flush=True)
+        raise
+    if args.input_geometry is not None:
+        tap(field_label)
+        expect("Editor focus starts: 1", field_label, preset="Mira", name=edited_name)
     print("PASS: A tap outside the painted Mira field starts editing within its 44 pt touch area")
 
     saves = 0
