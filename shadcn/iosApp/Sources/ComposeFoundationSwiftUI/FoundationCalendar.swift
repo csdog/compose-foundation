@@ -190,6 +190,7 @@ public extension Shadcn {
                                 .opacity(slot == nil ? 0 : 1)
                                 .allowsHitTesting(slot != nil)
                                 .accessibilityHidden(slot == nil)
+                                .disabled(slot == nil)
                         }
                     }
                 }

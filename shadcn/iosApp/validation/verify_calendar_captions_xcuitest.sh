@@ -23,10 +23,26 @@ if [[ -n "${CALENDAR_XCUITEST_RAW_RESULTS_DIR:-}" ]]; then
 fi
 before=d977621c03db2f4ba6a4a858f3069a44863c40a2
 # Set CALENDAR_XCUITEST_AFTER_REVISION=HEAD to run the filtered case on a formal candidate.
+default_after=f189df44dedd70519d5ca535a633b59af1e5abdd
+resize_rtl=${CALENDAR_XCUITEST_RESIZE_RTL:-0}
+resize_key=${CALENDAR_XCUITEST_RESIZE_KEY:-space}
+case "${CALENDAR_XCUITEST_MODE:-captions}" in
+  captions) modes=(before after); test_name=testCalendarCaptionKeys ;;
+  resize) modes=(resize); test_name=testCalendarNextFocusAfterResize; default_after=HEAD ;;
+  *) echo 'Set CALENDAR_XCUITEST_MODE to captions or resize.' >&2; exit 1 ;;
+esac
+if [[ "$resize_rtl" != 0 && "$resize_rtl" != 1 ]] || [[ "$resize_key" != space && "$resize_key" != return ]]; then
+  echo 'Resize expects CALENDAR_XCUITEST_RESIZE_RTL=0 or 1 and CALENDAR_XCUITEST_RESIZE_KEY=space or return.' >&2
+  exit 1
+fi
 after=$(git -C "$repo" rev-parse --verify --end-of-options \
-  "${CALENDAR_XCUITEST_AFTER_REVISION:-f189df44dedd70519d5ca535a633b59af1e5abdd}^{commit}")
+  "${CALENDAR_XCUITEST_AFTER_REVISION:-$default_after}^{commit}")
 source_path=shadcn/iosApp/Sources/ComposeFoundationSwiftUI
-printf 'before %s\nafter %s\n' "$before" "$after" > "$output/revisions.txt"
+if [[ "$test_name" == testCalendarNextFocusAfterResize ]]; then
+  printf 'resize %s\nrtl %s\nkey %s\n' "$after" "$resize_rtl" "$resize_key" > "$output/revisions.txt"
+else
+  printf 'before %s\nafter %s\n' "$before" "$after" > "$output/revisions.txt"
+fi
 : > "$output/results.tsv"
 
 audit() {
@@ -70,6 +86,8 @@ targets:
         - CalendarCaptionUITests
       environmentVariables:
         CALENDAR_EXPECT_UNFILTERED: '$unfiltered'
+        CALENDAR_XCUITEST_RESIZE_RTL: '$resize_rtl'
+        CALENDAR_XCUITEST_RESIZE_KEY: '$resize_key'
   CalendarCaptionUITests:
     type: bundle.ui-testing
     platform: macOS
@@ -93,6 +111,7 @@ YAML
     return 1
   fi
   "${command[@]}" test-without-building -resultBundlePath "$result" -test-timeouts-enabled YES \
+    "-only-testing:CalendarCaptionUITests/CaptionKeysTests/$test_name" \
     -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
     > "$output/$mode-test.log" 2>&1 || test_status=$?
   if ! xcrun xcresulttool get test-results summary --path "$result" > "$output/$mode-summary.json" 2>> "$output/$mode-test.log"; then
@@ -101,7 +120,7 @@ YAML
     return 2
   fi
   if ! xcrun xcresulttool get test-results activities --path "$result" \
-    --test-id 'CaptionKeysTests/testCalendarCaptionKeys()' > "$output/$mode-activities.json" 2>> "$output/$mode-test.log"; then
+    --test-id "CaptionKeysTests/$test_name()" > "$output/$mode-activities.json" 2>> "$output/$mode-test.log"; then
     echo "INCONCLUSIVE: $mode XCTest activity record could not be read" | tee "$output/$mode-verdict.txt"
     return 2
   fi
@@ -163,27 +182,35 @@ for title, suffix in [("Calendar AppKit menu events", "appkit-events"), ("XCTest
             print(f"NOTE: could not export {title} from the XCTest result")
 
 stock = "Calendar stock keyboard qualified"
-initial_menu = "Calendar initial native menu ready"
+ready = "Calendar resizable viewport ready" if mode == "resize" else "Calendar initial native menu ready"
 if titles.count(stock) != 1:
     inconclusive("did not qualify the stock AppKit text and popup keyboard controls")
 print(f"CHECKPOINT: {stock}")
-if titles.count(initial_menu) != 1 or titles.index(initial_menu) <= titles.index(stock):
-    inconclusive("qualified stock controls but did not reach the exact initial Nova menu")
-print(f"CHECKPOINT: {initial_menu}")
+if titles.count(ready) != 1 or titles.index(ready) <= titles.index(stock):
+    inconclusive(f"qualified stock controls but lacked the checkpoint {ready}")
+print(f"CHECKPOINT: {ready}")
 if summary.get("skippedTests", 0) > 0:
-    inconclusive("skipped the Calendar caption assertions")
+    inconclusive("skipped the Calendar assertions")
 if summary.get("failedTests", 0) > 0:
-    sys.exit(f"FAIL: {mode} Calendar caption XCTest failed after both checkpoints; see the activity and test logs")
+    sys.exit(f"FAIL: {mode} Calendar XCTest failed after both checkpoints; see the activity and test logs")
 if status != "0" or summary.get("passedTests") != 1 or summary.get("totalTestCount") != 1:
     inconclusive("did not complete the one expected UI test")
-print(f"PASS: {mode} XCTest qualified stock controls and verified native Calendar Return and Escape")
+if mode == "resize":
+    focused = "Calendar Next keyboard focus ready"
+    completed = "Calendar resize kept Next focused"
+    resize_trace = [title for title in titles[titles.index(ready) + 1:] if title in (focused, completed)]
+    if resize_trace != [focused, completed, focused, completed]:
+        inconclusive("did not record both witnessed focus and resize paths")
+    print("PASS: native Calendar Next kept focus and advanced once in both resize directions")
+else:
+    print(f"PASS: {mode} XCTest qualified stock controls and verified native Calendar Return and Escape")
 PYTHON
   cat "$output/$mode-verdict.txt"
   return "$classification"
 }
 
 status=0
-for mode in before after; do
+for mode in "${modes[@]}"; do
   revision="$after"
   unfiltered=0
   if [[ "$mode" == before ]]; then revision="$before"; unfiltered=1; fi

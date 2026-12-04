@@ -36,11 +36,17 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
     private var timer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 740, height: 464),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let environment = ProcessInfo.processInfo.environment
+        let resize = environment["CALENDAR_XCUITEST_RESIZE"] == "1"
+        let rtl = resize && environment["CALENDAR_XCUITEST_RESIZE_RTL"] == "1"
+        let height: CGFloat = resize ? 700 : 464
+        let calendarHeight = height - (resize ? 112 : 78)
+        let styles: NSWindow.StyleMask = resize ? [.titled, .closable, .resizable] : [.titled, .closable]
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 740, height: height),
+                              styleMask: styles, backing: .buffered, defer: false)
         self.window = window
-        let body = NSView(frame: NSRect(x: 0, y: 0, width: 740, height: 464))
-        let input = NSTextField(frame: NSRect(x: 18, y: 420, width: 196, height: 26))
+        let body = NSView(frame: NSRect(x: 0, y: 0, width: 740, height: height))
+        let input = NSTextField(frame: NSRect(x: 18, y: height - 44, width: 196, height: 26))
         input.setAccessibilityIdentifier("calendar-stock-text")
         input.setAccessibilityLabel("Stock text field")
         body.addSubview(input)
@@ -51,21 +57,31 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
         stock.setAccessibilityLabel("Stock popup")
         stock.target = self
         stock.action = #selector(stockActivated)
+        stock.frame.origin.y = height - 44
         body.addSubview(stock)
+
+        if resize {
+            let stockAdvance = NSButton(title: "Stock advance", target: self, action: #selector(stockAdvanceActivated))
+            stockAdvance.setAccessibilityIdentifier("calendar-stock-advance")
+            stockAdvance.frame = NSRect(x: 16, y: height - 76, width: 140, height: 26)
+            body.addSubview(stockAdvance)
+        }
 
         let calendar = NSHostingView(rootView: Shadcn.Calendar(selection: Binding<Date?>(
             get: { self.selection }, set: { value in
                 if let value { self.selection = value }
                 self.record("day-selection", "-", "Calendar", String(describing: value))
             }
-        ), in: Self.date(2025, 11, 19)...Self.date(2026, 1, 14), numberOfMonths: 2, captionLayout: .dropdown)
-            .frame(width: 672)
-            .frame(width: 708, height: 386)
+        ), in: Self.date(2025, 11, 19)...Self.date(2026, resize ? 3 : 1, 14), numberOfMonths: 2, captionLayout: .dropdown)
+            .frame(width: resize ? nil : 672)
+            .padding(.horizontal, resize ? 18 : 0)
+            .frame(width: resize ? nil : 708, height: calendarHeight)
             .environment(\.calendar, Self.calendar)
             .environment(\.locale, Locale(identifier: "en_US"))
-            .environment(\.layoutDirection, .leftToRight)
+            .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
             .shadcnTheme(Theme(preset: .nova)))
-        calendar.frame = NSRect(x: 16, y: 10, width: 708, height: 386)
+        calendar.frame = NSRect(x: 16, y: 10, width: 708, height: calendarHeight)
+        if resize { calendar.autoresizingMask = [.width] }
         body.addSubview(calendar)
         window.contentView = body
         window.title = "Calendar Caption Keyboard Audit"
@@ -130,6 +146,10 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
 
     @objc private func stockActivated() {
         record("stock-selection", "-", "stock", stock.titleOfSelectedItem ?? "")
+    }
+
+    @objc private func stockAdvanceActivated() {
+        record("stock-advance", "-", "stock", "one activation")
     }
 
     private func recordAccessibilityTree() {

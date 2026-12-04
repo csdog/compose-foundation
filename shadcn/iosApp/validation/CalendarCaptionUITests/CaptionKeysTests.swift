@@ -54,6 +54,102 @@ final class CaptionKeysTests: XCTestCase {
     }
 
     @MainActor
+    func testCalendarNextFocusAfterResize() throws {
+        let app = XCUIApplication()
+        let environment = ProcessInfo.processInfo.environment
+        let rtl = environment["CALENDAR_XCUITEST_RESIZE_RTL"] == "1"
+        let key: XCUIKeyboardKey = environment["CALENDAR_XCUITEST_RESIZE_KEY"] == "return" ? .return : .space
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent("calendar-caption-\(UUID().uuidString).log")
+        let ledger = CalendarMenuLedger(url: log)
+        app.launchEnvironment["CALENDAR_XCUITEST_LOG"] = log.path
+        app.launchEnvironment["CALENDAR_XCUITEST_RESIZE"] = "1"
+        app.launchEnvironment["CALENDAR_XCUITEST_RESIZE_RTL"] = rtl ? "1" : "0"
+        app.launch()
+        defer {
+            record("Calendar AppKit menu events", text: (try? String(contentsOf: log, encoding: .utf8)) ?? "No AppKit events")
+            app.terminate()
+            try? FileManager.default.removeItem(at: log)
+        }
+
+        let stock = app.buttons["calendar-stock-advance"]
+        do {
+            try calibrate(app, ledger: ledger)
+            try tabTo(stock, app: app)
+            app.typeKey(key, modifierFlags: [])
+            _ = try observe("stock NSButton activating once with the chosen key") {
+                ledger.events.filter { $0.kind == "stock-advance" }.count == 1 ? true : nil
+            }
+        } catch {
+            attachStartupTree(app)
+            throw XCTSkip("INCONCLUSIVE: window, stock AppKit focus or native key could not qualify: \(error)")
+        }
+        record("Calendar stock keyboard qualified", text: "Stock NSTextField, NSPopUpButton, and NSButton qualified for \(key)")
+
+        let nextMatches = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "Next month", "Next month"))
+        let next = nextMatches.firstMatch
+        let window = app.windows["Calendar Caption Keyboard Audit"]
+        try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
+        record("Calendar resizable viewport ready", text: "Initial November and December captions at \(window.frame.width) pt")
+        for wide in [true, false] {
+            try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
+            try assertNextPlacement(nextMatches, app: app, wide: wide, rtl: rtl)
+            try tabTo(next, app: app)
+            record("Calendar Next keyboard focus ready", text: "The single heading button has native focus before resizing from \(window.frame.width) pt")
+
+            let oldWidth = window.frame.width
+            let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -2, dy: 0))
+            edge.click(forDuration: 0.12, thenDragTo: edge.withOffset(CGVector(dx: wide ? -310 : 310, dy: 0)))
+            do {
+                _ = try observe("native AppKit window width changed in the requested direction") {
+                    let delta = window.frame.width - oldWidth
+                    return (wide ? -delta : delta) >= 250 ? true : nil
+                }
+            } catch {
+                throw XCTSkip("INCONCLUSIVE: the hosted XCUITest drag did not resize the AppKit window: \(error)")
+            }
+            try assertNextPlacement(nextMatches, app: app, wide: !wide, rtl: rtl)
+            try require(next.hasFocus, "Next lost native focus across \(wide ? "wide to stacked" : "stacked to wide") resize")
+            app.typeKey(key, modifierFlags: [])
+            try assertViewport(app, months: ["Dec", "Jan"], absent: "Nov")
+            try require(popup(app, name: "Feb") == nil, "One key must advance exactly one month")
+            try require(!ledger.events.contains { $0.kind == "day-selection" }, "Navigation wrote the bound selected day")
+            record("Calendar resize kept Next focused", text: "\(wide ? "wide to stacked" : "stacked to wide"), \(rtl ? "RTL" : "LTR"), \(key), \(window.frame.width) pt, one step")
+
+            if wide { app.buttons["Previous month"].click() }
+        }
+    }
+
+    @MainActor
+    private func tabTo(_ element: XCUIElement, app: XCUIApplication) throws {
+        app.textFields["calendar-stock-text"].click()
+        for _ in 0..<16 {
+            app.typeKey(.tab, modifierFlags: [])
+            if element.exists && element.hasFocus { return }
+        }
+        throw CalendarKeyboardFailure("Native Tab did not reach \(element.debugDescription)")
+    }
+
+    @MainActor
+    private func assertNextPlacement(_ next: XCUIElementQuery, app: XCUIApplication, wide: Bool, rtl: Bool) throws {
+        _ = try observe("one 44-point Next at the logical trailing slot of the first physical row") { () -> Bool? in
+            guard next.count == 1, let first = popup(app, name: "Nov"), let second = popup(app, name: "Dec") else { return nil }
+            let firstFrame = first.frame
+            let secondFrame = second.frame
+            let nextFrame = next.firstMatch.frame
+            let day = wide ? "December 13, 2025" : "November 29, 2025"
+            let trailingDay = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", day, day))
+            guard trailingDay.count == 1, next.firstMatch.isHittable, next.firstMatch.isEnabled,
+                  nextFrame.width >= 43, nextFrame.height >= 43,
+                  abs(nextFrame.midX - trailingDay.firstMatch.frame.midX) <= 2,
+                  abs(nextFrame.midY - firstFrame.midY) <= 2,
+                  (wide ? abs(firstFrame.midY - secondFrame.midY) <= 2 : abs(firstFrame.midY - secondFrame.midY) >= 44),
+                  (rtl ? nextFrame.maxX <= min(firstFrame.minX, secondFrame.minX) : nextFrame.minX >= max(firstFrame.maxX, secondFrame.maxX))
+            else { return nil }
+            return true
+        }
+    }
+
+    @MainActor
     private func record(_ name: String, text: String) {
         XCTContext.runActivity(named: name) { activity in
             let attachment = XCTAttachment(string: text)
