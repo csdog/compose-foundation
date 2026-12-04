@@ -9,6 +9,7 @@ final class IOSAuditApp: NSObject, UIApplicationDelegate {}
 final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
     private var animationMarker: UIWindow?
+    private var comparisonFontsRegistered = false
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
@@ -127,8 +128,23 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--drawer-slots") {
+            window.rootViewController = UIHostingController(rootView: DrawerSlotsTouchFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--popover-focus") {
-            window.rootViewController = UIHostingController(rootView: PopoverFocusInteractionFixture())
+            let arguments = ProcessInfo.processInfo.arguments
+            let entry: PopoverFocusInteractionFixture.Entry
+            if arguments.contains("--popover-stock-trigger") {
+                entry = .stock
+            } else if arguments.contains("--popover-trigger") {
+                entry = .slot
+            } else {
+                entry = .legacy
+            }
+            window.rootViewController = UIHostingController(rootView: PopoverFocusInteractionFixture(entry: entry))
             window.makeKeyAndVisible()
             return
         }
@@ -176,9 +192,140 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         return directory
     }
 
+    private typealias AlertCardComparison = (filename: String, viewport: [Int], content: () -> AnyView)
+
+    private func loadAlertCardComparisons(_ name: String, explicit: Bool) throws -> [AlertCardComparison] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        if !explicit && ["geist_regular", "geist_medium"].contains(where: {
+            Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
+        }) {
+            return []
+        }
+        let cases = try AlertCardScreenshotCase.load(name, from: Data(contentsOf: manifest))
+        return try cases.map { item in
+            let filename = "\(name)-\(item.variant)-initial"
+            if name == "alert", let variant = AlertScreenshotFixture.Example(rawValue: item.variant) {
+                return (filename, item.viewport, { AnyView(AlertScreenshotFixture(example: variant)) })
+            }
+            if name == "card", let variant = CardScreenshotFixture.Example(rawValue: item.variant) {
+                return (filename, item.viewport, { AnyView(CardScreenshotFixture(example: variant)) })
+            }
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: filename])
+        }
+    }
+
+    private func captureAlertCardComparison(
+        _ item: AlertCardComparison, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    ) async throws {
+        let scheme: ColorScheme = dark ? .dark : .light
+        window.overrideUserInterfaceStyle = dark ? .dark : .light
+        let host = UIHostingController(rootView: item.content()
+            .environment(\.colorScheme, scheme)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        root.addChild(host)
+        host.view.frame = root.view.bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        root.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 32_000_000)
+        var bounds = root.view.bounds
+        guard CGFloat(item.viewport[0]) <= bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Viewport \(item.viewport) does not fit \(bounds.size) for \(item.filename)"
+            ])
+        }
+        bounds.size = CGSize(width: item.viewport[0], height: item.viewport[1])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        var captureSucceeded = false
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+        }
+        guard captureSucceeded, let data = image.pngData() else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: item.filename])
+        }
+        let appearance = dark ? "dark" : "light"
+        try data.write(to: outputDirectory.appendingPathComponent("\(item.filename)-\(appearance).png"))
+    }
+
     private func saveSummary(_ result: String) throws {
         let outputDirectory = try prepareOutputDirectory()
         try result.write(to: outputDirectory.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+    }
+
+    private typealias DisclosureCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
+
+    private func loadDisclosureCaptures(_ name: String, explicit: Bool) throws -> [DisclosureCapture] {
+        guard name == "accordion" || name == "collapsible",
+              let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        if !explicit && ["geist_regular", "geist_medium"].contains(where: {
+            Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
+        }) {
+            return []
+        }
+        let cases = try DisclosureScreenshotCase.load(name, from: Data(contentsOf: manifest))
+        return try cases.map { item in
+            let invalidCase = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(name)-\(item.caseName)"])
+            if name == "accordion" {
+                guard let example = AccordionScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
+                return ("accordion-\(item.caseName)", item.viewport, {
+                    AnyView(AccordionScreenshotFixture(example: example))
+                })
+            }
+            guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
+            return ("collapsible-\(item.caseName)", item.viewport, {
+                AnyView(CollapsibleScreenshotFixture(expanded: item.status == "open"))
+            })
+        }
+    }
+
+    private func captureDisclosure(
+        _ item: DisclosureCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    ) async throws {
+        let scheme: ColorScheme = dark ? .dark : .light
+        window.overrideUserInterfaceStyle = dark ? .dark : .light
+        let host = UIHostingController(rootView: item.comparison()
+            .environment(\.colorScheme, scheme)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        root.addChild(host)
+        host.view.frame = root.view.bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        root.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 32_000_000)
+
+        var bounds = root.view.bounds
+        guard CGFloat(item.viewport[0]) <= bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Viewport \(item.viewport) does not fit \(bounds.size) for \(item.filename)"
+            ])
+        }
+        bounds.size = CGSize(width: item.viewport[0], height: item.viewport[1])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        var captureSucceeded = false
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+        }
+        guard captureSucceeded, let data = image.pngData() else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: item.filename])
+        }
+        let appearance = dark ? "dark" : "light"
+        try data.write(to: outputDirectory.appendingPathComponent("\(item.filename)-\(appearance).png"))
     }
 
     private func captureFixtures(in root: UIViewController, window: UIWindow) async throws -> Int {
@@ -211,6 +358,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
         var count = 0
         for name in names.sorted() {
+            let disclosureCaptures = try loadDisclosureCaptures(name, explicit: requested.contains(name))
+            if !disclosureCaptures.isEmpty {
+                if !comparisonFontsRegistered { try registerComparisonFonts() }
+                for item in disclosureCaptures {
+                    for dark in [false, true] {
+                        try await captureDisclosure(item, dark: dark, root: root, window: window,
+                                                    outputDirectory: outputDirectory)
+                        count += 1
+                    }
+                }
+                continue
+            }
             if name == "popover", !popoverCases.isEmpty {
                 for item in popoverCases {
                     for dark in [false, true] {
@@ -220,6 +379,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     }
                 }
                 continue
+            } else if name == "alert" || name == "card" {
+                let cases = try loadAlertCardComparisons(name, explicit: requested.contains(name))
+                if !cases.isEmpty {
+                    if !comparisonFontsRegistered { try registerComparisonFonts() }
+                    for dark in [false, true] {
+                        for item in cases {
+                            try await captureAlertCardComparison(item, dark: dark, root: root, window: window,
+                                                                 outputDirectory: outputDirectory)
+                            count += 1
+                        }
+                    }
+                    continue
+                }
             }
             guard let fixture = fixtures[name] else { continue }
             for dark in [false, true] {
@@ -287,6 +459,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: name])
             }
         }
+        comparisonFontsRegistered = true
     }
 
     private func loadPopoverCases() throws -> [PopoverAuditCase] {
@@ -516,6 +689,186 @@ private struct SheetAnimationFixture: View {
                 Text("Update your profile details.").onAppear(perform: state.appeared)
             })
             .onAppear { Task { await state.waitForCapture() } }
+    }
+}
+
+private struct CollapsibleScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State var expanded: Bool
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Order #4189").font(.custom("Geist-Medium", size: 14))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                CollapsibleTrigger(isExpanded: $expanded) { _ in
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12))
+                }
+                .accessibilityLabel(Text("Toggle details"))
+                .buttonStyle(Shadcn.ButtonStyle(.ghost, size: .icon))
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+
+            HStack {
+                Text("Status").foregroundColor(palette.mutedForeground)
+                Spacer()
+                Text("Shipped").font(.custom("Geist-Medium", size: 14))
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 38)
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border))
+
+            CollapsibleContent(isExpanded: expanded) {
+                VStack(spacing: 8) {
+                    detail("Shipping address", value: "100 Market St, San Francisco", palette: palette)
+                    detail("Items", value: "2x Studio Headphones", palette: palette)
+                }
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .foregroundColor(palette.foreground)
+        .shadcnTheme(theme)
+        .frame(width: 350)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func detail(_ title: String, value: String, palette: Palette) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.custom("Geist-Medium", size: 14))
+            Text(value).foregroundColor(palette.mutedForeground)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 58)
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border))
+    }
+}
+
+private struct AccordionScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case shipping = "default-initial"
+        case returns = "default-returns-open"
+        case disabled = "disabled-initial"
+        case multiple = "multiple-initial"
+        case rtl = "rtl-initial"
+    }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+
+    private var headings: [String] {
+        switch example {
+        case .shipping, .returns:
+            return ["What are your shipping options?", "What is your return policy?", "How can I contact customer support?"]
+        case .disabled:
+            return ["Can I access my account history?", "Premium feature information", "How do I update my email address?"]
+        case .multiple:
+            return ["Notification Settings", "Privacy & Security", "Billing & Subscription"]
+        case .rtl:
+            return ["كيف يمكنني إعادة تعيين كلمة المرور؟", "هل يمكنني تغيير خطة الاشتراك الخاصة بي؟", "ما هي طرق الدفع التي تقبلونها؟"]
+        }
+    }
+
+    private var expanded: Set<Int> {
+        switch example {
+        case .shipping, .multiple, .rtl: return [0]
+        case .returns: return [1]
+        case .disabled: return []
+        }
+    }
+
+    private var answer: String {
+        switch example {
+        case .shipping:
+            return "We offer standard (5-7 days), express (2-3 days), and overnight shipping. Free shipping on international orders."
+        case .returns:
+            return "Returns accepted within 30 days. Items must be unused and in original packaging. Refunds processed within 5-7 business days."
+        case .disabled:
+            return ""
+        case .multiple:
+            return "Manage how you receive notifications. You can enable email alerts for updates or push notifications for mobile devices."
+        case .rtl:
+            return "انقر على 'نسيت كلمة المرور' في صفحة تسجيل الدخول، أدخل عنوان بريدك الإلكتروني، وسنرسل لك رابطًا لإعادة تعيين كلمة المرور. سينتهي صلاحية الرابط خلال 24 ساعة."
+        }
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return Accordion(
+            headings.enumerated().map { index, title in
+                Choice(title, value: index, isEnabled: example != .disabled || index != 1)
+            },
+            expanded: .constant(expanded),
+            allowsMultiple: example == .multiple
+        ) { _ in
+            Text(answer)
+                .font(example == .rtl ? .system(size: 14) : .custom("Geist-Regular", size: 14))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+        .shadcnTheme(theme)
+        .frame(width: example == .disabled ? 672 : example == .rtl ? 448 : 512)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct DisclosureScreenshotCase: Decodable {
+    private struct Plan<Components: Decodable>: Decodable {
+        let components: Components
+    }
+
+    private struct Component: Decodable {
+        struct PlatformCases: Decodable {
+            let swiftUIiOS: [DisclosureScreenshotCase]?
+
+            enum CodingKeys: String, CodingKey {
+                case swiftUIiOS = "swiftui-ios"
+            }
+        }
+
+        let platformCases: PlatformCases?
+    }
+
+    let variant: String
+    let status: String
+    let viewport: [Int]
+
+    var caseName: String { "\(variant)-\(status)" }
+
+    static func load(_ name: String, from data: Data) throws -> [Self] {
+        let cases: [Self]
+        switch name {
+        case "accordion":
+            struct Components: Decodable { let accordion: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.accordion?.platformCases?.swiftUIiOS ?? []
+        case "collapsible":
+            struct Components: Decodable { let collapsible: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.collapsible?.platformCases?.swiftUIiOS ?? []
+        default:
+            return []
+        }
+        var seen: Set<String> = []
+        for item in cases {
+            guard item.viewport.count == 2, item.viewport.allSatisfy({ $0 > 0 }),
+                  seen.insert(item.caseName).inserted else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(name)-\(item.caseName)"])
+            }
+        }
+        return cases
     }
 }
 
@@ -849,6 +1202,214 @@ private struct TabsInitialScreenshotFixture: View {
     }
 }
 
+private struct AlertScreenshotFixture: View {
+    enum Example: String, Decodable { case basic, destructive }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let destructive = example == .destructive
+        return Shadcn.Alert(
+            destructive ? "Payment failed" : "Account updated successfully",
+            message: destructive
+                ? "Your payment could not be processed. Please check your payment method and try again."
+                : "Your profile information has been saved. Changes will be reflected immediately.",
+            symbol: destructive ? "exclamationmark.circle" : "checkmark.circle",
+            variant: destructive ? .destructive : .standard
+        )
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .frame(width: 448)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct CardScreenshotFixture: View {
+    enum Example: String, Decodable { case `default`, small }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .subheadline) private var scaledFieldHeight: CGFloat = 32
+    @State private var email = ""
+    @State private var password = ""
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        let small = example == .small
+        return Group {
+            if small {
+                Card(size: .small) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            heading("Scheduled reports", size: 14)
+                            subtitle("Weekly snapshots. No more manual exports.", palette: palette)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            feature("Choose a schedule (daily, or weekly).", palette: palette)
+                            feature("Send to channels or specific teammates.", palette: palette)
+                            feature("Include charts, tables, and key metrics.", palette: palette)
+                        }
+                        .padding(.vertical, 8)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } footer: {
+                    VStack(spacing: 8) {
+                        fullWidthButton("Set up scheduled reports", variant: .primary, size: .small)
+                        fullWidthButton("See what's new", variant: .outline, size: .small)
+                    }
+                }
+                .frame(width: 320)
+            } else {
+                Card {
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            heading("Login to your account", size: 16)
+                            subtitle("Enter your email below to login to your account", palette: palette)
+                        }
+                        .padding(.trailing, 62)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(
+                            Button("Sign Up") {}
+                                .buttonStyle(PlainButtonStyle())
+                                .font(.custom("Geist-Medium", size: 14))
+                                .frame(minHeight: 44, alignment: .topTrailing),
+                            alignment: .topTrailing
+                        )
+                        VStack(alignment: .leading, spacing: 8) {
+                            Shadcn.Label("Email").font(.custom("Geist-Medium", size: 14))
+                            Input("m@example.com", text: $email)
+                                .accessibilityLabel(Text("Email"))
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Shadcn.Label("Password").font(.custom("Geist-Medium", size: 14))
+                                Spacer()
+                                Button("Forgot your password?") {}
+                                    .buttonStyle(PlainButtonStyle())
+                            }
+                            passwordField(theme: theme, palette: palette)
+                        }
+                        .padding(.top, 8)
+                    }
+                } footer: {
+                    VStack(spacing: 8) {
+                        fullWidthButton("Login", variant: .primary, size: .regular)
+                        fullWidthButton("Login with Google", variant: .outline, size: .regular)
+                    }
+                }
+                .frame(width: 384)
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .padding(.leading, small ? 41 : 12)
+        .padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func passwordField(theme: Theme, palette: Palette) -> some View {
+        // Match the adjacent Input's resting chrome for the native secure editor.
+        let fieldHeight = theme.preset.map { preset in
+            let height = preset.metrics.inputHeight
+            return max(height, scaledFieldHeight * height / 32)
+        }
+        let shape = RoundedRectangle(cornerRadius: min(theme.cornerRadius, 22))
+        return SecureField("", text: $password)
+            .textFieldStyle(.plain)
+            .font(theme.font(.body))
+            .foregroundColor(palette.foreground)
+            .padding(.horizontal, theme.preset?.metrics.inputPadding ?? 12)
+            .padding(.vertical, fieldHeight == nil ? 6 : 0)
+            .frame(minHeight: max(44, fieldHeight ?? 0))
+            .contentShape(Rectangle())
+            .background(shape.fill(palette.card).frame(height: fieldHeight))
+            .overlay(shape.strokeBorder(palette.input).frame(height: fieldHeight).allowsHitTesting(false))
+            .accessibilityLabel(Text("Password"))
+    }
+
+    private func heading(_ title: String, size: CGFloat) -> some View {
+        Text(title).font(.custom("Geist-Medium", size: size)).frame(minHeight: 20)
+    }
+
+    private func subtitle(_ text: String, palette: Palette) -> some View {
+        Text(text).foregroundColor(palette.mutedForeground).frame(minHeight: 20)
+    }
+
+    private func feature(_ text: String, palette: Palette) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .medium))
+                .frame(width: 16, height: 16)
+                .foregroundColor(palette.mutedForeground)
+                .accessibilityHidden(true)
+            Text(text).frame(minHeight: 20, alignment: .topLeading)
+        }
+    }
+
+    private func fullWidthButton(
+        _ title: String, variant: Shadcn.ButtonStyle.Variant, size: Shadcn.ButtonStyle.Size
+    ) -> some View {
+        Button {} label: {
+            Text(title).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(Shadcn.ButtonStyle(variant, size: size))
+        .font(.custom("Geist-Medium", size: size == .small ? 12.8 : 14))
+    }
+}
+
+private struct AlertCardScreenshotCase: Decodable {
+    enum Status: String, Decodable { case initial }
+
+    private struct Manifest<Components: Decodable>: Decodable {
+        let components: Components
+    }
+
+    private struct Component: Decodable {
+        struct PlatformCases: Decodable {
+            let swiftUIiOS: [AlertCardScreenshotCase]?
+
+            enum CodingKeys: String, CodingKey { case swiftUIiOS = "swiftui-ios" }
+        }
+        let platformCases: PlatformCases?
+    }
+
+    let variant: String
+    let status: Status
+    let viewport: [Int]
+
+    static func load(_ name: String, from data: Data) throws -> [Self] {
+        let cases: [Self]
+        switch name {
+        case "alert":
+            struct Components: Decodable { let alert: Component? }
+            let manifest = try JSONDecoder().decode(Manifest<Components>.self, from: data)
+            cases = manifest.components.alert?.platformCases?.swiftUIiOS ?? []
+        case "card":
+            struct Components: Decodable { let card: Component? }
+            let manifest = try JSONDecoder().decode(Manifest<Components>.self, from: data)
+            cases = manifest.components.card?.platformCases?.swiftUIiOS ?? []
+        default:
+            return []
+        }
+        var seen: Set<String> = []
+        for item in cases {
+            guard item.viewport.count == 2, item.viewport.allSatisfy({ $0 > 0 }),
+                  seen.insert(item.variant).inserted else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(name)-\(item.variant)-\(item.status.rawValue)"])
+            }
+        }
+        return cases
+    }
+}
+
 @available(iOS 16, *)
 private struct ButtonTypographyProbe: View {
     @Environment(\.font) private var font
@@ -954,5 +1515,48 @@ private struct ButtonInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
+    }
+}
+
+private struct DrawerSlotsTouchFixture: View {
+    @State private var isOpen = false
+    @State private var closeRequests = 0
+    @State private var dismissals = 0
+
+    private var presentation: Binding<Bool> {
+        Binding(get: { isOpen }, set: { open in
+            if !open {
+                closeRequests += 1
+                if closeRequests == 1 { return }
+            }
+            isOpen = open
+        })
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            VStack {
+                DrawerTrigger("Open delivery drawer", isPresented: presentation, variant: .secondary)
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, 64)
+            .modifier(Drawer(
+                isPresented: presentation, title: "Pick a delivery time",
+                description: "Delivery options", closeTitle: "Close drawer",
+                onDismiss: { dismissals += 1 }, actions: {
+                    DrawerClose("Cancel delivery")
+                }
+            ) {
+                Text("As soon as possible")
+            })
+            VStack(alignment: .trailing) {
+                Text("Drawer requests: \(closeRequests)")
+                Text("Drawer dismissals: \(dismissals)")
+            }
+            .padding()
+            .allowsHitTesting(false)
+        }
+        .shadcnTheme(.init(preset: .nova))
     }
 }
