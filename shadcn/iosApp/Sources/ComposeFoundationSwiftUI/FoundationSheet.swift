@@ -251,7 +251,13 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     }
                     .onAppear {
                         recordSwiftUICoverAudit("presented")
-                        withAnimation(edgeAnimation) { stableCoverAudit.hostAppeared() }
+                        if isPresented {
+                            withAnimation(edgeAnimation) { stableCoverAudit.hostAppeared(wantsPresentation: true) }
+                        } else {
+                            withTransaction(stableCoverHostTransaction) {
+                                stableCoverAudit.hostAppeared(wantsPresentation: false)
+                            }
+                        }
                     }
                 }
             })
@@ -747,7 +753,8 @@ private struct SheetStableCoverAuditState {
 
     var hostPresented: Bool { phase != .idle && phase != .closing }
     var panelVisible: Bool { phase == .visible }
-    var canStartExit: Bool { phase == .mounting || phase == .visible }
+    // Keep the initial cover request alive until SwiftUI can dismiss an appeared host.
+    var canStartExit: Bool { phase == .visible }
 
     var visualExit: UUID? {
         if case .exiting(let token) = phase { return token }
@@ -759,8 +766,9 @@ private struct SheetStableCoverAuditState {
         else if visualExit != nil { phase = .visible }
     }
 
-    mutating func hostAppeared() {
-        if phase == .mounting { phase = .visible }
+    mutating func hostAppeared(wantsPresentation: Bool) {
+        guard phase == .mounting else { return }
+        phase = wantsPresentation ? .visible : .closing
     }
 
     mutating func beginExit(_ token: UUID) {
