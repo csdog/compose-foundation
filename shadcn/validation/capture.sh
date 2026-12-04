@@ -69,6 +69,42 @@ case "$platform" in
   *) echo "No capture adapter for $platform" >&2; exit 2 ;;
 esac
 
+prepare_swiftui_device() {
+  local simulator="$1"
+  xcrun simctl boot "$simulator"
+  xcrun simctl bootstatus "$simulator" -b
+  xcrun simctl status_bar "$simulator" override --time '9:41' --dataNetwork wifi \
+    --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 \
+    --batteryState discharging --batteryLevel 100
+  xcrun simctl spawn "$simulator" defaults write com.apple.Accessibility ReduceMotionEnabled -bool YES
+  xcrun simctl install "$simulator" "$app"
+}
+
+capture_swiftui_device() {
+  local simulator="$1" capture_directory="$2" render_log="$3"
+  shift 3
+  local container mobile_output attempt
+  container="$(xcrun simctl get_app_container "$simulator" "$bundle" data)"
+  mobile_output="$container/Documents/ParityAudit"
+  rm -rf "$mobile_output"
+  xcrun simctl launch --terminate-running-process "$simulator" "$bundle" \
+    -AppleLanguages '(en)' -AppleLocale en_US "$@"
+  for ((attempt = 0; attempt < 180; attempt++)); do
+    [[ ! -s "$mobile_output/result.txt" ]] || break
+    sleep 1
+  done
+  if ! grep '^PASS ' "$mobile_output/result.txt"; then
+    if [[ -f "$mobile_output/result.txt" ]]; then
+      cat "$mobile_output/result.txt" >&2
+    else
+      echo "iOS audit did not finish before its deadline" >&2
+    fi
+    exit 1
+  fi
+  cp "$mobile_output/result.txt" "$render_log"
+  cp "$mobile_output"/*.png "$capture_directory/"
+}
+
 if [[ "$platform" == swiftui-ios ]]; then
   app="$work/ComposeFoundationAudit.app"
   bundle=com.toutiaoyan.compose.foundation.audit
@@ -79,8 +115,12 @@ if [[ "$platform" == swiftui-ios ]]; then
   cp app/shared/src/commonMain/composeResources/font/geist_{medium,regular}.ttf "$app/"
   cp "$plan" "$app/parity-plan.json"
   audit_components=()
+  fieldset_model=''
   for component in "${components[@]}"; do
     audit_components+=("--audit-component=$component")
+    if [[ "$component" == field ]]; then
+      fieldset_model="$(python3 -c 'import json, sys; print(next(case["swiftuiDevice"] for case in json.load(open(sys.argv[1]))["components"]["field"]["platformCases"]["swiftui-ios"] if case["variant"] == "fieldset"))' "$plan")"
+    fi
   done
   xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
     -target "$(uname -m)-apple-ios14.0-simulator" \
@@ -89,16 +129,18 @@ if [[ "$platform" == swiftui-ios ]]; then
   runtime='com.apple.CoreSimulator.SimRuntime.iOS-26-2'
   type='com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro'
   device="$(xcrun simctl create 'Compose Foundation screenshots' "$type" "$runtime")"
-  trap 'xcrun simctl delete "$device" || true; rm -rf "$work"' EXIT
+  devices=("$device")
+  trap 'for simulator in "${devices[@]}"; do xcrun simctl delete "$simulator" || true; done; rm -rf "$work"' EXIT
   printf '%s %s\n' "$runtime" "$type"
-  xcrun simctl boot "$device"
-  xcrun simctl bootstatus "$device" -b
-  xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi \
-    --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 \
-    --batteryState discharging --batteryLevel 100
-  xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool YES
-  xcrun simctl install "$device" "$app"
-  container="$(xcrun simctl get_app_container "$device" "$bundle" data)"
+  prepare_swiftui_device "$device"
+  fieldset_device=''
+  if [[ -n "$fieldset_model" ]]; then
+    type="com.apple.CoreSimulator.SimDeviceType.$fieldset_model"
+    fieldset_device="$(xcrun simctl create 'Compose Foundation Fieldset screenshots' "$type" "$runtime")"
+    devices+=("$fieldset_device")
+    printf '%s %s\n' "$runtime" "$type"
+    prepare_swiftui_device "$fieldset_device"
+  fi
 fi
 
 capture_status=0
@@ -125,24 +167,11 @@ for pass in "${passes[@]}"; do
         xvfb-run -a -s '-screen 0 1024x768x24' ./gradlew "${desktop_tasks[@]}" --console=plain || capture_status=1
       ;;
     swiftui-ios)
-      mobile_output="$container/Documents/ParityAudit"
-      rm -rf "$mobile_output"
-      xcrun simctl launch --terminate-running-process "$device" "$bundle" \
-        -AppleLanguages '(en)' -AppleLocale en_US "${audit_components[@]}"
-      for ((attempt = 0; attempt < 180; attempt++)); do
-        [[ ! -s "$mobile_output/result.txt" ]] || break
-        sleep 1
-      done
-      if ! grep '^PASS ' "$mobile_output/result.txt"; then
-        if [[ -f "$mobile_output/result.txt" ]]; then
-          cat "$mobile_output/result.txt" >&2
-        else
-          echo "iOS audit did not finish before its deadline" >&2
-        fi
-        exit 1
+      capture_swiftui_device "$device" "$work/$pass" "$output/$pass-render.txt" "${audit_components[@]}"
+      if [[ -n "$fieldset_device" ]]; then
+        capture_swiftui_device "$fieldset_device" "$work/$pass" "$output/$pass-fieldset-render.txt" \
+          --audit-component=field --audit-fieldset-device
       fi
-      cp "$mobile_output/result.txt" "$output/$pass-render.txt"
-      cp "$mobile_output"/*.png "$work/$pass/"
       python3 - "$work/$pass" <<'PYTHON' || capture_status=1
 from pathlib import Path
 import sys
@@ -165,14 +194,14 @@ PYTHON
       ;;
   esac
   for component in "${components[@]}"; do
-    if [[ "$platform" == swiftui-ios && "$component" == popover ]]; then
+    if [[ "$platform" == swiftui-ios && ( "$component" == popover || "$component" == field ) ]]; then
       while IFS= read -r key; do
         for theme in light dark; do
           destination="$output/$pass/$component/${key%%:*}/${key##*:}"
           mkdir -p "$destination"
           cp "$work/$pass/$component-${key/:/-}-$theme.png" "$destination/$theme.png" || capture_status=1
         done
-      done < <(python3 -c 'import json, sys; print(*(c["variant"] + ":" + c["status"] for c in json.load(open(sys.argv[1]))["components"]["popover"]["platformCases"]["swiftui-ios"]), sep="\n")' "$plan")
+      done < <(python3 -c 'import json, sys; print(*(c["variant"] + ":" + c["status"] for c in json.load(open(sys.argv[1]))["components"][sys.argv[2]]["platformCases"]["swiftui-ios"]), sep="\n")' "$plan" "$component")
       continue
     fi
     destination="$output/$pass/$component/initial"
