@@ -2,12 +2,12 @@
 """Measure Sheet request, appearance and backdrop timing in one native recording."""
 
 import argparse
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 import json
 from pathlib import Path
 import subprocess
 
-from animation_baseline import find_trigger, presentation_times
+from animation_baseline import find_trigger, longest_display_gap, presentation_times
 
 
 def backdrop_pixels(video, point, count):
@@ -27,21 +27,28 @@ def measure(video):
     times = presentation_times(video)
     request = find_trigger(video, times, (144, 216))
     appearance = find_trigger(video, times, (24, 216))
-    before = bisect_left(times, min(request, appearance)) - 1
-    if before < 0:
+    if min(request, appearance) <= times[0]:
         raise ValueError("No frame before the first marker")
 
-    # Both points sample stationary content outside the Sheet and the marker window signals.
-    samples = [backdrop_pixels(video, p, len(times)) for p in ((200, 446), (1000, 446))]
+    # The opening command is sent after recording starts. These points remain above the final Sheet.
+    samples = [backdrop_pixels(video, p, len(times)) for p in ((200, 140), (1000, 140))]
     darkened = [
-        all(all(a - b >= 4 for a, b in zip(pixels[before], pixels[index])) for pixels in samples)
-        for index in range(before + 1, len(times))
+        all(all(a - b >= 4 for a, b in zip(pixels[0], pixels[index])) for pixels in samples)
+        for index in range(len(times))
     ]
-    # Confirm in a second decoded frame to filter single-frame compression noise.
-    index = next((before + 1 + i for i, pair in enumerate(zip(darkened, darkened[1:])) if all(pair)), None)
-    if index is None:
+    if not darkened[-1]:
+        raise ValueError("The final frame did not retain backdrop darkening at both sample points")
+    # A later display timestamp must confirm the change, even if the video contains duplicate timestamps.
+    for index in range(1, len(times) - 1):
+        if not darkened[index]:
+            continue
+        confirmation = bisect_right(times, times[index])
+        if confirmation < len(times) and darkened[confirmation]:
+            break
+    else:
         raise ValueError("No sustained backdrop darkening at both sample points")
     backdrop = times[index]
+    confirmed = times[confirmation]
 
     def measured_event(timestamp):
         index = bisect_left(times, timestamp)
@@ -56,6 +63,8 @@ def measure(video):
         "request": measured_event(request),
         "contentAppearance": measured_event(appearance),
         "visibleBackdrop": measured_event(backdrop),
+        "backdropConfirmation": measured_event(confirmed),
+        "largestEventDisplayGapMs": longest_display_gap(times, min(request, appearance, backdrop), max(request, appearance, confirmed)),
         "requestToAppearanceMs": (appearance - request) / 1000,
         "requestToVisibleBackdropMs": (backdrop - request) / 1000,
         "appearanceToVisibleBackdropMs": (backdrop - appearance) / 1000,
