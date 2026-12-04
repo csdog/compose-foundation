@@ -822,15 +822,25 @@ private struct FoundationMenuGroupPanel: View {
                 }
             } else {
                 // The existing action rows cannot receive Escape or a horizontal move in this group.
-                scrollView
-                    .frame(minHeight: 44)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel(Text("\(group.title) menu"))
-                    .focusable(isEnabled)
-                    .focused($focus, equals: .panel)
-                    .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space, .escape]) {
-                        handle($0, action: nil, scroll: scroll)
+                Group {
+                    if group.actions.isEmpty {
+                        Rectangle()
+                            .fill(palette.card)
+                            .frame(width: 156, height: 44)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(Text("\(group.title) menu"))
+                    } else {
+                        scrollView
+                            .frame(minHeight: 44)
+                            .accessibilityElement(children: .contain)
+                            .accessibilityLabel(Text("\(group.title) menu"))
                     }
+                }
+                .focusable(isEnabled)
+                .focused($focus, equals: .panel)
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space, .escape]) {
+                    handle($0, action: nil, scroll: scroll)
+                }
             }
             #endif
         }

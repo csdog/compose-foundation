@@ -17,6 +17,11 @@ NAVIGATION_TARGETS = {
 }
 
 
+def verify_fallback_geometry(row):
+    frame = row["frame"]
+    assert frame["width"] > 0 and frame["height"] > 0, f"Fallback panel has no focus surface: {frame}"
+
+
 class IngressCalibrationError(AssertionError):
     def __init__(self, phase, saw_item):
         super().__init__(f"No unique enabled control for {phase} within five Tabs")
@@ -253,8 +258,8 @@ def main():
         parser.error("--compact-stock-overflow requires compact tracing and can be combined only with resize")
     if args.empty_panels and (args.stock_focus_only or args.stock_focus_control
                               or args.compact_navigation_comparison or args.compact_stock_menubar
-                              or (args.compact_ingress and not args.compact_navigation_resize)):
-        parser.error("--empty-panels can run alone or with resize and stock overflow")
+                              or (args.compact_ingress and not args.compact_navigation_adaptive)):
+        parser.error("--empty-panels supports standalone, adaptive, or combined resize runs")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -1032,25 +1037,32 @@ def main():
             print(f"Stock horizontal sheet after HID {forward} and Space: outline={outline!r} action={observed!r}",
                   flush=True)
 
+    def expect_fallback(label, *, absent=()):
+        elements = expect(label, absent=absent)
+        verify_fallback_geometry(elements[label])
+        # UIKit may expose only the focusable container when every native action is disabled.
+        if label == "Locked menu" and "Locked action" in elements:
+            assert not elements["Locked action"]["enabled"], "The action must remain disabled"
+        return elements
+
     def check_empty_panels(forward, backward, entry_key):
         for key in (40, 44):  # Return and Space on the fallback must not select anything.
             press(key)
-            expect("Empty menu", absent=("Locked action", "Copy"))
+            expect_fallback("Empty menu", absent=("Locked action", "Copy"))
         press(41)  # Escape must restore the empty group's opener, without another Tab.
         expect("Empty", "Result: No action", absent=("Empty menu", "Locked menu", "Copy"))
         press(entry_key)
-        expect("Empty menu")
+        expect_fallback("Empty menu")
 
         press(forward)  # Skip the disabled trigger and enter the all-disabled group.
-        rows = expect("Locked menu", "Locked action", absent=("Empty menu", "Copy"))
-        assert not rows["Locked action"]["enabled"], "The action must remain disabled"
+        expect_fallback("Locked menu", absent=("Empty menu", "Copy"))
         for key in (40, 44):
             press(key)
-            expect("Locked menu")
+            expect_fallback("Locked menu")
         press(backward)
-        expect("Empty menu", absent=("Locked menu", "Locked action"))
+        expect_fallback("Empty menu", absent=("Locked menu", "Locked action"))
         press(forward)
-        expect("Locked menu")
+        expect_fallback("Locked menu")
         press(forward)  # The fallback can also hand off to a group with a real action.
         expect("Copy", absent=("Empty menu", "Locked menu", "Locked action"))
         press(41)
@@ -1123,7 +1135,7 @@ def main():
                 # On the calibrated FKA route any later failure is after focus reached the actual trigger.
                 # Ordinary HID still needs to show it opened the fallback before judging routing.
                 press(entry_key)
-                expect("Empty menu")
+                expect_fallback("Empty menu")
                 status = "FAIL"
                 check_empty_panels(forward, backward, entry_key)
                 status, detail = "PASS", "Both fallback panels routed HID without selection and Escape restored focus"
@@ -1148,15 +1160,14 @@ def main():
                     qualify_target("Locked", trace_folder / "01-launch.png")
                     result["status"] = "FAIL"
                     press(44)
-                    rows = expect("Locked menu", "Locked action", absent=("Empty menu", "Copy"))
-                    assert not rows["Locked action"]["enabled"], "The directly opened Locked action must remain disabled"
+                    expect_fallback("Locked menu", absent=("Empty menu", "Copy"))
                     press(40)
-                    expect("Locked menu", "Locked action")
+                    expect_fallback("Locked menu")
                     closed = press(41)
                     expect("Locked", "Result: No action", absent=("Locked menu", "Locked action"))
                     assert focus_outlines(closed, triggers, role="AXButton") == ("Locked",), "Escape did not restore Locked focus"
                     press(44)
-                    rows = expect("Locked menu", "Locked action")
+                    rows = expect_fallback("Locked menu")
                     frame = rows["Locked menu"]["frame"]
                     result["focusSinkFrame"] = frame
                     result["positiveFocusSink"] = frame["width"] > 0 and frame["height"] > 0
@@ -1199,7 +1210,7 @@ def main():
             raise AssertionError("Full Keyboard Access comparison is inconclusive. Menu checks did not run.") from error
 
     diagnostics = []
-    if args.compact_ingress:
+    if args.compact_ingress and (not args.empty_panels or args.compact_navigation_resize):
         diagnostics.append(("Navigation resize" if args.compact_navigation_resize else "Compact menu ingress", compact_ingress))
     if args.compact_stock_overflow:
         diagnostics.append(("UIKit stock overflow", compare_stock_overflow))

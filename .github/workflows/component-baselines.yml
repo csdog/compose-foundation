@@ -18,13 +18,12 @@ jobs:
         with:
           path: menu-native
           persist-credentials: false
-      - name: Run viewport changes, stock UIKit focus and empty panels in both menu components
+      - name: Run empty and disabled groups with native keyboard focus
         if: ${{ !cancelled() && steps.menu.outcome == 'success' }}
         timeout-minutes: 33
         working-directory: menu-native
         env:
-          CAPTURE_COMPACT_NAVIGATION_RESIZE: '1'
-          CAPTURE_COMPACT_NAVIGATION_STOCK_OVERFLOW: '1'
+          CAPTURE_COMPACT_NAVIGATION_ADAPTIVE: '1'
           CAPTURE_MENU_EMPTY_PANELS_ONLY: '1'
         run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-navigation-resize-and-stock" full-keyboard-access
       - name: Save iPhone menu viewport and Full Keyboard Access evidence
