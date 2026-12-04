@@ -6,6 +6,11 @@ import UIKit
 public struct Combobox<Value: Hashable>: View {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.font) private var inheritedFont
+    @Environment(\.isEnabled) private var isEnabled
+    @ScaledMetric(relativeTo: .subheadline) private var novaFieldHeight: CGFloat = 32
+    @ScaledMetric(relativeTo: .body) private var novaFontSize: CGFloat = 16
+    @ScaledMetric(relativeTo: .subheadline) private var novaRowFontSize: CGFloat = 14
     @State private var query = ""
     @State private var isPresented = false
     @State private var highlighted: Value?
@@ -42,6 +47,8 @@ public struct Combobox<Value: Hashable>: View {
     public var body: some View {
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
+        let fieldHeight = max(32, novaFieldHeight)
+        let fill = isNova ? novaTriggerFill(palette) : palette.card
 
         VStack(alignment: .leading, spacing: 8) {
             Button {
@@ -50,16 +57,25 @@ public struct Combobox<Value: Hashable>: View {
                 isPresented = true
             } label: {
                 HStack {
-                    Text(triggerTitle)
+                    let label = Text(selectedTitle ?? title)
+                        .foregroundColor(isNova && selectedTitle == nil ? palette.mutedForeground : palette.foreground)
+                    if isNova {
+                        label.lineLimit(1)
+                    } else {
+                        label
+                    }
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption).accessibilityHidden(true)
+                    Image(systemName: isNova ? "chevron.down" : "chevron.up.chevron.down")
+                        .font(isNova ? .system(size: 10, weight: .medium) : .caption)
+                        .foregroundColor(isNova ? palette.mutedForeground : palette.foreground)
+                        .accessibilityHidden(true)
                 }
-                .font(.subheadline)
-                .foregroundColor(palette.foreground)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .background(shape.fill(palette.card))
-                .overlay(shape.strokeBorder(palette.input).allowsHitTesting(false))
+                .font(isNova ? .system(size: novaFontSize) : .subheadline)
+                .opacity(isNova && !isEnabled ? 0.5 : 1)
+                .padding(.horizontal, isNova ? 11 : 12)
+                .frame(minHeight: isNova ? max(44, fieldHeight) : 44)
+                .background(shape.fill(fill).frame(height: isNova ? fieldHeight : nil))
+                .overlay(shape.strokeBorder(palette.input).frame(height: isNova ? fieldHeight : nil).allowsHitTesting(false))
                 .contentShape(Rectangle())
             }
             .buttonStyle(PlainButtonStyle())
@@ -96,11 +112,19 @@ public struct Combobox<Value: Hashable>: View {
         }
     }
 
-    private var triggerTitle: String {
-        if case .single = selection {
-            return choices.first { isSelected($0.value) }?.title ?? title
+    private var isNova: Bool { theme.preset == .nova }
+
+    private func novaTriggerFill(_ palette: Palette) -> Color {
+        if !isEnabled {
+            return colorScheme == .dark ? palette.secondary : palette.input.opacity(0.55)
         }
-        return title
+        if colorScheme == .dark { return palette.novaDarkOutlineFill }
+        return .clear
+    }
+
+    private var selectedTitle: String? {
+        guard case .single = selection else { return nil }
+        return choices.first { isSelected($0.value) }?.title
     }
 
     private var selectionDescription: String {
@@ -189,6 +213,7 @@ public struct Combobox<Value: Hashable>: View {
 
     private func results(palette: Palette) -> some View {
         let matches = matchingChoices
+        let visibleGroups = matches.indices.filter { !matches[$0].isEmpty }
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 searchField.textFieldStyle(RoundedBorderTextFieldStyle())
@@ -197,25 +222,28 @@ public struct Combobox<Value: Hashable>: View {
                         .frame(minWidth: 44, minHeight: 44)
                 }
             }
-            if matches.allSatisfy(\.isEmpty) {
+            if visibleGroups.isEmpty {
                 Text("No results").font(.subheadline).foregroundColor(palette.mutedForeground)
             } else {
                 ScrollViewReader { scroll in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 2) {
-                            ForEach(matches.indices, id: \.self) { index in
-                                if !matches[index].isEmpty {
-                                    if let title = groups[index].title {
-                                        Text(title)
-                                            .font(.caption.weight(.medium))
-                                            .foregroundColor(palette.mutedForeground)
-                                            .padding(.horizontal, 8)
-                                            .padding(.top, 6)
-                                            .accessibilityAddTraits(.isHeader)
-                                    }
-                                    ForEach(matches[index]) { choice in
-                                        resultRow(choice, palette: palette).id(choice.value)
-                                    }
+                            ForEach(visibleGroups, id: \.self) { index in
+                                if isNova && index != visibleGroups.first {
+                                    Rectangle().fill(palette.border).frame(height: 1)
+                                        .padding(.vertical, 4).accessibilityHidden(true)
+                                }
+                                if let title = groups[index].title {
+                                    Text(title)
+                                        .font(isNova ? .caption : .caption.weight(.medium))
+                                        .foregroundColor(palette.mutedForeground)
+                                        .padding(.horizontal, 8)
+                                        .padding(.top, 6)
+                                        .padding(.bottom, isNova ? 4 : 0)
+                                        .accessibilityAddTraits(.isHeader)
+                                }
+                                ForEach(matches[index]) { choice in
+                                    resultRow(choice, palette: palette).id(choice.value)
                                 }
                             }
                         }
@@ -236,7 +264,12 @@ public struct Combobox<Value: Hashable>: View {
     }
 
     private func resultRow(_ choice: Choice<Value>, palette: Palette) -> some View {
-        Button {
+        #if os(macOS)
+        let height: CGFloat = isNova ? 28 : 44
+        #else
+        let height: CGFloat = 44
+        #endif
+        return Button {
             select(choice)
         } label: {
             HStack {
@@ -246,10 +279,11 @@ public struct Combobox<Value: Hashable>: View {
                     Image(systemName: "checkmark").accessibilityHidden(true)
                 }
             }
+            .font(isNova ? .system(size: novaRowFontSize) : inheritedFont)
             .padding(.horizontal, 8)
-            .frame(minHeight: 44)
+            .frame(minHeight: height)
             .background(
-                RoundedRectangle(cornerRadius: theme.cornerRadius)
+                RoundedRectangle(cornerRadius: isNova ? max(0, theme.cornerRadius - 4) : theme.cornerRadius)
                     .fill(highlighted == choice.value ? palette.secondary : .clear)
             )
             .contentShape(Rectangle())
@@ -267,8 +301,9 @@ private struct FoundationComboboxSearchField: UIViewRepresentable {
     let submit: () -> Void
     let dismiss: () -> Void
 
-    func makeUIView(context: Context) -> SearchTextField {
-        let field = SearchTextField()
+    func makeUIView(context: Context) -> FoundationSearchTextField {
+        let field = FoundationSearchTextField()
+        field.activatesOnAttach = true
         field.placeholder = NSLocalizedString("Search", comment: "Combobox search prompt")
         field.borderStyle = .roundedRect
         field.font = .preferredFont(forTextStyle: .body)
@@ -276,62 +311,16 @@ private struct FoundationComboboxSearchField: UIViewRepresentable {
         field.autocapitalizationType = .none
         field.returnKeyType = .search
         field.delegate = field
-        field.addTarget(field, action: #selector(SearchTextField.updateQuery), for: .editingChanged)
+        field.addTarget(field, action: #selector(FoundationSearchTextField.updateQuery), for: .editingChanged)
         return field
     }
 
-    func updateUIView(_ field: SearchTextField, context: Context) {
+    func updateUIView(_ field: FoundationSearchTextField, context: Context) {
         if field.text != query { field.text = query }
         field.writeQuery = { query = $0 }
         field.move = move
         field.submit = submit
         field.dismiss = dismiss
-    }
-
-    final class SearchTextField: UITextField, UITextFieldDelegate {
-        var writeQuery: ((String) -> Void)?
-        var move: ((Int) -> Bool)?
-        var submit: (() -> Void)?
-        var dismiss: (() -> Void)?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            guard window != nil, !UIAccessibility.isVoiceOverRunning else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, window != nil else { return }
-                becomeFirstResponder()
-            }
-        }
-
-        override var keyCommands: [UIKeyCommand]? {
-            guard markedTextRange == nil else { return super.keyCommands }
-            let inputs = [UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow, "\r", UIKeyCommand.inputEscape]
-            return inputs.map { input in
-                let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(handleCommand(_:)))
-                if #available(iOS 15, *) {
-                    command.wantsPriorityOverSystemBehavior = true
-                }
-                return command
-            }
-        }
-
-        @objc private func handleCommand(_ command: UIKeyCommand) {
-            guard markedTextRange == nil else { return }
-            switch command.input {
-            case UIKeyCommand.inputUpArrow: _ = move?(-1)
-            case UIKeyCommand.inputDownArrow: _ = move?(1)
-            case "\r": submit?()
-            case UIKeyCommand.inputEscape: dismiss?()
-            default: break
-            }
-        }
-
-        @objc func updateQuery() { writeQuery?(text ?? "") }
-
-        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-            submit?()
-            return false
-        }
     }
 }
 #else
