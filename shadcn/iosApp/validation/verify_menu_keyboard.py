@@ -8,6 +8,37 @@ import sys
 import time
 
 
+NAVIGATION_TARGETS = {
+    "Project": ("Overview", "Settings"),
+    "Resources": ("User guide",),
+    "Docs": ("Result: Docs 1",),
+}
+
+
+def has_native_focus_outline(image, screen, frame):
+    """Require both item-specific side rails so a ScrollView outline cannot count as item focus."""
+    x_scale = image.width / screen["width"]
+    y_scale = image.height / screen["height"]
+    x = frame["x"] - screen["x"]
+    y = frame["y"] - screen["y"]
+
+    def blue(pixel):
+        red, green, blue_channel = pixel
+        return red <= 105 and blue_channel >= 190 and blue_channel - green >= 45
+
+    def has_rail(edge):
+        start = max(0, round((edge - 7) * x_scale))
+        stop = min(image.width, round((edge + 7) * x_scale))
+        top = max(0, round((y + frame["height"] * 0.2) * y_scale))
+        bottom = min(image.height, round((y + frame["height"] * 0.8) * y_scale))
+        return bottom > top and any(
+            sum(blue(image.getpixel((column, row))) for row in range(top, bottom)) > (bottom - top) / 2
+            for column in range(start, stop)
+        )
+
+    return has_rail(x) and has_rail(x + frame["width"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", required=True)
@@ -24,12 +55,16 @@ def main():
                       help="Verify iPhone Settings and run separate keyboard-only menu checks.")
     parser.add_argument("--compact-routing-trace", action="store_true",
                         help="Collect opt-in SwiftUI and UIKit routing logs for each menu fixture.")
+    parser.add_argument("--compact-navigation-comparison", action="store_true",
+                        help="Compare the same Navigation Menu without AX containment or without horizontal scrolling.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
         parser.error("--full-keyboard-access requires --size-class compact")
     if args.compact_routing_trace and not args.full_keyboard_access:
         parser.error("--compact-routing-trace requires --full-keyboard-access")
+    if args.compact_navigation_comparison and not args.compact_routing_trace:
+        parser.error("--compact-navigation-comparison requires --compact-routing-trace")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -56,9 +91,10 @@ def main():
         trace_step += 1
         name = f"{trace_step:02d}-{action}"
         print(f"TRACE {trace_folder.name}/{name}", flush=True)
+        image = trace_folder / f"{name}.png"
         try:
             subprocess.run(
-                ["xcrun", "simctl", "io", args.device, "screenshot", str(trace_folder / f"{name}.png")],
+                ["xcrun", "simctl", "io", args.device, "screenshot", str(image)],
                 check=True,
                 timeout=15,
             )
@@ -69,6 +105,7 @@ def main():
             (trace_folder / f"{name}.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             print(f"Could not record accessibility tree: {error}", flush=True)
+        return image
 
     def tap(label):
         frame = expect(label)[label]["frame"]
@@ -81,7 +118,7 @@ def main():
     def press(key):
         subprocess.run([*client, "ui", "key", str(key), "--duration", "0.14"], check=True, timeout=10)
         time.sleep(0.3)
-        trace(f"hid-{key}")
+        return trace(f"hid-{key}")
 
     def launch_app(*launch_args, options=()):
         subprocess.run(
@@ -109,7 +146,7 @@ def main():
             time.sleep(0.5)
         raise AssertionError(f"Fixture did not become accessible for {labels}: {readiness}")
 
-    def launch(trigger, direction, outside_input=False):
+    def launch(trigger, direction, outside_input=False, navigation_variant=None):
         mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
         direction_args = ["--menus-rtl"] if direction == "RTL" else []
         outside_args = ["--menus-outside-input"] if outside_input else []
@@ -118,7 +155,8 @@ def main():
         if args.compact_routing_trace:
             options = (f"--stdout={trace_folder.resolve() / 'routing.log'}",
                        f"--stderr={trace_folder.resolve() / 'routing-errors.log'}")
-        launch_app("--menus-interaction", mode, *direction_args, *outside_args, *trace_args, options=options)
+        variant_args = [f"--menus-navigation-{navigation_variant}"] if navigation_variant else []
+        launch_app("--menus-interaction", mode, *direction_args, *outside_args, *trace_args, *variant_args, options=options)
         layouts = (args.size_class,) if args.size_class else ("compact", "regular")
         return wait_for_launch(trigger, "Result: No action", layouts=layouts)
 
@@ -266,8 +304,27 @@ def main():
             check=True, timeout=360,
         )
 
+    def navigation_focus_from_tab(shot):
+        from PIL import Image
+
+        tree_path = shot.with_suffix(".json")
+        if not shot.exists() or not tree_path.exists():
+            return ()
+        entries = json.loads(tree_path.read_text(encoding="utf-8"))
+        screen = next((row.get("frame") for row in entries if row.get("type") == "Application"), None)
+        if not screen:
+            return ()
+        with Image.open(shot) as png:
+            rgb = png.convert("RGB")
+            return tuple(row["AXLabel"] for row in entries
+                         if row.get("AXLabel") in NAVIGATION_TARGETS
+                         and row.get("enabled") and row.get("frame")
+                         and has_native_focus_outline(rgb, screen, row["frame"]))
+
     def reopen_with_fka(trigger, rows):
-        press(43)
+        tab_shot = press(43)
+        if args.compact_navigation_comparison and trigger == "Project":
+            print(f"Existing Navigation Tab item outline: {navigation_focus_from_tab(tab_shot)!r}", flush=True)
         expect(trigger, "Result: No action", absent=rows)
         press(44)
         expect(*rows)
@@ -304,6 +361,21 @@ def main():
         expect("Result: Settings", "Docs", absent=rows)
         press(40)
         expect("Result: Docs 1")
+
+    def compare_navigation_entry():
+        menu_rows = ("Overview", "Settings", "User guide")
+        expect("Result: No action", absent=menu_rows)
+        before = navigation_focus_from_tab(trace_folder / "01-launch.png")
+        tab_shot = press(43)
+        focused = navigation_focus_from_tab(tab_shot)
+        print(f"Navigation item outline before Tab: {before!r}; after Tab: {focused!r}", flush=True)
+        press(44)
+        if len(focused) != 1:
+            observed = tuple(label for label in read_elements() if label in menu_rows or label.startswith("Result:"))
+            raise AssertionError(f"No unique Navigation item outline after Tab. After Space: {observed!r}")
+        expected = NAVIGATION_TARGETS[focused[0]]
+        expect(*expected, absent=tuple(label for label in menu_rows if label not in expected))
+        print(f"Verified Space activates the physically identified {focused[0]} trigger", flush=True)
 
     if args.stock_focus_only:
         trace_folder = trace_root / "stock-focus-control"
@@ -352,6 +424,22 @@ def main():
             else:
                 exercised = f"{name}-{route}" if route else name
                 print(f"PASS: {exercised} ({layout})", flush=True)
+    if args.compact_navigation_comparison:
+        for direction in ("LTR", "RTL"):
+            for variant in ("no-containment", "no-scroll"):
+                name = f"{direction.lower()}-fka-navigation-{variant}"
+                trace_folder = trace_root / name
+                trace_folder.mkdir(parents=True, exist_ok=True)
+                trace_step = 0
+                try:
+                    launch("Project", direction, navigation_variant=variant)
+                    compare_navigation_entry()
+                except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+                    trace("failure")
+                    failures.append(f"{name}: {error}")
+                    print(f"FAIL: {failures[-1]}", flush=True)
+                else:
+                    print(f"PASS: {name}", flush=True)
     if args.stock_focus_control:
         trace_folder = trace_root / "stock-focus-control"
         trace_folder.mkdir(parents=True, exist_ok=True)

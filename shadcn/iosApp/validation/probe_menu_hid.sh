@@ -22,6 +22,9 @@ esac
 if [[ "$mode" == full-keyboard-access && "${CAPTURE_COMPACT_MENU_ROUTING:-0}" == 1 ]]; then
     build_flags+=(-D MENU_COMPACT_TRACE)
     driver_flags+=(--compact-routing-trace)
+    if [[ "${CAPTURE_COMPACT_NAVIGATION_COMPARISON:-0}" == 1 ]]; then
+        driver_flags+=(--compact-navigation-comparison)
+    fi
 fi
 mkdir -p "$output"
 
