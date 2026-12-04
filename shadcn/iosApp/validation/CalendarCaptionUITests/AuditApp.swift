@@ -203,7 +203,7 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
 
     @objc private func sampleFocus() {
         guard let window else { return }
-        if diagnosticNextButton == nil, let content = window.contentView {
+        if diagnosticNextButton?.window !== window, let content = window.contentView {
             diagnosticNextButton = calendarNextButton(in: content)
         }
         let selector = NSSelectorFromString("accessibilityFocusedUIElement")
@@ -227,8 +227,11 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
         let control = values.compactMap { $0 }.first { !$0.isEmpty } ?? "-"
         let focusType = focused.map { String(describing: type(of: $0)) } ?? "-"
         let width = String(Double(window.frame.width))
-        let nativeNextFocused = diagnosticNextButton.map { window.firstResponder === $0 }
-        let sample = "\(control)\t\(focusType)\t\(width)\t\(String(describing: nativeNextFocused))"
+        let nativeIdentity = diagnosticNextButton.map(ObjectIdentifier.init)
+        let nativeNextFocused = diagnosticNextButton.map {
+            window.isKeyWindow && $0.window === window && window.firstResponder === $0
+        }
+        let sample = "\(control)\t\(focusType)\t\(width)\t\(String(describing: nativeIdentity))\t\(String(describing: nativeNextFocused))"
         guard sample != lastFocusSample else { return }
         lastFocusSample = sample
         record("keyboard-focus", focusType, control, width)

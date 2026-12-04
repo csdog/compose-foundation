@@ -119,13 +119,16 @@ final class CaptionKeysTests: XCTestCase {
                 nativeIdentity = entry.identity
             } else {
                 // The shared Next button follows both month grids in the window's focus order.
+                let offset = ledger.events.count
                 try tabTo(["Next month"], backward: true, app: app, ledger: ledger)
-                let nativeFocus = ledger.events.last { $0.kind == "calendar-next-appkit-responder" }
+                let nativeFocus = ledger.events.dropFirst(offset).last { $0.kind == "calendar-next-appkit-responder" }
                 nativeIdentity = nativeFocus?.label == "focused" ? nativeFocus?.identity : nil
             }
             let entrance = directEntry ? "AppKit diagnostic" : "keyboard traversal"
-            record("Calendar Next keyboard focus ready", text: "\(entrance) focused Next before resizing from \(window.frame.width) pt")
+            let focusEvidence = nativeIdentity.map { "native first responder \($0)" } ?? "SwiftUI accessibility focus"
+            record("Calendar Next keyboard focus ready", text: "\(entrance) focused Next before resizing from \(window.frame.width) pt, \(focusEvidence)")
 
+            let resizeOffset = ledger.events.count
             try resize(window, narrower: wide)
             do {
                 try assertNextPlacement(nextMatches, app: app, wide: !wide, rtl: rtl)
@@ -135,14 +138,15 @@ final class CaptionKeysTests: XCTestCase {
             }
             let resizedWidth = window.frame.width
             do {
-                _ = try observe("Next has native keyboard focus at the resized window width") { () -> Bool? in
+                _ = try observe("Next has keyboard focus at the resized window width") { () -> Bool? in
                     if let nativeIdentity {
-                        guard let witness = ledger.events.last(where: { $0.kind == "calendar-next-appkit-responder" }),
+                        guard let witness = ledger.events.dropFirst(resizeOffset).last(where: { $0.kind == "calendar-next-appkit-responder" }),
                               let width = Double(witness.value), abs(CGFloat(width) - resizedWidth) <= 1,
                               witness.identity == nativeIdentity, witness.label == "focused" else { return nil }
                         return true
                     }
-                    if let focus = ledger.focusedControl, let width = Double(focus.value),
+                    if let focus = ledger.events.dropFirst(resizeOffset).last(where: { $0.kind == "keyboard-focus" }),
+                       let width = Double(focus.value),
                        abs(CGFloat(width) - resizedWidth) <= 1, focus.label == "Next month" {
                         return true
                     }
