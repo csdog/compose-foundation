@@ -3,56 +3,52 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  alternate-host:
-    name: Verify the SwiftUI registry and Carousel contacts on macOS 26
-    runs-on: macos-26
-    timeout-minutes: 42
+  swiftui-native:
+    name: Verify Dialog callback generation and standalone iOS screenshots
+    runs-on: macos-15
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Select the same Xcode 26.2 and operating system runtime
+      - name: Select Xcode 26.2
         id: xcode
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          sw_vers
           xcodebuild -version
-      - name: Verify all standalone SwiftUI registry pages
-        id: registry
-        timeout-minutes: 14
-        run: bash shadcn/iosApp/validation/run_registry_only_capture_macos.sh "$RUNNER_TEMP/swiftui-standalone"
-      - name: Upload standalone registry evidence
-        if: ${{ !cancelled() && steps.registry.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-standalone-macos26
-          path: ${{ runner.temp }}/swiftui-standalone/
-          retention-days: 7
-          if-no-files-found: error
-      - name: Check out the exact native Carousel readiness retry
-        id: carousel
+      - name: Check out the exact Dialog generation fix and witness
+        id: dialog
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: 5a26c68b8105792f205bc196001d7c95c08d4d03
-          path: carousel-native
+          ref: d67fd807fcfa4beaf863a379a572822b7c9601b6
+          path: dialog-native
           persist-credentials: false
-      - uses: actions/setup-node@v6
-        id: node
-        if: ${{ !cancelled() && steps.carousel.outcome == 'success' }}
-        with:
-          node-version: '24'
-      - name: Deliver independent UIKit contacts and verify Carousel settling
-        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
-        timeout-minutes: 21
-        working-directory: carousel-native
+      - name: Confirm the new Dialog episode owns the interrupted dismissal
+        if: ${{ !cancelled() && steps.dialog.outcome == 'success' }}
+        timeout-minutes: 7
+        working-directory: dialog-native
         run: |
-          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
-          python3 shadcn/iosApp/validation/run_carousel_contacts.py "$RUNNER_TEMP/carousel-contacts"
-      - name: Save Carousel contact journal and measured frames
-        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+          validation=shadcn/iosApp/validation
+          bash "$validation/with_macos_motion_preference.sh" false \
+            bash "$validation/verify_dialog_exit_macos.sh" "$RUNNER_TEMP/dialog-generation" "$(git rev-parse HEAD)"
+      - name: Save real AppKit Escape and callback evidence
+        if: ${{ !cancelled() && steps.dialog.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-carousel-independent-contacts-macos26
+          name: swiftui-dialog-reversal-callback
           retention-days: 7
-          path: ${{ runner.temp }}/carousel-contacts/
+          path: ${{ runner.temp }}/dialog-generation/
+      - name: Verify all standalone SwiftUI pages with the actual audit application
+        id: registry
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        timeout-minutes: 18
+        run: bash shadcn/iosApp/validation/run_registry_only_capture_macos.sh "$RUNNER_TEMP/swiftui-standalone"
+      - name: Save standalone images, hashes, and audit result
+        if: ${{ !cancelled() && steps.registry.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-standalone-registry-proof
+          retention-days: 7
+          path: ${{ runner.temp }}/swiftui-standalone/
+          if-no-files-found: error
