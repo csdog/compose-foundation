@@ -126,6 +126,15 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--tooltip-touch") {
+            window.overrideUserInterfaceStyle = .light
+            window.rootViewController = UIHostingController(rootView: TooltipTouchFixture(
+                disabled: ProcessInfo.processInfo.arguments.contains("--tooltip-disabled")
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--popover-focus") {
             window.rootViewController = UIHostingController(rootView: PopoverFocusInteractionFixture())
             window.makeKeyAndVisible()
@@ -728,6 +737,53 @@ private struct AccordionScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
+    }
+}
+
+private struct TooltipTouchFixture: View {
+    let disabled: Bool
+    @State private var visible = false
+    @State private var taps = 0
+    @State private var shows = 0
+    @State private var hides = 0
+    @State private var openedAt: TimeInterval?
+    @State private var lifetime = 0
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return VStack(spacing: 0) {
+            Button("Tooltip touch target") { taps += 1 }
+                .buttonStyle(Shadcn.ButtonStyle(.outline))
+                .modifier(Tooltip("Native touch tooltip", isPresented: Binding(
+                    get: { visible }, set: updateVisibility
+                ), side: .bottom))
+                .disabled(disabled)
+                .frame(height: 104, alignment: .top)
+            VStack(spacing: 4) {
+                Text(visible ? "Tooltip visible" : "Tooltip hidden")
+                Text("Tooltip shows: \(shows)")
+                Text("Tooltip hides: \(hides)")
+                Text("Tooltip taps: \(taps)")
+                Text(verbatim: "Tooltip lifetime ms: \(lifetime)")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(theme.palette(for: .light).background)
+        .shadcnTheme(theme)
+    }
+
+    private func updateVisibility(_ next: Bool) {
+        guard visible != next else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if next {
+            shows += 1
+            openedAt = now
+        } else if let openedAt {
+            hides += 1
+            lifetime = Int(((now - openedAt) * 1000).rounded())
+            self.openedAt = nil
+        }
+        visible = next
     }
 }
 
