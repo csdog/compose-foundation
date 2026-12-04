@@ -23,6 +23,10 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 在 iPhone 紧凑宽度与 iPad 常规宽度分别验证 LTR 和 RTL。启用的分组应能打开，即使分组为空或操作全部禁用。打开后验证方向键能转到相邻的启用分组，Escape 关闭并把焦点还给实际开启的触发器，选择回调保持零次。有可用操作时，进入首个可用项并跳过禁用项。另测触发器刚好排下、必须横向滚动和窗口缩放后重新排布，按实际键盘输入记录进入、跳过、归焦和复开结果。
 
+### Table 行内操作与 RTL
+
+先验收说明文字在现有列宽内换行以及页脚的宽度、对齐和主题。验证阿拉伯语列顺序与金额的物理右对齐。行菜单使用稳定的行标识，排序前后从可见控件打开原生菜单并执行操作，核对命中的数据行、父行与子控件的无障碍行为，以及横向滚动后的操作位置。旧分支提出的自定义单元格闭包和字体权重由独立能力验收。对于 shadcn 页脚的跨列单元格，单独核对真实跨度的布局和无障碍语义。
+
 ### iPhone 真机 VoiceOver 验收
 
 用 Xcode 为同一份审计应用签名，在连接的 iPhone 上运行。复用 XcodeGen 的 `ComposeFoundationAudit` 应用 target 和审计场景，在运行 Scheme 中设置启动参数。先打开 VoiceOver 和字幕面板，录下字幕与操作结果。模拟器的无障碍树、Accessibility Inspector 审计和全键盘控制各自保存结果。macOS VoiceOver 的字幕或朗读记录单独记为 macOS 证据。 [审计 target 模板](https://github.com/csdog/compose-foundation/blob/8ffd0e64c5a01152de52e0826d1332942b658a95/shadcn/iosApp/validation/ChoiceGroupsUITests.yml) · [Xcode 真机运行](https://developer.apple.com/documentation/xcode/running-your-app-on-simulated-or-physical-devices) · [VoiceOver 设置](https://support.apple.com/guide/iphone/change-your-voiceover-settings-iphfa3d32c50/ios)
