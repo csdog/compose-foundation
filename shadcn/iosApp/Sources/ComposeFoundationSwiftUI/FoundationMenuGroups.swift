@@ -198,7 +198,14 @@ private struct FoundationKeyboardMenuGroups: View {
             if adaptiveFits {
                 measuredNavigationRow
             } else {
-                ScrollView(.horizontal, showsIndicators: false) { measuredNavigationRow }
+                ScrollViewReader { scroll in
+                    ScrollView(.horizontal, showsIndicators: false) { measuredNavigationRow }
+                        .onChange(of: focus) { _, target in
+                            guard openID == nil, let target,
+                                  enabledItems.contains(where: { $0.id == target }) else { return }
+                            scroll.scrollTo(target)
+                        }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -292,6 +299,7 @@ private struct FoundationKeyboardMenuGroups: View {
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space]) {
                     handleTrigger($0, item: item)
                 }
+                .id(item.id)
                 #endif
             }
         }
