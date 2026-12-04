@@ -23,6 +23,7 @@ SWIFT_SUPPORT_FILES = {
     "combobox": ("FoundationSearchTextField.swift",),
     "dialog": ("FoundationPresentationHeader.swift",),
     "drawer": ("FoundationPresentationHeader.swift", "FoundationButtonStyle.swift"),
+    "field": ("FoundationLabel.swift",),
     "menubar": ("FoundationMenuGroups.swift", "FoundationPopover.swift"),
     "navigation-menu": ("FoundationMenuGroups.swift", "FoundationPopover.swift"),
     "sheet": ("FoundationPresentationHeader.swift", "FoundationButtonStyle.swift"),

@@ -23,6 +23,42 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "combobox": {
+      "title": "Combobox",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "reference": "apps/v4/examples/base/combobox-demo.tsx",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "groups", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "visual": "compare the closed, unselected framework and grouped timezone triggers",
+      "behavior": "verify grouped search, popup and multiple selections with actual input separately",
+      "accessibility": "verify trigger name, focus and selected value with actual input",
+      "motion": "static settled frames"
+    },
+    "select": {
+      "title": "Select",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "reference": "apps/v4/examples/base/select-demo.tsx",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "groups", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "visual": "compare the closed, unselected fruit triggers for one group and for fruit and vegetable groups",
+      "behavior": "verify selection and grouped native menus with actual input separately",
+      "accessibility": "verify trigger name, focus and selected value with actual input",
+      "motion": "static settled frames"
+    },
     "progress": {
       "title": "Progress",
       "variant": "default",
@@ -52,6 +88,37 @@
       "behavior": "verify that appending preserves the reading position and returning to the end resumes following",
       "accessibility": "verify transcript order and the Jump to latest message control",
       "motion": "verify genuine user scrolling and append separately from the static capture"
+    },
+    "label": {
+      "title": "Label",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/label-demo.tsx",
+      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
+      "visual": "compare the complete checkbox and terms label",
+      "behavior": "the label is part of the bound native checkbox",
+      "accessibility": "a named checkbox with a checked value",
+      "motion": "static settled frames"
+    },
+    "field": {
+      "title": "Field",
+      "variant": "input",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "input", "status": "initial", "viewport": [402, 520]},
+          {"variant": "textarea", "status": "initial", "viewport": [402, 520]},
+          {"variant": "fieldset", "status": "initial", "viewport": [440, 520], "swiftuiDevice": "iPhone-17-Pro-Max"},
+          {"variant": "switch", "status": "initial", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/field-input.tsx",
+      "visual": "compare both input fields, feedback textarea, address fieldset and horizontal switch field",
+      "behavior": "support descriptions and preserve field state across responsive layouts",
+      "accessibility": "section legend heading, named editors and readable descriptions",
+      "motion": "static settled frames"
     },
     "button": {
       "title": "Button",

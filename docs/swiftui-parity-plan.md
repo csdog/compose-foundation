@@ -17,6 +17,11 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 按现有优先级完成 Tabs、Menubar、Navigation Menu 与弹层焦点，再验收 Combobox、Select、Calendar、Toast、Carousel 和 Theme，之后继续覆盖其余 registry 条目。各阶段按实际证据更新进度，待测项保留到对应状态验证完成。 [组件验收 SOP](shadcn-component-sop.md)
 
+## Field 与 Label 布局验收
+
+- 核对 `FieldSet`、`FieldLegend`、`FieldGroup` 的分组、标题层级及说明。纵向 Field 验证说明可在控件之前或之后。横向 Field 及宽响应式 Field 核对控件的逻辑起止边、说明换行和无固定宽度的 `Input`。标签和可伸缩控件共同分配行宽，由容器与控件决定最终尺寸。 [固定上游 Field](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/field.tsx)
+- iOS 16 和 macOS 13 起，响应式 Field 根据容器宽度切换横排和堆叠，切换宽度与 LTR／RTL 时保留同一个控件。iOS 14–15 和 macOS 11–12 上，`.responsive` 始终纵向堆叠，显式 `.horizontal` 仍保持横排。以最低目标的类型检查核对可用性，并在原生窗口复验固定宽度和可伸缩控件。修正后的 iOS 深浅色另做 Review 复拍。 [PR #99](https://github.com/csdog/compose-foundation/pull/99)
+
 ## Theme 与 Input 预设验收
 
 Input 的绘制高度走每套固定 shadcn 样式的尺寸角色，并随 Dynamic Type 调整。独立验收最小 44 pt 触控范围、错误与编辑状态、切换预设后的文本及保存计数。中心点击继续由原生编辑器处理，并验证公开调用方的 `.focused` 可以在已编辑状态请求或清除焦点。iOS 15 起额外验收未绘制区域收到的触摸。保留 iOS 14 与 macOS 11 的现有安装目标。 [固定上游样式](https://github.com/shadcn-ui/ui/tree/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles)
