@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 private final class TableWidthState: ObservableObject {
-    enum Sample { case shortCaption, longCaption, noRows, noColumns }
+    enum Sample { case shortCaption, longCaption, noRows, noColumns, twoRowsWithFooter, twoRowsWithoutFooter }
 
     @Published var sample: Sample = .shortCaption
 }
@@ -20,19 +20,26 @@ private struct TableWidthFixture: View {
         palette.foreground = Color(red: 1, green: 0, blue: 0)
         palette.mutedForeground = Color(red: 0, green: 0, blue: 1)
         palette.muted = Color(red: 0, green: 1, blue: 0)
+        palette.border = Color(red: 1, green: 0, blue: 1)
         palette.card = .white
         palette.secondary = .white
 
+        let rows: [Entry]
+        switch state.sample {
+        case .noRows: rows = []
+        case .twoRowsWithFooter, .twoRowsWithoutFooter: rows = [Entry(id: 1), Entry(id: 2)]
+        default: rows = [Entry(id: 1)]
+        }
         return Shadcn.Table(
             columns: state.sample == .noColumns ? [] : [
                 .init(id: "first", title: "MM", width: 76, value: { _ in "MM" }),
                 .init(id: "last", title: "MM", width: 124, alignment: .trailing, value: { _ in "MM" }),
             ],
-            rows: state.sample == .noRows ? [] : [Entry(id: 1)],
+            rows: rows,
             caption: state.sample == .longCaption
                 ? String(repeating: "Invoice reference ", count: 6)
                 : "Invoice reference",
-            footer: Entry(id: 2)
+            footer: state.sample == .twoRowsWithoutFooter ? nil : Entry(id: 3)
         )
         .shadcnTheme(Theme(preset: .nova, light: palette))
         .environment(\.colorScheme, .light)
@@ -49,6 +56,7 @@ enum MacTableWidthAudit {
         var red: [CGRect] = []
         var green: [CGRect] = []
         var blue: [CGRect] = []
+        var separators: [CGRect] = []
     }
 
     private struct WheelTrip {
@@ -107,6 +115,15 @@ enum MacTableWidthAudit {
             let noColumns = ink(in: host, phase: "no-columns")
             require(noColumns.red.isEmpty && noColumns.green.isEmpty && noColumns.blue.count == 2,
                     "With no columns only the placeholder and caption are visible")
+
+            state.sample = .twoRowsWithoutFooter
+            await settle(host)
+            verifySeparators(ink(in: host, phase: "two-rows-without-footer"), count: 2)
+
+            state.sample = .twoRowsWithFooter
+            await settle(host)
+            verifySeparators(ink(in: host, phase: "two-rows-with-footer"), count: 3)
+
             let stockTrip = await verifyStockResize(isRTL: isRTL)
             require(abs(tableTrip.start - stockTrip.start) <= 1 && abs(tableTrip.away - stockTrip.away) <= 1,
                     "Table must follow stock SwiftUI viewport anchoring and wheel travel after resize")
@@ -114,6 +131,15 @@ enum MacTableWidthAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifySeparators(_ sample: Ink, count: Int) {
+        require(sample.separators.count == count,
+                "Expected \(count) Nova separators, observed \(sample.separators)")
+        for separator in sample.separators {
+            require(abs(separator.width - columnTrackWidth) < 2 && separator.height <= 2,
+                    "Each Nova separator must be a horizontal rule spanning the table: \(separator)")
+        }
     }
 
     private static func verifyStockResize(isRTL: Bool) async -> WheelTrip {
@@ -223,11 +249,14 @@ enum MacTableWidthAudit {
             var red = CGRect.null
             var green = CGRect.null
             var blue = CGRect.null
+            var separator = CGRect.null
             for x in 0..<Int(view.bounds.width) {
                 guard let color = bitmap.colorAt(x: Int((CGFloat(x) + 0.5) * scale),
                                                 y: Int((CGFloat(y) + 0.5) * scale))?.usingColorSpace(.sRGB) else { continue }
                 let point = CGRect(x: x, y: y, width: 1, height: 1)
-                if color.redComponent > max(color.blueComponent, color.greenComponent) + 0.22 {
+                if min(color.redComponent, color.blueComponent) > color.greenComponent + 0.22 {
+                    separator = separator.union(point)
+                } else if color.redComponent > max(color.blueComponent, color.greenComponent) + 0.22 {
                     red = red.union(point)
                 } else if color.greenComponent > max(color.redComponent, color.blueComponent) + 0.22 {
                     green = green.union(point)
@@ -238,12 +267,14 @@ enum MacTableWidthAudit {
             addBand(red, to: &result.red)
             addBand(green, to: &result.green)
             addBand(blue, to: &result.blue)
+            addBand(separator, to: &result.separators)
         }
         let direction = CommandLine.arguments.contains("--rtl") ? "rtl" : "ltr"
         let position = "\(direction) \(phase)"
         let scroll = findScrollView(in: view)
         print("TRACE: \(position) host=\(view.bounds) viewport=\(String(describing: scroll?.documentVisibleRect)) document=\(String(describing: scroll?.documentView?.frame))")
         print("TRACE: \(position) header/body/footer=\(result.red) footer fill=\(result.green) caption/placeholder=\(result.blue)")
+        print("TRACE: \(position) separators=\(result.separators)")
         if let traceDirectory {
             writeTrace(bitmap, directory: traceDirectory, name: "\(direction)-\(phase)")
         }
