@@ -250,14 +250,20 @@ def main():
         print("PASS: caller .focused starts and ends native Input editing, including after one center tap", flush=True)
 
     def verify_live_theme_focus():
-        subprocess.run([
-            "xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-            "--theme-input-live-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-        ], check=True, timeout=60)
+        launch_timed_out = False
+        try:
+            subprocess.run([
+                "xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
+                "--theme-input-live-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            ], check=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            launch_timed_out = True
+            print("Theme launch command timed out; checking the exact native fixture before sending input", flush=True)
 
         def check(phase, theme, focused, starts, ends, tokens, *, startup=False):
             rows = expect(
-                field_label, "Focus default Input", f"Live theme phase: {phase}", f"Input theme: {theme}",
+                field_label, "Focus default Input", f"Live theme phase: {phase}, app bundle: {args.bundle}",
+                f"Input theme: {theme}",
                 f"Caller focus binding: {'focused' if focused else 'clear'}",
                 f"Native first responder: {'original' if focused else 'none'}",
                 f"Editor lifecycle: {starts} starts, {ends} ends", name_fragment=tokens[-1], startup=startup,
@@ -271,6 +277,8 @@ def main():
 
         tokens = [initial_name]
         check("ready", "default", False, 0, 0, tokens, startup=True)
+        if launch_timed_out:
+            print("Theme launch recovery verified the exact ready fixture and bundle through native AX", flush=True)
         tap("Focus default Input")
         check("defaultEditing", "default", True, 1, 0, tokens)
         for marker, phase, theme, focused, ends in (

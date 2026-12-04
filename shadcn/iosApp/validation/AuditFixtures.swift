@@ -480,6 +480,7 @@ struct ThemeInputLiveFocusFixture: View {
                 .focused($callerFocused)
                 .accessibilityLabel(Text("Display name"))
             Text("Live theme phase: \(phase.rawValue)")
+                .accessibilityLabel(Text("Live theme phase: \(phase.rawValue), app bundle: \(Bundle.main.bundleIdentifier ?? "")"))
             Text("Input theme: \(preset ? "Mira" : "default")")
             Text("Caller focus binding: \(callerFocused ? "focused" : "clear")")
             Text("Native first responder: \(editorStatus)")

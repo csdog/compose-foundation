@@ -66,24 +66,12 @@ jobs:
           validation="$swiftui/validation"
           output="$RUNNER_TEMP/input-live-theme"
           app="$RUNNER_TEMP/ThemeLiveFocus.app"
-          bundle="com.toutiaoyan.compose.foundation.audit.theme-${GITHUB_RUN_ID}"
+          bundle="com.toutiaoyan.compose.foundation.audit.theme-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           mkdir -p "$output" "$app"
           exec > >(tee -a "$output/runner.log") 2>&1
           model=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-2
-          device=$(python3 - "$model" "$runtime" <<'PYTHON'
-          import json
-          import subprocess
-          import sys
-
-          model, runtime = sys.argv[1:]
-          inventory = subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"], timeout=25)
-          devices = json.loads(inventory)["devices"].get(runtime, [])
-          matches = [device for device in devices if device["deviceTypeIdentifier"] == model and device["isAvailable"]]
-          if matches:
-              print(min(matches, key=lambda device: device["state"] != "Booted")["udid"])
-          PYTHON
-          )
+          device=$(python3 "$validation/select_ready_simulator.py" "$model" "$runtime" "$output")
           owned=false
           if [[ -z "$device" ]]; then
             device=$(xcrun simctl create "SwiftUI live theme audit $GITHUB_RUN_ID" "$model" "$runtime")
@@ -95,12 +83,11 @@ jobs:
             trap 'xcrun simctl uninstall "$device" "$bundle" || true' EXIT
           fi
           printf 'Simulator %s (created for this audit: %s)\n' "$device" "$owned"
-          xcrun simctl bootstatus "$device" -b
           python3 - "$device" <<'PYTHON'
           import subprocess
           import sys
 
-          subprocess.run(["xcrun", "simctl", "launch", sys.argv[1], "com.apple.Preferences"], check=True, timeout=70)
+          subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], check=True, timeout=180)
           PYTHON
           cp "$validation/IOSAuditInfo.plist" "$app/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle" "$app/Info.plist"
@@ -109,15 +96,28 @@ jobs:
             -target "$(uname -m)-apple-ios14.0-simulator" "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
             "$validation"/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
           python3 - "$device" "$app" "$bundle" <<'PYTHON'
+          import plistlib
+          from pathlib import Path
           import subprocess
           import sys
 
           device, app, bundle = sys.argv[1:]
-          def simctl(*args, timeout):
-              subprocess.run(["xcrun", "simctl", *args], check=True, timeout=timeout)
-
-          simctl("install", device, app, timeout=90)
-          simctl("get_app_container", device, bundle, "data", timeout=25)
+          simctl = ["xcrun", "simctl"]
+          try:
+              subprocess.run([*simctl, "install", device, app], check=True, timeout=90)
+          except subprocess.TimeoutExpired:
+              print("Theme install command timed out; checking its unique app container", flush=True)
+          container = Path(subprocess.check_output(
+              [*simctl, "get_app_container", device, bundle, "app"], text=True, timeout=25,
+          ).strip())
+          if not container.is_absolute() or not container.is_dir():
+              raise ValueError(f"No installed app container for {bundle}")
+          with (container / "Info.plist").open("rb") as metadata:
+              manifest = plistlib.load(metadata)
+          if (manifest.get("CFBundleIdentifier") != bundle or manifest.get("CFBundleExecutable") != "ComposeFoundationAudit"
+                  or not (container / "ComposeFoundationAudit").is_file()):
+              raise ValueError(f"Installed container does not contain the expected Theme audit app: {container}")
+          print(f"Verified installed Theme audit container for {bundle}: {container}", flush=True)
           PYTHON
           bash "$validation/with_simulator_hid.sh" "$device" "$output/hid" "$validation/verify_theme_presets.py" \
             "$bundle" --input-live-focus "$output/live-focus"
