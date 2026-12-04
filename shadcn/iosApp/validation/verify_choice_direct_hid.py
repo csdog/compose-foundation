@@ -68,6 +68,12 @@ def main():
     assert not any(line.startswith("fixture single choice=") for line in read_trace()[start:]), read_trace()
     print("PASS: Direct HID skips disabled Combobox choices, selects Carrot, and Escape only dismisses.")
 
+    if os.environ.get("CHOICE_IME_AUDIT") == "1":
+        from verify_choice_ime import main as verify_ime
+
+        verify_ime()
+
+
 
 if __name__ == "__main__":
     main()

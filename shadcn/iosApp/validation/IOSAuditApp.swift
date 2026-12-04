@@ -109,6 +109,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        #if CHOICE_KEY_TRACE
+        if ChoiceIMETrace.isEnabled {
+            window.rootViewController = UIHostingController(rootView: ChoiceIMEInteractionFixture(
+                usesStockField: ProcessInfo.processInfo.arguments.contains("--native-ime-control")
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
+        #endif
+
         if ProcessInfo.processInfo.arguments.contains("--choice-groups-interaction") {
             window.rootViewController = UIHostingController(rootView: ChoiceGroupsInteractionFixture(
                 usesNativeSelect: ProcessInfo.processInfo.arguments.contains("--native-select-control")
@@ -4560,3 +4570,50 @@ private struct StatusInitialScreenshotFixture: View {
         .ignoresSafeArea()
     }
 }
+
+
+#if CHOICE_KEY_TRACE
+private struct ChoiceIMEInteractionFixture: View {
+    let usesStockField: Bool
+    @State private var selection: String?
+    @State private var selectionWrites = 0
+
+    var body: some View {
+        VStack {
+            if usesStockField {
+                StockField().frame(height: 44)
+            } else {
+                Combobox("IME Combobox", groups: [
+                    ChoiceGroup("Japanese", choices: [
+                        Choice("にほん", value: "hiragana"),
+                        Choice("日本", value: "kanji"),
+                    ]),
+                ], selection: Binding(get: { selection }, set: {
+                    selection = $0
+                    selectionWrites += 1
+                    ChoiceKeyTrace.record("ime selection \(selectionWrites) \(selection ?? "none")")
+                }))
+                Text("IME selection: \(selection ?? "none")")
+            }
+            Spacer()
+        }
+        .frame(maxWidth: 320)
+        .padding()
+    }
+
+    private struct StockField: UIViewRepresentable {
+        func makeUIView(context: Context) -> UITextField {
+            let field = UITextField()
+            field.accessibilityLabel = "Stock IME field"
+            field.placeholder = "Stock IME field"
+            field.borderStyle = .roundedRect
+            field.autocapitalizationType = .none
+            field.returnKeyType = .search
+            ChoiceIMETrace.watch(field, role: "stock")
+            return field
+        }
+
+        func updateUIView(_ field: UITextField, context: Context) {}
+    }
+}
+#endif

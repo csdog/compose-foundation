@@ -180,6 +180,9 @@ public struct Combobox<Value: Hashable>: View {
     }
 
     private func submit() {
+        #if os(iOS) && CHOICE_KEY_TRACE
+        if ChoiceIMETrace.isEnabled { ChoiceKeyTrace.record("ime submit query=\(query)") }
+        #endif
         let enabled = enabledMatches
         if let choice = enabled.first(where: { $0.value == highlighted }) ?? enabled.first {
             select(choice)
