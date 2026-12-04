@@ -127,7 +127,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--popover-focus") {
-            window.rootViewController = UIHostingController(rootView: PopoverFocusInteractionFixture())
+            let arguments = ProcessInfo.processInfo.arguments
+            let entry: PopoverFocusInteractionFixture.Entry
+            if arguments.contains("--popover-stock-trigger") {
+                entry = .stock
+            } else if arguments.contains("--popover-trigger") {
+                entry = .slot
+            } else {
+                entry = .legacy
+            }
+            window.rootViewController = UIHostingController(rootView: PopoverFocusInteractionFixture(entry: entry))
             window.makeKeyAndVisible()
             return
         }
@@ -173,6 +182,69 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let directory = documents.appendingPathComponent("ParityAudit", isDirectory: true)
         try files.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
+    }
+
+    private typealias AlertCardComparison = (filename: String, viewport: [Int], content: () -> AnyView)
+
+    private func loadAlertCardComparisons(_ name: String, explicit: Bool) throws -> [AlertCardComparison] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        if !explicit && ["geist_regular", "geist_medium"].contains(where: {
+            Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
+        }) {
+            return []
+        }
+        let cases = try AlertCardScreenshotCase.load(name, from: Data(contentsOf: manifest))
+        return try cases.map { item in
+            let filename = "\(name)-\(item.variant)-initial"
+            if name == "alert", let variant = AlertScreenshotFixture.Example(rawValue: item.variant) {
+                return (filename, item.viewport, { AnyView(AlertScreenshotFixture(example: variant)) })
+            }
+            if name == "card", let variant = CardScreenshotFixture.Example(rawValue: item.variant) {
+                return (filename, item.viewport, { AnyView(CardScreenshotFixture(example: variant)) })
+            }
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: filename])
+        }
+    }
+
+    private func captureAlertCardComparison(
+        _ item: AlertCardComparison, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    ) async throws {
+        let scheme: ColorScheme = dark ? .dark : .light
+        window.overrideUserInterfaceStyle = dark ? .dark : .light
+        let host = UIHostingController(rootView: item.content()
+            .environment(\.colorScheme, scheme)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        root.addChild(host)
+        host.view.frame = root.view.bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        root.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 32_000_000)
+        var bounds = root.view.bounds
+        guard CGFloat(item.viewport[0]) <= bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Viewport \(item.viewport) does not fit \(bounds.size) for \(item.filename)"
+            ])
+        }
+        bounds.size = CGSize(width: item.viewport[0], height: item.viewport[1])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        var captureSucceeded = false
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+        }
+        guard captureSucceeded, let data = image.pngData() else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: item.filename])
+        }
+        let appearance = dark ? "dark" : "light"
+        try data.write(to: outputDirectory.appendingPathComponent("\(item.filename)-\(appearance).png"))
     }
 
     private func saveSummary(_ result: String) throws {
@@ -299,6 +371,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     }
                 }
                 continue
+            } else if name == "alert" || name == "card" {
+                let cases = try loadAlertCardComparisons(name, explicit: requested.contains(name))
+                if !cases.isEmpty {
+                    if !comparisonFontsRegistered { try registerComparisonFonts() }
+                    for dark in [false, true] {
+                        for item in cases {
+                            try await captureAlertCardComparison(item, dark: dark, root: root, window: window,
+                                                                 outputDirectory: outputDirectory)
+                            count += 1
+                        }
+                    }
+                    continue
+                }
             }
             guard let fixture = fixtures[name] else { continue }
             for dark in [false, true] {
@@ -1106,6 +1191,214 @@ private struct TabsInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
+    }
+}
+
+private struct AlertScreenshotFixture: View {
+    enum Example: String, Decodable { case basic, destructive }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let destructive = example == .destructive
+        return Shadcn.Alert(
+            destructive ? "Payment failed" : "Account updated successfully",
+            message: destructive
+                ? "Your payment could not be processed. Please check your payment method and try again."
+                : "Your profile information has been saved. Changes will be reflected immediately.",
+            symbol: destructive ? "exclamationmark.circle" : "checkmark.circle",
+            variant: destructive ? .destructive : .standard
+        )
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .frame(width: 448)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct CardScreenshotFixture: View {
+    enum Example: String, Decodable { case `default`, small }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .subheadline) private var scaledFieldHeight: CGFloat = 32
+    @State private var email = ""
+    @State private var password = ""
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        let small = example == .small
+        return Group {
+            if small {
+                Card(size: .small) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            heading("Scheduled reports", size: 14)
+                            subtitle("Weekly snapshots. No more manual exports.", palette: palette)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            feature("Choose a schedule (daily, or weekly).", palette: palette)
+                            feature("Send to channels or specific teammates.", palette: palette)
+                            feature("Include charts, tables, and key metrics.", palette: palette)
+                        }
+                        .padding(.vertical, 8)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } footer: {
+                    VStack(spacing: 8) {
+                        fullWidthButton("Set up scheduled reports", variant: .primary, size: .small)
+                        fullWidthButton("See what's new", variant: .outline, size: .small)
+                    }
+                }
+                .frame(width: 320)
+            } else {
+                Card {
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            heading("Login to your account", size: 16)
+                            subtitle("Enter your email below to login to your account", palette: palette)
+                        }
+                        .padding(.trailing, 62)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(
+                            Button("Sign Up") {}
+                                .buttonStyle(PlainButtonStyle())
+                                .font(.custom("Geist-Medium", size: 14))
+                                .frame(minHeight: 44, alignment: .topTrailing),
+                            alignment: .topTrailing
+                        )
+                        VStack(alignment: .leading, spacing: 8) {
+                            Shadcn.Label("Email").font(.custom("Geist-Medium", size: 14))
+                            Input("m@example.com", text: $email)
+                                .accessibilityLabel(Text("Email"))
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Shadcn.Label("Password").font(.custom("Geist-Medium", size: 14))
+                                Spacer()
+                                Button("Forgot your password?") {}
+                                    .buttonStyle(PlainButtonStyle())
+                            }
+                            passwordField(theme: theme, palette: palette)
+                        }
+                        .padding(.top, 8)
+                    }
+                } footer: {
+                    VStack(spacing: 8) {
+                        fullWidthButton("Login", variant: .primary, size: .regular)
+                        fullWidthButton("Login with Google", variant: .outline, size: .regular)
+                    }
+                }
+                .frame(width: 384)
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .padding(.leading, small ? 41 : 12)
+        .padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func passwordField(theme: Theme, palette: Palette) -> some View {
+        // Match the adjacent Input's resting chrome for the native secure editor.
+        let fieldHeight = theme.preset.map { preset in
+            let height = preset.metrics.inputHeight
+            return max(height, scaledFieldHeight * height / 32)
+        }
+        let shape = RoundedRectangle(cornerRadius: min(theme.cornerRadius, 22))
+        return SecureField("", text: $password)
+            .textFieldStyle(.plain)
+            .font(theme.font(.body))
+            .foregroundColor(palette.foreground)
+            .padding(.horizontal, theme.preset?.metrics.inputPadding ?? 12)
+            .padding(.vertical, fieldHeight == nil ? 6 : 0)
+            .frame(minHeight: max(44, fieldHeight ?? 0))
+            .contentShape(Rectangle())
+            .background(shape.fill(palette.card).frame(height: fieldHeight))
+            .overlay(shape.strokeBorder(palette.input).frame(height: fieldHeight).allowsHitTesting(false))
+            .accessibilityLabel(Text("Password"))
+    }
+
+    private func heading(_ title: String, size: CGFloat) -> some View {
+        Text(title).font(.custom("Geist-Medium", size: size)).frame(minHeight: 20)
+    }
+
+    private func subtitle(_ text: String, palette: Palette) -> some View {
+        Text(text).foregroundColor(palette.mutedForeground).frame(minHeight: 20)
+    }
+
+    private func feature(_ text: String, palette: Palette) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .medium))
+                .frame(width: 16, height: 16)
+                .foregroundColor(palette.mutedForeground)
+                .accessibilityHidden(true)
+            Text(text).frame(minHeight: 20, alignment: .topLeading)
+        }
+    }
+
+    private func fullWidthButton(
+        _ title: String, variant: Shadcn.ButtonStyle.Variant, size: Shadcn.ButtonStyle.Size
+    ) -> some View {
+        Button {} label: {
+            Text(title).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(Shadcn.ButtonStyle(variant, size: size))
+        .font(.custom("Geist-Medium", size: size == .small ? 12.8 : 14))
+    }
+}
+
+private struct AlertCardScreenshotCase: Decodable {
+    enum Status: String, Decodable { case initial }
+
+    private struct Manifest<Components: Decodable>: Decodable {
+        let components: Components
+    }
+
+    private struct Component: Decodable {
+        struct PlatformCases: Decodable {
+            let swiftUIiOS: [AlertCardScreenshotCase]?
+
+            enum CodingKeys: String, CodingKey { case swiftUIiOS = "swiftui-ios" }
+        }
+        let platformCases: PlatformCases?
+    }
+
+    let variant: String
+    let status: Status
+    let viewport: [Int]
+
+    static func load(_ name: String, from data: Data) throws -> [Self] {
+        let cases: [Self]
+        switch name {
+        case "alert":
+            struct Components: Decodable { let alert: Component? }
+            let manifest = try JSONDecoder().decode(Manifest<Components>.self, from: data)
+            cases = manifest.components.alert?.platformCases?.swiftUIiOS ?? []
+        case "card":
+            struct Components: Decodable { let card: Component? }
+            let manifest = try JSONDecoder().decode(Manifest<Components>.self, from: data)
+            cases = manifest.components.card?.platformCases?.swiftUIiOS ?? []
+        default:
+            return []
+        }
+        var seen: Set<String> = []
+        for item in cases {
+            guard item.viewport.count == 2, item.viewport.allSatisfy({ $0 > 0 }),
+                  seen.insert(item.variant).inserted else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(name)-\(item.variant)-\(item.status.rawValue)"])
+            }
+        }
+        return cases
     }
 }
 
