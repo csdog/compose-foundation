@@ -11,6 +11,11 @@ from PIL import Image
 from simulator_audit_process import SimulatorAuditProcess
 
 
+def is_blue_focus_outline(pixel):
+    red, green, blue = pixel
+    return red <= 105 and blue >= 190 and blue - green >= 45
+
+
 def indicated_control(image, screen, elements):
     """Find the focused row interior first, then a unique control outline."""
     x_scale = image.width / screen["width"]
@@ -40,8 +45,7 @@ def indicated_control(image, screen, elements):
             if bottom <= top:
                 continue
             strip = image.crop((left, top, right, bottom))
-            blue_count = sum(red <= 105 and blue >= 190 and blue - green >= 45
-                             for red, green, blue in strip.getdata())
+            blue_count = sum(is_blue_focus_outline(pixel) for pixel in strip.getdata())
             if blue_count >= strip.width * y_scale:
                 outlined.append(label)
                 break
@@ -348,7 +352,7 @@ def main():
                     process = f"PID {pid} ({probe.stdout.strip() or 'process exited'})"
                 print(f"INCONCLUSIVE: edge Sheet did not mount ({process}); keyboard input was never sent", flush=True)
             raise
-        snapshot(f"{mode}-launch")
+        return snapshot(f"{mode}-launch")
 
     def key(code, name):
         if args.edge_sheet:
@@ -536,7 +540,13 @@ def main():
         if cover:
             panel += ("Cover environment: caller",)
         host = ("Target", "Neighbor", "Layout: regular", "Neighbor actions: 0")
-        launch(name, "Host close requests: 0", "Sheet dismissals: 0")
+        launch_image, _ = launch(name, "Host close requests: 0", "Sheet dismissals: 0")
+        if cover:
+            with Image.open(launch_image) as screenshot:
+                backdrop = screenshot.convert("RGB").getpixel((screenshot.width // 4, screenshot.height // 2))
+            assert not is_blue_focus_outline(backdrop), (
+                f"The audit backdrop must be distinguishable from the system focus outline, got {backdrop}"
+            )
         tab_to_target(f"{name}-trigger")
         wait_for("Host close requests: 0", "Sheet dismissals: 0", absent=panel)
 

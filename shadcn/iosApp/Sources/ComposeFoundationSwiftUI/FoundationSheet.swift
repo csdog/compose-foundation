@@ -794,7 +794,11 @@ public struct SheetTrigger<Label: View>: View {
         } else {
             button {
                 #if os(iOS) && SHEET_TRIGGER_FOCUS_TRACE
-                if bypassFocus { sheetFocusTrace("diagnostic edge trigger activated without focus restoration") }
+                if bypassFocus {
+                    sheetFocusTrace("diagnostic edge trigger activated without focus restoration")
+                } else {
+                    sheetFocusTrace("unwrapped SheetTrigger activated wasPresented=\(isPresented)")
+                }
                 #endif
                 isPresented.toggle()
             }

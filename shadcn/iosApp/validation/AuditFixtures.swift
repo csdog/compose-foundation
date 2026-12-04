@@ -814,7 +814,7 @@ struct SheetTriggerFKAFixture: View {
         if usesSheetTrigger && usesEdgeSheet {
             controls
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(auditsSwiftUICover ? Color(red: 0.25, green: 0.50, blue: 0.75) : .clear)
+                .background(auditsSwiftUICover ? Color(red: 0.25, green: 0.45, blue: 0.65) : .clear)
                 .modifier(Sheet(isPresented: edgePresentation, title: "Sheet focus audit", side: .trailing, onDismiss: {
                     if auditsDismissalVeto {
                         dismissalAudit.completions += 1
