@@ -50,16 +50,14 @@ audit() {
   local status=0
   open -n -W --stdout "$log" --stderr "$log" "$app" --args --evidence-prefix "$output/$scenario" "$@" || status=$?
   cat "$log"
-  [[ "$status" == 0 ]] && ! grep -q '^FAIL:' "$log" && grep -Fxq "$expected" "$log"
+  [[ "$status" == 0 ]] && ! grep -Eq '^(FAIL|INCONCLUSIVE):' "$log" && grep -Fxq "$expected" "$log"
 }
 
 failed=0
-entry=()
-if [[ "${CALENDAR_CAPTION_NATIVE_CELL:-0}" == 1 ]]; then entry+=(--native-cell-open); fi
 for mode in before after; do
   revision="$after"
   expected='PASS: after filters both impossible choices and preserves valid caption navigation'
-  args=(${entry[@]+"${entry[@]}"})
+  args=()
   if [[ "$mode" == before ]]; then
     revision="$before"
     expected='PASS: before exposes two selectable caption no-ops'

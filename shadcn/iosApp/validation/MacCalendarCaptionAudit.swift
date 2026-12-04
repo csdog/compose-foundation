@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 
 @MainActor
@@ -75,6 +76,7 @@ private final class CaptionProbe: NSObject {
             context: nil, eventNumber: press.eventNumber, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
         ) else { fail("Could not make native caption mouse event") }
         print("TRACE: queued pointer type=\(type.rawValue) number=\(press.eventNumber) time=\(time)")
+        fflush(nil)
         NSApp.postEvent(event, atStart: false)
     }
 
@@ -140,6 +142,7 @@ private final class CaptionProbe: NSObject {
         print("TRACE: menu \(stage) id=\(ObjectIdentifier(menu)) time=\(time) openedAt=\(openedAt as Any) "
               + "mode=\(mode) event=\(event?.type.rawValue as Any) eventNumber=\(event?.eventNumber as Any) "
               + "eventWindow=\(event?.windowNumber as Any) items=\(items)")
+        fflush(nil)
     }
 
     private func captionItems(in menu: NSMenu) -> [NSMenuItem] {
@@ -162,6 +165,7 @@ private final class CaptionProbe: NSObject {
 
     @objc private func advance(_ timer: Timer) {
         if ProcessInfo.processInfo.systemUptime >= deadline {
+            if let menu { trace("deadline", menu) }
             failure = failure ?? ("Native caption menu timed out; expected \(expectedChoices), "
                 + "observed \(menu?.items.map(\.title) ?? []), highlight \(menu?.highlightedItem?.title ?? "none")")
             driver?.invalidate()
@@ -213,9 +217,11 @@ private final class CaptionProbe: NSObject {
 
     private func post(_ code: UInt16, _ key: String) {
         print("TRACE: queued keyboard code=\(code) time=\(ProcessInfo.processInfo.systemUptime)")
+        fflush(nil)
+        let modifiers: NSEvent.ModifierFlags = (code == 125 || code == 126) ? [.function, .numericPad] : []
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
-                with: type, location: .zero, modifierFlags: [],
+                with: type, location: .zero, modifierFlags: modifiers,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowNumber, context: nil,
                 characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code
             ) else { fail("Could not make native keyboard event \(code)") }
@@ -325,8 +331,12 @@ private struct CaptionFrames {
 @main @MainActor
 private enum MacCalendarCaptionAudit {
     static func main() {
+        // A native menu can run a nested tracking loop that prevents the main task from timing out.
+        DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(30)) {
+            FileHandle.standardError.write(Data("INCONCLUSIVE: Calendar audit exceeded its 30-second process deadline\n".utf8))
+            _exit(2)
+        }
         let unfiltered = CommandLine.arguments.contains("--expect-unfiltered")
-        let nativeCellOpen = CommandLine.arguments.contains("--native-cell-open")
         let entriesOnly = CommandLine.arguments.drop(while: { $0 != "--entries-only" }).dropFirst().first
         demand(entriesOnly == nil || entriesOnly == "month" || entriesOnly == "year", "Expected month or year entries")
         let evidencePrefix = CommandLine.arguments.drop(while: { $0 != "--evidence-prefix" }).dropFirst().first
@@ -423,20 +433,12 @@ private enum MacCalendarCaptionAudit {
                 }
                 let popupCell = popupCells.count == 1 ? popupCells[0] : nil
                 let nativeMenu = popupCell?.menu
-                let entry = nativeCellOpen ? "native cell diagnostic" : "held pointer"
-                print("TRACE: opening caption \(label) at \(point) via \(resolved.resolver.rawValue), entry=\(entry), "
+                print("TRACE: opening caption \(label) at \(point) via \(resolved.resolver.rawValue), entry=held pointer, "
                     + "expectedMenu=\(nativeMenu.map { ObjectIdentifier($0) } as Any)")
+                fflush(nil)
                 probe.arm(captionLabel: label, choices: choices, target: target, absent: absent,
                           nativeMenu: nativeMenu, entriesOnly: entriesOnly)
-                if nativeCellOpen {
-                    guard let popupCell, nativeMenu != nil, let control = popupCell.controlView, control.window === window else {
-                        fail("Native cell fallback cannot attach the uniquely identified \(label) menu")
-                    }
-                    let cellFrame = control.convert(window.convertFromScreen(frame), from: nil)
-                    popupCell.performClick(withFrame: cellFrame, in: control)
-                } else {
-                    probe.mouseDown(at: point)
-                }
+                probe.mouseDown(at: point)
                 await wait("Native menu did not finish after opening \(label)",
                            onTimeout: { record("menu-failure", bitmap: true) }) { probe.finished }
                 // The target action may follow didEndTracking. Wait for it and the Picker render before checking captions.
