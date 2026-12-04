@@ -252,8 +252,10 @@ def main():
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
         parser.error("--full-keyboard-access requires --size-class compact")
-    if args.compact_routing_trace and not args.full_keyboard_access:
-        parser.error("--compact-routing-trace requires --full-keyboard-access")
+    ordinary_empty_trace = (args.empty_panels and args.size_class == "compact"
+                            and args.compact_navigation_adaptive and not args.compact_navigation_resize)
+    if args.compact_routing_trace and not (args.full_keyboard_access or ordinary_empty_trace):
+        parser.error("--compact-routing-trace requires Full Keyboard Access or the compact adaptive empty-panel audit")
     if args.compact_navigation_comparison and not args.compact_routing_trace:
         parser.error("--compact-navigation-comparison requires --compact-routing-trace")
     if args.compact_stock_menubar and not args.compact_routing_trace:
@@ -1156,15 +1158,15 @@ def main():
                 if initial_rows["Restricted"]["enabled"]:
                     status = "FAIL"
                     raise AssertionError("Restricted trigger must stay disabled")
-                if args.full_keyboard_access:
-                    if adaptive:
-                        deadline = time.monotonic() + 6
-                        while time.monotonic() < deadline and geometry is None:
-                            geometry = fitting_navigation()
-                            if geometry is None:
-                                time.sleep(0.2)
+                if adaptive:
+                    deadline = time.monotonic() + 6
+                    while time.monotonic() < deadline and geometry is None:
+                        geometry = fitting_navigation()
                         if geometry is None:
-                            raise NavigationScrollPolicyError("Empty-panel Navigation Menu did not measure a fitting row without a native scroll host")
+                            time.sleep(0.2)
+                    if geometry is None:
+                        raise NavigationScrollPolicyError("Empty-panel Navigation Menu did not measure a fitting row without a native scroll host")
+                if args.full_keyboard_access:
                     initial = trace("adaptive-before-tab") if adaptive else trace_folder / "01-launch.png"
                     qualify_target("Empty", initial, adaptive)
                     assert focus_outlines(trace("before-space"), triggers, role="AXButton") == ("Empty",), (

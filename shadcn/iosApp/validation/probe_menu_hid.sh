@@ -25,6 +25,11 @@ if [[ "$resize_navigation" == 1 ]]; then
     adaptive_navigation=1
 fi
 stock_overflow="${CAPTURE_COMPACT_NAVIGATION_STOCK_OVERFLOW:-0}"
+ordinary_empty_trace=0
+if [[ "$mode" == ordinary && "$size_class" == compact && "$adaptive_navigation" == 1 &&
+      "$resize_navigation" == 0 && "$stock_overflow" == 0 && "${CAPTURE_MENU_EMPTY_PANELS_ONLY:-0}" == 1 ]]; then
+    ordinary_empty_trace=1
+fi
 if [[ "$stock_overflow" == 1 && ( ( "$adaptive_navigation" == 1 && "$resize_navigation" != 1 ) ||
       "${CAPTURE_COMPACT_NAVIGATION_FIT:-0}" == 1 || "${CAPTURE_COMPACT_NAVIGATION_SCROLL_POLICY:-0}" == 1 ||
       "${CAPTURE_COMPACT_MENU_INGRESS:-0}" == 1 ) ]]; then
@@ -37,14 +42,14 @@ if [[ "$adaptive_navigation" == 1 && "${CAPTURE_COMPACT_NAVIGATION_SCROLL_POLICY
 fi
 if [[ "${CAPTURE_COMPACT_MENU_INGRESS:-0}" == 1 || "${CAPTURE_COMPACT_NAVIGATION_FIT:-0}" == 1 ||
       "${CAPTURE_COMPACT_NAVIGATION_SCROLL_POLICY:-0}" == 1 || "$adaptive_navigation" == 1 || "$stock_overflow" == 1 ]] &&
-    [[ "$mode" != full-keyboard-access ]]; then
+    [[ "$mode" != full-keyboard-access && "$ordinary_empty_trace" != 1 ]]; then
     echo 'Select full-keyboard-access for compact Menu ingress.' >&2
     exit 2
 fi
 if [[ "$stock_overflow" == 1 && "$resize_navigation" != 1 ]]; then
     build_flags+=(-D MENU_COMPACT_TRACE)
     driver_flags+=(--compact-routing-trace --compact-stock-overflow)
-elif [[ "$mode" == full-keyboard-access ]] &&
+elif [[ "$mode" == full-keyboard-access || "$ordinary_empty_trace" == 1 ]] &&
     [[ "${CAPTURE_COMPACT_MENU_INGRESS:-0}" == 1 || "${CAPTURE_COMPACT_NAVIGATION_FIT:-0}" == 1 ||
        "${CAPTURE_COMPACT_NAVIGATION_SCROLL_POLICY:-0}" == 1 || "$adaptive_navigation" == 1 ]]; then
     build_flags+=(-D MENU_COMPACT_TRACE)
