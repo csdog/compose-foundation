@@ -1,4 +1,8 @@
 import SwiftUI
+#if os(macOS) && DRAWER_FRAME_READINESS
+import AppKit
+import QuartzCore
+#endif
 
 private let novaDrawerDefaultExitDuration = 0.40
 
@@ -556,14 +560,112 @@ private struct NovaDrawerDismissalObserver: ViewModifier {
     let inheritedIsEnabled: Bool
     let deliver: @MainActor (UUID) -> Void
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        content.onChange(of: isEnabled == inheritedIsEnabled ? dismissal : nil) { ready in
+        let ready = isEnabled == inheritedIsEnabled ? dismissal : nil
+        #if os(macOS) && DRAWER_FRAME_READINESS
+        if #available(macOS 14, *) {
+            content.background {
+                NovaDrawerFrameReadiness(dismissal: ready, deliver: deliver)
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        } else {
+            observe(content, ready: ready)
+        }
+        #else
+        observe(content, ready: ready)
+        #endif
+    }
+
+    private func observe(_ content: Content, ready: UUID?) -> some View {
+        content.onChange(of: ready) { ready in
             guard let ready else { return }
             // Wait for the background update before the caller requests focus.
             DispatchQueue.main.async { deliver(ready) }
         }
     }
 }
+
+#if os(macOS) && DRAWER_FRAME_READINESS
+@available(macOS 14, *)
+private struct NovaDrawerFrameReadiness: NSViewRepresentable {
+    let dismissal: UUID?
+    let deliver: @MainActor (UUID) -> Void
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+
+    func updateNSView(_ view: Anchor, context: Context) {
+        view.update(dismissal, deliver: deliver)
+    }
+
+    static func dismantleNSView(_ view: Anchor, coordinator: ()) {
+        view.cancel()
+    }
+
+    final class Anchor: NSView {
+        private var dismissal: UUID?
+        private var deliver: (@MainActor (UUID) -> Void)?
+        private var link: CADisplayLink?
+        private var frames = 0
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { cancel() } else { startIfNeeded() }
+        }
+
+        func update(_ dismissal: UUID?, deliver: @escaping @MainActor (UUID) -> Void) {
+            self.deliver = deliver
+            guard dismissal != self.dismissal else { return }
+            stop()
+            self.dismissal = dismissal
+            frames = dismissal == nil ? 0 : 2
+            startIfNeeded()
+        }
+
+        func cancel() {
+            dismissal = nil
+            deliver = nil
+            frames = 0
+            stop()
+        }
+
+        private func startIfNeeded() {
+            guard frames > 0, link == nil, let window, let dismissal else { return }
+            guard let screen = window.screen else {
+                frames = 0
+                scheduleDelivery(dismissal, source: "no-screen fallback")
+                return
+            }
+            let link = screen.displayLink(target: self, selector: #selector(tick(_:)))
+            self.link = link
+            link.add(to: .main, forMode: .common)
+        }
+
+        @objc private func tick(_ sender: CADisplayLink) {
+            guard sender === link, let dismissal else { return }
+            frames -= 1
+            guard frames == 0 else { return }
+            stop()
+            scheduleDelivery(dismissal, source: "two display ticks")
+        }
+
+        private func scheduleDelivery(_ id: UUID, source: String) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, dismissal == id else { return }
+                print("DRAWER_FRAME \(ProcessInfo.processInfo.systemUptime) deliver after \(source)")
+                deliver?(id)
+            }
+        }
+
+        private func stop() {
+            link?.invalidate()
+            link = nil
+        }
+    }
+}
+#endif
 
 private struct NovaDrawerSlide: GeometryEffect {
     var progress: CGFloat
