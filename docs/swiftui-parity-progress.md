@@ -86,6 +86,10 @@
 
 更新进度时记录状态、验证范围、对应的源码提交或 PR，以及 Actions 日志或产物链接。若 Review 产物过期，链接仍可指向运行，重要结论和复现条件保留在逐项审计里。
 
+### Nova Switch 直连 main
+
+从 #11 的 `a92081b50b022c9c2b743eaa2a02aacf121e1e84` 移植 Switch。Nova 深色关闭轨道使用 input 的 80% 不透明度。轨道、滑块和文字先合成，再由原生按钮处理禁用淡化。其他预设沿用系统 Switch。此前 iPhone 17 Pro 的六张深浅色图复拍一致。当前直连候选待复验原生交互、截图和 VoiceOver。 [历史截图与禁用态记录](https://github.com/csdog/compose-foundation/actions/runs/47024528748/artifacts/15680478227)
+
 ## SwiftUI 动画
 
 基准仓库已有浅色 Sheet 开启帧。当时的 #61 草稿 的采集成功，离线复现 160、320、480 ms 关键帧比对失败，旧工具报告候选和基准稳定时间为 704 ms 和 560 ms。按录屏原始呈现时间戳纠正候选触发时间后，320 和 480 ms 的差异消失，候选稳定时间变成 624 ms，160 ms 的差异仍能复现。两次采集的 Sheet 产品源码一致，参考录屏在触发后的前 95 ms 没有中间采样。 [固定 iOS 动画帧](https://github.com/csdog/compose-foundation-baselines/tree/2a915c196e0bf69ab65c00f736c96e3727655210/animations/swiftui-ios/sheet-open) · [当时的 #61 草稿](https://github.com/csdog/compose-foundation/pull/61) · [比对运行](https://github.com/csdog/compose-foundation/actions/runs/46149775654/job/140993718028)
