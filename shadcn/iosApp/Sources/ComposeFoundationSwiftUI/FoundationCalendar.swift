@@ -4,6 +4,7 @@ public extension Shadcn {
     struct Calendar: View {
         @Environment(\.calendar) private var calendar
         @Environment(\.locale) private var locale
+        @Environment(\.layoutDirection) private var layoutDirection
         @Environment(\.shadcnTheme) private var theme
         @Environment(\.colorScheme) private var colorScheme
         @ScaledMetric(relativeTo: .subheadline) private var cellTextSize: CGFloat = 14
@@ -150,6 +151,8 @@ public extension Shadcn {
         private var dayHighlightSize: CGFloat? { isNova ? max(28, cellTextSize * 2) : nil }
 
         private var dayRowHeight: CGFloat { max(44, dayHighlightSize ?? 0) }
+
+        private var dayCornerRadius: CGFloat { isNova ? max(0, theme.cornerRadius - 2) : theme.cornerRadius }
 
         private var navigation: FoundationCalendarNavigation {
             FoundationCalendarNavigation(calendar: calendar, bounds: bounds, numberOfMonths: numberOfMonths)
@@ -371,7 +374,8 @@ public extension Shadcn {
                     .font(isNova ? .system(size: cellTextSize) : .subheadline)
                     .foregroundColor(presentation.hasPrimaryFill ? palette.primaryForeground : foreground)
                     .frame(maxWidth: .infinity, minHeight: dayRowHeight)
-                    .background(dayBackground(presentation, connection: connection, today: today, palette: palette))
+                    .background(dayBackground(presentation, column: column, connection: connection,
+                                              today: today, palette: palette))
                     .contentShape(Rectangle())
             }
             .buttonStyle(PlainButtonStyle())
@@ -393,11 +397,20 @@ public extension Shadcn {
 
         @ViewBuilder
         private func dayBackground(
-            _ presentation: FoundationCalendarSelection.DayPresentation,
+            _ presentation: FoundationCalendarSelection.DayPresentation, column: Int,
             connection: FoundationCalendarSelection.RangeConnection?, today: Bool, palette: Palette
         ) -> some View {
             if presentation == .rangeInterior {
-                Rectangle().fill(palette.secondary).frame(height: dayHighlightSize)
+                Group {
+                    if isNova && (column == 0 || column == 6) {
+                        let roundsLeft = (column == 0) == (layoutDirection == .leftToRight)
+                        CalendarRangeWeekCap(radius: dayCornerRadius, roundsLeft: roundsLeft)
+                            .fill(palette.secondary)
+                    } else {
+                        Rectangle().fill(palette.secondary)
+                    }
+                }
+                .frame(height: dayHighlightSize)
             } else if presentation.hasPrimaryFill || today {
                 ZStack {
                     if let connection {
@@ -408,7 +421,7 @@ public extension Shadcn {
                         }
                         .frame(height: dayHighlightSize)
                     }
-                    RoundedRectangle(cornerRadius: isNova ? max(0, theme.cornerRadius - 2) : theme.cornerRadius)
+                    RoundedRectangle(cornerRadius: dayCornerRadius)
                         .fill(presentation.hasPrimaryFill ? palette.primary : palette.secondary)
                         .frame(maxWidth: dayHighlightSize, maxHeight: dayHighlightSize)
                 }
@@ -423,6 +436,37 @@ public extension Shadcn {
             formatter.setLocalizedDateFormatFromTemplate(template)
             return formatter
         }
+    }
+}
+
+private struct CalendarRangeWeekCap: Shape {
+    let radius: CGFloat
+    let roundsLeft: Bool
+
+    // The calendar resolves logical edges before creating the shape on every supported OS.
+    @available(iOS 17, macOS 14, *)
+    nonisolated var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
+
+    func path(in rect: CGRect) -> Path {
+        let radius = min(radius, min(rect.width, rect.height) / 2)
+        let left = roundsLeft ? radius : 0
+        let right = roundsLeft ? 0 : radius
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + left, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - right, y: rect.minY))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + right),
+                          control: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - right))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX - right, y: rect.maxY),
+                          control: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + left, y: rect.maxY))
+        path.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - left),
+                          control: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + left))
+        path.addQuadCurve(to: CGPoint(x: rect.minX + left, y: rect.minY),
+                          control: CGPoint(x: rect.minX, y: rect.minY))
+        path.closeSubpath()
+        return path
     }
 }
 
