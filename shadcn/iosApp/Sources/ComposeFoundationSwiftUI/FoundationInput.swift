@@ -18,17 +18,32 @@ public struct Input: View {
     }
 
     public var body: some View {
+        let field = TextField(title, text: $text, onEditingChanged: { isEditing = $0 })
+        let fieldHeight = theme.preset.map { preset in
+            let height = preset.metrics.inputHeight
+            return max(height, scaledFieldHeight * height / 32)
+        }
+        #if os(iOS)
+        if #available(iOS 15, *), let fieldHeight {
+            InputExpandedTouch(paintedHeight: fieldHeight) { focus in
+                styledField(field.focused(focus), height: fieldHeight)
+            }
+        } else {
+            styledField(field, height: fieldHeight)
+        }
+        #else
+        styledField(field, height: fieldHeight)
+        #endif
+    }
+
+    private func styledField<Field: View>(_ field: Field, height fieldHeight: CGFloat?) -> some View {
         let palette = theme.palette(for: colorScheme)
         let radius = theme.preset == nil ? theme.cornerRadius : min(theme.cornerRadius, 22)
         let shape = RoundedRectangle(cornerRadius: radius)
         let border = invalid ? palette.destructive : (isEditing ? palette.ring : palette.input)
         let underlined = theme.preset == .sera
-        let fieldHeight = theme.preset.map { preset in
-            let height = preset.metrics.inputHeight
-            return max(height, scaledFieldHeight * height / 32)
-        }
 
-        TextField(title, text: $text, onEditingChanged: { isEditing = $0 })
+        return field
             .textFieldStyle(.plain)
             .font(theme.font(.body))
             .foregroundColor(palette.foreground)
@@ -54,3 +69,38 @@ public struct Input: View {
             .opacity(isEnabled ? 1 : 0.5)
     }
 }
+
+#if os(iOS)
+@available(iOS 15, *)
+private struct InputExpandedTouch<Field: View>: View {
+    @Environment(\.isEnabled) private var isEnabled
+    @FocusState private var editorFocused: Bool
+    let paintedHeight: CGFloat
+    @ViewBuilder let field: (FocusState<Bool>.Binding) -> Field
+
+    var body: some View {
+        field($editorFocused)
+            .overlay {
+                GeometryReader { geometry in
+                    let edgeHeight = max(0, (geometry.size.height - paintedHeight) / 2)
+                    VStack(spacing: 0) {
+                        focusPadding(height: edgeHeight)
+                        Spacer(minLength: 0).allowsHitTesting(false)
+                        focusPadding(height: edgeHeight)
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+    }
+
+    private func focusPadding(height: CGFloat) -> some View {
+        Color.clear
+            .frame(height: height)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if !editorFocused { editorFocused = true }
+            }
+            .allowsHitTesting(isEnabled && height > 0)
+    }
+}
+#endif
