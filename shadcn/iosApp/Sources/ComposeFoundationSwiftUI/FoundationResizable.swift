@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 private struct ResizableDividerRegion: Equatable, Sendable {
     let horizontal: Bool
@@ -56,6 +59,9 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
     @Binding private var fraction: CGFloat
     @GestureState private var displacement: CGFloat = 0
     @GestureState private var novaDisplacement: CGFloat? = nil
+    #if os(iOS)
+    @State private var nativePreviewFraction: CGFloat?
+    #endif
     @StateObject private var novaDragOwnership = ResizableDragOwnership()
     @State private var descendantDividers: [ResizableDividerRegion] = []
 
@@ -102,7 +108,13 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
             let available = max(full - handle, 0)
             let activeDisplacement = nova ? novaDisplacement ?? 0 : displacement
             let dragOffset = isEnabled ? delta(activeDisplacement, available: available) : 0
-            let firstSize = available * clamped(clamped(fraction) + dragOffset)
+            let dragFraction = clamped(clamped(fraction) + dragOffset)
+            #if os(iOS)
+            let firstFraction = nova && isEnabled ? nativePreviewFraction ?? dragFraction : dragFraction
+            #else
+            let firstFraction = dragFraction
+            #endif
+            let firstSize = available * firstFraction
             let bounds = geometry.frame(in: .global)
 
             let hitSize = nova ? min(44, full) : handle
@@ -150,7 +162,7 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
     ) -> some View {
         let horizontal = axis == .horizontal
         let position = firstSize + divider / 2
-        return ZStack {
+        let panels = ZStack {
             if horizontal {
                 HStack(spacing: 0) {
                     first.frame(width: firstSize, height: size.height).clipped()
@@ -174,18 +186,67 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
             }
         }
         .contentShape(Rectangle())
-        // Observe alongside the hit-tested content so taps and orthogonal nested drags still reach it.
-        .simultaneousGesture(
-            novaResizeGesture(available: available, region: region),
-            including: isEnabled && available > 0 ? .all : .none
-        )
-        .onChange(of: isEnabled) { enabled in
-            if !enabled { novaDragOwnership.cancel() }
+        return novaResizeSurface(panels, available: available, region: region)
+            .onChange(of: isEnabled) { enabled in
+                if !enabled { cancelNovaResize() }
+            }
+            .onChange(of: horizontal) { _ in cancelNovaResize() }
+            .onDisappear { cancelNovaResize() }
+            .onPreferenceChange(ResizableDividerRegionsKey.self) { regions in
+                Task { @MainActor in descendantDividers = regions }
+            }
+    }
+
+    @ViewBuilder
+    private func novaResizeSurface<Content: View>(
+        _ content: Content, available: CGFloat, region: ResizableDividerRegion
+    ) -> some View {
+        #if os(iOS)
+        if #available(iOS 18, *) {
+            content.gesture(ResizableNativePan(
+                horizontal: region.horizontal,
+                enabled: isEnabled && available > 0,
+                claim: { start in
+                    guard ownsResizeStart(start, region: region, available: available) else { return nil }
+                    return .init(initialFraction: clamped(fraction), pointsToFraction: delta(1, available: available),
+                                 limits: limits)
+                },
+                preview: { nativePreviewFraction = $0 },
+                commit: { proposed in
+                    nativePreviewFraction = nil
+                    let next = clamped(proposed)
+                    if isEnabled, available > 0, next != fraction { fraction = next }
+                }
+            ))
+            .onChange(of: available > 0) { hasRoom in
+                if !hasRoom { nativePreviewFraction = nil }
+            }
+        } else {
+            legacyNovaResizeSurface(content, available: available, region: region)
         }
-        .onChange(of: horizontal) { _ in novaDragOwnership.cancel() }
-        .onDisappear { novaDragOwnership.cancel() }
-        .onPreferenceChange(ResizableDividerRegionsKey.self) { regions in
-            Task { @MainActor in descendantDividers = regions }
+        #else
+        legacyNovaResizeSurface(content, available: available, region: region)
+        #endif
+    }
+
+    private func legacyNovaResizeSurface<Content: View>(
+        _ content: Content, available: CGFloat, region: ResizableDividerRegion
+    ) -> some View {
+        // On earlier platforms, observe alongside the hit-tested content to preserve taps and orthogonal drags.
+        content.simultaneousGesture(novaResizeGesture(available: available, region: region),
+                                    including: isEnabled && available > 0 ? .all : .none)
+    }
+
+    private func cancelNovaResize() {
+        novaDragOwnership.cancel()
+        #if os(iOS)
+        nativePreviewFraction = nil
+        #endif
+    }
+
+    private func ownsResizeStart(_ start: CGPoint, region: ResizableDividerRegion, available: CGFloat) -> Bool {
+        isEnabled && available > 0 && region.contains(start) && !descendantDividers.contains {
+            $0.horizontal == region.horizontal && $0.contains(start)
         }
     }
 
@@ -234,11 +295,8 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
             .updating($novaDisplacement) { event, preview, _ in
                 if preview == nil {
                     let start = event.startLocation
-                    let coveredByDescendant = descendantDividers.contains {
-                        $0.horizontal == horizontal && $0.contains(start)
-                    }
-                    let insideOwnedRegion = isEnabled && available > 0 && region.contains(start) && !coveredByDescendant
-                    novaDragOwnership.begin(at: start, time: event.time, insideOwnedRegion: insideOwnedRegion)
+                    novaDragOwnership.begin(at: start, time: event.time,
+                                             insideOwnedRegion: ownsResizeStart(start, region: region, available: available))
                 }
                 let ownsDrag = novaDragOwnership.resolve(horizontal: horizontal, translation: event.translation)
                 preview = ownsDrag ? (horizontal ? event.translation.width : event.translation.height) : 0
@@ -307,3 +365,116 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
         min(max(value.isFinite ? value : 0.5, limits.lowerBound), limits.upperBound)
     }
 }
+
+#if os(iOS)
+@available(iOS 18, *)
+private struct ResizableNativePan: UIGestureRecognizerRepresentable {
+    struct Metrics {
+        let initialFraction: CGFloat
+        let pointsToFraction: CGFloat
+        let limits: ClosedRange<CGFloat>
+
+        func fraction(after translation: CGFloat) -> CGFloat {
+            min(max(initialFraction + translation * pointsToFraction, limits.lowerBound), limits.upperBound)
+        }
+    }
+
+    let horizontal: Bool
+    let enabled: Bool
+    let claim: (CGPoint) -> Metrics?
+    let preview: (CGFloat?) -> Void
+    let commit: (CGFloat) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator(converter: converter, configuration: self)
+    }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = true
+        pan.delaysTouchesEnded = true
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+        let coordinator = context.coordinator
+        if !enabled || coordinator.configuration.horizontal != horizontal { coordinator.contact = nil }
+        coordinator.configuration = self
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let coordinator = context.coordinator
+        switch pan.state {
+        case .began, .changed:
+            if let contact = coordinator.contact {
+                coordinator.configuration.preview(contact.fraction(at: coordinator.point(in: pan)))
+            }
+        case .ended:
+            let contact = coordinator.contact
+            coordinator.contact = nil
+            if coordinator.configuration.enabled, let contact {
+                coordinator.configuration.commit(contact.fraction(at: coordinator.point(in: pan)))
+            } else {
+                coordinator.configuration.preview(nil)
+            }
+        case .cancelled, .failed:
+            coordinator.contact = nil
+            coordinator.configuration.preview(nil)
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        struct Contact {
+            let start: CGPoint
+            let horizontal: Bool
+            let metrics: Metrics
+
+            func translation(to point: CGPoint) -> (along: CGFloat, across: CGFloat) {
+                let x = point.x - start.x
+                let y = point.y - start.y
+                return horizontal ? (x, y) : (y, x)
+            }
+
+            func fraction(at point: CGPoint) -> CGFloat {
+                metrics.fraction(after: translation(to: point).along)
+            }
+        }
+
+        private let converter: CoordinateSpaceConverter
+        private weak var firstTouch: UITouch?
+        var configuration: ResizableNativePan
+        var contact: Contact?
+
+        init(converter: CoordinateSpaceConverter, configuration: ResizableNativePan) {
+            self.converter = converter
+            self.configuration = configuration
+        }
+
+        func point(in gestureRecognizer: UIGestureRecognizer) -> CGPoint {
+            firstTouch?.location(in: nil) ?? gestureRecognizer.location(in: nil)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            // Freeze the claim at touch-down, before nested layout or the caller's fraction can move.
+            if let firstTouch, firstTouch.phase != .ended, firstTouch.phase != .cancelled { return false }
+            let start = touch.location(in: nil)
+            let startInLayout = converter.convert(globalPoint: start, to: .global)
+            guard configuration.enabled, let metrics = configuration.claim(startInLayout) else { return false }
+            firstTouch = touch
+            contact = Contact(start: start, horizontal: configuration.horizontal, metrics: metrics)
+            return true
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let contact else { return false }
+            let movement = contact.translation(to: point(in: gestureRecognizer))
+            // Only the admitted axis can cancel a descendant touch; taps and perpendicular gestures keep it.
+            return abs(movement.along) > abs(movement.across)
+        }
+    }
+}
+#endif
