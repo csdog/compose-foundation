@@ -86,6 +86,12 @@
 
 更新进度时记录状态、验证范围、对应的源码提交或 PR，以及 Actions 日志或产物链接。若 Review 产物过期，链接仍可指向运行，重要结论和复现条件保留在逐项审计里。
 
+### Context Menu 与 Dropdown Menu 直连 main
+
+移植 `3426836477267aba8a545d0b9523885a81a40e02` 的现行命名版本。Context Menu 保留原修饰器调用并增加可选的虚线触发区。Dropdown Menu 沿用原内容和触发器闭包，Nova 深色底色取自主题的 input 色。两者继续使用系统菜单。
+
+堆叠 PR 的 macOS 夹具分别验证 Context Menu 空白区右键打开、方向键越过禁用项，以及 Dropdown Menu 标签更新与禁用外观可逆。iPhone 触控检查覆盖禁用项、子菜单和外部关闭。历史 iPhone HID 通过 Dropdown Menu 的 Escape 和方向键跳过禁用项。按 Space 在 Escape 后重开仍待复验。直接基于 main 的候选还需验证 RTL 原生交互、iOS 禁用态与系统 Menu 的一致性及 VoiceOver。 [Context Menu macOS](https://github.com/csdog/compose-foundation/actions/runs/47120300802/job/144302364542) · [Context Menu iPhone](https://github.com/csdog/compose-foundation/actions/runs/46102840957/job/140848985022) · [Dropdown Menu macOS](https://github.com/csdog/compose-foundation/actions/runs/47111231350/job/144270338414) · [Dropdown Menu iPhone](https://github.com/csdog/compose-foundation/actions/runs/46098555210/job/140835528786) · [Dropdown Menu HID](https://github.com/csdog/compose-foundation/actions/runs/46101756296/job/140845596818)
+
 ## SwiftUI 动画
 
 基准仓库已有浅色 Sheet 开启帧。当时的 #61 草稿 的采集成功，离线复现 160、320、480 ms 关键帧比对失败，旧工具报告候选和基准稳定时间为 704 ms 和 560 ms。按录屏原始呈现时间戳纠正候选触发时间后，320 和 480 ms 的差异消失，候选稳定时间变成 624 ms，160 ms 的差异仍能复现。两次采集的 Sheet 产品源码一致，参考录屏在触发后的前 95 ms 没有中间采样。 [固定 iOS 动画帧](https://github.com/csdog/compose-foundation-baselines/tree/2a915c196e0bf69ab65c00f736c96e3727655210/animations/swiftui-ios/sheet-open) · [当时的 #61 草稿](https://github.com/csdog/compose-foundation/pull/61) · [比对运行](https://github.com/csdog/compose-foundation/actions/runs/46149775654/job/140993718028)
