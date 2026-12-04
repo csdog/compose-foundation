@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   native-theme-input:
-    name: Qualify native SwiftUI Input geometry and accessibility text
+    name: Verify SwiftUI Input geometry and standalone iOS registry capture
     runs-on: macos-15
-    timeout-minutes: 24
+    timeout-minutes: 36
     steps:
       - uses: actions/checkout@v5
         with:
@@ -53,3 +53,23 @@ jobs:
           name: swiftui-theme-native-input-geometry
           retention-days: 7
           path: ${{ runner.temp }}/theme-input-native/
+      - name: Check out the exact SwiftUI standalone audit and screenshot verifier
+        id: standalone
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v5
+        with:
+          ref: c32e7d3f34e4abab0f1601bc8cd05bc13fd7b456
+          path: standalone-audit
+          persist-credentials: false
+      - name: Render the full registry with the documented standalone app resources
+        if: ${{ !cancelled() && steps.standalone.outcome == 'success' }}
+        working-directory: standalone-audit
+        timeout-minutes: 12
+        run: bash shadcn/iosApp/validation/run_registry_only_capture_macos.sh "$RUNNER_TEMP/swiftui-standalone"
+      - name: Save the standalone registry inventory
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-registry-only-capture
+          retention-days: 7
+          path: ${{ runner.temp }}/swiftui-standalone/
