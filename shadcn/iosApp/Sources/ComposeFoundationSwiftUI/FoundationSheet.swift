@@ -36,8 +36,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             VStack(alignment: .leading, spacing: 12) {
                 FoundationPresentationHeader(
                     title: title, description: nil, alignment: .center,
-                    close: Button("Done") { isPresented = false },
-                    dismiss: { isPresented = false }
+                    close: Button("Done", action: close), dismiss: close
                 )
                 sheetContent()
             }
@@ -45,9 +44,12 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             .foregroundColor(palette.foreground)
             .background(palette.card)
             .accentColor(palette.primary)
-            .accessibilityAction(.escape) { isPresented = false }
+                .environment(\.sheetCloseAction, close)
+                .accessibilityAction(.escape) { close() }
         }
     }
+
+    private func close() { isPresented = false }
 }
 
 /// A button that toggles the same presentation binding used by a `Sheet`.
@@ -80,5 +82,42 @@ public struct SheetTrigger<Label: View>: View {
 public extension SheetTrigger where Label == Text {
     init(_ title: String, isPresented: Binding<Bool>) {
         self.init(isPresented: isPresented, usesDefaultStyle: true, label: Text(title))
+    }
+}
+
+/// An icon button that closes the containing Sheet.
+public struct SheetClose<Icon: View>: View {
+    @Environment(\.sheetCloseAction) private var dismiss
+    private let closeLabel: String
+    private let icon: Icon
+
+    public init(accessibilityLabel: String = "Close", @ViewBuilder icon: () -> Icon) {
+        self.closeLabel = accessibilityLabel
+        self.icon = icon()
+    }
+
+    public var body: some View {
+        Shadcn.Button(variant: .ghost, size: .iconSmall, action: { dismiss?() }) {
+            icon
+        }
+        .disabled(dismiss == nil)
+        .accessibilityLabel(Text(closeLabel))
+    }
+}
+
+public extension SheetClose where Icon == Image {
+    init(accessibilityLabel: String = "Close") {
+        self.init(accessibilityLabel: accessibilityLabel) { Image(systemName: "xmark") }
+    }
+}
+
+private struct SheetCloseActionKey: EnvironmentKey {
+    static let defaultValue: (@MainActor () -> Void)? = nil
+}
+
+private extension EnvironmentValues {
+    var sheetCloseAction: (@MainActor () -> Void)? {
+        get { self[SheetCloseActionKey.self] }
+        set { self[SheetCloseActionKey.self] = newValue }
     }
 }
