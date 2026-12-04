@@ -16,6 +16,7 @@ private final class AccordionResult: ObservableObject {
     var panelFont: Font?
     var heights: [AccordionHeightSample] = []
     var reduceMotion: Bool?
+    weak var layoutMarker: NSView?
 
     func update(_ values: Set<Int>) {
         writes += 1
@@ -25,6 +26,18 @@ private final class AccordionResult: ObservableObject {
     func recordHeight(_ height: CGFloat) {
         heights.append(AccordionHeightSample(height: height, time: ProcessInfo.processInfo.systemUptime))
     }
+}
+
+private struct AccordionLayoutMarker: NSViewRepresentable {
+    let result: AccordionResult
+
+    func makeNSView(context: Context) -> NSView {
+        let marker = NSView()
+        result.layoutMarker = marker
+        return marker
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
 private struct AccordionPanelLabel: View {
@@ -47,6 +60,24 @@ private struct AccordionProbe: View {
     static let ancestorFont = Font.system(size: 22, weight: .semibold, design: .monospaced)
 
     var body: some View {
+        Group {
+            if CommandLine.arguments.contains("--trace-neighbor-layout") {
+                VStack(spacing: 0) {
+                    accordion
+                    AccordionLayoutMarker(result: result)
+                        .frame(height: 1)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            } else {
+                accordion
+            }
+        }
+        .padding(20)
+        .frame(width: 320, height: 280, alignment: .topLeading)
+    }
+
+    private var accordion: some View {
         Accordion(
             [
                 Choice("First", value: 1),
@@ -73,8 +104,6 @@ private struct AccordionProbe: View {
         }
         .onAppear { result.reduceMotion = reduceMotion }
         .onChange(of: reduceMotion) { result.reduceMotion = $0 }
-        .padding(20)
-        .frame(width: 320, height: 280, alignment: .topLeading)
     }
 }
 
@@ -246,7 +275,7 @@ enum MacAccordionInteractionAudit {
         let motionStart = result.heights.count
         let openedAt = ProcessInfo.processInfo.systemUptime
         result.expanded = [1]
-        try? await Task.sleep(for: .milliseconds(300))
+        await settleEndpoint(result, since: openedAt, label: "open")
         let opened = result.heights.last?.height ?? closed
         require(abs(opened - closed - 40) < 1, "The 30-point test panel and its padding must fit at full height")
 
@@ -255,7 +284,7 @@ enum MacAccordionInteractionAudit {
         let closeStart = result.heights.count
         let closedAt = ProcessInfo.processInfo.systemUptime
         result.expanded = []
-        try? await Task.sleep(for: .milliseconds(300))
+        await settleEndpoint(result, since: closedAt, label: "close")
         verifyEndpoint(closed, opposite: opened, samples: result.heights.dropFirst(closeStart),
                        since: closedAt, reducedMotion: reducedMotion, label: "close")
 
@@ -268,6 +297,25 @@ enum MacAccordionInteractionAudit {
         verifyMotionSetting(result, expected: reducedMotion)
         require(result.expanded.isEmpty && result.writes == 6, "Controlled motion must not write back to the binding")
         print("TRACE: Accordion height, reversal when animated, and binding checks passed with Reduce Motion=\(reducedMotion)")
+    }
+
+    /// Poll the actual AppKit sibling frame without forcing layout or relying on SwiftUI's change notifications.
+    private static func settleEndpoint(_ result: AccordionResult, since start: TimeInterval, label: String) async {
+        guard CommandLine.arguments.contains("--trace-neighbor-layout") else {
+            try? await Task.sleep(for: .milliseconds(300))
+            return
+        }
+        guard let marker = result.layoutMarker, let window = marker.window else {
+            require(false, "Missing AppKit layout marker")
+            return
+        }
+        var frames: [AccordionHeightSample] = []
+        while ProcessInfo.processInfo.systemUptime - start < 0.30 {
+            let topOffset = window.contentLayoutRect.maxY - marker.convert(NSPoint.zero, to: nil).y
+            frames.append(AccordionHeightSample(height: topOffset, time: ProcessInfo.processInfo.systemUptime))
+            try? await Task.sleep(for: .milliseconds(8))
+        }
+        trace("\(label) AppKit sibling top offset", samples: frames[...], since: start)
     }
 
     private static func verifyMotionSetting(_ result: AccordionResult, expected: Bool) {
