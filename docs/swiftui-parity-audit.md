@@ -8,11 +8,38 @@
 
 Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生安装选项。实际点击复制按钮核对了两端命令。Date Picker 的 Copy Page 同时包含 Calendar 和 Popover。两项 JVM 文档回归测试通过。
 
+## 当前候选的原生交互复核
+
+下列结果绑定到对应的候选或审计夹具与 Apple 运行记录。辅助功能中的可见焦点和控件树单独记录，VoiceOver 操作与朗读仍按对齐计划验收。
+
+| 条目 | 原生结果 | 待核对 |
+| --- | --- | --- |
+| accordion | macOS 实测连续开合、过程中反转及受控值。正常动效中，下方 AppKit 视图开合各有 12 个实测位置。减少动态效果时仅观察到两端。 [原始帧采样](https://github.com/csdog/compose-foundation/actions/runs/47282512556/artifacts/15816408674) | 当前基准 Review 和 iOS 原生触控。 |
+| collapsible | 同一产品源码在 macOS 验证原生触发器、自定义内容、受控改值、禁用以及收起后的点击隔离。 [原生用例](https://github.com/csdog/compose-foundation/actions/runs/47267863902/job/144822866088) | #107 当前 iOS 截图和原生触控。 |
+| alert | iPad 普通与破坏性变体的四张深浅色截图与复拍逐字节一致，各有固定 shadcn 对照及差异图。 [Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15817221509) | 当前产品的触控及 VoiceOver 行为。 |
+| card | iPhone 默认和小型卡片的四张深浅色截图与复拍逐字节一致，各有固定 shadcn 对照及差异图。 [Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15817221509) | 登录卡片的可编辑和可激活内容。 |
+| sheet | macOS 验证否决与单次关闭、首次 Space 激活以及 Escape 归焦。#105 `d761ed09` 在 iPhone 17 Pro 模拟器验证先否决关闭、随后关闭且只回调一次，以及从原触发器复开。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47279798268/artifacts/15815856840) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47362930488) | 边缘 Sheet 在 iPad 上的关闭后首枚 Space 与真机 VoiceOver。 |
+| radio-group | macOS 真实方向键在 LTR／RTL 验证选中、跳过禁用项和 Tab 离开。iPhone 的默认、紧凑和首项禁用三态在深浅色下共六对，复拍逐字节相同。 [AppKit 键盘](https://github.com/csdog/compose-foundation/actions/runs/47269822324/artifacts/15810952279) · [iOS Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15818005319) | 当前 iOS 硬件键盘、触控和 VoiceOver。 |
+| resizable | macOS 原生通过水平 LTR、水平 RTL、竖直三个键盘和分隔线拖动用例，含位置边界。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 当前源码的 iOS 真拖动。 |
+| sidebar | macOS 验证了逻辑起止边、宽窄窗口、LTR／RTL、受控开关与快捷键，共八组。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 紧凑弹层后台键盘隔离、归焦和 iOS 真触控。 |
+| breadcrumb | macOS 的祖先链接实际激活，路径分隔符和当前页保持不可操作。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | iOS 当前省略菜单的触控和截图。 |
+| carousel | iPhone 模拟器真实记录首拖与多触点。WDA 产生了额外触点，首拖松手后 518.63 ms 才收到主触点，要求为至多 100 ms。录像缺中间阶段，双触点结果待验。 [触点和录屏](https://github.com/csdog/compose-foundation/actions/runs/47279861366/artifacts/15816194529) | 同一 UIKit 原始记录先校准输入时序，再验收主触点保留及释放后的吸附。 |
+| calendar | macOS 原生月份、年份菜单通过键盘打开、选择与 Escape。LTR 缩窗后 Next 失焦，Space 未翻月；RTL 最新夹具在缩窗前未遍历到 Next。同宿主普通 SwiftUI 按钮也在缩窗后失焦。 [原生菜单](https://github.com/csdog/compose-foundation/actions/runs/47388538735/artifacts/15878743471) · [同宿主对照](https://github.com/csdog/compose-foundation/actions/runs/47409756826/artifacts/15882523343) | macOS AppKit Next 候选的缩窗与放宽归焦、iOS 交互复验。 |
+| combobox | 与 main `e9dd260a` 的产品源码一致。iPad mini 点按打开分组，保存深浅色的初始和展开截图，展开状态在采图前后均由无障碍树确认。 [iPad 分组](https://github.com/csdog/compose-foundation/actions/runs/47382213098/artifacts/15878840744) | 真机 VoiceOver 的组标题、选择和标签移除。 |
+| select | 与 main `e9dd260a` 的产品源码一致。iPad mini 点按打开分组并核对深浅色，展开状态在采图前后均由无障碍树确认。 [iPad 分组](https://github.com/csdog/compose-foundation/actions/runs/47382213098/artifacts/15878840744) | 真机 VoiceOver 的组标题、当前值与激活。 |
+| context-menu | `6c371db4` 通过 iPhone 模拟器空白描边区域长按、禁用项无回调、子菜单激活与外点关闭。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47395917543/artifacts/15881105946) | 对照普通 SwiftUI 控件的 UIKit 视图层级诊断；真机 VoiceOver。 |
+| dropdown-menu | `6c371db4` 通过 iPhone 模拟器点按、禁用项无回调、子菜单及外点关闭。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47395917543/artifacts/15881105946) | 对照普通 SwiftUI 控件的 UIKit 视图层级诊断；真机 VoiceOver。 |
+| command | `6c371db4` 的内联候选通过搜索、方向键跨组并跳过禁用项、触控激活、加载和空结果下的页脚，以及搜索持焦时的快捷键。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47395917543/artifacts/15881105946) | Command Dialog 归焦及真机 VoiceOver 独立验收。 |
+| textarea | `6c371db4` 在 iPhone 模拟器通过聚焦、多行输入绑定、禁用不写入与 RTL 编辑。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47395917543/artifacts/15881105946) | 新候选的真机 VoiceOver 与 iOS 深浅色 Review。 |
+| switch | #112 `3c589f8a` 对应的 AppKit 复验中，Space 切换一次，禁用时不写入。Tab 离开后，重新启用可用 Shift-Tab 归焦并再次切换。 [键盘记录](https://github.com/csdog/compose-foundation/actions/runs/47390389197/artifacts/15877673170) | iOS 触控与真机 VoiceOver。 |
+| table | #112 `3c589f8a` 对应的 AppKit 复验覆盖 LTR／RTL 分隔线、页脚与列对齐、长短标题及缩窗后的滚轮往返。 [原始测量](https://github.com/csdog/compose-foundation/actions/runs/47390389197/artifacts/15877943024) | 行内菜单、排序后激活及真实辅助技术遍历。 |
+| tooltip | `f72a1565` 在 iPhone 17 Pro 模拟器通过短按保持关闭、长按后自动关闭及禁用长按保持关闭。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47382213098/artifacts/15877848879) | 真机 VoiceOver 和完整动画时间轴。 |
+
 ## shadcn 视觉对齐范围
 
 SwiftUI registry 当前有 69 个条目。基准仓库为其中 63 个条目提供 shadcn 截图。chip、emoji-text、icon、stepper、text、theme 缺少直接参考截图，现有原生样例继续用各自功能验收。各条目的视觉审核按变体、状态和主题记录。[shadcn 基准索引](https://github.com/csdog/compose-foundation-baselines/blob/b19fcbf62f182422a5f26d7b8ce3dd8006695858/shadcn/Index.md)
 
-日常 iOS 截图的采集范围由当前分支的 [Actions 采集配置](../shadcn/validation/plan.json) 决定。运行以下命令可同时核对 69 项审计记录及当前的自动采集范围。
+日常 iOS 截图的采集范围由当前分支的 [Actions 采集配置](../shadcn/validation/plan.json) 决定。主线 `e9dd260a` 选择 Accordion、Alert、Button、Card、Collapsible、Message Scroller、Popover、Progress 和 Tabs，共 9 个条目。#109 `5885bd3b` 另有 Input 和 Radio Group，共 11 个条目。#115 `91bca584` 另有 Chip、Code Block、Emoji Text、Icon、Marker、Questionnaire、Stepper 和 Text，共 17 个条目。运行以下命令可核对 69 项各有一行审计记录，并列出所检出提交的截图范围。 [主线配置](https://github.com/csdog/compose-foundation/blob/e9dd260a/shadcn/validation/plan.json) · [#115 单次回归](https://github.com/csdog/compose-foundation/actions/runs/47381069577/job/145209398600)
 
 ```sh
 python3 scripts/verify_swiftui_parity_audit.py --show-ios-ci-scope
