@@ -50,6 +50,8 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 | 2 | Accordion、Collapsible、Tabs、Menubar、Navigation Menu、Dropdown Menu、Select、Combobox。验收适用的展开与收起、选中指示、分组和子菜单切换。快速切换时核对状态、可点击区域和焦点。 |
 | 3 | Carousel、Toast、Progress、Spinner、Skeleton。验收跟手拖动、反向和吸附，Toast 队列进出场和超时，进度值更新，以及持续动效在隐藏或离场后的停止。按同样标准检查 registry 其余组件，并在逐项审计中标记无动效的状态。 |
 
+Carousel 的双触点场景先用 UIKit 原始记录校准输入。首拖松手后 100 ms 内按下主触点，再按下并松开第二根手指，最后松开主触点。按阶段对照录屏，确认主触点持续按住时页面停在中间位置，最后一次松手后才吸附，选中值与点击计数正确。托管 iOS 模拟器的 WDA 已接受请求，但实测制造了额外触点，且两次请求间的交接超过 100 ms。如有可用真机，使用同一审计场景用实际手指复验，保留原始 UIKit 记录与屏幕录像。模拟器可继续覆盖单指跟随与吸附。 [双触点原始证据](https://github.com/csdog/compose-foundation/actions/runs/47279861366/artifacts/15816194529)
+
 Sheet 的首个参考用例使用默认右侧面板。固定上游的 Nova 面板在开合时同时过渡透明度和位移，位移量为 `2.5rem`，时长为 200 ms，缓动为 `ease-in-out`。遮罩单独做 150 ms 的透明度过渡。先按这两个时间轴分别测量，再验证其他边缘和 RTL。当前 `main` 的 SwiftUI Sheet 由系统 `.sheet` 呈现，先记录系统动画的实测表现，再评估自定义边缘面板的对齐与兼容路径。 [上游 Sheet](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/sheet.tsx#L26-L57) · [Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L1080-L1086)
 
 - **原生交互和辅助功能。** 按组件适用范围覆盖触控、硬件键盘、RTL 和 VoiceOver。普通模式与系统“减少动态效果”分别验证，减少或去除非必要运动时，最终状态、焦点、手势结果和回调仍应正确。验证 iOS 14 和 macOS 11 的兼容路径，并在适用的 macOS 原生窗口中验证生命周期与焦点。
