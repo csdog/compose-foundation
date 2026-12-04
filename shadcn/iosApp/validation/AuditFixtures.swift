@@ -448,6 +448,44 @@ struct ThemeInputCallerFocusFixture: View {
     }
 }
 
+@MainActor
+private func recordThemeKeyboardInput(_ route: String, in editor: UITextField, original: Bool) {
+    let value = String(reflecting: editor.text ?? "")
+    let message = "THEME UIKIT TEXT \(route) original=\(original) focused=\(editor.isFirstResponder) value=\(value)\n"
+    FileHandle.standardError.write(Data(message.utf8))
+}
+
+@available(iOS 15, *)
+struct ThemeInputKeyboardControlFixture: View {
+    @FocusState private var focused: Bool
+    @State private var name = "Taylor"
+    @State private var originalEditor: UITextField?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button("Focus stock editor") { focused = true }
+            TextField("Display name", text: $name)
+                .textFieldStyle(.plain)
+                .frame(minHeight: 44)
+                .focused($focused)
+                .accessibilityLabel(Text("Display name"))
+            Text("Theme keyboard control")
+                .accessibilityLabel(Text("Theme keyboard control app bundle: \(Bundle.main.bundleIdentifier ?? "")"))
+            Text("Stock editor: \(originalEditor?.isFirstResponder == true ? "focused" : "idle")")
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { notice in
+            guard let editor = notice.object as? UITextField, editor.isFirstResponder, editor.text == name else { return }
+            if originalEditor == nil { originalEditor = editor }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)) { notice in
+            guard let editor = notice.object as? UITextField else { return }
+            recordThemeKeyboardInput("stock", in: editor, original: editor === originalEditor)
+        }
+    }
+}
+
 @available(iOS 15, *)
 struct ThemeInputLiveFocusFixture: View {
     private enum Phase: String {
@@ -512,6 +550,10 @@ struct ThemeInputLiveFocusFixture: View {
             guard let editor = notice.object as? UITextField, observedEditors.contains(ObjectIdentifier(editor)) else { return }
             if activeEditor === editor { activeEditor = nil }
             ends += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)) { notice in
+            guard let editor = notice.object as? UITextField else { return }
+            recordThemeKeyboardInput("live", in: editor, original: editor === originalEditor)
         }
     }
 }

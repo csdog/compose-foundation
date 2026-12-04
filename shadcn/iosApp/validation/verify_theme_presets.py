@@ -250,15 +250,61 @@ def main():
         print("PASS: caller .focused starts and ends native Input editing, including after one center tap", flush=True)
 
     def verify_live_theme_focus():
-        launch_timed_out = False
+        nonlocal startup_output
+        output = args.input_live_focus.resolve()
+
+        def launch_probe(mode, trace):
+            trace.write_text("", encoding="utf-8")
+            try:
+                subprocess.run([
+                    "xcrun", "simctl", "launch", "--terminate-running-process", f"--stderr={trace}",
+                    args.device, args.bundle, mode, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                ], check=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                print(f"Theme {mode} launch timed out; checking the exact native fixture before sending input", flush=True)
+                return True
+            return False
+
+        def type_marker(marker):
+            print(f"Sending paced hardware keys for {marker!r}", flush=True)
+            for character in marker:
+                usage = ord(character.lower()) - ord("a") + 4
+                modifiers = ["--shift"] if character.isupper() else []
+                subprocess.run([*client, "key", str(usage), "--duration", "0.14", *modifiers], check=True, timeout=10)
+
+        def native_receipt(trace, route, marker, *, focused=False):
+            prefix = f"THEME UIKIT TEXT {route} original=true "
+            if focused:
+                prefix += "focused=true "
+            return any(line.startswith(prefix) and marker in line for line in trace.read_text(encoding="utf-8").splitlines())
+
+        live_startup = startup_output
+        startup_output = output / "stock-startup"
+        startup_output.mkdir(parents=True, exist_ok=True)
+        stock_trace = output / "stock-uikit-text.log"
+        stock_labels = (field_label, "Focus stock editor", f"Theme keyboard control app bundle: {args.bundle}")
         try:
-            subprocess.run([
-                "xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-                "--theme-input-live-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
-            ], check=True, timeout=60)
-        except subprocess.TimeoutExpired:
-            launch_timed_out = True
-            print("Theme launch command timed out; checking the exact native fixture before sending input", flush=True)
+            stock_timeout = launch_probe("--theme-input-keyboard-control", stock_trace)
+            expect(*stock_labels, "Stock editor: idle", name=initial_name, startup=True)
+            if stock_timeout:
+                print("Stock launch recovery verified the exact ready fixture and bundle through native AX", flush=True)
+            tap("Focus stock editor")
+            expect(*stock_labels, "Stock editor: focused", name=initial_name)
+            calibration = "HiD"
+            type_marker(calibration)
+            rows = expect(*stock_labels, "Stock editor: focused", name_fragment=calibration)
+            value = rows[field_key]["AXValue"]
+            assert len(value) == len(initial_name) + len(calibration) and initial_name in value, value
+            assert native_receipt(stock_trace, "stock", calibration, focused=True), "Missing original UIKit stock text receipt"
+            (output / "stock-calibrated.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
+            print("CONTROL: paced hardware keys produced mixed-case SwiftUI stock text in the original native editor", flush=True)
+        except (AssertionError, OSError, subprocess.SubprocessError) as error:
+            raise AssertionError(f"INCONCLUSIVE: the stock keyboard control did not establish native text delivery: {error}") from error
+        finally:
+            startup_output = live_startup
+
+        live_trace = output / "live-uikit-text.log"
+        launch_timed_out = launch_probe("--theme-input-live-focus", live_trace)
 
         def check(phase, theme, focused, starts, ends, tokens, *, startup=False):
             rows = expect(
@@ -287,9 +333,17 @@ def main():
             ("AfterDefaultTheme", "defaultContinued", "default", True, 0),
             ("ClearDefaultFocus", "finished", "default", False, 1),
         ):
-            subprocess.run([*client, "text", marker], check=True, timeout=10)
+            type_marker(marker)
             tokens.append(marker)
-            check(phase, theme, focused, 1, ends, tokens)
+            try:
+                check(phase, theme, focused, 1, ends, tokens)
+            except AssertionError:
+                if native_receipt(live_trace, "live", marker):
+                    print(f"UIKit accepted {marker!r} in the original Input; the required theme/focus state did not follow", flush=True)
+                else:
+                    print(f"INCONCLUSIVE for the theme transition: no original UIKit text receipt for {marker!r}", flush=True)
+                raise
+            assert native_receipt(live_trace, "live", marker), f"Missing original UIKit Input text receipt for {marker!r}"
         print("PASS: default and preset changes preserve the caller's focus and original native editor", flush=True)
 
     def measure_input(rows, name, style, reference=None):
