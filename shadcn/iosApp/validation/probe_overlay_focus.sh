@@ -80,6 +80,9 @@ if [[ "$mode" == fka ]]; then
         verification_args+=(--edge-sheet --verify-swiftui-cover-epoch)
     elif [[ "$fka_component" == sheet-edge-swiftui-stable-cover ]]; then
         verification_args+=(--edge-sheet --verify-swiftui-stable-cover)
+        if [[ "${SHEET_STABLE_FIRST_MOUNT:-0}" == 1 ]]; then
+            verification_args+=(--verify-swiftui-stable-cover-first-mount)
+        fi
     fi
 fi
 swiftui=shadcn/iosApp
