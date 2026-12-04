@@ -85,18 +85,9 @@ public struct Accordion<Value: Hashable, Panel: View>: View {
             .accessibilityValue(isOpen ? Text("Expanded") : Text("Collapsed"))
 
             if #available(iOS 16, macOS 13, *) {
-                ZStack(alignment: .topLeading) {
-                    if isOpen {
-                        novaPanelContent(choice.value)
-                            .transition(reduceMotion ? .identity : .modifier(
-                                active: NovaAccordionReveal(progress: 0), identity: NovaAccordionReveal(progress: 1)
-                            ))
-                    }
+                NovaAccordionPanel(isOpen: isOpen, reduceMotion: reduceMotion) {
+                    novaPanelContent(choice.value)
                 }
-                .disabled(!isOpen)
-                .allowsHitTesting(isOpen)
-                .accessibilityHidden(!isOpen)
-                .animation(reduceMotion ? nil : .timingCurve(0, 0, 0.58, 1, duration: 0.2), value: isOpen)
             } else if isOpen {
                 novaPanelContent(choice.value)
                     .transition(reduceMotion ? .identity : .opacity)
@@ -124,6 +115,56 @@ public struct Accordion<Value: Hashable, Panel: View>: View {
                 expanded = next
             }
         )
+    }
+}
+
+@available(iOS 16, macOS 13, *)
+private struct NovaAccordionPanel<PanelContent: View>: View {
+    let isOpen: Bool
+    let reduceMotion: Bool
+    @ViewBuilder let content: () -> PanelContent
+
+    @State private var retainsContent = false
+    private let duration = 0.2
+
+    private enum Lifecycle: Hashable { case open, closing, closed }
+
+    private var lifecycle: Lifecycle {
+        if isOpen { return .open }
+        return reduceMotion ? .closed : .closing
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if isOpen || (!reduceMotion && retainsContent) {
+                content().transition(.identity)
+            }
+        }
+        .modifier(NovaAccordionReveal(progress: isOpen ? 1 : 0))
+        .disabled(!isOpen)
+        .allowsHitTesting(isOpen)
+        .accessibilityHidden(!isOpen)
+        .animation(reduceMotion ? nil : .timingCurve(0, 0, 0.58, 1, duration: duration), value: isOpen)
+        .task(id: lifecycle) {
+            switch lifecycle {
+            case .open:
+                retainsContent = true
+            case .closed:
+                retainsContent = false
+            case .closing:
+                guard retainsContent else { return }
+                // Keep the subtree available to layout through the final animation frame.
+                let retention = duration + 1.0 / 30
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(retention * 1_000_000_000))
+                } catch {
+                    // Reopening preserves the same panel and cancels its removal.
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                retainsContent = false
+            }
+        }
     }
 }
 
