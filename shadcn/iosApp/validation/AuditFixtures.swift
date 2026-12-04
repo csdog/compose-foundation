@@ -292,6 +292,11 @@ struct ThemePresetSample: View {
     @Environment(\.shadcnTheme) private var theme
     @State private var name = "Taylor"
     @State private var saves = 0
+    let inputGeometrySize: ContentSizeCategory?
+
+    init(inputGeometrySize: ContentSizeCategory? = nil) {
+        self.inputGeometrySize = inputGeometrySize
+    }
 
     var body: some View {
         Card {
@@ -300,7 +305,7 @@ struct ThemePresetSample: View {
                     .font(theme.font(.title2, weight: .semibold, heading: true))
                     .textCase(theme.preset == .sera ? .uppercase : nil)
                 Shadcn.Label("Display name")
-                Input("Display name", text: $name)
+                editor
                 HStack {
                     Button("Save changes") { saves += 1 }.buttonStyle(Shadcn.ButtonStyle())
                     Button("Reset name") { name = "Taylor" }.buttonStyle(Shadcn.ButtonStyle(.outline))
@@ -309,15 +314,30 @@ struct ThemePresetSample: View {
             }
         }
     }
+
+    @ViewBuilder
+    private var editor: some View {
+        let input = Input("Display name", text: $name)
+        if let inputGeometrySize {
+            input.environment(\.sizeCategory, inputGeometrySize).background(Color.black)
+        } else {
+            input
+        }
+    }
 }
 
 struct ThemePresetsInteractionFixture: View {
     @State private var preset: StylePreset = .nova
     @State private var dark = false
+    private let inputGeometrySize: ContentSizeCategory? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("--theme-input-geometry") else { return nil }
+        return arguments.contains("--theme-input-large-text") ? .accessibilityExtraLarge : .large
+    }()
 
     var body: some View {
         let scheme: ColorScheme = dark ? .dark : .light
-        let theme = Theme(preset: preset)
+        let theme = sampleTheme(for: scheme)
 
         VStack(alignment: .leading, spacing: 16) {
             HStack {
@@ -333,7 +353,7 @@ struct ThemePresetsInteractionFixture: View {
                 Spacer()
                 Button(dark ? "Use light appearance" : "Use dark appearance") { dark.toggle() }
             }
-            ThemePresetSample()
+            ThemePresetSample(inputGeometrySize: inputGeometrySize)
             Spacer(minLength: 0)
         }
         .padding(20)
@@ -341,6 +361,17 @@ struct ThemePresetsInteractionFixture: View {
         .background(theme.palette(for: scheme).background.ignoresSafeArea())
         .environment(\.colorScheme, scheme)
         .shadcnTheme(theme)
+    }
+
+    private func sampleTheme(for scheme: ColorScheme) -> Theme {
+        let standard = Theme(preset: preset)
+        guard inputGeometrySize != nil else { return standard }
+        // Use distinct roles for measuring the real border and fill against the black probe surface.
+        var palette = standard.palette(for: scheme)
+        palette.card = Color(red: 0, green: 1, blue: 0)
+        palette.input = Color(red: 1, green: 0, blue: 0)
+        palette.ring = palette.input
+        return Theme(preset: preset, light: palette, dark: palette)
     }
 }
 

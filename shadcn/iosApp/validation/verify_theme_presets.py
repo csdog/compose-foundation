@@ -2,17 +2,81 @@
 
 import argparse
 import json
+from pathlib import Path
 import subprocess
 import time
+
+
+INPUT_HEIGHTS = {
+    "Vega": 36, "Nova": 32, "Maia": 36, "Lyra": 32,
+    "Mira": 28, "Luma": 36, "Sera": 40, "Rhea": 32,
+}
+
+
+def input_pixel_geometry(image, field, screen):
+    """Measure the probe’s red border and green fill in a blank band of the live editor."""
+    scale_x = image.width / screen["width"]
+    scale_y = image.height / screen["height"]
+    x = field["x"] - screen["x"]
+    y = field["y"] - screen["y"]
+    left = round((x + field["width"] * 0.66) * scale_x)
+    right = round((x + field["width"] * 0.84) * scale_x)
+    top = round(y * scale_y)
+    bottom = round((y + field["height"]) * scale_y)
+    assert 0 <= left < right <= image.width and 0 <= top < bottom <= image.height, (field, screen)
+    rgb = image.crop((left, top, right, bottom)).convert("RGB")
+    border, fill = [], []
+    for row in range(rgb.height):
+        colors = list(rgb.crop((0, row, rgb.width, row + 1)).getdata())
+        if sum(red - max(green, blue) > 80 for red, green, blue in colors) * 2 > rgb.width:
+            border.append(row)
+        if sum(green - max(red, blue) > 80 for red, green, blue in colors) * 2 > rgb.width:
+            fill.append(row)
+    assert border, "Red Input outline is absent. Check the diagnostic launch arguments."
+    return {
+        "borderTop": (top + border[0]) / scale_y - y,
+        "borderBottom": (top + border[-1] + 1) / scale_y - y,
+        "strokeRowsPoints": len(border) / scale_y,
+        "fillPoints": len(fill) / scale_y,
+        "fieldHeight": field["height"],
+    }
+
+
+def assert_input_geometry(measurement, style, large_text_reference=None):
+    top, bottom = measurement["borderTop"], measurement["borderBottom"]
+    field_height = measurement["fieldHeight"]
+    expected = INPUT_HEIGHTS[style]
+    rendered_height = bottom - top
+    assert field_height >= 43.5, measurement
+    if style == "Sera":
+        assert abs(bottom - (field_height + expected) / 2) <= 1.25, measurement
+        assert 0.5 <= measurement["strokeRowsPoints"] <= 2.5, measurement
+        assert measurement["fillPoints"] == 0, measurement
+        return
+    assert abs((top + bottom) / 2 - field_height / 2) <= 1.25, measurement
+    assert measurement["fillPoints"] >= rendered_height - 5, measurement
+    if large_text_reference is None:
+        assert abs(rendered_height - expected) <= 1.25, measurement
+    else:
+        baseline_height = large_text_reference["borderBottom"] - large_text_reference["borderTop"]
+        assert rendered_height > baseline_height + 3, (large_text_reference, measurement)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
+    parser.add_argument("--device", help="Simulator UDID for geometry screenshots")
+    parser.add_argument("--input-geometry", type=Path, help="Measure an audit app launched with --theme-input-geometry")
+    parser.add_argument("--input-large-text", action="store_true",
+                        help="Verify the separate accessibility text launch against the saved standard Nova sample")
     args = parser.parse_args()
+    if args.input_geometry is not None and args.device is None:
+        parser.error("--input-geometry requires --device")
+    if args.input_large_text and args.input_geometry is None:
+        parser.error("--input-large-text requires --input-geometry")
     client = [args.idb, "--companion", args.companion, "ui"]
-    styles = ("Vega", "Nova", "Maia", "Lyra", "Mira", "Luma", "Sera", "Rhea")
+    styles = tuple(INPUT_HEIGHTS)
     field_label = "Display name"
     field_key = field_label.casefold()
     initial_name = "Taylor"
@@ -40,6 +104,8 @@ def main():
             fragment_matches = name_fragment is None or (isinstance(value, str) and name_fragment in value)
             if (expected <= elements.keys() and (preset is None or shown == preset)
                     and (name is None or name == value) and fragment_matches):
+                if args.input_geometry is not None:
+                    elements["__screen"] = next(row for row in rows if row.get("type") == "Application")
                 return elements
             if time.monotonic() >= deadline:
                 raise AssertionError(
@@ -54,7 +120,27 @@ def main():
         y = round(frame["y"] + (frame["height"] / 2 if from_bottom is None else frame["height"] - from_bottom))
         subprocess.run([*client, "tap", str(x), str(y)], check=True, timeout=10)
 
-    expect("Style preset", "Use dark appearance", "Saves: 0", field_label, preset="Nova", name=initial_name)
+    def measure_input(rows, name, style, reference=None):
+        from PIL import Image
+
+        args.input_geometry.mkdir(parents=True, exist_ok=True)
+        path = args.input_geometry / f"input-{name}"
+        time.sleep(0.15)
+        subprocess.run(["xcrun", "simctl", "io", args.device, "screenshot", str(path.with_suffix(".png"))],
+                       check=True, timeout=15)
+        with Image.open(path.with_suffix(".png")) as image:
+            measurement = input_pixel_geometry(image, rows[field_key]["frame"], rows["__screen"]["frame"])
+        path.with_suffix(".json").write_text(json.dumps(measurement, indent=2), encoding="utf-8")
+        assert_input_geometry(measurement, style, reference)
+        print(f"PASS: rendered Input {name} {measurement}")
+
+    initial = expect("Style preset", "Use dark appearance", "Saves: 0", field_label, preset="Nova", name=initial_name)
+    if args.input_large_text:
+        reference_path = args.input_geometry / "input-light-nova.json"
+        reference = json.loads(reference_path.read_text(encoding="utf-8"))
+        measure_input(initial, "accessibility-nova", "Nova", reference)
+        return
+
     tap("Style preset")
     expect(*styles)
     tap("Mira")
@@ -81,6 +167,9 @@ def main():
             rows = expect("Account", "Save changes", f"Saves: {saves}", preset=style, name=edited_name)
             field = rows[field_key]["frame"]
             assert field["height"] >= 43.5, (style, field)
+            if args.input_geometry is not None:
+                measure_input(rows, f"{appearance}-{style.lower()}", style)
+
             frame = rows["save changes"]["frame"]
             assert frame["height"] >= 43.5, (style, frame)
             widths[style] = frame["width"]
