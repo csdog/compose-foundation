@@ -14,6 +14,8 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
     @Environment(\.horizontalSizeClass) private var nativeAuditWidth
+    @Environment(\.layoutDirection) private var nativeAuditDirection
+    @State private var nativeAuditBlurred = false
     #endif
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
@@ -111,7 +113,8 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     public func body(content: Content) -> some View {
         #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
-        if edge == .trailing, nativeAuditWidth == .regular, UIDevice.current.userInterfaceIdiom == .pad,
+        if #available(iOS 17, *), edge == .trailing, showsCloseButton,
+           nativeAuditWidth == .regular, UIDevice.current.userInterfaceIdiom == .pad,
            ProcessInfo.processInfo.arguments.contains("--sheet-trigger-uikit-owner") {
             return AnyView(nativeAuditSheet(content: content))
         }
@@ -120,22 +123,45 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
+    @available(iOS 17, *)
     private func nativeAuditSheet(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
+        let nova = theme.preset == .nova
         return content
             .compositingGroup()
-            .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
+            .blur(radius: nativeAuditBlurred && !reduceTransparency ? 4 : 0)
             .background(GeometryReader { geometry in
-                SheetNativeOwnerAudit(isPresented: isPresented, onDismiss: onDismiss) {
-                    // Keep the same source geometry and panel implementation as the inline control.
-                    ZStack {
-                        backdrop
-                        positionedPanel(
-                            panelSurface(edge: .trailing, size: geometry.size, palette: palette),
-                            edge: .trailing
-                        )
+                SheetNativeOwnerAudit(
+                    isPresented: $isPresented,
+                    animation: edgeAnimation,
+                    updateBlur: { nativeAuditBlurred = $0 },
+                    onDismiss: onDismiss
+                ) { visible in
+                    ZStack(alignment: nova ? .center : .trailing) {
+                        if visible {
+                            backdrop
+                                .transition(nova
+                                    ? (reduceMotion ? .identity : .opacity.animation(.easeInOut(duration: 0.15)))
+                                    : .opacity)
+                                .zIndex(1)
+                            if nova {
+                                positionedPanel(
+                                    panelSurface(edge: .trailing, size: geometry.size, palette: palette),
+                                    edge: .trailing
+                                )
+                                .transition(novaPanelTransition(.trailing))
+                                .zIndex(2)
+                            } else {
+                                panelSurface(edge: .trailing, size: geometry.size, palette: palette)
+                                    .transition(.move(edge: .trailing))
+                                    .zIndex(2)
+                            }
+                        }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .environment(\.shadcnTheme, theme)
+                    .environment(\.colorScheme, colorScheme)
+                    .environment(\.layoutDirection, nativeAuditDirection)
                 }
             })
     }
@@ -528,26 +554,45 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 }
 
 #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
+@available(iOS 17, *)
 private struct SheetNativeOwnerAudit<Panel: View>: UIViewControllerRepresentable {
-    let isPresented: Bool
+    let isPresented: Binding<Bool>
+    let animation: Animation?
+    let updateBlur: (Bool) -> Void
     let onDismiss: () -> Void
-    @ViewBuilder let panel: () -> Panel
+    @ViewBuilder let panel: (Bool) -> Panel
 
     func makeUIViewController(context: Context) -> Attachment { Attachment() }
 
     func updateUIViewController(_ controller: Attachment, context: Context) {
-        controller.update(isPresented: isPresented, panel: AnyView(panel()), onDismiss: onDismiss)
+        controller.update(isPresented: isPresented, animation: animation, blur: updateBlur,
+                          panel: { AnyView(panel($0)) }, onDismiss: onDismiss)
     }
 
     static func dismantleUIViewController(_ controller: Attachment, coordinator: ()) {
         controller.detach()
     }
 
+    private final class PanelPhase: ObservableObject {
+        @Published var visible = false
+    }
+
+    private struct PresentedPanel: View {
+        @ObservedObject var phase: PanelPhase
+        let panel: (Bool) -> AnyView
+
+        var body: some View { panel(phase.visible) }
+    }
+
     final class Attachment: UIViewController {
-        private var desired = false
-        private var pendingPanel: AnyView?
+        private var presentation: Binding<Bool>?
+        private var animation: Animation?
+        private var blur: ((Bool) -> Void)?
+        private var pendingPanel: ((Bool) -> AnyView)?
         private var onDismiss: (() -> Void)?
         private var host: UIHostingController<AnyView>?
+        private var panelPhase: PanelPhase?
+        private var visualTransition: UUID?
         private var transitioning = false
         private var detached = false
 
@@ -562,8 +607,11 @@ private struct SheetNativeOwnerAudit<Panel: View>: UIViewControllerRepresentable
             reconcile()
         }
 
-        func update(isPresented: Bool, panel: AnyView, onDismiss: @escaping () -> Void) {
-            desired = isPresented
+        func update(isPresented: Binding<Bool>, animation: Animation?, blur: @escaping (Bool) -> Void,
+                    panel: @escaping (Bool) -> AnyView, onDismiss: @escaping () -> Void) {
+            presentation = isPresented
+            self.animation = animation
+            self.blur = blur
             pendingPanel = panel
             self.onDismiss = onDismiss
             // Present only after SwiftUI has finished this update and attached our view.
@@ -572,41 +620,69 @@ private struct SheetNativeOwnerAudit<Panel: View>: UIViewControllerRepresentable
 
         func detach() {
             detached = true
-            desired = false
+            presentation = nil
+            blur = nil
             onDismiss = nil
             reconcile()
         }
 
         private func reconcile() {
             guard !transitioning else { return }
-            if let host {
-                guard !desired || detached else { return }
-                transitioning = true
-                host.dismiss(animated: false) { [weak self] in
-                    guard let self else { return }
-                    self.host = nil
-                    self.transitioning = false
-                    if !self.detached {
-                        self.record("dismissed")
-                        self.onDismiss?()
-                    }
-                    self.reconcile()
+            let desired = presentation?.wrappedValue == true
+            if let host, let panelPhase {
+                if detached || (!desired && !panelPhase.visible && visualTransition == nil) {
+                    dismiss(host)
+                } else if desired != panelPhase.visible {
+                    animatePanel(panelPhase, visible: desired, in: host)
                 }
                 return
             }
             guard desired, !detached, let pendingPanel, let presenter = parent,
                   viewIfLoaded?.window != nil, presenter.presentedViewController == nil else { return }
-            let controller = UIHostingController(rootView: pendingPanel)
+            let phase = PanelPhase()
+            let controller = UIHostingController(rootView: AnyView(PresentedPanel(phase: phase, panel: pendingPanel)))
             controller.modalPresentationStyle = .overFullScreen
             controller.isModalInPresentation = true
             controller.view.backgroundColor = .clear
             controller.view.accessibilityViewIsModal = true
             host = controller
+            panelPhase = phase
             transitioning = true
             presenter.present(controller, animated: false) { [weak self, weak controller] in
                 guard let self, controller?.presentingViewController != nil else { return }
                 self.transitioning = false
                 self.record("presented")
+                Task { @MainActor [weak self] in self?.reconcile() }
+            }
+        }
+
+        private func animatePanel(_ phase: PanelPhase, visible: Bool, in controller: UIHostingController<AnyView>) {
+            let transition = UUID()
+            visualTransition = transition
+            FileHandle.standardError.write(Data("UIKIT EDGE MOTION: \(visible ? "showing" : "hiding")\n".utf8))
+            withAnimation(animation, completionCriteria: .removed) {
+                phase.visible = visible
+                blur?(visible)
+            } completion: { [weak self, weak controller] in
+                guard let self, let controller, self.host === controller,
+                      self.visualTransition == transition else { return }
+                self.visualTransition = nil
+                self.reconcile()
+            }
+        }
+
+        private func dismiss(_ controller: UIHostingController<AnyView>) {
+            visualTransition = nil
+            transitioning = true
+            controller.dismiss(animated: false) { [weak self] in
+                guard let self else { return }
+                self.host = nil
+                self.panelPhase = nil
+                self.transitioning = false
+                if !self.detached {
+                    self.record("dismissed")
+                    self.onDismiss?()
+                }
                 self.reconcile()
             }
         }

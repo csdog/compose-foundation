@@ -10,9 +10,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Compare four Sheet focus routes on one iPad
+      - name: Verify animated native iPad Sheet focus and a controlled close veto
         env:
-          FKA_COMPONENT: sheet-edge-all-hosts
+          FKA_COMPONENT: sheet-edge-uikit-veto
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad

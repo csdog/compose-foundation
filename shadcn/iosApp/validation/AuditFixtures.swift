@@ -778,6 +778,7 @@ struct SheetTriggerFKAFixture: View {
     var usesStockNativeControls = false
     var usesSystemSheetControl = false
     var auditsDismissalVeto = false
+    @Environment(\.shadcnTheme) private var inheritedTheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var focused: Control?
     @State private var presented = false
@@ -802,6 +803,7 @@ struct SheetTriggerFKAFixture: View {
                     PanelLayoutProbe()
                     if auditsDismissalVeto { DismissalAuditProbe(audit: dismissalAudit) }
                 })
+                .shadcnTheme(auditsDismissalVeto ? Theme(preset: .nova) : inheritedTheme)
         } else if usesSheetTrigger && usesSystemSheetControl {
             controls
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
