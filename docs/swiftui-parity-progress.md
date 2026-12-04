@@ -23,7 +23,7 @@
 | --- | --- |
 | 六组件与工作流作用域 | #100 `f88aedd4` 无冲突且当前检查通过。#95 `1a9b358a` 补写原生审查证据和当前 Shimmer 双向页签返回复算，SwiftUI 产品与全绿的 `6ff191d3` 一致，等待现行文档提交检查及复审。 [#95](https://github.com/csdog/compose-foundation/pull/95) · [#100](https://github.com/csdog/compose-foundation/pull/100) |
 | 菜单及 Calendar | #102 `30d51f9f` 正式检查通过，保留草稿。#110 `fcd6fadb` 已通过独立 iPad 双拍与 macOS 键盘专项，正式 Workflow 的 Sheet 动效保留 320 ms 差异并定向重跑。 [#102](https://github.com/csdog/compose-foundation/pull/102) · [#110](https://github.com/csdog/compose-foundation/pull/110) · [动效复验](https://github.com/csdog/compose-foundation/actions/runs/47430875715/attempts/2) |
-| Create Web | Sites 第 6 版已发布。生产 JS／Wasm 的窄触屏和桌面 Escape 路径已验。Wasm 窄屏逐帧和三端实际 Registry 安装已有证据。当前 #111 `299d324e` 的 Desktop 静态与动效均已通过，标准 CI 与其他运行中的正式作业分别核对。 [Create](https://compose-foundation.r8smtvbm6v.chatgpt.site/create) · [#111](https://github.com/csdog/compose-foundation/pull/111) · [CI](https://github.com/csdog/compose-foundation/actions/runs/47435702087) |
+| Create Web | Sites 第 6 版已发布。生产 JS／Wasm 的窄触屏和桌面 Escape 路径已验。Wasm 窄屏逐帧和三端实际 Registry 安装已有证据。当前 #111 `299d324e` 的五项标准 CI 都已通过，iOS 共 92 项。Desktop 静态与动效均已通过，其他正式作业分别核对。 [Create](https://compose-foundation.r8smtvbm6v.chatgpt.site/create) · [#111](https://github.com/csdog/compose-foundation/pull/111) · [CI](https://github.com/csdog/compose-foundation/actions/runs/47435702087) |
 
 ## 逐项记录
 
@@ -1318,3 +1318,5 @@
 | #115 已接入通过双拍的三个同内容夹具 | 独立复核核对固定上游以及采集计划的结构差异。只更新 Code Block、Marker、Questionnaire 三条视觉说明及其夹具，保留产品树、用例键、固定参考及其他五项原生示例。`abf0809e` 已快进至 #115，正式检查待完成。该轮的 6 张候选留待审核。 [PR #115](https://github.com/csdog/compose-foundation/pull/115) · [同提交 iOS 双拍](https://github.com/csdog/compose-foundation/actions/runs/47432799091) |
 | SwiftUI Code Block 原生复制按钮候选 | `7b2e6334` 把与 Compose 同名的 `CodeBlockCopyButton` 迁到当前 main 的独立候选。现有 Code Block 调用兼容，独立安装清单纳入 ButtonStyle 依赖，69 项 registry 可生成，仍为 iOS 14、macOS 11。 | iPhone XCTest 验证复制结果保留 Unicode、空行和制表符，反馈会复位，禁用项不会改写剪贴板。Linux 已完成 Swift 语法树与清单检查，Apple 执行待验。 [原生专项](https://github.com/csdog/compose-foundation/actions/runs/47438674169) |
 | Code Block 复制反馈的 Unicode 边界 | 独立复核发现规范等价但 UTF-8 不同的文本替换时，Swift `String` 相等会让已复制反馈保留。`e67b24e4` 按 UTF-8 判定同一内容，原生回归增加组合与预组合重音互换后反馈重置、再复制的验证。 | Swift 语法通过。取消已被取代且未分配 runner 的旧诊断，新的 iPhone 作业要求三项 XCTest 全部通过。 [原生复验](https://github.com/csdog/compose-foundation/actions/runs/47438883459) |
+| #111 标准 CI 最新提交通过 | `299d324e` 的五项标准 CI 全部通过。iOS 三份原始报告分别为 9、78、5 项，合计 92 项，零失败、零跳过。 | 组件视觉与动效为独立作业。Jetpack 动效任务曾因模拟器 Launcher 无响应抢占焦点而提前退出。 [CI](https://github.com/csdog/compose-foundation/actions/runs/47435702087) · [iOS 原始报告](https://github.com/csdog/compose-foundation/actions/runs/47435702087/artifacts/15895484808) · [独立动效](https://github.com/csdog/compose-foundation/actions/runs/47435702074) |
+| Code Block 的 Unicode 原生回归门槛 | `97fc1144` 要求在反馈计时器到期前观察到新内容已退出 Copied。旧实现靠超时清除时无法误通过。产品仍为前一版按 UTF-8 判断精确内容的实现。 | 已取消未执行的前一诊断，并派发严格的三项 XCTest。 [原生复验](https://github.com/csdog/compose-foundation/actions/runs/47438984157) |
