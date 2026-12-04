@@ -3,27 +3,36 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  presentation-and-menu-input:
-    name: Compare compact Navigation Menu keyboard focus with and without overflow
+  navigation:
+    name: Verify adaptive compact Navigation Menu with hardware keys
     runs-on: macos-15
-    timeout-minutes: 38
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Select Xcode
+      - name: Select Xcode 26.2
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Measure compact Navigation Menu scrolling and verify native reopen
+      - name: Check out exact compact Navigation Menu fixture
+        id: navigation
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: 15ccf6fbeb2bf45cb158663c24c37c4244c79757
+          path: navigation-native
+          persist-credentials: false
+      - name: Qualify real keyboard input and verify fitting and overflowing menu layouts
+        if: ${{ !cancelled() && steps.navigation.outcome == 'success' }}
         timeout-minutes: 33
         env:
-          CAPTURE_COMPACT_NAVIGATION_FIT: '1'
-        run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-menu-ingress" full-keyboard-access
-      - name: Save native menu evidence
-        if: ${{ !cancelled() }}
+          CAPTURE_COMPACT_NAVIGATION_ADAPTIVE: '1'
+        working-directory: navigation-native
+        run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-nav-adaptive" full-keyboard-access
+      - name: Save native Navigation Menu and Settings evidence
+        if: ${{ !cancelled() && steps.navigation.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-compact-navigation-fit-ab
+          name: swiftui-compact-navigation-adaptive-ax
           retention-days: 7
-          path: ${{ runner.temp }}/compact-menu-ingress/
+          path: ${{ runner.temp }}/compact-nav-adaptive/
