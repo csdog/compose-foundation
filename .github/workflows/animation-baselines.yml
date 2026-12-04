@@ -137,6 +137,8 @@ jobs:
         run: sudo chown "$(id -u)" /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
         if: matrix.platform == 'cmp-android' || matrix.platform == 'jetpack-compose'
+        env:
+          SHEET_RETRY_EMULATOR_LAUNCHER_ANR: '1'
         with:
           api-level: 35
           target: google_apis
