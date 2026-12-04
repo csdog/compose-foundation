@@ -12,13 +12,14 @@ parser.add_argument("--bundle", required=True)
 parser.add_argument("--idb", required=True)
 parser.add_argument("--companion", required=True)
 parser.add_argument("--output", type=Path, required=True)
+parser.add_argument("--side-only", action="store_true", help="Run only the side layout proof")
 args = parser.parse_args()
 
 driver = Path(__file__).with_name("verify_carousel.py")
 args.output.mkdir(parents=True, exist_ok=True)
 os.environ["PYTHONUNBUFFERED"] = "1"
 failed = False
-for side in (False, True):
+for side in ((True,) if args.side_only else (False, True)):
     for rtl in (False, True):
         direction = "rtl" if rtl else "ltr"
         label = f"{'side' if side else 'drag'}-{direction}"
