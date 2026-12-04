@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,23 @@ import com.toutiaoyan.compose.ui.components.dialog.DialogContent
 import com.toutiaoyan.compose.ui.tokens.Accent
 import com.toutiaoyan.compose.ui.tokens.BaseColor
 import com.toutiaoyan.compose.ui.tokens.StylePreset
+
+/** Lets the Web host handle Escape before a freshly opened export dialog receives browser focus. */
+val LocalCreateUnfocusedEscape = staticCompositionLocalOf<((() -> Unit) -> (() -> Unit))?> { null }
+
+@Composable
+private fun CreateExportInitialEscape(
+    isOpen: () -> Boolean,
+    dismiss: () -> Unit,
+) {
+    val registerUnfocusedEscape = LocalCreateUnfocusedEscape.current
+    val onDismiss by rememberUpdatedState({ if (isOpen()) dismiss() })
+    val open = isOpen()
+    DisposableEffect(open, registerUnfocusedEscape) {
+        val dispose = if (open) registerUnfocusedEscape?.invoke { onDismiss() } else null
+        onDispose { dispose?.invoke() }
+    }
+}
 
 /**
  * Full recreate of [ui.shadcn.com/create](https://ui.shadcn.com/create)
@@ -147,6 +165,7 @@ internal fun CreatePage(
         previewOverride = null
         dialog = next
     }
+    CreateExportInitialEscape(isOpen = { dialog == CreateDialog.GetCode }) { changeDialog(null) }
 
     LaunchedEffect(getCodeRequest) {
         if (getCodeRequest > 0) changeDialog(CreateDialog.GetCode)

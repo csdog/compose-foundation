@@ -18,6 +18,7 @@ import androidx.compose.ui.window.ComposeViewport
 import com.toutiaoyan.compose.ui.catalog.DocLocation
 import com.toutiaoyan.compose.ui.catalog.DocNavigation
 import com.toutiaoyan.compose.ui.catalog.LocalCatalogViewportWidth
+import com.toutiaoyan.compose.ui.catalog.LocalCreateUnfocusedEscape
 import com.toutiaoyan.compose.ui.catalog.LocalDocExternalLink
 import com.toutiaoyan.compose.ui.catalog.LocalDocNavigation
 import com.toutiaoyan.compose.ui.catalog.LocalDocumentScrollHost
@@ -83,6 +84,7 @@ fun main() {
             LocalDocNavigation provides docNavigation,
             LocalDocExternalLink provides { href -> window.open(href, "_blank", "noopener,noreferrer") },
             LocalCatalogViewportWidth provides viewportWidth,
+            LocalCreateUnfocusedEscape provides ::listenForInitialUnfocusedEscape,
             LocalDocumentScrollHost provides documentScrollHost,
         ) {
             App(
