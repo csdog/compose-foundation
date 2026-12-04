@@ -180,10 +180,25 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         try result.write(to: outputDirectory.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
     }
 
-    private typealias ViewportCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
+    @MainActor
+    private final class ViewportMountWitness {
+        private var panelMounted = false
+        private var panelDidMount = false
+
+        func updatePanel(mounted: Bool) {
+            panelMounted = mounted
+            if mounted { panelDidMount = true }
+        }
+
+        func confirms(open: Bool) -> Bool { open ? panelMounted : !panelDidMount }
+    }
+
+    private typealias ViewportCapture = (
+        filename: String, viewport: [Int], expectedPanelMounted: Bool?, comparison: @MainActor (ViewportMountWitness) -> AnyView
+    )
 
     private func loadViewportCaptures(_ name: String, explicit: Bool) throws -> [ViewportCapture] {
-        guard ["accordion", "collapsible", "combobox", "select"].contains(name),
+        guard ["accordion", "collapsible", "combobox", "drawer", "select"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         let usesDisclosureFonts = name == "accordion" || name == "collapsible"
         if usesDisclosureFonts && !explicit && ["geist_regular", "geist_medium"].contains(where: {
@@ -195,21 +210,31 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         return try cases.map { item in
             let filename = "\(name)-\(item.caseName)"
             let invalidCase = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: filename])
-            let comparison: () -> AnyView
+            var expectedPanelMounted: Bool? = nil
+            let comparison: @MainActor (ViewportMountWitness) -> AnyView
             switch name {
             case "accordion":
                 guard let example = AccordionScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
-                comparison = { AnyView(AccordionScreenshotFixture(example: example)) }
+                comparison = { _ in AnyView(AccordionScreenshotFixture(example: example)) }
             case "collapsible":
                 guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
-                comparison = { AnyView(CollapsibleScreenshotFixture(expanded: item.status == "open")) }
+                comparison = { _ in AnyView(CollapsibleScreenshotFixture(expanded: item.status == "open")) }
+            case "drawer":
+                guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
+                let isOpen = item.status == "open"
+                let viewport = CGSize(width: item.viewport[0], height: item.viewport[1])
+                expectedPanelMounted = isOpen
+                comparison = { witness in
+                    AnyView(DrawerScreenshotFixture(isOpen: isOpen, viewport: viewport, panelMountChanged: witness.updatePanel)
+                        .environment(\.layoutDirection, .leftToRight))
+                }
             default:
                 guard let control = ChoiceScreenshotFixture.Control(rawValue: name),
                       let example = ChoiceScreenshotFixture.Example(rawValue: item.variant),
                       item.status == "initial", control == .select || example != .rtl else { throw invalidCase }
-                comparison = { AnyView(ChoiceScreenshotFixture(control: control, example: example)) }
+                comparison = { _ in AnyView(ChoiceScreenshotFixture(control: control, example: example)) }
             }
-            return (filename, item.viewport, comparison)
+            return (filename, item.viewport, expectedPanelMounted, comparison)
         }
     }
 
@@ -218,7 +243,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     ) async throws {
         let scheme: ColorScheme = dark ? .dark : .light
         window.overrideUserInterfaceStyle = dark ? .dark : .light
-        let host = UIHostingController(rootView: item.comparison()
+        let witness = ViewportMountWitness()
+        let host = UIHostingController(rootView: item.comparison(witness)
             .environment(\.colorScheme, scheme)
             .environment(\.locale, Locale(identifier: "en_US")))
         root.addChild(host)
@@ -231,12 +257,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             host.removeFromParent()
         }
         root.view.layoutIfNeeded()
-        try await Task.sleep(nanoseconds: 32_000_000)
+        // Drawer presents real panel content and needs time for that native state to settle.
+        try await Task.sleep(nanoseconds: item.expectedPanelMounted == nil ? 32_000_000 : 250_000_000)
 
         var bounds = root.view.bounds
         guard CGFloat(item.viewport[0]) <= bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
             throw CocoaError(.fileWriteUnknown, userInfo: [
                 NSLocalizedDescriptionKey: "Viewport \(item.viewport) does not fit \(bounds.size) for \(item.filename)"
+            ])
+        }
+        if let expected = item.expectedPanelMounted, !witness.confirms(open: expected) {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Unexpected Drawer presentation for \(item.filename)"
             ])
         }
         bounds.size = CGSize(width: item.viewport[0], height: item.viewport[1])
@@ -778,6 +810,10 @@ private struct ViewportScreenshotCase: Decodable {
             struct Components: Decodable { let combobox: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.combobox?.platformCases?.swiftUIiOS ?? []
+        case "drawer":
+            struct Components: Decodable { let drawer: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.drawer?.platformCases?.swiftUIiOS ?? []
         case "select":
             struct Components: Decodable { let select: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
@@ -809,6 +845,108 @@ private struct PopoverAuditCase: Decodable {
     let variant: Variant
     let status: Status
     let viewport: [Int]
+}
+
+private struct DrawerScreenshotFixture: View {
+    private struct Delivery: Identifiable {
+        let id: String
+        let title: String
+        let description: String
+    }
+
+    private let deliveries = [
+        Delivery(id: "asap", title: "Standard delivery", description: "25–35 min · Driver assigned now"),
+        Delivery(id: "5-00", title: "5:00 PM – 5:15 PM", description: "Prep starts at 4:45 PM"),
+        Delivery(id: "5-30", title: "5:30 PM – 5:45 PM", description: "Good if you're heading home"),
+        Delivery(id: "6-00", title: "6:00 PM – 6:15 PM", description: "Most popular · High demand"),
+        Delivery(id: "6-30", title: "6:30 PM – 6:45 PM", description: "Last slot before kitchen closes"),
+    ]
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen: Bool
+    @State private var selection = "asap"
+
+    let viewport: CGSize
+    let panelMountChanged: @MainActor (Bool) -> Void
+
+    init(isOpen: Bool, viewport: CGSize, panelMountChanged: @escaping @MainActor (Bool) -> Void) {
+        self.viewport = viewport
+        self.panelMountChanged = panelMountChanged
+        _isOpen = State(initialValue: isOpen)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .rhea)
+        let palette = theme.palette(for: scheme)
+        return DrawerTrigger("Open Drawer", isPresented: $isOpen, variant: .secondary)
+            .padding(.top, 18)
+            .padding(.horizontal, 24)
+            .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
+            .background(palette.background)
+            .modifier(Drawer(
+                isPresented: $isOpen, title: "Pick a delivery time",
+                description: "We'll prepare your order as soon as possible.", closeTitle: "Cancel"
+            ) {
+                Button {
+                    isOpen = false
+                } label: {
+                    Text("Confirm Delivery Time").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(Shadcn.ButtonStyle(.primary))
+            } panel: {
+                VStack(spacing: 8) {
+                    ForEach(deliveries) { delivery in
+                        deliveryRow(delivery, palette: palette)
+                    }
+                }
+                .onAppear { panelMountChanged(true) }
+                .onDisappear { panelMountChanged(false) }
+            })
+            .shadcnTheme(theme)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.background)
+            .ignoresSafeArea()
+    }
+
+    private func deliveryRow(_ delivery: Delivery, palette: Palette) -> some View {
+        let selected = selection == delivery.id
+        let shape = RoundedRectangle(cornerRadius: 20)
+        return Button {
+            selection = delivery.id
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(delivery.title).font(.system(size: 14, weight: .medium))
+                        if delivery.id == "asap" {
+                            Text("Fastest")
+                                .font(.system(size: 12, weight: .medium))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(palette.secondary))
+                        }
+                    }
+                    Text(delivery.description)
+                        .font(.system(size: 14))
+                        .foregroundColor(palette.mutedForeground)
+                }
+                Spacer(minLength: 8)
+                Circle()
+                    .fill(selected ? palette.card : palette.border)
+                    .overlay(Circle().strokeBorder(selected ? palette.primary : .clear, lineWidth: 4))
+                    .frame(width: 16, height: 16)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .padding(16)
+            .foregroundColor(palette.foreground)
+            .background(shape.fill(selected ? palette.secondary : palette.card))
+            .overlay(shape.strokeBorder(palette.border))
+            .contentShape(shape)
+        }
+        .buttonStyle(PlainButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 }
 
 private struct ChoiceScreenshotFixture: View {
