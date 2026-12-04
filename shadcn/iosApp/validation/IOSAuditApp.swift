@@ -762,9 +762,7 @@ private struct TooltipTouchFixture: View {
         return VStack(spacing: 0) {
             Button("Tooltip touch target") { taps += 1 }
                 .buttonStyle(Shadcn.ButtonStyle(.outline))
-                .modifier(Tooltip("Native touch tooltip", isPresented: Binding(
-                    get: { visible }, set: updateVisibility
-                ), side: .bottom))
+                .modifier(Tooltip("Native touch tooltip", isPresented: $visible, side: .bottom))
                 .disabled(disabled)
                 .frame(height: 104, alignment: .top)
             VStack(spacing: 4) {
@@ -778,10 +776,13 @@ private struct TooltipTouchFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.palette(for: .light).background)
         .shadcnTheme(theme)
+        .onChange(of: visible) { next in
+            recordVisibility(next)
+        }
     }
 
-    private func updateVisibility(_ next: Bool) {
-        guard visible != next else { return }
+    // Timestamp the visibility transitions observed by SwiftUI.
+    private func recordVisibility(_ next: Bool) {
         let now = ProcessInfo.processInfo.systemUptime
         if next {
             shows += 1
@@ -791,7 +792,6 @@ private struct TooltipTouchFixture: View {
             lifetime = Int(((now - openedAt) * 1000).rounded())
             self.openedAt = nil
         }
-        visible = next
     }
 }
 
