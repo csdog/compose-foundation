@@ -45,6 +45,8 @@ To publish from a PR, review the screenshots and add `publish:<component>` befor
 
 Use the Actions UI to pick the branch, component, and platform. Enter one component or comma-separated slugs such as `button,tabs`. Choose `swiftui-ios` to review or publish iOS screenshots alone. To run the same scope from the CLI, add `-f platform=swiftui-ios`. You can dispatch a review with `gh workflow run component-baselines.yml --ref "$review_ref" -f update=review -f component=popover`. Set `review_ref` to the PR branch. Omit `component` to run every case currently in the plan. Find the run with `gh run list --workflow component-baselines.yml`, then use `gh run watch` and `gh run download` with its run ID.
 
+Verify the images in a downloaded Review archive before publishing. Run `python3 shadcn/validation/verify_review_archive.py review.zip --component popover --require-shadcn`. The check reads the archive directly and compares each capture to its repeat with the existing pixel comparator. Repeat `--component` for a batched Review and omit `--require-shadcn` only for cases that have no fixed upstream reference. Workflow steps must be checked separately from archive contents.
+
 ## Animation baseline review and publication
 
 `shadcn/validation/animation-plan.json` defines the platform identifiers, sampling interval, capture window, and keyframes. Match platform, component, interaction, theme, viewport, scale, runtime, and motion accessibility setting across captures. Start from the same state and define time zero at the same input event. For gestures, record press, release, and interruption timestamps when they affect the result. Verify Reduce Motion behavior in its own case.
