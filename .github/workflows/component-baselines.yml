@@ -20,7 +20,7 @@ jobs:
         timeout-minutes: 14
         run: >-
           python3 shadcn/iosApp/validation/run_carousel_contacts.py "$RUNNER_TEMP/carousel-contacts"
-          --host-hid stock --isolated-stock-app --require-preprovisioned-stock-simulator
+          --host-hid stock --isolated-stock-app --require-preprovisioned-stock-simulator --stock-xctest-install
       - name: Save stock UIKit contact and timing evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
