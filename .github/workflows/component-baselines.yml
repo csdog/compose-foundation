@@ -18,13 +18,13 @@ jobs:
         with:
           path: sheet-native
           persist-credentials: false
-      - name: Check first Space after system sheet, full-screen cover and stable cover
+      - name: Compare keyboard startup and first Space after dismissing native and stable covers
         if: ${{ !cancelled() && steps.sheet.outcome == 'success' }}
         timeout-minutes: 29
         working-directory: sheet-native
         env:
           FKA_COMPONENT: sheet-edge-swiftui-stable-cover
-          SHEET_NATIVE_COVER_REOPEN: '1'
+          SHEET_STABLE_TOUCH_START: '1'
         run: bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-stock-cover-ab" fka ipad
       - name: Save iPad native opener and first Space evidence
         if: ${{ !cancelled() && steps.sheet.outcome == 'success' }}
