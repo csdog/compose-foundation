@@ -34,10 +34,20 @@ public extension Shadcn {
 
         private let columns: [Column]
         private let rows: [Row]
+        private let caption: String?
+        private let footer: Row?
+        private let columnInset: CGFloat = 8
 
         public init(columns: [Column], rows: [Row]) {
+            self.init(columns: columns, rows: rows, caption: nil)
+        }
+
+        /// The footer uses the same columns as the body and stays outside the sort order.
+        public init(columns: [Column], rows: [Row], caption: String?, footer: Row? = nil) {
             self.columns = columns
             self.rows = rows
+            self.caption = caption
+            self.footer = footer
         }
 
         public var body: some View {
@@ -48,41 +58,71 @@ public extension Shadcn {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
                         ForEach(columns) { column in
-                            header(column)
-                                .font(.caption.weight(.semibold))
-                                .frame(width: column.width, alignment: column.alignment)
-                                .padding(.horizontal, 8)
+                            columnCell(header(column).font(.caption.weight(.semibold)), column: column)
                         }
                     }
                     .frame(minHeight: 38)
                     .background(palette.secondary)
-                    if rows.isEmpty {
+                    if rows.isEmpty || columns.isEmpty {
                         SwiftUI.Text("No rows").font(.subheadline)
                             .padding(12)
                             .foregroundColor(palette.mutedForeground)
                     } else {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(orderedRows) { row in
-                                HStack(alignment: .top, spacing: 0) {
-                                    ForEach(columns) { column in
-                                        SwiftUI.Text(column.value(row))
-                                            .font(.subheadline)
-                                            .frame(width: column.width, alignment: column.alignment)
-                                            .padding(.horizontal, 8)
-                                    }
-                                }
-                                .padding(.vertical, 8)
-                                .accessibilityElement(children: .combine)
-                                Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
+                                rowCells(row, font: .subheadline)
+                                divider(palette)
                             }
                         }
                     }
+                    if let footer, !columns.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if rows.isEmpty { divider(palette) }
+                            rowCells(footer, font: .subheadline.weight(.medium))
+                        }
+                        .background(palette.muted.opacity(0.5))
+                    }
+                    if let caption {
+                        SwiftUI.Text(caption)
+                            .font(.subheadline)
+                            .foregroundColor(palette.mutedForeground)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, columnInset)
+                            .padding(.top, 16)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
+                .frame(width: columnContentWidth, alignment: .leading)
             }
             .foregroundColor(palette.foreground)
             .background(shape.fill(palette.card))
             .clipShape(shape)
             .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
+        }
+
+        private var columnContentWidth: CGFloat? {
+            let width = columns.reduce(CGFloat.zero) { $0 + $1.width + 2 * columnInset }
+            return width.isFinite && width > 0 ? width : nil
+        }
+
+        private func columnCell<Content: View>(_ content: Content, column: Column) -> some View {
+            content.frame(width: column.width, alignment: column.alignment)
+                .padding(.horizontal, columnInset)
+        }
+
+        private func rowCells(_ row: Row, font: Font) -> some View {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(columns) { column in
+                    columnCell(SwiftUI.Text(column.value(row)).font(font), column: column)
+                }
+            }
+            .padding(.vertical, 8)
+            .accessibilityElement(children: .combine)
+        }
+
+        private func divider(_ palette: Palette) -> some View {
+            Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
         }
 
         @ViewBuilder

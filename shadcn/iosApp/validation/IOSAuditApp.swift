@@ -180,23 +180,33 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         try result.write(to: outputDirectory.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
     }
 
-    private typealias DisclosureCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
+    private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
-    private func loadDisclosureCaptures(_ name: String, explicit: Bool) throws -> [DisclosureCapture] {
-        guard name == "accordion" || name == "collapsible",
+    private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
+        guard ["accordion", "collapsible", "table"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
-        if !explicit && ["geist_regular", "geist_medium"].contains(where: {
-            Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
-        }) {
-            return []
+        if !explicit {
+            // The Table comparison viewport requires the tablet selected by the capture plan.
+            if name == "table" || ["geist_regular", "geist_medium"].contains(where: {
+                Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
+            }) {
+                return []
+            }
         }
-        let cases = try DisclosureScreenshotCase.load(name, from: Data(contentsOf: manifest))
+        let cases = try PlannedScreenshotCase.load(name, from: Data(contentsOf: manifest))
         return try cases.map { item in
             let invalidCase = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(name)-\(item.caseName)"])
             if name == "accordion" {
                 guard let example = AccordionScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
                 return ("accordion-\(item.caseName)", item.viewport, {
                     AnyView(AccordionScreenshotFixture(example: example))
+                })
+            }
+            if name == "table" {
+                guard item.status == "initial", let example = TableScreenshotFixture.Example(rawValue: item.variant)
+                else { throw invalidCase }
+                return ("table-\(item.caseName)", item.viewport, {
+                    AnyView(TableScreenshotFixture(example: example))
                 })
             }
             guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
@@ -206,8 +216,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
     }
 
-    private func captureDisclosure(
-        _ item: DisclosureCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    private func capturePlannedScreenshot(
+        _ item: PlannedCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
     ) async throws {
         let scheme: ColorScheme = dark ? .dark : .light
         window.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -278,13 +288,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
         var count = 0
         for name in names.sorted() {
-            let disclosureCaptures = try loadDisclosureCaptures(name, explicit: requested.contains(name))
-            if !disclosureCaptures.isEmpty {
-                if !comparisonFontsRegistered { try registerComparisonFonts() }
-                for item in disclosureCaptures {
+            let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
+            if !plannedCaptures.isEmpty {
+                if name != "table", !comparisonFontsRegistered { try registerComparisonFonts() }
+                for item in plannedCaptures {
                     for dark in [false, true] {
-                        try await captureDisclosure(item, dark: dark, root: root, window: window,
-                                                    outputDirectory: outputDirectory)
+                        try await capturePlannedScreenshot(item, dark: dark, root: root, window: window,
+                                                           outputDirectory: outputDirectory)
                         count += 1
                     }
                 }
@@ -731,14 +741,14 @@ private struct AccordionScreenshotFixture: View {
     }
 }
 
-private struct DisclosureScreenshotCase: Decodable {
+private struct PlannedScreenshotCase: Decodable {
     private struct Plan<Components: Decodable>: Decodable {
         let components: Components
     }
 
     private struct Component: Decodable {
         struct PlatformCases: Decodable {
-            let swiftUIiOS: [DisclosureScreenshotCase]?
+            let swiftUIiOS: [PlannedScreenshotCase]?
 
             enum CodingKeys: String, CodingKey {
                 case swiftUIiOS = "swiftui-ios"
@@ -765,6 +775,10 @@ private struct DisclosureScreenshotCase: Decodable {
             struct Components: Decodable { let collapsible: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.collapsible?.platformCases?.swiftUIiOS ?? []
+        case "table":
+            struct Components: Decodable { let table: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
         default:
             return []
         }
@@ -776,6 +790,52 @@ private struct DisclosureScreenshotCase: Decodable {
             }
         }
         return cases
+    }
+}
+
+private struct TableScreenshotFixture: View {
+    enum Example: String { case `default`, footer }
+
+    private struct Invoice: Identifiable {
+        let id: String
+        let status: String
+        let method: String
+        let amount: String
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    private let invoices = [
+        Invoice(id: "INV001", status: "Paid", method: "Credit Card", amount: "$250.00"),
+        Invoice(id: "INV002", status: "Pending", method: "PayPal", amount: "$150.00"),
+        Invoice(id: "INV003", status: "Unpaid", method: "Bank Transfer", amount: "$350.00"),
+        Invoice(id: "INV004", status: "Paid", method: "Credit Card", amount: "$450.00"),
+        Invoice(id: "INV005", status: "Paid", method: "PayPal", amount: "$550.00"),
+        Invoice(id: "INV006", status: "Pending", method: "Bank Transfer", amount: "$200.00"),
+        Invoice(id: "INV007", status: "Unpaid", method: "Credit Card", amount: "$300.00"),
+    ]
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return Shadcn.Table(
+            columns: [
+                .init(id: "invoice", title: "Invoice", width: 84, value: \.id),
+                .init(id: "status", title: "Status", width: 134, value: \.status),
+                .init(id: "method", title: "Method", width: 204, value: \.method),
+                .init(id: "amount", title: "Amount", width: 186, alignment: .trailing, value: \.amount),
+            ],
+            rows: example == .footer ? Array(invoices.prefix(3)) : invoices,
+            caption: "A list of your recent invoices.",
+            footer: Invoice(id: "Total", status: "", method: "", amount: "$2,500.00")
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 672)
+        .shadcnTheme(theme)
+        .padding([.leading, .top], 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
     }
 }
 

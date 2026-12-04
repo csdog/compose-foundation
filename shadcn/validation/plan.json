@@ -53,6 +53,24 @@
       "accessibility": "verify transcript order and the Jump to latest message control",
       "motion": "verify genuine user scrolling and append separately from the static capture"
     },
+    "table": {
+      "title": "Table",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "reference": "apps/v4/examples/base/table-demo.tsx",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "footer", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/examples/base/table-footer.tsx"}
+        ]
+      },
+      "visual": "compare the seven-invoice example and the three-invoice footer example in both themes",
+      "behavior": "keep the caption and total aligned with the data columns",
+      "accessibility": "column headers and invoice values remain readable",
+      "motion": "static initial frames"
+    },
     "button": {
       "title": "Button",
       "variant": "variants",
