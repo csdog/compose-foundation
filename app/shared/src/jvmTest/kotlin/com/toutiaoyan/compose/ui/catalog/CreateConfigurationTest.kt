@@ -241,10 +241,11 @@ class CreateConfigurationTest {
         for ((label, base) in compatibleBases) {
             val design = requireNotNull(CreateConfiguration.fromPresetCode("b2D0wqNxT", currentBase = label))
             val link = URI(requireNotNull(design.openInV0Url()))
-            val parameters = link.rawQuery.split('&').associate {
-                val (key, value) = it.split('=', limit = 2)
-                key to URLDecoder.decode(value, Charsets.UTF_8)
-            }
+            val parameters =
+                link.rawQuery.split('&').associate {
+                    val (key, value) = it.split('=', limit = 2)
+                    key to URLDecoder.decode(value, Charsets.UTF_8)
+                }
 
             assertEquals("https://v0.dev/chat/api/open", "${link.scheme}://${link.host}${link.path}")
             assertEquals("https://ui.shadcn.com/init/v0?preset=b2D0wqNxT&base=$base", parameters["url"])
