@@ -1,31 +1,27 @@
 name: Component baselines
-
-on:
-  workflow_dispatch:
-
+on: workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  iphone-focus:
-    name: Native iPhone System Dialog and Select follow-up
-    runs-on: macos-26
-    timeout-minutes: 25
+  native-japanese-input:
+    name: Verify Japanese Combobox input on a fresh Apple runner
+    runs-on: macos-15
+    timeout-minutes: 23
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Verify System Dialog and calibrated Select keyboard focus
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Calibrate Japanese composition and verify both Return presses
+        timeout-minutes: 18
         env:
-          FKA_COMPONENT: select
-          VERIFY_SYSTEM_DIALOG: '1'
-        run: |
-          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/iphone-focus-followup" fka iphone
-      - name: Save iPhone focus evidence
+          CHOICE_IME_AUDIT: '1'
+        run: python3 shadcn/iosApp/validation/run_choice_ime_native.py "$RUNNER_TEMP/choice-ime"
+      - name: Save native simulator and input evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-iphone-focus-followup
+          name: swiftui-iphone-japanese-choice
           retention-days: 7
-          path: ${{ runner.temp }}/iphone-focus-followup/
+          path: ${{ runner.temp }}/choice-ime/
