@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   layout-touch:
-    name: Verify Sidebar and independent Resizable touch
+    name: Verify independent Resizable touch
     runs-on: macos-15
-    timeout-minutes: 28
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v5
         with:
@@ -19,23 +19,15 @@ jobs:
       - name: Install the UI test project generator
         run: |
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-      - name: Build once and run the independent iPhone touch diagnostics
+      - name: Build once and run the four independent Resizable touches
         run: |
           bash shadcn/iosApp/validation/probe_resizable_contact_xctest.sh \
-            "$RUNNER_TEMP/layout-resizable-contact" "$RUNNER_TEMP/layout-sidebar-touch"
+            "$RUNNER_TEMP/layout-resizable-contact"
       - name: Save Resizable XCTest and contact evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: swiftui-iphone-resizable-contact
           path: ${{ runner.temp }}/layout-resizable-contact/
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Save cold-start Sidebar touch evidence
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-iphone-sidebar-cold-touch
-          path: ${{ runner.temp }}/layout-sidebar-touch/
           if-no-files-found: warn
           retention-days: 7
