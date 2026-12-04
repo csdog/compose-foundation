@@ -63,9 +63,7 @@ public struct Popover<PopoverContent: View>: ViewModifier {
                 let anchor = CGRect(origin: .zero, size: geometry.size)
                 FoundationPopoverAnchor(
                     isPresented: isPresented,
-                    placement: PopoverPlacement(edge: placementEdge, alignment: alignment,
-                                                rightToLeft: environment.layoutDirection == .rightToLeft,
-                                                width: width, usesSafeArea: !environment.foundationPopoverFullViewport),
+                    placement: placement,
                     panel: panel,
                     requestDismissal: { isPresented = false }, onDismiss: onDismiss,
                     isPairedTrigger: !anchor.isEmpty && region == anchor,
@@ -77,23 +75,22 @@ public struct Popover<PopoverContent: View>: ViewModifier {
         }
         .transformPreference(PairedPopoverTriggerBounds.self) { $0.removeAll() }
         #elseif os(iOS)
-        content.background(
-            FoundationPopoverAnchor(
-                isPresented: isPresented,
-                placement: PopoverPlacement(edge: placementEdge, alignment: alignment,
-                                            rightToLeft: environment.layoutDirection == .rightToLeft,
-                                            width: width, usesSafeArea: !environment.foundationPopoverFullViewport),
-                panel: panel,
-                requestDismissal: { isPresented = false }, onDismiss: onDismiss
-            )
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        )
+        content.background(FoundationPopoverAnchor(
+            isPresented: $isPresented, placement: placement, panel: panel,
+            animatesNova: environment.shadcnTheme.preset == .nova && !environment.accessibilityReduceMotion,
+            onDismiss: onDismiss
+        ).allowsHitTesting(false).accessibilityHidden(true))
         #else
         content.popover(isPresented: $isPresented, arrowEdge: arrowEdge) {
             panel.onDisappear { if !isPresented { onDismiss() } }
         }
         #endif
+    }
+
+    private var placement: PopoverPlacement {
+        PopoverPlacement(edge: placementEdge, alignment: alignment,
+                         rightToLeft: environment.layoutDirection == .rightToLeft,
+                         width: width, usesSafeArea: !environment.foundationPopoverFullViewport)
     }
 
     private var placementEdge: Edge {
@@ -167,14 +164,56 @@ extension EnvironmentValues {
 }
 
 private struct PopoverPlacement {
+    private static let gap: CGFloat = 4
+
+    enum Side {
+        case above, below, left, right
+    }
+
+    struct Resolved {
+        let frame: CGRect
+        let side: Side
+
+        var openingDisplacement: CGSize {
+            switch side {
+            case .above: CGSize(width: 0, height: 8)
+            case .below: CGSize(width: 0, height: -8)
+            case .left: CGSize(width: 8, height: 0)
+            case .right: CGSize(width: -8, height: 0)
+            }
+        }
+
+        func contactPoint(for anchor: CGRect) -> CGPoint {
+            let x = min(max(0, anchor.midX - frame.minX), frame.width)
+            let y = min(max(0, anchor.midY - frame.minY), frame.height)
+            let overlapsVertically = frame.minY < anchor.maxY && frame.maxY > anchor.minY
+            switch side {
+            case .above:
+                return CGPoint(x: x, y: overlapsVertically ? anchor.midY - frame.minY : frame.height + PopoverPlacement.gap)
+            case .below:
+                return CGPoint(x: x, y: overlapsVertically ? anchor.midY - frame.minY : -PopoverPlacement.gap)
+            case .left:
+                return CGPoint(x: frame.width + PopoverPlacement.gap, y: y)
+            case .right:
+                return CGPoint(x: -PopoverPlacement.gap, y: y)
+            }
+        }
+    }
+
     let edge: Edge
     let alignment: PopoverAlignment
     let rightToLeft: Bool
     let width: CGFloat?
     let usesSafeArea: Bool
 
+    #if os(macOS)
     func frame(size: CGSize, anchor: CGRect, viewport: CGRect) -> CGRect {
-        let gap: CGFloat = 4
+        resolve(size: size, anchor: anchor, viewport: viewport).frame
+    }
+    #endif
+
+    func resolve(size: CGSize, anchor: CGRect, viewport: CGRect) -> Resolved {
+        let gap = Self.gap
         let beforeX = anchor.minX - gap - size.width
         let afterX = anchor.maxX + gap
         let beforeY = anchor.minY - gap - size.height
@@ -192,28 +231,33 @@ private struct PopoverPlacement {
                 y = alignment == .start ? anchor.minY : anchor.maxY - size.height
             }
         }
+        let side: Side
         switch edge {
         case .top:
-            y = afterY + size.height <= viewport.maxY ? afterY : beforeY
+            side = afterY + size.height <= viewport.maxY ? .below : .above
+            y = side == .below ? afterY : beforeY
         case .bottom:
-            y = beforeY >= viewport.minY ? beforeY : afterY
+            side = beforeY >= viewport.minY ? .above : .below
+            y = side == .above ? beforeY : afterY
         case .leading:
-            x = afterX + size.width <= viewport.maxX ? afterX : beforeX
+            side = afterX + size.width <= viewport.maxX ? .right : .left
+            x = side == .right ? afterX : beforeX
         case .trailing:
-            x = beforeX >= viewport.minX ? beforeX : afterX
+            side = beforeX >= viewport.minX ? .left : .right
+            x = side == .left ? beforeX : afterX
         }
         x = min(max(x, viewport.minX), viewport.maxX - size.width)
         y = min(max(y, viewport.minY), viewport.maxY - size.height)
-        return CGRect(origin: CGPoint(x: x, y: y), size: size)
+        return Resolved(frame: CGRect(origin: CGPoint(x: x, y: y), size: size), side: side)
     }
 }
 
 #if os(iOS)
 private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
-    let isPresented: Bool
+    @Binding var isPresented: Bool
     let placement: PopoverPlacement
     let panel: Panel
-    let requestDismissal: () -> Void
+    let animatesNova: Bool
     let onDismiss: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -261,25 +305,29 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
         var configuration: FoundationPopoverAnchor?
         private var host: PopoverHost?
         private var sizingHost: UIHostingController<MeasuredPanel>?
-        private var overlayWindow: UIWindow?
+        private var overlayWindow: PopoverWindow?
         private weak var returnWindow: UIWindow?
+        private let motion = PanelMotion()
+        private var generation: UInt64 = 0
+
+        private var animation: Animation {
+            .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.10)
+        }
 
         func refresh(from anchor: Anchor) {
-            if let configuration, !configuration.isPresented {
-                let wasPresented = overlayWindow != nil
-                remove()
-                if wasPresented {
-                    // UIKit updates the presenting window's focus after making it key.
-                    DispatchQueue.main.async { configuration.onDismiss() }
-                }
-                return
-            }
             guard let configuration, let window = anchor.window,
                   let scene = window.windowScene else {
                 remove()
                 return
             }
-            if returnWindow !== window { remove() }
+            if overlayWindow != nil && returnWindow !== window { remove(restoreKey: false) }
+
+            if !configuration.isPresented {
+                if overlayWindow != nil {
+                    close(from: anchor, animates: configuration.animatesNova)
+                }
+                return
+            }
 
             let placement = configuration.placement
             let viewport = placement.usesSafeArea
@@ -307,18 +355,36 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                 height: min(max(1, measured.height), viewport.height)
             )
             let anchorFrame = anchor.convert(anchor.bounds, to: window)
-            let frame = placement.frame(size: size, anchor: anchorFrame, viewport: viewport)
-            let surface = Surface(panel: configuration.panel, frame: frame) { [weak self] in self?.dismiss() }
+            let resolved = placement.resolve(size: size, anchor: anchorFrame, viewport: viewport)
+            let surface = Surface(panel: configuration.panel, frame: resolved.frame,
+                                  contact: resolved.contactPoint(for: anchorFrame),
+                                  openingDisplacement: resolved.openingDisplacement,
+                                  motion: motion) { [weak self] in self?.dismiss() }
             if let host, let overlayWindow {
                 overlayWindow.frame = window.frame
                 host.rootView = surface
+                if motion.pose == .closing || (motion.pose == .entering && !configuration.animatesNova) {
+                    show(animates: configuration.animatesNova)
+                }
             } else {
+                generation &+= 1
+                if #available(iOS 17, *), configuration.animatesNova {
+                    motion.pose = .entering
+                } else {
+                    motion.pose = .shown
+                }
                 let host = PopoverHost(rootView: surface)
                 host.dismiss = surface.dismiss
                 host.view.backgroundColor = .clear
                 host.view.isOpaque = false
                 host.view.accessibilityViewIsModal = true
-                let overlay = UIWindow(windowScene: scene)
+                let overlay = PopoverWindow(windowScene: scene)
+                if #available(iOS 17, *) {
+                    overlay.isPresentationOpen = { [weak self] in
+                        guard let current = self?.configuration, current.animatesNova else { return true }
+                        return current.isPresented
+                    }
+                }
                 overlay.backgroundColor = .clear
                 overlay.isOpaque = false
                 overlay.windowLevel = UIWindow.Level(rawValue: window.windowLevel.rawValue + 1)
@@ -328,25 +394,149 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                 overlayWindow = overlay
                 returnWindow = window
                 overlay.makeKeyAndVisible()
-                if UIAccessibility.isVoiceOverRunning {
-                    UIAccessibility.post(notification: .screenChanged, argument: nil)
-                } else {
+                if !UIAccessibility.isVoiceOverRunning {
                     host.becomeFirstResponder()
+                }
+                if motion.pose == .entering {
+                    let entry = generation
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.generation == entry, let current = self.configuration,
+                              current.isPresented else { return }
+                        self.show(animates: current.animatesNova)
+                    }
+                } else {
+                    announceToVoiceOver()
                 }
             }
         }
 
-        private func dismiss() { configuration?.requestDismissal() }
+        private func show(animates: Bool) {
+            generation &+= 1
+            let presentation = generation
+            overlayWindow?.blocksKeyPresses = false
+            if #available(iOS 17, *), animates {
+                withAnimation(animation, completionCriteria: .removed) {
+                    motion.pose = .shown
+                } completion: { [weak self] in
+                    guard let self, self.generation == presentation,
+                          self.configuration?.isPresented == true else { return }
+                    self.announceToVoiceOver()
+                }
+            } else {
+                withAnimation(nil) { motion.pose = .shown }
+                announceToVoiceOver()
+            }
+        }
 
-        func remove() {
-            let returnsKey = overlayWindow?.isKeyWindow == true
-            overlayWindow?.isHidden = true
-            overlayWindow?.rootViewController = nil
-            if returnsKey { returnWindow?.makeKey() }
+        private func close(from anchor: Anchor, animates: Bool) {
+            if motion.pose == .closing {
+                if !animates { finishClose(generation: generation, from: anchor, animated: true) }
+                return
+            }
+            generation &+= 1
+            let dismissal = generation
+            if #available(iOS 17, *), animates, motion.pose != .entering {
+                overlayWindow?.blocksKeyPresses = true
+                withAnimation(animation, completionCriteria: .removed) {
+                    motion.pose = .closing
+                } completion: { [weak self, weak anchor] in
+                    guard let anchor else { return }
+                    self?.finishClose(generation: dismissal, from: anchor, animated: true)
+                }
+            } else {
+                finishClose(generation: dismissal, from: anchor, animated: false)
+            }
+        }
+
+        private func finishClose(generation dismissal: UInt64, from anchor: Anchor, animated: Bool) {
+            guard generation == dismissal, let closing = configuration, !closing.isPresented,
+                  let window = anchor.window, window === returnWindow else { return }
+            remove()
+            if !animated {
+                DispatchQueue.main.async { closing.onDismiss() }
+                return
+            }
+            let removed = generation
+            // UIKit updates the presenting window's focus after making it key.
+            DispatchQueue.main.async { [weak self, weak anchor] in
+                guard let self, self.generation == removed, anchor?.window === window,
+                      let configuration = self.configuration, !configuration.isPresented else { return }
+                configuration.onDismiss()
+            }
+        }
+
+        private func announceToVoiceOver() {
+            if overlayWindow?.isKeyWindow == true, UIAccessibility.isVoiceOverRunning {
+                UIAccessibility.post(notification: .screenChanged, argument: nil)
+            }
+        }
+
+        private func dismiss() {
+            guard let configuration, configuration.isPresented else { return }
+            configuration.isPresented = false
+        }
+
+        func remove(restoreKey: Bool = true) {
+            generation &+= 1
+            let overlay = overlayWindow
+            let owner = returnWindow
+            let scene = overlay?.windowScene
+            let returnsKey = restoreKey && overlay?.isKeyWindow == true
+            overlay?.isHidden = true
+            overlay?.rootViewController = nil
             host = nil
             sizingHost = nil
             overlayWindow = nil
             returnWindow = nil
+            motion.pose = .shown
+            if returnsKey, let owner, let scene, owner.windowScene === scene, !owner.isHidden,
+               scene.activationState == .foregroundActive {
+                let currentKey = scene.windows.first(where: \.isKeyWindow)
+                if currentKey == nil || currentKey === overlay { owner.makeKey() }
+            }
+        }
+    }
+
+    @MainActor
+    private final class PopoverWindow: UIWindow {
+        var blocksKeyPresses = false
+        var isPresentationOpen: (() -> Bool)?
+        private var suppressedKeys: Set<UIKeyboardHIDUsage> = []
+
+        override func sendEvent(_ event: UIEvent) {
+            if let presses = event as? UIPressesEvent {
+                // The binding may close the presentation before SwiftUI refreshes the overlay.
+                let blocksKeys = blocksKeyPresses || isPresentationOpen?() == false
+                if (blocksKeys || !suppressedKeys.isEmpty), suppressesKeyboardEvent(presses, blocksKeys: blocksKeys) {
+                    return
+                }
+            }
+            super.sendEvent(event)
+        }
+
+        private func suppressesKeyboardEvent(_ event: UIPressesEvent, blocksKeys: Bool) -> Bool {
+            let keys: [(code: UIKeyboardHIDUsage, phase: UIPress.Phase)] = event.allPresses.compactMap { press in
+                press.key.map { ($0.keyCode, press.phase) }
+            }
+            let suppress = keys.contains { key in
+                switch key.phase {
+                case .began: return blocksKeys
+                case .changed: return blocksKeys || suppressedKeys.contains(key.code)
+                case .ended, .cancelled: return suppressedKeys.contains(key.code)
+                default: return false
+                }
+            }
+
+            // UIKit dispatches the whole event. Remember any down events we drop so a later
+            // release does not reach the panel, even if the same window has reopened.
+            for key in keys {
+                switch key.phase {
+                case .began where suppress: suppressedKeys.insert(key.code)
+                case .began, .ended, .cancelled: suppressedKeys.remove(key.code)
+                default: break
+                }
+            }
+            return suppress
         }
     }
 
@@ -360,6 +550,9 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
     struct Surface: View {
         let panel: Panel
         let frame: CGRect
+        let contact: CGPoint
+        let openingDisplacement: CGSize
+        @ObservedObject var motion: PanelMotion
         let dismiss: () -> Void
 
         var body: some View {
@@ -369,9 +562,43 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                     .frame(width: frame.width, height: frame.height)
                     .compositingGroup()
                     .shadow(color: .black.opacity(0.12), radius: 4, y: 3)
+                    .modifier(PanelTransform(
+                        scale: motion.pose == .shown ? 1 : 0.95,
+                        openingAmount: motion.pose == .entering ? 1 : 0,
+                        contact: contact, openingDisplacement: openingDisplacement
+                    ))
+                    .opacity(motion.pose == .shown ? 1 : 0)
+                    .allowsHitTesting(motion.pose != .closing)
+                    .accessibilityHidden(motion.pose == .closing)
                     .position(x: frame.midX, y: frame.midY)
             }
             .ignoresSafeArea()
+        }
+    }
+
+    @MainActor
+    final class PanelMotion: ObservableObject {
+        enum Pose { case entering, shown, closing }
+        @Published var pose = Pose.shown
+    }
+
+    private struct PanelTransform: GeometryEffect {
+        var scale: CGFloat
+        var openingAmount: CGFloat
+        let contact: CGPoint
+        let openingDisplacement: CGSize
+
+        var animatableData: AnimatablePair<CGFloat, CGFloat> {
+            get { AnimatablePair(scale, openingAmount) }
+            set { (scale, openingAmount) = (newValue.first, newValue.second) }
+        }
+
+        func effectValue(size: CGSize) -> ProjectionTransform {
+            ProjectionTransform(CGAffineTransform(
+                a: scale, b: 0, c: 0, d: scale,
+                tx: (1 - scale) * contact.x + openingAmount * openingDisplacement.width,
+                ty: (1 - scale) * contact.y + openingAmount * openingDisplacement.height
+            ))
         }
     }
 
