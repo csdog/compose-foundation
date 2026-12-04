@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   appkit:
-    name: Verify SwiftUI Chart and Resizable in AppKit windows
+    name: Verify SwiftUI Chart, Resizable and Sidebar in AppKit windows
     runs-on: macos-15
-    timeout-minutes: 19
+    timeout-minutes: 23
     steps:
       - uses: actions/checkout@v5
         with:
@@ -18,13 +18,18 @@ jobs:
           ref: c74d202522f300093773a5cb2087e12076bee5da
           path: resizable
           persist-credentials: false
-      - name: Compile and verify native Chart and Resizable
+      - uses: actions/checkout@v5
+        with:
+          ref: d9a7962d8535446226eb6f8fc1ccd8aa0e3bd0d8
+          path: sidebar
+          persist-credentials: false
+      - name: Compile and verify native Chart, Resizable and Sidebar
         id: audit
-        timeout-minutes: 13
+        timeout-minutes: 17
         run: |
           set -euo pipefail
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          output="$RUNNER_TEMP/swiftui-chart-resizable"
+          output="$RUNNER_TEMP/swiftui-chart-resizable-sidebar"
           mkdir -p "$output"
           audit() (
             set -euo pipefail
@@ -61,6 +66,9 @@ jobs:
               resizable)
                 grep -q '^PASS: Resizable keyboard, bounds and divider drag,' "$log"
                 ;;
+              sidebar)
+                grep -q '^PASS: Sidebar logical edges and controlled keyboard,' "$log"
+                ;;
             esac
           )
           result=0
@@ -79,12 +87,20 @@ jobs:
           resizable Resizable MacResizableInteractionAudit horizontal
           resizable Resizable MacResizableInteractionAudit rtl --rtl
           resizable Resizable MacResizableInteractionAudit vertical --vertical
+          sidebar Sidebar MacSidebarInteractionAudit end-wide-ltr
+          sidebar Sidebar MacSidebarInteractionAudit end-wide-rtl --rtl
+          sidebar Sidebar MacSidebarInteractionAudit start-wide-ltr --start
+          sidebar Sidebar MacSidebarInteractionAudit start-wide-rtl --start --rtl
+          sidebar Sidebar MacSidebarInteractionAudit end-compact-ltr --compact
+          sidebar Sidebar MacSidebarInteractionAudit end-compact-rtl --compact --rtl
+          sidebar Sidebar MacSidebarInteractionAudit start-compact-ltr --compact --start
+          sidebar Sidebar MacSidebarInteractionAudit start-compact-rtl --compact --start --rtl
           SCENARIOS
           exit "$result"
-      - name: Save AppKit Chart and Resizable evidence
+      - name: Save AppKit Chart, Resizable and Sidebar evidence
         if: ${{ !cancelled() && steps.audit.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-chart-resizable-native
+          name: swiftui-chart-resizable-sidebar-native
           retention-days: 7
-          path: ${{ runner.temp }}/swiftui-chart-resizable/
+          path: ${{ runner.temp }}/swiftui-chart-resizable-sidebar/
