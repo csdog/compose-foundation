@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   popover:
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -19,6 +19,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD:shadcn/iosApp/Sources/ComposeFoundationSwiftUI)" = 1297dc542be7162ed40169317d03b420d8717822
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          xcrun simctl list runtimes available | grep -F 'com.apple.CoreSimulator.SimRuntime.iOS-26-2'
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
           python -m pip install Pillow==11.3.0
       - name: Record normal close and interrupted Popover motion
