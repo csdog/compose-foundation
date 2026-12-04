@@ -104,7 +104,7 @@ private struct DialogExitFixture: View {
         }
         .padding(24)
         .frame(width: 560, height: 420)
-        .onAppear { journal.motionDisabled = reduceMotion }
+        .onChange(of: reduceMotion, initial: true) { _, value in journal.motionDisabled = value }
         .onChange(of: journal.presented) { _, value in journal.observed(value, episode: episode) }
         .modifier(Dialog(isPresented: $journal.presented, title: "Dialog exit audit", presentation: .centered,
                          onDismiss: { journal.dismissed(episode) }) {
@@ -163,8 +163,14 @@ private struct MacDialogExitAudit {
                 NSRunningApplication.current.activate(options: [.activateAllWindows])
                 window.makeKeyAndOrderFront(nil)
                 try await wait("audit window is not key") { window.isKeyWindow && journal.backgroundView?.window === window }
-                guard journal.motionDisabled == false else {
-                    throw AuditFailure.inconclusive("Reduce Motion is enabled or unavailable; no animated exit measured")
+                let systemReduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                print("SYSTEM Reduce Motion=\(systemReduceMotion)")
+                try await wait("SwiftUI did not report the Reduce Motion environment") {
+                    journal.motionDisabled != nil
+                }
+                print("SWIFTUI Reduce Motion=\(journal.motionDisabled == true)")
+                guard !systemReduceMotion, journal.motionDisabled == false else {
+                    throw AuditFailure.inconclusive("Reduce Motion is enabled; no animated exit measured")
                 }
                 switch CommandLine.arguments.dropFirst().first {
                 case "background": try await auditBackground(journal, window, app)
