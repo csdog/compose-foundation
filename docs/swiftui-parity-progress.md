@@ -989,3 +989,5 @@
 | iPad 系统 sheet、原生全屏和稳定 cover 的对照 | `e70711e8` 在同一个 UIKit 开启按钮分别用系统 `.sheet`、原生 `.fullScreenCover` 和当前稳定 cover，关闭后只送出一枚 Space。保留原始焦点对象、焦点框和实际激活的见证。 | 原生对照已排队，不修改产品归焦路径。 [iPad 对照作业](https://github.com/csdog/compose-foundation/actions/runs/47288321083) |
 | Switch 和 Shimmer 的失败路径合批复验 | `55f41c84` 记录普通 Switch 对照禁用前后实际继承状态及原生 Space 带来的目标绑定写入。Shimmer 首遍只启动一次，确认就绪后沿用原始帧时间；避免以重播结果代替首帧。 | 保留原先的产品和动效判据。 [合批复验](https://github.com/csdog/compose-foundation/actions/runs/47288554865) |
 | Review 下载包新增本地验收脚本 | `e9c35a4a` 从 ZIP 读取固定平台的原图、复拍、shadcn 原图和差异图，复用报告像素比较器，可限定多个组件。验证历史 Alert／Card 八对和 Radio Group 六对，同时拒绝缺图、像素变化及缺少 shadcn 差异图。 | 已接入本地待审 Calendar／Toast 批次；可用于 #107 Review 下载后的核图，不触发新采集。 |
+| Navigation Menu 变宽夹具遇到最低目标编译错误 | `c8921c0f` 的 iPhone 作业在 iOS 14 编译阶段拒绝仅 iOS 16 起可用的 `Task.sleep(for:)` 重载，未观察键盘或不同视口。 | 改用兼容重载，准备把真实视口变化和原生 UIKit 滚动对照合在一次设备启动。 [Apple 运行](https://github.com/csdog/compose-foundation/actions/runs/47281514419/job/144868012854) |
+| Review ZIP 支持旧路径和相等对照 | `351bdef2` 同时核对旧截图路径及变体路径。若无差异图，按已审核采集计划侧的视口及原点判断截图是否一致，确认一致时允许省略差异图。 | 八对 Alert／Card 和六对 Radio 历史原图继续通过；本地也验证相等、裁切、缺图与像素差异。 |
