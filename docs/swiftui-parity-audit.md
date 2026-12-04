@@ -32,7 +32,7 @@ Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生�
 
 SwiftUI registry 当前有 69 个条目。基准仓库为其中 63 个条目提供 shadcn 截图。chip、emoji-text、icon、stepper、text、theme 缺少直接参考截图，现有原生样例继续用各自功能验收。各条目的视觉审核按变体、状态和主题记录。[shadcn 基准索引](https://github.com/csdog/compose-foundation-baselines/blob/b19fcbf62f182422a5f26d7b8ce3dd8006695858/shadcn/Index.md)
 
-日常 iOS 截图的采集范围由当前分支的 [Actions 采集配置](../shadcn/validation/plan.json) 决定。记录时，主线对应配置选出 Button、Message Scroller、Popover 和 Tabs 四个 registry 条目，命名集成候选 `a49ecc7c` 的配置选出全部 69 项。运行以下命令可核对 69 项各有一行审计记录，并列出所检出提交的截图范围。 [候选采集配置](https://github.com/csdog/compose-foundation/blob/a49ecc7c/shadcn/validation/plan.json)
+日常 iOS 截图的采集范围由当前分支的 [Actions 采集配置](../shadcn/validation/plan.json) 决定。主线 `367bf30c` 选出 Button、Message Scroller、Popover、Progress 和 Tabs 五项。#99 当前候选在该配置上加入 Combobox、Field、Label 和 Select，#107 当前候选加入 Accordion 与 Collapsible。历史集成候选 `a49ecc7c` 的配置选出全部 69 项。运行以下命令可核对 69 项各有一行审计记录，并列出所检出提交的截图范围。 [候选采集配置](https://github.com/csdog/compose-foundation/blob/a49ecc7c/shadcn/validation/plan.json)
 
 ```sh
 python3 scripts/verify_swiftui_parity_audit.py --show-ios-ci-scope
