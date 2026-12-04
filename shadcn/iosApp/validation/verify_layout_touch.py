@@ -45,20 +45,31 @@ class Audit:
         self.client = [args.idb, "--companion", args.companion, "ui"]
         self.device = args.device
 
-    def snapshot(self, description, wanted, absent=(), geometry=None):
-        deadline = time.monotonic() + 10
+    def snapshot(self, description, wanted, absent=(), geometry=None, *, sidebar_startup=False):
+        started = time.monotonic()
+        deadline = started + (30 if sidebar_startup else 10)
+        read_timeout = 10 if sidebar_startup else 4
         last = None
         rows = []
         witness_error = None
         while (budget := deadline - time.monotonic()) > 0:
             self.process.require_running()
             try:
-                raw = subprocess.check_output([*self.client, "describe-all", "--api", "ax"], timeout=min(4, budget))
+                raw = subprocess.check_output([*self.client, "describe-all", "--api", "ax"],
+                                              timeout=min(read_timeout, budget))
             except subprocess.TimeoutExpired:
+                if sidebar_startup:
+                    print(f"TRACE: Sidebar AX startup read timed out at {time.monotonic() - started:.2f}s", flush=True)
                 continue
             rows = json.loads(raw)
             labels = {row.get("AXLabel") for row in rows}
             matches = set(wanted) <= labels and labels.isdisjoint(absent)
+            if sidebar_startup:
+                apps = [(row.get("AXLabel"), row.get("pid")) for row in rows if row.get("type") == "Application"]
+                expected = [("Compose Foundation Audit", self.process.pid)]
+                print(f"TRACE: Sidebar AX startup at {time.monotonic() - started:.2f}s, "
+                      f"applications={apps!r}, expected={expected!r}, elements={len(rows)}", flush=True)
+                matches = matches and apps == expected
             try:
                 witness = geometry(rows) if matches and geometry else ()
             except AssertionError as error:
@@ -110,7 +121,7 @@ class Audit:
                 raise AssertionError("Sidebar rail witness is not wide enough")
             return rect
 
-        initial = self.snapshot("01-closed", main, absent=shown, geometry=main_frames)
+        initial = self.snapshot("01-closed", main, absent=shown, geometry=main_frames, sidebar_startup=True)
         self.process.ready()
         self.tap(initial, trigger)
         opened = self.snapshot("02-open", shown, absent=main, geometry=panel_frame)
