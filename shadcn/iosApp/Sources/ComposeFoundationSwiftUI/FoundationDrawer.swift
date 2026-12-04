@@ -172,7 +172,7 @@ public struct Drawer<Panel: View>: ViewModifier {
         }
     }
 
-    private func backdrop(opacity: Double, dismiss: (() -> Void)? = nil) -> some View {
+    private func backdrop(opacity: Double, dismiss: (@MainActor () -> Void)? = nil) -> some View {
         Color.black.opacity(opacity)
             .onTapGesture(perform: dismiss ?? close)
             .accessibilityHidden(true)
@@ -372,7 +372,7 @@ public struct Drawer<Panel: View>: ViewModifier {
 
     @ViewBuilder
     private func styledPanel(
-        _ config: Styled, palette: Palette, rhea: Bool, novaDismiss: (() -> Void)? = nil
+        _ config: Styled, palette: Palette, rhea: Bool, novaDismiss: (@MainActor () -> Void)? = nil
     ) -> some View {
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
@@ -474,7 +474,9 @@ public struct Drawer<Panel: View>: ViewModifier {
         #endif
     }
 
-    private func novaCloseAction(generation: UUID, duration: Double = novaDrawerDefaultExitDuration) -> () -> Void {
+    private func novaCloseAction(
+        generation: UUID, duration: Double = novaDrawerDefaultExitDuration
+    ) -> @MainActor () -> Void {
         #if os(macOS) && DRAWER_CLOSE_REQUEST_AUDIT
         if CommandLine.arguments.contains("--drawer-close-interlock") {
             let gate = closeRequestGate
