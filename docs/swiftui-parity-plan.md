@@ -13,6 +13,8 @@
 
 保持上游 token 的角色和公式，验证自定义配色和实时切换主题。禁止为了消除截图差异而写死颜色、透明度、尺寸或增加平台特例。记录的 Web 与 iOS 渲染差异不改变同平台的回归标准。
 
+对可拒绝关闭的受控弹层，先验证调用方拒绝关闭时面板保持打开、焦点留在面板内。接着接受关闭，核对仅发送一次关闭回调、焦点归还实际触发器，并能直接复开。退场中反向打开时，旧的关闭完成回调不得抢回焦点或发送过期通知。分别验收真实触控与硬件键盘。
+
 SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`、`InputOTP`。与 Apple 框架重名时放在 `Shadcn` 下，例如 `Shadcn.Button`、`Shadcn.Calendar`。旧的 `Foundation…` 调用迁移到新的公开名称。每个组件验收时对照现有 slot 和 Compose 实现，使用共同名称验证 Swift Package 与独立 registry 安装。缺少等价 slot 或组件结构时，随该组件的行为对齐一起补齐并验收。
 
 按现有优先级完成 Tabs、Menubar、Navigation Menu 与弹层焦点，再验收 Combobox、Select、Calendar、Toast、Carousel 和 Theme，之后继续覆盖其余 registry 条目。各阶段按实际证据更新进度，待测项保留到对应状态验证完成。 [组件验收 SOP](shadcn-component-sop.md)
