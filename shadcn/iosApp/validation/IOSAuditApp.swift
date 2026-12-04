@@ -106,7 +106,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--popover-focus") {
-            window.rootViewController = UIHostingController(rootView: PopoverFocusInteractionFixture())
+            let arguments = ProcessInfo.processInfo.arguments
+            let entry: PopoverFocusInteractionFixture.Entry
+            if arguments.contains("--popover-stock-trigger") {
+                entry = .stock
+            } else if arguments.contains("--popover-trigger") {
+                entry = .slot
+            } else {
+                entry = .legacy
+            }
+            window.rootViewController = UIHostingController(rootView: PopoverFocusInteractionFixture(entry: entry))
             window.makeKeyAndVisible()
             return
         }
