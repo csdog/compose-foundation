@@ -13,3 +13,5 @@
 初步核对确认旧版已有 Create 页面和本地预设，但菜单选项未应用到组件示例，三个 React 实现选择也没有对应的原生运行时。官方预设编码的十个外观字段与项目参数分开。官方菜单在半透明时只允许 Subtle。圆角选择在 Lyra／Sera 固定为 None，Rhea 禁用新增 Large 选择。
 
 旧版编码中存在已下架的 Gray 基础色。可以识别其官方编码，当前 Create 无法将它应用为原生配色。仍支持普通的七种现行基础色。
+
+预览 02 的样式卡片含 View 下拉菜单，可用键盘或指针验证表面和强调设置。Default 沿用预览主题，Inverted 在菜单内使用深色主题。实色菜单的 Subtle 使用 accent 色与对应文字色，Bold 使用 primary 色与对应文字色。跨平台 Compose 弹出层使用官方的 70% popover 表面、10% foreground 高亮和 5% foreground 分隔线。共享弹出层没有背景模糊和饱和度滤镜，半透明区域以当前平台的背景合成结果为准。 [官方菜单主题](https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/apps/v4/app/%28app%29/%28create%29/components/design-system-provider.tsx) · [半透明规则](https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/packages/registry/src/transformers/transform-menu.ts)
