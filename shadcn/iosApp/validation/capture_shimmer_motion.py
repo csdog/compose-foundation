@@ -17,8 +17,8 @@ SCALE = 3
 STRIP_WIDTH = 180 * SCALE
 MAX_FRAME_GAP_MS = 100
 SAMPLE_WINDOW_MS = 2100
-FIRST_AX_TIMEOUT = 45
 FIRST_AX_READ_TIMEOUT = 18
+FIRST_SIMULATOR_LAUNCH_TIMEOUT = 75
 # The fixture polls for the activation command for about 30 s after appearing.
 FIRST_COMMAND_DEADLINE = 25
 FIRST_RECORDING_RESERVE = 6
@@ -68,6 +68,44 @@ def first_command_deadline(command):
 
 class CaptureUnavailable(AssertionError):
     """Recorder or source timing failure, rather than a failed Shimmer assertion."""
+
+
+@contextmanager
+def first_simulator_launch(launch_command, settings, command, directory):
+    """Observe one launch while CoreSimulator may still be waiting to return its PID."""
+    if settings.exists() or command.exists():
+        raise CaptureUnavailable("The first Shimmer launch requires a clean app container")
+    started = time.monotonic()
+    with (directory / "launch.log").open("w") as log:
+        launcher = subprocess.Popen(launch_command, stdout=log, stderr=subprocess.STDOUT)
+        observed = None
+        try:
+            while time.monotonic() - started < FIRST_SIMULATOR_LAUNCH_TIMEOUT:
+                if settings.is_file():
+                    observed = round(time.monotonic() - started, 3)
+                    print(f"Observed the first Shimmer settings after {observed:.3f} seconds "
+                          f"(launch status={launcher.poll()})", flush=True)
+                    yield
+                    return
+                if launcher.poll() not in (None, 0):
+                    raise CaptureUnavailable(f"The original Shimmer launch exited with status {launcher.returncode}")
+                time.sleep(0.1)
+            raise CaptureUnavailable("The original Shimmer launch never exposed its settings before the startup deadline")
+        finally:
+            # Reap only the simctl command. Its timeout does not prove the app was never started.
+            status = launcher.poll()
+            if status is None:
+                launcher.terminate()
+                try:
+                    launcher.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    launcher.kill()
+                    launcher.wait(timeout=3)
+            (directory / "startup.json").write_text(json.dumps({
+                "launch_attempts": 1,
+                "settings_observed_after_seconds": observed,
+                "simctl_status_before_cleanup": status,
+            }, indent=2) + "\n")
 
 
 def signal_recorder(recorder, sig):
@@ -346,6 +384,13 @@ def main():
             raise AssertionError("The installed Shimmer bundle does not match the requested application")
         first_app_names = {info[key] for key in ("CFBundleName", "CFBundleDisplayName", "CFBundleExecutable") if info.get(key)}
 
+    def read_settings(settings, direction, reduced):
+        value = json.loads(settings.read_text())
+        expected = {"layout": direction, "swiftUIReduceMotion": reduced, "uiKitReduceMotion": reduced}
+        if value != expected:
+            raise AssertionError(f"Unexpected system motion state: {value}, expected: {expected}")
+        return value
+
     def launch(direction, reduced):
         documents = Path(run(*sim, "get_app_container", args.device, args.bundle, "data")) / "Documents"
         documents.mkdir(exist_ok=True)
@@ -362,11 +407,7 @@ def main():
             print("Retrying the app launch after the system Reduce Motion reboot", flush=True)
             run(*command_line, timeout=60)
         wait_until(settings.is_file, "The SwiftUI/UIKit motion snapshot was not written")
-        value = json.loads(settings.read_text())
-        expected = {"layout": direction, "swiftUIReduceMotion": reduced, "uiKitReduceMotion": reduced}
-        if value != expected:
-            raise AssertionError(f"Unexpected system motion state: {value}, expected: {expected}")
-        return command, value
+        return command, read_settings(settings, direction, reduced)
 
     def visible_labels():
         query_args = (*client, "describe-all", "--api", "ax")
@@ -416,32 +457,44 @@ def main():
                 return
             except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
                 (case / "failure.txt").write_text(f"{error}\n")
-                print(f"FAIL {case.name}: {error}", flush=True)
-                if not isinstance(error, CaptureUnavailable) or attempt == 2:
+                status = "INCONCLUSIVE" if first_idb_only and isinstance(error, CaptureUnavailable) else "FAIL"
+                print(f"{status} {case.name}: {error}", flush=True)
+                if first_idb_only or not isinstance(error, CaptureUnavailable) or attempt == 2:
                     failures.append(name)
                     return
                 print(f"Retrying only {name} after a recorder or source timing failure", flush=True)
 
     def record_first(case, direction, reduced):
-        command, settings = launch(direction, reduced)
-        activate = command.touch
         if first_idb_only:
-            deadline = first_command_deadline(command)
-            ready = wait_for_first_scene(client, first_app_names, FIRST_AX_TIMEOUT)
-            if deadline - time.monotonic() < FIRST_RECORDING_RESERVE:
-                (case / "ax-prewarm.json").write_text(json.dumps(ready, indent=2) + "\n")
-                print("The read-only AX prewarm used the activation window. Launching a fresh scene for recording.", flush=True)
-                command, settings = launch(direction, reduced)
+            try:
+                documents = Path(run(*sim, "get_app_container", args.device, args.bundle, "data")) / "Documents"
+            except subprocess.SubprocessError as error:
+                raise CaptureUnavailable("Could not observe a data container before the first Shimmer launch") from error
+            documents.mkdir(exist_ok=True)
+            settings_path = documents / "shimmer-settings.json"
+            command = documents / "start-shimmer"
+            launch_command = (*sim, "launch", args.device, args.bundle, f"--shimmer-{direction}")
+            with first_simulator_launch(launch_command, settings_path, command, case):
+                settings = read_settings(settings_path, direction, reduced)
                 deadline = first_command_deadline(command)
-                ready = wait_for_first_scene(client, first_app_names, deadline - time.monotonic() - FIRST_RECORDING_RESERVE)
-            (case / "ax-ready.json").write_text(json.dumps(ready, indent=2) + "\n")
+                try:
+                    ready = wait_for_first_scene(client, first_app_names,
+                                                 deadline - time.monotonic() - FIRST_RECORDING_RESERVE)
+                except AssertionError as error:
+                    raise CaptureUnavailable("The first Shimmer scene was not AX-ready in its original activation window") from error
+                (case / "ax-ready.json").write_text(json.dumps(ready, indent=2) + "\n")
 
-            def activate():
-                if time.monotonic() >= deadline:
-                    raise CaptureUnavailable("The recording did not start within the fresh Shimmer command window")
-                command.touch()
+                def activate():
+                    if time.monotonic() >= deadline:
+                        raise CaptureUnavailable("The recording did not start within the original Shimmer command window")
+                    command.touch(exist_ok=False)
+
+                record_case(case, activate, settings=settings)
+            return case
+
+        command, settings = launch(direction, reduced)
         try:
-            record_case(case, activate, settings=settings)
+            record_case(case, command.touch, settings=settings)
         finally:
             if (case / "inactive.png").is_file():
                 origins[direction] = case
