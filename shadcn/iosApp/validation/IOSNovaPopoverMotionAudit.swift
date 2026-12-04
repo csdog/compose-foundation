@@ -104,10 +104,15 @@ private final class NovaPopoverMotionState: ObservableObject {
                                                          appropriateFor: nil, create: true)
             let opens = documents.appendingPathComponent("open-popover").path
             let closes = documents.appendingPathComponent("close-popover").path
-            // Hosted simulator screenshots can take longer than the command sequence.
-            // The workflow owns the time limit for this audit process.
+            let ready = documents.appendingPathComponent("popover-open-ready")
+            var wroteOpenWitness = false
             while !Task.isCancelled {
                 if FileManager.default.fileExists(atPath: opens) { open() }
+                if !wroteOpenWitness, presented, let overlay = keyOverlay {
+                    // Let the recorder observe the transition without taking a simulator screenshot.
+                    try Data(overlay.utf8).write(to: ready, options: .atomic)
+                    wroteOpenWitness = true
+                }
                 if presented, FileManager.default.fileExists(atPath: closes) {
                     trace.firstOverlay = keyOverlay
                     if reversesFirstClose {

@@ -65,7 +65,7 @@ record_cycle() (
   local scenario="$1" destination="$output/$1" attempt
   trap stop_recording EXIT
   mkdir "$destination" || exit 1
-  rm -f "$documents"/{open-popover,close-popover,popover-trace.json} || exit 1
+  rm -f "$documents"/{open-popover,close-popover,popover-open-ready,popover-trace.json} || exit 1
   xcrun simctl launch --terminate-running-process "$device" "$bundle" "--popover-$scenario" || exit 1
   wait_for_marker 0 "$destination/before.png" || exit 1
   xcrun simctl io "$device" recordVideo --codec=h264 "$destination/recording.mov" >"$destination/recording.log" 2>&1 &
@@ -79,8 +79,15 @@ record_cycle() (
   sleep 0.75
   printf '%s Request opening\n' "$(date -u '+%FT%TZ')"
   touch "$documents/open-popover" || exit 1
+  for attempt in {1..120}; do
+    [[ ! -s "$documents/popover-open-ready" ]] || break
+    sleep 0.25
+  done
+  if [[ ! -s "$documents/popover-open-ready" ]]; then
+    echo "The audit app did not report an open key window" >&2
+    exit 1
+  fi
   sleep 0.75
-  wait_for_marker 1 "$destination/opened.png" || exit 1
   printf '%s Request closing\n' "$(date -u '+%FT%TZ')"
   touch "$documents/close-popover" || exit 1
   for attempt in {1..160}; do
@@ -88,8 +95,8 @@ record_cycle() (
     sleep 0.25
   done
   cp "$documents/popover-trace.json" "$destination/" || exit 1
-  wait_for_marker 2 "$destination/closed.png" || exit 1
   stop_recording
+  wait_for_marker 2 "$destination/closed.png" || exit 1
 
   python3 - "$destination/popover-trace.json" "$scenario" <<'PYTHON' || exit 1
 import json

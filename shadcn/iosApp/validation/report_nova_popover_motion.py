@@ -11,6 +11,7 @@ from PIL import Image
 
 WIDTH, HEIGHT, SCALE = 1206, 2622, 3
 HOST_BOX = (90, 330, 122, 362)
+MAX_TRANSITION_FRAME_GAP_MS = 50
 UPSTREAM = {
     "revision": "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4",
     "primitive": "Base UI",
@@ -83,6 +84,24 @@ def swatch_span(pixels):
     return [colored[0], colored[-1] + 1] if len(colored) >= 20 else None
 
 
+def require_transition_frames(pts, trigger, name):
+    start = max(0, trigger - 1)
+    finish = next((i for i, time in enumerate(pts[trigger:], trigger) if time >= pts[trigger] + UPSTREAM["duration_ms"]), None)
+    if start == trigger or finish is None:
+        raise RuntimeError(f"Inconclusive {name} recording: missing frames at the transition boundary")
+    gap = max(pts[i] - pts[i - 1] for i in range(start + 1, finish + 1))
+    if gap > MAX_TRANSITION_FRAME_GAP_MS:
+        raise RuntimeError(f"Inconclusive {name} recording: {gap:.1f} ms display gap (limit {MAX_TRANSITION_FRAME_GAP_MS} ms)")
+
+
+def extract_frame(video, index, output):
+    subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", video,
+         "-vf", f"select=eq(n\\,{index})", "-frames:v", "1", output],
+        check=True,
+    )
+
+
 def endpoint(directory):
     with Image.open(directory / "opened.png") as source:
         image = source.convert("RGB")
@@ -121,6 +140,9 @@ def measure(directory):
             raise RuntimeError(f"The MOV does not show the ordered RGB marker {channel}")
         starts.append(start)
     red, opened, closed = starts
+    require_transition_frames(pts, opened, "opening")
+    require_transition_frames(pts, closed, "closing")
+    extract_frame(video, closed - 1, directory / "opened.png")
     (vx, hy, sx, sy), steady_x, steady_y = endpoint(directory)
     bands = {
         "card_x": (f"crop={WIDTH}:16:0:{hy},scale={WIDTH}:1:flags=area", WIDTH),
