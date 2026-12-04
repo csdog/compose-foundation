@@ -269,8 +269,42 @@ def model_devices(inventory):
     return [row for row in inventory["devices"].get(RUNTIME, []) if row.get("deviceTypeIdentifier") == DEVICE]
 
 
+def record_simulator_processes(output, attempt):
+    names = ("coresimulator", "simdiskimage", "simulatortrampoline")
+    try:
+        listing = subprocess.run(["ps", "-ax", "-o", "pid=,state=,etime=,comm="],
+                                 capture_output=True, text=True, timeout=5, check=True).stdout
+        details = [line for line in listing.splitlines() if any(name in line.lower() for name in names)]
+    except (OSError, subprocess.SubprocessError) as error:
+        details = [f"Could not inspect Simulator process state: {error}"]
+    (output / f"inventory-processes-{attempt}.log").write_text(
+        "\n".join(details or ["No matching Simulator processes were visible"]) + "\n", encoding="utf-8"
+    )
+
+
+def simulator_inventory(output):
+    command = [*SIMCTL, "list", "devices", "available", "--json"]
+    for attempt, timeout in enumerate((20, 60), start=1):
+        print(f"Simulator inventory attempt {attempt} ({timeout}s limit)", flush=True)
+        try:
+            raw = run(command, output / f"inventory-attempt-{attempt}.log", timeout)
+            inventory = json.loads(raw)
+            if not isinstance(inventory, dict) or not isinstance(inventory.get("devices"), dict):
+                raise ValueError("Simulator inventory is missing the devices map")
+        except (RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+            record_simulator_processes(output, attempt)
+            print(f"Simulator inventory attempt {attempt} failed: {error}", flush=True)
+            if attempt == 2:
+                raise RuntimeError(f"Read-only Simulator inventory did not become ready: {error}") from error
+            # CoreSimulator may still be starting on the hosted runner.
+            time.sleep(0.5)
+        else:
+            (output / "devices.json").write_text(raw + "\n", encoding="utf-8")
+            return inventory
+
+
 def provisioned_device(output):
-    inventory = json.loads(run([*SIMCTL, "list", "devices", "available", "--json"], output / "devices.json", 20))
+    inventory = simulator_inventory(output)
     candidates = [row for row in model_devices(inventory)
                   if row.get("isAvailable") and row.get("state") in ("Booted", "Shutdown")]
     preferred = min(candidates, key=lambda row: (row["state"] != "Booted", row["udid"]), default=None)
