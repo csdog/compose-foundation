@@ -32,6 +32,10 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 每用例记录源码与夹具提交、设备型号和系统版本、语言及 VoiceOver 设置、场景和手势顺序、原始字幕或音频及时间戳、焦点或绑定结果、回调次数、结论与证据链接。只记录证据实际覆盖的组件、样式与系统。 [Apple 无障碍测试文档](https://developer.apple.com/documentation/accessibility/performing-accessibility-testing-for-your-app)
 
+### iOS 27 模拟器 VoiceOver 候选
+
+工具链支持时，用 Xcode 27 的 `XCUIVoiceOverService` 实际读取 VoiceOver 焦点和朗读，再发送 VoiceOver 导航和激活。GitHub Actions 的 `xcode-27` 镜像包含 Xcode 27.2 及预置 iOS 27.2 模拟器。先在同一普通双按钮场景验证 Amber → Cobalt → Amber 的朗读与焦点，并确认仅 Amber 激活一次。保留 XCTest 结果、工具链和运行时版本、收到的焦点与朗读记录。此路径尚待原生验证。iPhone 真机流程覆盖设备及目标系统的独立证据。 [Apple Xcode 27 说明](https://developer.apple.com/documentation/xcode-release-notes/xcode-27-release-notes) · [GitHub runner 镜像](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+
 ### macOS VoiceOver 自动化候选
 
 在有活跃 GUI 会话且系统已允许 VoiceOver 自动化的 Mac 上，复用 Amber 和 Cobalt 两个原生按钮。可通过系统 VoiceOver 的 AppleScript 接口操作，使用 Guidepup 的 `spokenPhraseLog()` 或系统字幕面板保存实际朗读。先核对朗读顺序为 Amber、Cobalt、Amber，再用 VoiceOver 激活 Amber，核对只触发一次且 Cobalt 为零。公开的托管 runner 示例覆盖光标命令。按该双按钮对照结果判断本仓库的 Mac 朗读环境，单独记录会话、输入与朗读取证情况。 [Apple VoiceOver 自动化设置](https://support.apple.com/guide/voiceover/cpvougen/mac) · [Guidepup 朗读日志](https://github.com/guidepup/guidepup/blob/77fc318b78e95384fb1b03dd0b9e923b64e9cf27/src/macOS/VoiceOver/VoiceOverCaption.ts) · [托管 runner 光标示例](https://github.com/guidepup/macos-15-automation-error-demo/actions/runs/27093687605) · [双按钮对照](https://github.com/csdog/compose-foundation/blob/effeccfa61732601dd7ab8385c33df26117ff27c/shadcn/iosApp/validation/MacVoiceOverStockAudit.swift)
