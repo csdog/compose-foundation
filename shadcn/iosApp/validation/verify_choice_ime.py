@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -29,6 +30,17 @@ def accepted_candidate(state):
 
 def assert_no_submission(lines):
     assert not any(line.startswith(("ime submit ", "ime selection ")) for line in lines), lines
+
+
+def settings_row_priority(row):
+    """Prefer the Settings disclosure row over its label or a navigation title."""
+    kind = (row.get("type") or "").lower()
+    traits = {str(trait).lower() for trait in row.get("traits", []) or []}
+    if kind in {"heading", "header", "navigationbar"} or "header" in traits:
+        return None
+    if kind in {"button", "cell", "link"} or "button" in traits or row.get("AXValue") is not None:
+        return 0
+    return 1
 
 
 def main():
@@ -63,29 +75,39 @@ def main():
             check=True, timeout=60,
         )
 
-    def visible_element(labels, *, scroll=False, timeout=9, element_type=None):
+    def read_elements():
+        return json.loads(subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=8))
+
+    def visible_element(labels, *, scroll=False, timeout=9, element_type=None, settings=False):
         deadline = time.monotonic() + timeout
         attempts = 0
         seen = []
         while time.monotonic() < deadline:
             try:
-                data = subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=8)
-                entries = json.loads(data)
+                entries = read_elements()
             except (ValueError, subprocess.SubprocessError):
                 time.sleep(0.35)
                 continue
-            seen = [row.get("AXLabel") for row in entries]
+            seen = [(row.get("AXLabel"), row.get("type"), row.get("AXValue"))
+                    for row in entries if row.get("AXLabel")]
             screen = next((row["frame"] for row in entries if row.get("type") == "Application"), None)
             if screen:
+                candidates = []
                 for row in entries:
                     frame = row.get("frame")
-                    if not frame or row.get("AXLabel") not in labels or row.get("type") == "Application":
+                    label = row.get("AXLabel") or ""
+                    prefix, separator, count = label.partition(", ")
+                    keyboards_count = prefix in labels and prefix == "Keyboards" and separator and count.isdigit()
+                    if not frame or (label not in labels and not (settings and keyboards_count)):
                         continue
-                    if element_type is not None and row.get("type") != element_type:
+                    if row.get("type") == "Application" or (element_type and row.get("type") != element_type):
                         continue
+                    priority = settings_row_priority(row) if settings else 0
                     y = frame["y"] + frame["height"] / 2
-                    if screen["y"] + 40 < y < screen["y"] + screen["height"] - 20:
-                        return frame
+                    if priority is not None and screen["y"] + 40 < y < screen["y"] + screen["height"] - 20:
+                        candidates.append((priority, row))
+                if candidates:
+                    return min(candidates, key=lambda candidate: candidate[0])[1]
                 if scroll:
                     x = str(round(screen["x"] + screen["width"] / 2))
                     higher = str(round(screen["y"] + screen["height"] * 0.28))
@@ -96,11 +118,34 @@ def main():
             time.sleep(0.35)
         raise AssertionError(f"Cannot locate a visible {labels!r}. AX labels: {seen!r}")
 
-    def tap_labels(*labels, scroll=False, timeout=9):
-        frame = visible_element(labels, scroll=scroll, timeout=timeout)
-        send("tap", str(round(frame["x"] + frame["width"] / 2)),
+    def tap_labels(*labels, scroll=False, timeout=9, settings=False, horizontal=0.5):
+        row = visible_element(labels, scroll=scroll, timeout=timeout, settings=settings)
+        frame = row["frame"]
+        if settings:
+            print(f"Settings tap {row.get('AXLabel')!r}, type={row.get('type')}, "
+                  f"value={row.get('AXValue')!r}, frame={frame}, horizontal={horizontal}", flush=True)
+        send("tap", str(round(frame["x"] + frame["width"] * horizontal)),
              str(round(frame["y"] + frame["height"] / 2)))
         time.sleep(0.35)
+
+    def record_settings(stage, *, screenshot=False):
+        directory = os.environ.get("CHOICE_IME_SETTINGS_OUTPUT")
+        if directory is None:
+            return
+        output = Path(directory)
+        try:
+            output.mkdir(parents=True, exist_ok=True)
+            (output / f"{stage}.json").write_text(json.dumps(read_elements(), indent=2), encoding="utf-8")
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"Settings AX evidence unavailable: {error}", flush=True)
+        if screenshot:
+            try:
+                subprocess.run(
+                    [*sim, "io", args.device, "screenshot", str(output / f"{stage}.png")],
+                    check=True, timeout=15,
+                )
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f"Settings screenshot unavailable: {error}", flush=True)
 
     def current_state(role, start):
         for line in reversed(read_trace()[start:]):
@@ -119,19 +164,34 @@ def main():
         raise AssertionError(f"{description}. Last trace: {read_trace()[-18:]!r}")
 
     def install_japanese_input_mode():
+        add_keyboard = ("Add New Keyboard…", "Add New Keyboard...", "Add New Keyboard")
         launch("com.apple.Preferences")
-        tap_labels("General", scroll=True)
-        tap_labels("Keyboard", scroll=True)
-        tap_labels("Keyboards", scroll=True)
-        tap_labels("Add New Keyboard…", "Add New Keyboard...", "Add New Keyboard", scroll=True)
-        tap_labels("Japanese", "日本語", scroll=True, timeout=20)
-        tap_labels("Romaji", "Rōmaji", "ローマ字")
+        tap_labels("General", scroll=True, settings=True)
+        tap_labels("Keyboard", scroll=True, settings=True)
+        record_settings("keyboard-parent")
+
+        # On iOS the Keyboard parent has a disclosure row, and its destination may label its header Keyboards.
+        for horizontal in (0.8, 0.5):
+            try:
+                visible_element(add_keyboard, timeout=2, settings=True)
+                break
+            except AssertionError:
+                tap_labels("Keyboards", scroll=True, settings=True, horizontal=horizontal)
+        visible_element(add_keyboard, scroll=True, settings=True, timeout=5)
+        record_settings("keyboards-list")
+        tap_labels(*add_keyboard, settings=True)
+        record_settings("add-keyboard")
+        tap_labels("Japanese", "日本語", scroll=True, timeout=20, settings=True)
+        tap_labels("Romaji", "Rōmaji", "ローマ字", settings=True)
         try:
-            tap_labels("Done", timeout=3)
+            tap_labels("Done", timeout=3, settings=True)
         except AssertionError:
             # Some keyboard settings apply the layout directly and return to the list.
-            visible_element(("Japanese - Romaji", "Japanese (Romaji)", "Japanese – Romaji",
-                             "Japanese, Romaji", "日本語 - ローマ字", "Japanese"), timeout=4)
+            pass
+        visible_element(add_keyboard, timeout=5, settings=True)
+        visible_element(("Japanese - Romaji", "Japanese (Romaji)", "Japanese – Romaji",
+                         "Japanese, Romaji", "日本語 - ローマ字", "Japanese", "日本語"), timeout=4, settings=True)
+        record_settings("japanese-installed")
 
     def activate_japanese(role, start):
         for _ in range(5):
@@ -166,7 +226,11 @@ def main():
               flush=True)
         return confirmed[4]
 
-    install_japanese_input_mode()
+    try:
+        install_japanese_input_mode()
+    except (AssertionError, subprocess.SubprocessError):
+        record_settings("settings-failure", screenshot=True)
+        raise
     try:
         confirmed = calibrate(convert=False)
         convert = False

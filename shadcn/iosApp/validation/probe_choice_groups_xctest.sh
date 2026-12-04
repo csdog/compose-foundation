@@ -42,6 +42,7 @@ if [[ "$mode" == --direct-hid ]]; then
         CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$output/choice-build.log"
     xcrun simctl install "$device" "$work/build/Build/Products/Debug-iphonesimulator/ComposeFoundationAudit.app"
     xcrun simctl launch "$device" "$bundle" --choice-groups-interaction
+    CHOICE_IME_SETTINGS_OUTPUT="$output/ime-settings" \
     bash "$swiftui/validation/with_simulator_hid.sh" "$device" "$output" \
         "$swiftui/validation/verify_choice_direct_hid.py" "$bundle"
     exit 0
