@@ -265,4 +265,5 @@ internal enum class CreateDialog {
     Commands,
     OpenPreset,
     GetCode,
+    Reset,
 }

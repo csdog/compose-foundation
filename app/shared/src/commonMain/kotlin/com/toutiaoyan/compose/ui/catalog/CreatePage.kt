@@ -30,6 +30,7 @@ import com.toutiaoyan.compose.ui.catalog.create.CreateCustomizer
 import com.toutiaoyan.compose.ui.catalog.create.CreateDialog
 import com.toutiaoyan.compose.ui.catalog.create.CreatePreviewCanvas
 import com.toutiaoyan.compose.ui.catalog.create.CreatePreviewTheme
+import com.toutiaoyan.compose.ui.catalog.create.CreateSettingsHistory
 import com.toutiaoyan.compose.ui.catalog.create.CreateShuffleField
 import com.toutiaoyan.compose.ui.catalog.create.CreateWelcomeDialog
 import com.toutiaoyan.compose.ui.components.command.Command
@@ -73,14 +74,34 @@ fun CreatePage(
     var previewIndex by remember { mutableIntStateOf(0) }
     var choices by remember { mutableStateOf(CreateConfiguration(baseColor = baseColor)) }
     var lockedFields by remember { mutableStateOf(emptySet<CreateShuffleField>()) }
-    val configuration = choices.changeBase(baseColor).copy(style = stylePreset, accent = accent)
-    val updateConfiguration: (CreateConfiguration) -> Unit = { next ->
+    var history by remember { mutableStateOf(CreateSettingsHistory()) }
+    val renderedChoices = choices
+    val configuration = renderedChoices.changeBase(baseColor).copy(style = stylePreset, accent = accent)
+
+    // Read the immediately committed state when two actions occur before the next composition.
+    fun latestConfiguration(): CreateConfiguration = if (choices == renderedChoices) configuration else choices
+
+    fun applyConfiguration(next: CreateConfiguration) {
+        val previous = latestConfiguration()
         choices = next
-        if (next.style != stylePreset) onStylePresetChange(next.style)
-        if (next.baseColor != baseColor) onBaseColorChange(next.baseColor)
-        if (next.accent != accent) onAccentChange(next.accent)
+        if (next.style != previous.style) onStylePresetChange(next.style)
+        if (next.baseColor != previous.baseColor) onBaseColorChange(next.baseColor)
+        if (next.accent != previous.accent) onAccentChange(next.accent)
     }
-    val shuffle = { updateConfiguration(configuration.shuffled(lockedFields)) }
+    val updateConfiguration: (CreateConfiguration) -> Unit = { next ->
+        history = history.record(latestConfiguration(), next)
+        applyConfiguration(next)
+    }
+    fun applyHistory(change: CreateSettingsHistory.Change?) {
+        if (change != null) {
+            history = change.history
+            applyConfiguration(change.configuration)
+        }
+    }
+
+    val undo = if (history.canUndo) ({ applyHistory(history.undo(latestConfiguration())) }) else null
+    val redo = if (history.canRedo) ({ applyHistory(history.redo(latestConfiguration())) }) else null
+    val shuffle = { updateConfiguration(latestConfiguration().shuffled(lockedFields)) }
     LaunchedEffect(getCodeRequest) {
         if (getCodeRequest > 0) dialog = CreateDialog.GetCode
     }
@@ -111,6 +132,8 @@ fun CreatePage(
                         lockedFields = if (field in lockedFields) lockedFields - field else lockedFields + field
                     },
                     onShuffle = shuffle,
+                    onUndo = undo,
+                    onRedo = redo,
                     dialog = dialog,
                     onDialogChange = { dialog = it },
                     onToggleTheme = onToggleTheme,
@@ -197,12 +220,22 @@ fun CreatePage(
                                 },
                             )
                             CommandItem(
-                                "Reset",
+                                "Undo",
+                                enabled = undo != null,
                                 onSelect = {
-                                    updateConfiguration(CreateConfiguration())
+                                    undo?.invoke()
                                     dialog = null
                                 },
                             )
+                            CommandItem(
+                                "Redo",
+                                enabled = redo != null,
+                                onSelect = {
+                                    redo?.invoke()
+                                    dialog = null
+                                },
+                            )
+                            CommandItem("Reset", onSelect = { dialog = CreateDialog.Reset })
                             CommandItem("Open Preset", onSelect = { dialog = CreateDialog.OpenPreset })
                             CommandItem("Get Code", onSelect = { dialog = CreateDialog.GetCode })
                         }

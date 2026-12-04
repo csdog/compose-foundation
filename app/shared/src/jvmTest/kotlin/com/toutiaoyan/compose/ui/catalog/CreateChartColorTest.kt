@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.*
@@ -83,6 +84,15 @@ class CreateChartColorTest {
         assertBar(TwColors.amber500)
         rule.runOnIdle { width = 390.dp }
         assertBar(TwColors.amber500)
+        rule.onNode(hasText("Actions") and hasClickAction()).performClick()
+        rule
+            .onNode(isFocused() and hasSetTextAction())
+            .performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Z) } }
+        rule.onNodeWithText("Undo").assertIsEnabled().performClick()
+        assertBar(TwColors.neutral500)
+        rule.onNode(hasText("Actions") and hasClickAction()).performClick()
+        rule.onNodeWithText("Redo").assertIsEnabled().performClick()
+        assertBar(TwColors.amber500)
         rule.runOnIdle { dark = true }
         assertBar(TwColors.amber500)
         rule.runOnIdle { width = 1000.dp }
@@ -98,11 +108,22 @@ class CreateChartColorTest {
         assertBar(TwColors.olive500)
         rule.onNode(hasText("Menu") and !hasText("Default / Solid")).performClick()
         rule.onNode(hasText("Reset") and hasText("⇧R")).performClick()
+        rule.onNodeWithText("Reset to defaults?").assertIsDisplayed()
+        rule.onNode(hasText("Cancel") and isFocused()).performClick()
+        assertBar(TwColors.olive500)
+        rule.onNode(hasText("Menu") and !hasText("Default / Solid")).performClick()
+        rule.onNode(hasText("Reset") and hasText("⇧R")).performClick()
+        rule.onNode(hasText("Reset") and hasAnySibling(hasText("Cancel"))).performClick()
         assertBar(TwColors.neutral500)
         rule.runOnIdle {
             assertEquals(BaseColor.Neutral, base)
             assertEquals(Accent.Base, accent)
         }
+        rule
+            .onNode(hasText("Menu") and !hasText("Default / Solid"))
+            .requestFocus()
+            .performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Z) } }
+        assertBar(TwColors.olive500)
     }
 
     @Test fun contributionChartUsesSixOfficialValuesAndProportionalGeometry() {
