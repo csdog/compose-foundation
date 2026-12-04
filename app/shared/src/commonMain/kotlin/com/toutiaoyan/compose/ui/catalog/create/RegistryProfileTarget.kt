@@ -7,6 +7,11 @@ import com.toutiaoyan.compose.ui.tokens.BaseColor
 import com.toutiaoyan.compose.ui.tokens.Colors
 import com.toutiaoyan.compose.ui.tokens.StylePreset
 
+private const val ARGB_ALPHA_SHIFT = 24
+private const val ARGB_RED_SHIFT = 16
+private const val ARGB_GREEN_SHIFT = 8
+private const val ARGB_CHANNEL_MASK = 0xff
+
 internal enum class RegistryProfileTarget {
     ComposeMultiplatform,
     JetpackCompose,
@@ -132,10 +137,10 @@ private fun Colors.swiftPaletteRoles(): Map<String, Color> =
 
 private fun Color.swiftColorLiteral(): String {
     val argb = toArgb()
-    val red = (argb ushr 16) and 0xff
-    val green = (argb ushr 8) and 0xff
-    val blue = argb and 0xff
-    val opacity = argb ushr 24
+    val red = (argb ushr ARGB_RED_SHIFT) and ARGB_CHANNEL_MASK
+    val green = (argb ushr ARGB_GREEN_SHIFT) and ARGB_CHANNEL_MASK
+    val blue = argb and ARGB_CHANNEL_MASK
+    val opacity = argb ushr ARGB_ALPHA_SHIFT
     return "Color(.sRGB, red: $red.0 / 255, green: $green.0 / 255, blue: $blue.0 / 255, opacity: $opacity.0 / 255)"
 }
 

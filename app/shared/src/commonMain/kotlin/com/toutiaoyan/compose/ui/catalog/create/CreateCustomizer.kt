@@ -512,7 +512,7 @@ private fun CreateRegistryExport(configuration: CreateConfiguration) {
         }
         Text(variant = TextVariant.BodySmall, textStyle = TextColors.Muted) {
             if (target == RegistryProfileTarget.SwiftUI) {
-                "Apply .shadcnTheme(.createPreset) for style and radius."
+                "Apply .shadcnTheme(.createPreset) for style, colors and radius."
             } else {
                 "Wrap your root content in ComposeFoundationPreset for style, colors and radius."
             }
