@@ -169,7 +169,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileReadCorruptFile)
         }
 
-        let requested = ProcessInfo.processInfo.arguments.compactMap { argument -> String? in
+        let arguments = ProcessInfo.processInfo.arguments
+        let requested = arguments.compactMap { argument -> String? in
             let prefix = "--audit-component="
             return argument.hasPrefix(prefix) ? String(argument.dropFirst(prefix.count)) : nil
         }
@@ -182,10 +183,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         let outputDirectory = try prepareOutputDirectory()
-        let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
-        let fieldReview = try names.isDisjoint(with: ["field", "label"]) ? nil : loadFieldReviewPlan()
+        let fieldsetDevice = arguments.contains("--audit-fieldset-device")
+        // The unfiltered standalone audit also supports a registry-only bundle.
+        let comparisonCapture = !requested.isEmpty || fieldsetDevice || hasComparisonResources
+        let popoverCases = try comparisonCapture && names.contains("popover") ? loadPopoverCases() : []
+        let fieldReview = try comparisonCapture && !names.isDisjoint(with: ["field", "label"])
+            ? loadFieldReviewPlan() : nil
         if fieldReview != nil || !popoverCases.isEmpty { try registerComparisonFonts() }
-        let fieldsetDevice = ProcessInfo.processInfo.arguments.contains("--audit-fieldset-device")
         var count = 0
         for name in names.sorted() {
             if name == "popover", !popoverCases.isEmpty {
@@ -203,12 +207,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             switch name {
             case "tabs": captures = [(name, nil, { AnyView(TabsInitialScreenshotFixture()) })]
             case "button": captures = [(name, nil, { AnyView(ButtonInitialScreenshotFixture()) })]
-            case "label":
+            case "label" where comparisonCapture:
                 guard let viewport = fieldReview?.components.label?.shadcnComparisonViewport?["swiftui-ios"] else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
                 captures = [(name, viewport, { AnyView(LabelFieldScreenshotFixture(example: .label)) })]
-            case "field":
+            case "field" where comparisonCapture:
                 guard let cases = fieldReview?.components.field?.platformCases?["swiftui-ios"] else {
                     throw CocoaError(.fileReadCorruptFile)
                 }
@@ -275,8 +279,15 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         return count
     }
 
+    private static let comparisonFontNames = ["geist_regular", "geist_medium"]
+
+    private var hasComparisonResources: Bool {
+        Bundle.main.url(forResource: "parity-plan", withExtension: "json") != nil &&
+            Self.comparisonFontNames.allSatisfy { Bundle.main.url(forResource: $0, withExtension: "ttf") != nil }
+    }
+
     private func registerComparisonFonts() throws {
-        for name in ["geist_regular", "geist_medium"] {
+        for name in Self.comparisonFontNames {
             guard let font = Bundle.main.url(forResource: name, withExtension: "ttf"),
                   CTFontManagerRegisterFontsForURL(font as CFURL, .process, nil) else {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: name])
