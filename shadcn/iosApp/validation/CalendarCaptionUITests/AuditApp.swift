@@ -87,6 +87,7 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
         if resize { calendar.autoresizingMask = [.width] }
         body.addSubview(calendar)
         window.contentView = body
+        if resize { window.recalculateKeyViewLoop() }
         window.title = "Calendar Caption Keyboard Audit"
         window.center()
         NSApp.activate()
@@ -98,6 +99,7 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
         center.addObserver(self, selector: #selector(acted(_:)), name: NSMenu.didSendActionNotification, object: nil)
         record("ready", "-", "app", String(ProcessInfo.processInfo.processIdentifier))
         if resize {
+            record("keyboard-navigation", "-", "AppKit", String(NSApp.isFullKeyboardAccessEnabled))
             let focusTimer = Timer(timeInterval: 0.05, target: self, selector: #selector(sampleFocus), userInfo: nil, repeats: true)
             RunLoop.main.add(focusTimer, forMode: .common)
         }

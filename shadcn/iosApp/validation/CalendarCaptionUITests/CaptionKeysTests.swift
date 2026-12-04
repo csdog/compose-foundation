@@ -93,7 +93,8 @@ final class CaptionKeysTests: XCTestCase {
         for wide in [true, false] {
             try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
             try assertNextPlacement(nextMatches, app: app, wide: wide, rtl: rtl)
-            try tabTo(["Next month"], app: app, ledger: ledger)
+            // The shared Next button follows both month grids in the window's focus order.
+            try tabTo(["Next month"], backward: true, app: app, ledger: ledger)
             record("Calendar Next keyboard focus ready", text: "The single heading button has native focus before resizing from \(window.frame.width) pt")
 
             let oldWidth = window.frame.width
@@ -124,7 +125,8 @@ final class CaptionKeysTests: XCTestCase {
     }
 
     @MainActor
-    private func tabTo(_ labels: Set<String>, app: XCUIApplication, ledger: CalendarMenuLedger) throws {
+    private func tabTo(_ labels: Set<String>, backward: Bool = false, app: XCUIApplication,
+                       ledger: CalendarMenuLedger) throws {
         app.textFields["calendar-stock-text"].click()
         _ = try observe("AppKit reports the stock text field focused before Tab") {
             guard let control = ledger.focusedControl?.label,
@@ -133,7 +135,7 @@ final class CaptionKeysTests: XCTestCase {
         }
         for _ in 0..<16 {
             let offset = ledger.events.count
-            app.typeKey(.tab, modifierFlags: [])
+            app.typeKey(.tab, modifierFlags: backward ? .shift : [])
             let deadline = ProcessInfo.processInfo.systemUptime + 0.25
             repeat {
                 if let focused = ledger.events.dropFirst(offset).last(where: { $0.kind == "keyboard-focus" }),
@@ -143,7 +145,7 @@ final class CaptionKeysTests: XCTestCase {
                 Thread.sleep(forTimeInterval: 0.05)
             } while ProcessInfo.processInfo.systemUptime < deadline
         }
-        throw CalendarKeyboardFailure("Native Tab did not reach \(labels.sorted())")
+        throw CalendarKeyboardFailure("Native \(backward ? "Shift-Tab" : "Tab") did not reach \(labels.sorted())")
     }
 
     @MainActor

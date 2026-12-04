@@ -184,7 +184,7 @@ for title, suffix in [("Calendar AppKit menu events", "appkit-events"), ("XCTest
 stock = "Calendar stock keyboard qualified"
 ready = "Calendar resizable viewport ready" if mode == "resize" else "Calendar initial native menu ready"
 if titles.count(stock) != 1:
-    inconclusive("did not qualify the stock AppKit text and popup keyboard controls")
+    inconclusive("did not qualify the stock AppKit keyboard controls")
 print(f"CHECKPOINT: {stock}")
 if titles.count(ready) != 1 or titles.index(ready) <= titles.index(stock):
     inconclusive(f"qualified stock controls but lacked the checkpoint {ready}")

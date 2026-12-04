@@ -7,7 +7,7 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 26
     env:
-      CALENDAR_XCUITEST_AFTER_REVISION: 8ce4c97692bda9f272ee30de20ae4d2ccca46acf
+      CALENDAR_XCUITEST_AFTER_REVISION: 28dc1485b5d97bee7870fd451860df1abfdd0aea
     steps:
       - uses: actions/checkout@v5
         with:
@@ -20,20 +20,33 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
           git diff --exit-code "$CALENDAR_XCUITEST_AFTER_REVISION" HEAD -- shadcn/iosApp/Sources
+      - name: Enable macOS keyboard navigation for resize controls
+        id: keyboard
+        run: |
+          defaults read NSGlobalDomain AppleKeyboardUIMode > "$RUNNER_TEMP/calendar-keyboard-mode" 2>/dev/null || true
+          defaults write NSGlobalDomain AppleKeyboardUIMode -int 3
       - name: Verify native Calendar Next focus across resize in LTR
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
         timeout-minutes: 8
         env:
           CALENDAR_XCUITEST_MODE: resize
           CALENDAR_XCUITEST_RESIZE_RTL: '0'
         run: bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/resize-ltr"
       - name: Verify native Calendar Next focus across resize in RTL
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
         timeout-minutes: 8
         env:
           CALENDAR_XCUITEST_MODE: resize
           CALENDAR_XCUITEST_RESIZE_RTL: '1'
         run: bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/resize-rtl"
+      - name: Restore the runner keyboard setting
+        if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
+        run: |
+          if [[ -s "$RUNNER_TEMP/calendar-keyboard-mode" ]]; then
+            defaults write NSGlobalDomain AppleKeyboardUIMode -int "$(cat "$RUNNER_TEMP/calendar-keyboard-mode")"
+          else
+            defaults delete NSGlobalDomain AppleKeyboardUIMode
+          fi
       - name: Verify the month and year menu keyboard regression
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         timeout-minutes: 9
