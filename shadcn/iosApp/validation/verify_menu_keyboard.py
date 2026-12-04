@@ -1064,6 +1064,21 @@ def main():
         nonlocal trace_folder, trace_step
         outcomes = []
         directions = (("LTR", 79, 80), ("RTL", 80, 79))
+        triggers = ("Empty", "Locked", "Edit")
+
+        def fitting_navigation():
+            return navigation_adaptive_geometry((trace_folder / "routing.log").read_text(encoding="utf-8"), True)
+
+        def qualify_target(target, initial, adaptive=False):
+            def tab(_phase, _attempt):
+                outlined = focus_outlines(press(43), triggers, role="AXButton")
+                if adaptive and fitting_navigation() is None:
+                    raise NavigationScrollPolicyError("The fitting Navigation Menu regained a native scroll host")
+                return outlined
+
+            calibrate_ingress(focus_outlines(initial, triggers, role="AXButton"), tab, target,
+                              tuple(label for label in triggers if label != target))
+
         for wrapper, (direction, forward, backward) in product(("menubar", "navigation"), directions):
             case = f"{direction.lower()}-{wrapper}-empty-panels"
             trace_folder = trace_root / case
@@ -1071,8 +1086,11 @@ def main():
             trace_step = 0
             status = "INCONCLUSIVE"
             detail = "The enabled opener did not qualify for keyboard input"
+            geometry = None
             try:
-                launch_menu_fixture(direction, f"--menus-{wrapper}-only", "--menus-empty-panels")
+                adaptive = wrapper == "navigation" and args.compact_navigation_adaptive
+                variant = ("--menus-navigation-adaptive-fit", "--menus-navigation-scroll-geometry") if adaptive else ()
+                launch_menu_fixture(direction, f"--menus-{wrapper}-only", "--menus-empty-panels", *variant)
                 layouts = (args.size_class,) if args.size_class else ("compact", "regular")
                 wait_for_launch("Empty", "Edit", "Result: No action", layouts=layouts)
                 initial_rows = expect("Restricted", absent=("Empty menu", "Locked menu", "Copy"))
@@ -1080,11 +1098,21 @@ def main():
                     status = "FAIL"
                     raise AssertionError("Restricted trigger must stay disabled")
                 if args.full_keyboard_access:
-                    triggers = ("Empty", "Locked", "Edit")
-                    def tab(_phase, _attempt):
-                        return focus_outlines(press(43), triggers, role="AXButton")
-                    initial = focus_outlines(trace_folder / "01-launch.png", triggers, role="AXButton")
-                    calibrate_ingress(initial, tab, "Empty", triggers[1:])
+                    if adaptive:
+                        deadline = time.monotonic() + 6
+                        while time.monotonic() < deadline and geometry is None:
+                            geometry = fitting_navigation()
+                            if geometry is None:
+                                time.sleep(0.2)
+                        if geometry is None:
+                            raise NavigationScrollPolicyError("Empty-panel Navigation Menu did not measure a fitting row without a native scroll host")
+                    initial = trace("adaptive-before-tab") if adaptive else trace_folder / "01-launch.png"
+                    qualify_target("Empty", initial, adaptive)
+                    assert focus_outlines(trace("before-space"), triggers, role="AXButton") == ("Empty",), (
+                        "Empty lost its unique outline before Space"
+                    )
+                    if adaptive and fitting_navigation() is None:
+                        raise NavigationScrollPolicyError("The fitting Navigation Menu changed before qualified Space")
                     status = "FAIL"
                     entry_key = 44
                 else:
@@ -1102,9 +1130,55 @@ def main():
             except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
                 trace("failure")
                 detail = str(error)
-            outcomes.append({"case": case, "status": status, "detail": detail})
+            outcomes.append({"case": case, "status": status, "detail": detail, "scrollGeometry": geometry})
             print(f"{status}: {case}: {detail}", flush=True)
         (trace_root / "empty-panels-summary.json").write_text(json.dumps(outcomes, indent=2), encoding="utf-8")
+
+        if args.full_keyboard_access and args.compact_routing_trace:
+            comparisons = []
+            for direction, _, backward in directions:
+                case = f"{direction.lower()}-menubar-locked-direct"
+                trace_folder = trace_root / case
+                trace_folder.mkdir(parents=True, exist_ok=True)
+                trace_step = 0
+                result = {"case": case, "status": "INCONCLUSIVE"}
+                try:
+                    launch_menu_fixture(direction, "--menus-menubar-only", "--menus-empty-panels")
+                    wait_for_launch("Empty", "Locked", "Edit", "Result: No action", layouts=("compact",))
+                    qualify_target("Locked", trace_folder / "01-launch.png")
+                    result["status"] = "FAIL"
+                    press(44)
+                    rows = expect("Locked menu", "Locked action", absent=("Empty menu", "Copy"))
+                    assert not rows["Locked action"]["enabled"], "The directly opened Locked action must remain disabled"
+                    press(40)
+                    expect("Locked menu", "Locked action")
+                    closed = press(41)
+                    expect("Locked", "Result: No action", absent=("Locked menu", "Locked action"))
+                    assert focus_outlines(closed, triggers, role="AXButton") == ("Locked",), "Escape did not restore Locked focus"
+                    press(44)
+                    rows = expect("Locked menu", "Locked action")
+                    frame = rows["Locked menu"]["frame"]
+                    result["focusSinkFrame"] = frame
+                    result["positiveFocusSink"] = frame["width"] > 0 and frame["height"] > 0
+                    routing_log = trace_folder / "routing.log"
+                    before = len(routing_log.read_text(encoding="utf-8"))
+                    press(backward)
+                    routing = routing_log.read_text(encoding="utf-8")[before:]
+                    result["windowArrow"] = f"window press usage={backward} phase=0 " in routing
+                    result["panelKey"] = any("panel key=" in line and " group=locked " in line for line in routing.splitlines())
+                    result["openedEmpty"] = "Empty menu" in read_elements()
+                    if not result["openedEmpty"] and not (result["windowArrow"] or result["panelKey"]):
+                        result.update(status="INCONCLUSIVE", detail="Direct open/Return/Escape/reopen verified; no backward arrow reached either observer")
+                    else:
+                        expect("Empty menu", absent=("Locked menu", "Locked action"))
+                        result.update(status="PASS", detail="Direct Locked route reached Empty without activating an action")
+                except (AssertionError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                    trace("failure")
+                    result["detail"] = str(error)
+                comparisons.append(result)
+                print(f"{result['status']}: {case}: {result['detail']}", flush=True)
+            (trace_root / "locked-panel-comparison.json").write_text(json.dumps(comparisons, indent=2), encoding="utf-8")
+
         unresolved = [row for row in outcomes if row["status"] != "PASS"]
         if unresolved:
             raise AssertionError("\n".join(f"{row['status']}: {row['case']}: {row['detail']}" for row in unresolved))
