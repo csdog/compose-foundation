@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Check
@@ -414,34 +417,50 @@ internal fun CreateCustomizer(
 
     Dialog(open = dialog == CreateDialog.GetCode, onOpenChange = { if (!it) onDialogChange(null) }) {
         DialogContent {
-            DialogHeader {
-                DialogTitle("Get Code")
-                DialogDescription("Copy the current preset or install it with the component registry.")
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(twSpacing.sm), modifier = Modifier.padding(top = twSpacing.sm)) {
-                Button(
-                    onClick = { showWebExport = false },
-                    variant = if (showWebExport) ButtonVariant.Outline else ButtonVariant.Default,
-                ) { Text { "Native Registry" } }
-                Button(
-                    onClick = { showWebExport = true },
-                    variant = if (showWebExport) ButtonVariant.Default else ButtonVariant.Outline,
-                ) { Text { "shadcn Web" } }
-            }
-            if (showWebExport) {
-                CreateWebProjectExport(configuration, webProject) { webProject = it }
-            } else {
-                CreateRegistryExport(configuration)
-            }
-            DialogFooter(modifier = Modifier.padding(top = twSpacing.md)) {
-                Button(onClick = { onDialogChange(null) }, variant = ButtonVariant.Outline) {
-                    Text { "Close" }
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(twSpacing.sm),
+            ) {
+                DialogHeader {
+                    DialogTitle("Get Code")
+                    DialogDescription("Copy the current preset or install it with the component registry.")
                 }
-                Button(onClick = presetCopy.copy, variant = ButtonVariant.Outline) {
-                    CopyLabel(presetCopy.justCopied, "Copy Preset")
+                FlowRow(
+                    modifier = Modifier.selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(twSpacing.sm),
+                ) {
+                    Button(
+                        onClick = { showWebExport = false },
+                        modifier = Modifier.semantics { selected = !showWebExport },
+                        variant = if (showWebExport) ButtonVariant.Outline else ButtonVariant.Default,
+                    ) { Text { "Native Registry" } }
+                    Button(
+                        onClick = { showWebExport = true },
+                        modifier = Modifier.semantics { selected = showWebExport },
+                        variant = if (showWebExport) ButtonVariant.Default else ButtonVariant.Outline,
+                    ) { Text { "shadcn Web" } }
                 }
-                Button(onClick = codeCopy.copy) {
-                    CopyLabel(codeCopy.justCopied, "Copy Code")
+                if (showWebExport) {
+                    CreateWebProjectExport(configuration, webProject) { webProject = it }
+                } else {
+                    CreateRegistryExport(configuration)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(twSpacing.sm),
+                    ) {
+                        Button(onClick = presetCopy.copy, variant = ButtonVariant.Outline) {
+                            CopyLabel(presetCopy.justCopied, "Copy Compose Preset")
+                        }
+                        Button(onClick = codeCopy.copy) {
+                            CopyLabel(codeCopy.justCopied, "Copy Kotlin Theme")
+                        }
+                    }
+                }
+                DialogFooter(modifier = Modifier.padding(top = twSpacing.md)) {
+                    Button(onClick = { onDialogChange(null) }, variant = ButtonVariant.Outline) {
+                        Text { "Close" }
+                    }
                 }
             }
         }
@@ -490,7 +509,10 @@ private fun CreateWebProjectExport(
                 "Select shadcn-compatible fonts, radius and menu accent to export a web preset."
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(twSpacing.sm)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(twSpacing.sm),
+        ) {
             Button(onClick = presetCopy.copy, enabled = preset != null, variant = ButtonVariant.Outline) {
                 CopyLabel(presetCopy.justCopied, "Copy shadcn Preset")
             }
@@ -538,7 +560,10 @@ private fun CreateRegistryExport(configuration: CreateConfiguration) {
                 "Wrap your root content in ComposeFoundationPreset for style, colors and radius."
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(twSpacing.sm)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(twSpacing.sm),
+        ) {
             Button(onClick = profileCopy.copy, variant = ButtonVariant.Outline) {
                 CopyLabel(profileCopy.justCopied, "Copy Registry JSON")
             }
