@@ -23,17 +23,27 @@ adaptive_navigation="${CAPTURE_COMPACT_NAVIGATION_ADAPTIVE:-0}"
 if [[ "${CAPTURE_COMPACT_NAVIGATION_RESIZE:-0}" == 1 ]]; then
     adaptive_navigation=1
 fi
+stock_overflow="${CAPTURE_COMPACT_NAVIGATION_STOCK_OVERFLOW:-0}"
+if [[ "$stock_overflow" == 1 && ( "$adaptive_navigation" == 1 ||
+      "${CAPTURE_COMPACT_NAVIGATION_FIT:-0}" == 1 || "${CAPTURE_COMPACT_NAVIGATION_SCROLL_POLICY:-0}" == 1 ||
+      "${CAPTURE_COMPACT_MENU_INGRESS:-0}" == 1 ) ]]; then
+    echo 'Run the stock overflow control separately from product diagnostics.' >&2
+    exit 2
+fi
 if [[ "$adaptive_navigation" == 1 && "${CAPTURE_COMPACT_NAVIGATION_SCROLL_POLICY:-0}" == 1 ]]; then
     echo 'Select one compact Navigation Menu diagnostic.' >&2
     exit 2
 fi
 if [[ "${CAPTURE_COMPACT_MENU_INGRESS:-0}" == 1 || "${CAPTURE_COMPACT_NAVIGATION_FIT:-0}" == 1 ||
-      "${CAPTURE_COMPACT_NAVIGATION_SCROLL_POLICY:-0}" == 1 || "$adaptive_navigation" == 1 ]] &&
+      "${CAPTURE_COMPACT_NAVIGATION_SCROLL_POLICY:-0}" == 1 || "$adaptive_navigation" == 1 || "$stock_overflow" == 1 ]] &&
     [[ "$mode" != full-keyboard-access ]]; then
     echo 'Select full-keyboard-access for compact Menu ingress.' >&2
     exit 2
 fi
-if [[ "$mode" == full-keyboard-access ]] &&
+if [[ "$stock_overflow" == 1 ]]; then
+    build_flags+=(-D MENU_COMPACT_TRACE)
+    driver_flags+=(--compact-routing-trace --compact-stock-overflow)
+elif [[ "$mode" == full-keyboard-access ]] &&
     [[ "${CAPTURE_COMPACT_MENU_INGRESS:-0}" == 1 || "${CAPTURE_COMPACT_NAVIGATION_FIT:-0}" == 1 ||
        "${CAPTURE_COMPACT_NAVIGATION_SCROLL_POLICY:-0}" == 1 || "$adaptive_navigation" == 1 ]]; then
     build_flags+=(-D MENU_COMPACT_TRACE)

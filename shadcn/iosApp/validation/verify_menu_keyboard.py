@@ -103,6 +103,24 @@ def navigation_resize_measurement(routing, sequence, viewport, row, fits):
     return measurement
 
 
+def stock_overflow_geometry(routing):
+    marker = " stock overflow geometry "
+    return next((json.loads(line.split(marker, 1)[1])
+                 for line in reversed(routing.splitlines()) if marker in line), None)
+
+
+def stock_overflow_visible_width(geometry, title):
+    viewport_x, _, viewport_width, _ = geometry["viewport"]
+    child_x, _, child_width, _ = geometry["children"][title]
+    return max(0, min(viewport_x + viewport_width, child_x + child_width) - max(viewport_x, child_x))
+
+
+def stock_overflow_layout(geometry):
+    return (geometry["rtl"], round(geometry["width"], 1),
+            tuple(round(value, 1) for value in geometry["viewport"]),
+            {name: tuple(round(value, 1) for value in frame) for name, frame in geometry["children"].items()})
+
+
 def verify_navigation_scroll_policy(initial, current, enabled):
     if current is None or not current["fits"] or current["isScrollEnabled"] != enabled:
         raise NavigationScrollPolicyError(f"Expected a measured fitting scroll row with isScrollEnabled={enabled}, got {current!r}")
@@ -164,6 +182,8 @@ def main():
                         help="Run the typed compact fit-or-scroll prototype for each measured width and direction.")
     parser.add_argument("--compact-navigation-resize", action="store_true",
                         help="Also verify live width changes with an open sheet and a focused closed menu.")
+    parser.add_argument("--compact-stock-overflow", action="store_true",
+                        help="Compare public UIKit scroll focus delegation with identical stock contents.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
@@ -185,6 +205,9 @@ def main():
         parser.error("--compact-navigation-adaptive requires --compact-navigation-fit without a scroll policy override")
     if args.compact_navigation_resize and not args.compact_navigation_adaptive:
         parser.error("--compact-navigation-resize requires --compact-navigation-adaptive")
+    if args.compact_stock_overflow and (not args.compact_routing_trace or args.compact_ingress
+                                        or args.compact_navigation_comparison or args.compact_stock_menubar):
+        parser.error("--compact-stock-overflow requires compact tracing and a separate control run")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -454,6 +477,121 @@ def main():
                          and (role is None or row.get("role") == role)
                          and row.get("enabled") and row.get("frame")
                          and has_native_focus_outline(rgb, screen, row["frame"]))
+
+    def compare_stock_overflow():
+        nonlocal trace_folder, trace_step
+        near, restricted, middle, far = ("Near action", "Restricted action", "Middle action", "Far action")
+        titles = (near, restricted, middle, far)
+        outcomes = []
+
+        def run(direction, prefers_entry):
+            nonlocal trace_folder, trace_step
+            mode = "preferred-entry" if prefers_entry else "default"
+            trace_folder = trace_root / f"{direction.lower()}-stock-overflow-{mode}"
+            trace_folder.mkdir(parents=True, exist_ok=True)
+            trace_step = 0
+            routing = trace_folder / "routing.log"
+            measurements = {}
+            offsets = {}
+            outlined = {}
+            touch_qualified = False
+            initial = None
+
+            def wait_geometry(stage, condition):
+                deadline = time.monotonic() + 4
+                while time.monotonic() < deadline:
+                    geometry = stock_overflow_geometry(routing.read_text(encoding="utf-8"))
+                    if geometry is not None and condition(geometry):
+                        if (not geometry["scrollEnabled"] or geometry["rtl"] != (direction == "RTL")
+                                or geometry["prefersEntry"] != prefers_entry or set(geometry["children"]) != set(titles)):
+                            raise NavigationScrollPolicyError(f"Unexpected native stock geometry in {stage}: {geometry}")
+                        offsets[stage] = geometry["contentOffset"]
+                        measurements[stage] = geometry
+                        return geometry
+                    time.sleep(0.2)
+                raise NavigationScrollPolicyError(f"No matching native scroll evidence for {stage}")
+
+            def swipe(toward_far):
+                x, y, width, height = initial["viewport"]
+                left, right = round(x + 0.2 * width), round(x + 0.8 * width)
+                start, end = (right, left) if toward_far != initial["rtl"] else (left, right)
+                center = round(y + height / 2)
+                subprocess.run([*client, "ui", "swipe", str(start), str(center), str(end), str(center),
+                                "--duration", "0.35", "--delta", "4"], check=True, timeout=10)
+                trace("stock-pan-far" if toward_far else "stock-pan-near")
+
+            def visible(geometry, name):
+                return stock_overflow_visible_width(geometry, name) >= geometry["children"][name][2] - 1
+
+            def tab_to(target):
+                attempts = outlined[target] = []
+                for _ in range(5):
+                    current = focus_outlines(press(43), titles, role="AXButton")
+                    attempts.append(current)
+                    if current == (target,):
+                        return
+                raise IngressCalibrationError(f"{target} on the stock scroll row", any(attempts))
+
+            try:
+                flags = ["--menus-stock-navigation-overflow"]
+                if prefers_entry:
+                    flags.append("--menus-stock-overflow-prefer-entry")
+                launch_menu_fixture(direction, *flags)
+                wait_for_launch(near, restricted, "Stock selections: 0/0/0/0")
+                assert not expect(restricted)[restricted]["enabled"], "Stock disabled button is unexpectedly enabled"
+                initial = wait_geometry("initial", lambda g: g["width"] > g["viewport"][2] + 40
+                                        and visible(g, near) and stock_overflow_visible_width(g, far) == 0)
+                start = initial["contentOffset"]
+                swipe(toward_far=True)
+                wait_geometry("touch-far", lambda g: abs(g["contentOffset"] - start) > 40 and visible(g, far))
+                swipe(toward_far=False)
+                wait_geometry("touch-back", lambda g: abs(g["contentOffset"] - start) <= 2 and visible(g, near)
+                              and stock_overflow_visible_width(g, far) == 0)
+                expect("Stock selections: 0/0/0/0")
+                touch_qualified = True
+
+                tab_to(near)
+                press(44)
+                expect("Stock selections: 1/0/0/0")
+                wait_geometry("before-offscreen-tab", lambda g: stock_overflow_visible_width(g, far) == 0)
+                tab_to(far)
+                wait_geometry("keyboard-far", lambda g: abs(g["contentOffset"] - start) > 40 and visible(g, far))
+                press(44)
+                expect("Stock selections: 1/0/0/1")
+            except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+                status = "INCONCLUSIVE" if isinstance(error, (IngressCalibrationError, NavigationScrollPolicyError)) else "FAIL"
+                detail = str(error)
+                trace("failure")
+            else:
+                status, detail = "PASS", "Touch pan and actual Tab/Space proved near and initially offscreen buttons"
+            trace_log = routing.read_text(encoding="utf-8") if routing.exists() else ""
+            queries = trace_log.count(" stock overflow focus preference ")
+            delegation = trace_log.count(" stock overflow focus preference returnedEntry=true")
+            outcomes.append({"direction": direction, "mode": mode, "status": status, "detail": detail,
+                             "touchQualified": touch_qualified, "preferenceQueries": queries, "entryDelegations": delegation,
+                             "geometry": measurements, "offsets": offsets, "outlines": outlined})
+            print(f"{status}: {direction} stock overflow {mode}: {detail} (entry delegations: {delegation})", flush=True)
+
+        for direction in ("LTR", "RTL"):
+            run(direction, prefers_entry=False)
+            run(direction, prefers_entry=True)
+        (trace_root / "stock-overflow-results.json").write_text(json.dumps(outcomes, indent=2) + "\n", encoding="utf-8")
+        unresolved = []
+        for standard, preferred in zip(outcomes[::2], outcomes[1::2]):
+            direction = preferred["direction"]
+            if (not standard["touchQualified"] or not preferred["touchQualified"]
+                    or stock_overflow_layout(standard["geometry"]["initial"]) != stock_overflow_layout(preferred["geometry"]["initial"])):
+                unresolved.append(f"{direction}: stock lanes did not establish the same touch-scroll layout")
+            elif preferred["status"] != "PASS":
+                unresolved.append(f"{direction}: preferred-entry lane has no complete native proof")
+            elif standard["status"] != "PASS" and not preferred["entryDelegations"]:
+                unresolved.append(f"{direction}: preferred-entry lane passed without UIKit requesting its preferred entry child")
+            elif standard["status"] == "PASS":
+                print(f"OBSERVED: {direction} both stock lanes passed; the entry preference was not required.", flush=True)
+            else:
+                print(f"OBSERVED: {direction} preferred-entry stock lane passed; the default stock lane did not.", flush=True)
+        if unresolved:
+            raise AssertionError("\n".join(unresolved))
 
     def compact_ingress():
         nonlocal trace_folder, trace_step
@@ -823,6 +961,10 @@ def main():
         except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
             trace("failure")
             raise AssertionError("Full Keyboard Access comparison is inconclusive. Menu checks did not run.") from error
+
+    if args.compact_stock_overflow:
+        compare_stock_overflow()
+        return
 
     if args.compact_ingress:
         compact_ingress()

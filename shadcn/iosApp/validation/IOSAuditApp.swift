@@ -142,6 +142,130 @@ private final class CompactMenuAuditWindow: UIWindow {
 }
 
 @available(iOS 17, *)
+private final class CompactStockOverflowScrollView: UIScrollView {
+    var prefersEntry = false
+    weak var entry: UIButton?
+
+    override var preferredFocusEnvironments: [any UIFocusEnvironment] {
+        if prefersEntry, let entry, entry.isEnabled {
+            CompactMenuKeyTrace.record("stock overflow focus preference returnedEntry=true")
+            return [entry]
+        }
+        CompactMenuKeyTrace.record("stock overflow focus preference returnedEntry=false")
+        return super.preferredFocusEnvironments
+    }
+}
+
+@available(iOS 17, *)
+private final class CompactStockOverflowController: UIViewController, UIScrollViewDelegate {
+    private let scroll = CompactStockOverflowScrollView()
+    private let result = UILabel()
+    private let titles = ["Near action", "Restricted action", "Middle action", "Far action"]
+    private var buttons: [UIButton] = []
+    private var activations = [0, 0, 0, 0]
+    private var positioned = false
+    private var lastGeometry: String?
+    private let rightToLeft: Bool
+
+    init(rightToLeft: Bool, prefersEntry: Bool) {
+        self.rightToLeft = rightToLeft
+        super.init(nibName: nil, bundle: nil)
+        scroll.prefersEntry = prefersEntry
+    }
+
+    required init?(coder: NSCoder) { return nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        view.semanticContentAttribute = rightToLeft ? .forceRightToLeft : .forceLeftToRight
+        scroll.semanticContentAttribute = view.semanticContentAttribute
+        scroll.delegate = self
+        scroll.isScrollEnabled = true
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(scroll)
+
+        let row = UIStackView()
+        row.axis = .horizontal
+        row.spacing = 8
+        row.semanticContentAttribute = view.semanticContentAttribute
+        row.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(row)
+        for (index, title) in titles.enumerated() {
+            let button = UIButton(type: .system)
+            button.setTitle(title, for: .normal)
+            button.isEnabled = index != 1
+            button.addAction(UIAction { [weak self] _ in
+                guard let self else { return }
+                self.activations[index] += 1
+                self.updateResult()
+            }, for: .primaryActionTriggered)
+            row.addArrangedSubview(button)
+            button.widthAnchor.constraint(equalToConstant: 122).isActive = true
+            buttons.append(button)
+        }
+        scroll.entry = buttons.first
+        result.translatesAutoresizingMaskIntoConstraints = false
+        result.isAccessibilityElement = true
+        view.addSubview(result)
+        updateResult()
+
+        NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            scroll.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            scroll.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+            scroll.heightAnchor.constraint(equalToConstant: 44),
+            row.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            row.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            row.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            row.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
+            result.leadingAnchor.constraint(equalTo: scroll.leadingAnchor),
+            result.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 22),
+        ])
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard scroll.contentSize.width > scroll.bounds.width, scroll.bounds.width > 0 else { return }
+        if !positioned {
+            let start = rightToLeft ? scroll.contentSize.width - scroll.bounds.width : 0
+            scroll.setContentOffset(CGPoint(x: start, y: 0), animated: false)
+            positioned = true
+        }
+        recordGeometry()
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if positioned { recordGeometry() }
+    }
+
+    private func updateResult() {
+        result.text = "Stock selections: \(activations.map { String($0) }.joined(separator: "/"))"
+    }
+
+    private func recordGeometry() {
+        guard let window = view.window else { return }
+        func frame(of child: UIView) -> [Double] {
+            let rect = child.convert(child.bounds, to: window)
+            return [rect.minX, rect.minY, rect.width, rect.height].map { Double($0) }
+        }
+        let payload: [String: Any] = [
+            "viewport": frame(of: scroll), "width": Double(scroll.contentSize.width),
+            "contentOffset": Double(scroll.contentOffset.x), "scrollEnabled": scroll.isScrollEnabled,
+            "rtl": view.effectiveUserInterfaceLayoutDirection == .rightToLeft,
+            "prefersEntry": scroll.prefersEntry,
+            "children": Dictionary(uniqueKeysWithValues: zip(titles, buttons.map { frame(of: $0) })),
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: .sortedKeys),
+              let json = String(data: data, encoding: .utf8), json != lastGeometry else { return }
+        lastGeometry = json
+        CompactMenuKeyTrace.record("stock overflow geometry \(json)")
+    }
+}
+
+@available(iOS 17, *)
 private struct CompactStockMenubarControl: View {
     let rightToLeft: Bool
     let vertical: Bool
@@ -424,6 +548,15 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
         #if MENU_COMPACT_TRACE
         let menuArguments = ProcessInfo.processInfo.arguments
+        if #available(iOS 17, *), CompactMenuKeyTrace.isEnabled,
+           menuArguments.contains("--menus-stock-navigation-overflow") {
+            window.rootViewController = CompactStockOverflowController(
+                rightToLeft: menuArguments.contains("--menus-rtl"),
+                prefersEntry: menuArguments.contains("--menus-stock-overflow-prefer-entry")
+            )
+            window.makeKeyAndVisible()
+            return
+        }
         if #available(iOS 17, *), CompactMenuKeyTrace.isEnabled,
            menuArguments.contains("--menus-stock-compact-menubar") {
             window.rootViewController = UIHostingController(rootView: CompactStockMenubarControl(
