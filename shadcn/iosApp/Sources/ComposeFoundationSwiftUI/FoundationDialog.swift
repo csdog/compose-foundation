@@ -283,7 +283,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
 
         return Group {
             if #available(iOS 17, macOS 14, *) {
-                FoundationPresentationFocus(
+                CenteredDialogFocus(
                     heading: heading, close: closeControl, onActivate: close,
                     initiallyFocusClose: showsCloseButton
                 ) { heading, close in
@@ -348,7 +348,10 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     private func closeFromBackdrop() {
         guard isPresented else { return }
         #if os(macOS)
-        let clickWindow = NSApplication.shared.keyWindow
+        let clickWindow = NSApplication.shared.currentEvent.flatMap { event -> NSWindow? in
+            guard event.type == .leftMouseDown || event.type == .leftMouseUp else { return nil }
+            return event.window
+        }
         if #available(macOS 14, *), let panel = presentedPanel {
             guard backdropDismissal?.panel != panel else { return }
             let attempt = UUID()
@@ -359,7 +362,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
                 if isPresented {
                     backdropDismissal = nil
                 } else {
-                    foundationEndEditingBeforeBackdropDismissal(in: clickWindow)
+                    endBackdropEditing(in: clickWindow)
                 }
             }, completion: {
                 guard backdropDismissal?.attempt == attempt else { return }
@@ -368,7 +371,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
             return
         }
         close()
-        if !isPresented { foundationEndEditingBeforeBackdropDismissal(in: clickWindow) }
+        if !isPresented { endBackdropEditing(in: clickWindow) }
         #else
         close()
         #endif
@@ -376,6 +379,60 @@ public struct Dialog<DialogContent: View>: ViewModifier {
 
     private func close() {
         isPresented = false
+    }
+
+    #if os(macOS)
+    private func endBackdropEditing(in window: NSWindow?) {
+        if let window, window.isKeyWindow,
+           let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
+            window.makeFirstResponder(window.contentView)
+        }
+    }
+    #endif
+}
+
+@available(iOS 17, macOS 14, *)
+private struct CenteredDialogFocus<Heading: View, Close: View, Layout: View>: View {
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @FocusState private var closeFocused: Bool
+    @AccessibilityFocusState(for: .voiceOver) private var headingFocused: Bool
+
+    let heading: Heading
+    let close: Close
+    let onActivate: () -> Void
+    let initiallyFocusClose: Bool
+    @ViewBuilder let layout: (AnyView, AnyView) -> Layout
+
+    private var closeFocusInteractions: FocusInteractions {
+        #if os(macOS)
+        [.edit, .activate]
+        #else
+        .activate
+        #endif
+    }
+
+    var body: some View {
+        let focusTarget = close.focusable(interactions: closeFocusInteractions)
+            .focused($closeFocused)
+            .onKeyPress(keys: [.return, .space], phases: .down) { press in
+                guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
+                    return .ignored
+                }
+                onActivate()
+                return .handled
+            }
+
+        layout(AnyView(heading.accessibilityFocused($headingFocused)), AnyView(focusTarget))
+            .defaultFocus($closeFocused, initiallyFocusClose && !voiceOverEnabled)
+            .task {
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                if voiceOverEnabled {
+                    headingFocused = true
+                } else if initiallyFocusClose {
+                    closeFocused = true
+                }
+            }
     }
 }
 
