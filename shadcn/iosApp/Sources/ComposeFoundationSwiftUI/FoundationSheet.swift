@@ -291,9 +291,18 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         if auditsStableFirstMount && stableCoverAudit.awaitingHostAppearance {
             recordSwiftUICoverBinding("stable first-mount observed desired=\(desired)")
             // Let SwiftUI finish this update before the fixture writes its caller binding.
+            recordSwiftUICoverBinding("stable first-mount enqueue hop desired=\(desired)")
             DispatchQueue.main.async {
-                guard stableCoverAudit.awaitingHostAppearance, isPresented == desired else { return }
+                let awaiting = stableCoverAudit.awaitingHostAppearance
+                let caller = isPresented
+                recordSwiftUICoverBinding("stable first-mount hop desired=\(desired) awaiting=\(awaiting) caller=\(caller)")
+                guard awaiting, caller == desired else {
+                    recordSwiftUICoverBinding("stable first-mount skip post desired=\(desired) awaiting=\(awaiting) caller=\(caller)")
+                    return
+                }
+                recordSwiftUICoverBinding("stable first-mount post desired=\(desired)")
                 NotificationCenter.default.post(name: .sheetStableCoverMounting, object: desired)
+                recordSwiftUICoverBinding("stable first-mount post returned desired=\(desired) caller=\(isPresented)")
             }
         }
     }

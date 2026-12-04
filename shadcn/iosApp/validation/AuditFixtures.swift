@@ -934,7 +934,12 @@ struct SheetTriggerFKAFixture: View {
             }
             .padding()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .sheet(isPresented: $presented, onDismiss: { dismissals += 1 }) {
+            .sheet(isPresented: $presented, onDismiss: {
+                dismissals += 1
+                #if SHEET_TRIGGER_FOCUS_TRACE
+                SheetReopenTrace.afterClose("stock system Sheet callbacks=\(dismissals)")
+                #endif
+            }) {
                 VStack {
                     Text("Stock system Sheet")
                     PanelLayoutProbe()
@@ -952,6 +957,9 @@ struct SheetTriggerFKAFixture: View {
                     if auditsDismissalVeto {
                         dismissalAudit.completions += 1
                         traceDismissalAudit("onDismiss callbacks=\(dismissalAudit.completions) requests=\(dismissalAudit.requests)")
+                        #if SHEET_TRIGGER_FOCUS_TRACE
+                        SheetReopenTrace.afterClose("controlled edge Sheet callbacks=\(dismissalAudit.completions)")
+                        #endif
                     } else {
                         dismissals += 1
                     }
@@ -1011,7 +1019,13 @@ struct SheetTriggerFKAFixture: View {
         #if SHEET_NATIVE_OWNER_AUDIT
         if let scenario = coverProgrammaticCase, scenario.isFirstMountProbe {
             controls.onReceive(NotificationCenter.default.publisher(for: .sheetStableCoverMounting)) { notification in
-                guard let desired = notification.object as? Bool, presented == desired else { return }
+                let payload = notification.object as? Bool
+                traceDismissalAudit("first-mount received desired=\(String(describing: payload)) caller=\(presented) " +
+                                    "requestedClose=\(firstMountRequestedClose) reasserted=\(firstMountReasserted)")
+                guard let desired = payload, presented == desired else {
+                    traceDismissalAudit("first-mount receive skipped due to payload or caller state")
+                    return
+                }
                 if desired && !firstMountRequestedClose {
                     firstMountRequestedClose = true
                     traceDismissalAudit("first-mount caller direct close")
@@ -1020,6 +1034,8 @@ struct SheetTriggerFKAFixture: View {
                     firstMountReasserted = true
                     traceDismissalAudit("first-mount caller reasserted true")
                     presented = true
+                } else {
+                    traceDismissalAudit("first-mount receive skipped because there is no pending fixture action")
                 }
             }
         } else {

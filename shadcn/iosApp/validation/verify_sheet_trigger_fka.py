@@ -481,6 +481,8 @@ def main():
             mode_args.append("--sheet-cover-generation-completion")
         if stock_system:
             mode_args.extend(("--sheet-stock-system-dismiss", "--sheet-stock-native-control"))
+        if mode in (f"{stable_prefix}native-dismiss", "stock-system-dismiss-touch"):
+            mode_args.append("--sheet-reopen-route-trace")
         if bypass_focus:
             mode_args.append("--sheet-trigger-edge-without-focus-restoration")
         if system:

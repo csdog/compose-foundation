@@ -3,7 +3,86 @@ import SwiftUI
 import UIKit
 
 @main
-final class IOSAuditApp: NSObject, UIApplicationDelegate {}
+final class IOSAuditApp: NSObject, UIApplicationDelegate {
+    #if SHEET_TRIGGER_FOCUS_TRACE
+    @MainActor
+    static func main() {
+        let principalClass = SheetReopenTrace.enabled ? NSStringFromClass(SheetKeyAuditApplication.self) : nil
+        UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, principalClass, NSStringFromClass(Self.self))
+    }
+    #endif
+}
+
+#if SHEET_TRIGGER_FOCUS_TRACE
+@MainActor
+enum SheetReopenTrace {
+    static let enabled = ProcessInfo.processInfo.arguments.contains("--sheet-reopen-route-trace")
+    static weak var firstResponder: UIResponder?
+
+    static func record(_ detail: String) {
+        let row = "SHEET REOPEN ROUTE \(ProcessInfo.processInfo.systemUptime) epoch=\(Date().timeIntervalSince1970) \(detail)\n"
+        FileHandle.standardError.write(Data(row.utf8))
+    }
+
+    static func windowState() -> String {
+        let key = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first(where: \.isKeyWindow)
+        let localFocus: (any UIFocusItem)?
+        if #available(iOS 15, *), let key {
+            localFocus = UIFocusSystem.focusSystem(for: key)?.focusedItem
+        } else {
+            localFocus = nil
+        }
+        return "window=\(describe(key)) focus=\(describe(localFocus)) scene=\(key?.windowScene?.activationState.rawValue ?? -1)"
+    }
+
+    static func describe(_ object: AnyObject?) -> String {
+        guard let object else { return "none" }
+        return "\(type(of: object))/\(ObjectIdentifier(object))"
+    }
+
+    static func afterClose(_ label: String) {
+        guard enabled else { return }
+        record("close callback \(label) \(windowState())")
+        DispatchQueue.main.async {
+            firstResponder = nil
+            let routed = UIApplication.shared.sendAction(#selector(UIResponder.noteSheetAuditFirstResponder),
+                                                          to: nil, from: nil, for: nil)
+            record("close settled \(label) \(windowState()) firstResponder=\(describe(firstResponder)) routed=\(routed)")
+            firstResponder = nil
+        }
+    }
+}
+
+private extension UIResponder {
+    @objc func noteSheetAuditFirstResponder() { SheetReopenTrace.firstResponder = self }
+}
+
+private final class SheetKeyAuditApplication: UIApplication {
+    private var spaceDispatches = 0
+
+    override func sendEvent(_ event: UIEvent) {
+        let spaces = (event as? UIPressesEvent)?.allPresses.filter { $0.key?.keyCode == .keyboardSpacebar } ?? []
+        for press in spaces {
+            SheetReopenTrace.record("application Space phase=\(press.phase.rawValue) ingress \(SheetReopenTrace.windowState())")
+        }
+        if !spaces.isEmpty { spaceDispatches += 1 }
+        super.sendEvent(event)
+        if !spaces.isEmpty { spaceDispatches -= 1 }
+        for press in spaces {
+            SheetReopenTrace.record("application Space phase=\(press.phase.rawValue) returned \(SheetReopenTrace.windowState())")
+        }
+    }
+
+    override func sendAction(_ action: Selector, to target: Any?, from sender: Any?, for event: UIEvent?) -> Bool {
+        let handled = super.sendAction(action, to: target, from: sender, for: event)
+        if spaceDispatches > 0 {
+            SheetReopenTrace.record("application Space action=\(NSStringFromSelector(action)) handled=\(handled)")
+        }
+        return handled
+    }
+}
+#endif
 
 #if CHOICE_KEY_TRACE || SHEET_TRIGGER_FOCUS_TRACE
 private final class KeyboardAuditWindow: UIWindow {
@@ -50,6 +129,12 @@ private final class KeyboardAuditWindow: UIWindow {
     #endif
 
     override func sendEvent(_ event: UIEvent) {
+        #if SHEET_TRIGGER_FOCUS_TRACE
+        let tracesSpace = SheetReopenTrace.enabled && ((event as? UIPressesEvent)?.allPresses.contains {
+            $0.key?.keyCode == .keyboardSpacebar
+        } ?? false)
+        if tracesSpace { SheetReopenTrace.record("presenter window Space ingress \(SheetReopenTrace.windowState())") }
+        #endif
         if let event = event as? UIPressesEvent {
             for press in event.allPresses {
                 if let key = press.key {
@@ -67,6 +152,9 @@ private final class KeyboardAuditWindow: UIWindow {
             }
         }
         super.sendEvent(event)
+        #if SHEET_TRIGGER_FOCUS_TRACE
+        if tracesSpace { SheetReopenTrace.record("presenter window Space returned \(SheetReopenTrace.windowState())") }
+        #endif
     }
 }
 #endif
