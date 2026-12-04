@@ -159,6 +159,8 @@ def main():
                         help="Test native dismiss and visual reversal in the independently mounted cover.")
     parser.add_argument("--verify-swiftui-stable-cover-first-mount", action="store_true",
                         help="Test early close and reassertion before the stable cover content appears.")
+    parser.add_argument("--compare-stable-reopen-openers", action="store_true",
+                        help="Compare stock UIKit and SheetTrigger after native dismissal in the same stable cover.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
@@ -182,6 +184,8 @@ def main():
         parser.error("--verify-swiftui-stable-cover requires --edge-sheet")
     if args.verify_swiftui_stable_cover_first_mount and not args.edge_sheet:
         parser.error("--verify-swiftui-stable-cover-first-mount requires --edge-sheet")
+    if args.compare_stable_reopen_openers and not args.edge_sheet:
+        parser.error("--compare-stable-reopen-openers requires --edge-sheet")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     settings_bundle = "com.apple.Preferences"
@@ -193,10 +197,10 @@ def main():
     def rows(timeout=10):
         return json.loads(subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=timeout))
 
-    def snapshot(name, *, retry_settings_ax=False):
+    def snapshot(name, *, retry_settings_ax=False, retry_reopen_ax=False):
         nonlocal step
         step += 1
-        suffixes = ("", "-ax-retry") if retry_settings_ax else ("",)
+        suffixes = ("", "-ax-retry") if retry_settings_ax or retry_reopen_ax else ("",)
         for suffix in suffixes:
             path = output / f"{step:02d}-{name}{suffix}"
             screenshot = path.with_suffix(".png")
@@ -206,9 +210,9 @@ def main():
                 entries = rows(timeout=20 if retry_settings_ax else 10)
             except subprocess.TimeoutExpired:
                 print(f"AX: timed out for {path.name}; retained {screenshot.name}", flush=True)
-                if suffix or not retry_settings_ax:
+                if suffix or not (retry_settings_ax or retry_reopen_ax):
                     raise
-                print("AX: retrying the Settings Home Screen snapshot once without UI input", flush=True)
+                print(f"AX: retrying the {name} snapshot once without UI input", flush=True)
                 continue
             path.with_suffix(".json").write_text(json.dumps(entries, indent=2), encoding="utf-8")
             return screenshot, entries
@@ -447,8 +451,9 @@ def main():
         veto = mode == "uikit-edge-veto"
         programmatic = mode.removeprefix(programmatic_prefix) if mode.startswith(programmatic_prefix) else None
         stable_cover = mode.startswith(stable_prefix)
+        uikit_opener = mode.endswith("-uikit-opener")
         if stable_cover:
-            programmatic = mode.removeprefix(stable_prefix)
+            programmatic = mode.removeprefix(stable_prefix).removesuffix("-uikit-opener").removesuffix("-sheet-trigger")
         generation_guard = programmatic == "reversal-generation"
         stock_system = mode.startswith("stock-system-dismiss-")
         guarded_cover = mode == "swiftui-edge-cover-guarded" or programmatic is not None
@@ -481,8 +486,10 @@ def main():
             mode_args.append("--sheet-cover-generation-completion")
         if stock_system:
             mode_args.extend(("--sheet-stock-system-dismiss", "--sheet-stock-native-control"))
-        if mode in (f"{stable_prefix}native-dismiss", "stock-system-dismiss-touch"):
+        if (stable_cover and programmatic == "native-dismiss") or mode == "stock-system-dismiss-touch":
             mode_args.append("--sheet-reopen-route-trace")
+        if uikit_opener:
+            mode_args.append("--sheet-stock-uikit-opener")
         if bypass_focus:
             mode_args.append("--sheet-trigger-edge-without-focus-restoration")
         if system:
@@ -518,11 +525,14 @@ def main():
             raise
         return snapshot(f"{mode}-launch")
 
-    def key(code, name, *, duration=0.14):
+    def send_key(code, name, *, duration=0.14):
         if args.edge_sheet:
             print(f"SENDING HID: epoch={time.time():.3f} usage={code} stage={name} duration={duration:.2f}", flush=True)
         subprocess.run([*client, "key", str(code), "--duration", str(duration)], check=True, timeout=10)
         time.sleep(0.45)
+
+    def key(code, name, *, duration=0.14):
+        send_key(code, name, duration=duration)
         return snapshot(name)
 
     def focus_in(capture, target="Target", neighbor="Neighbor"):
@@ -758,9 +768,11 @@ def main():
         print("PASS: subsequent hardware Escape closed twice with one callback each, and direct Space reopened",
               flush=True)
 
-    def cover_programmatic_probe(scenario, label, *, generation_guard=False, stable=False):
+    def cover_programmatic_probe(scenario, label, *, generation_guard=False, stable=False, opener=None):
         prefix = stable_prefix if stable else programmatic_prefix
         name = f"{prefix}{scenario}{'-generation' if generation_guard else ''}"
+        if opener is not None:
+            name += f"-{opener}"
         trace_path = output / f"{name}-app-stderr.log"
         panel = ("Sheet focus audit", "Close", "Sheet audit content", "Panel layout: regular",
                  "Panel motion: enabled", "Cover environment: caller", label)
@@ -807,6 +819,10 @@ def main():
         key(44, f"{name}-open-space")
         verify_open(0, 0, 0)
         require_owner_trace(name, [presented])
+        if opener is not None:
+            opener_action = (" stock UIKit opener primary action wasPresented=false" if opener == "uikit-opener"
+                             else " unwrapped SheetTrigger activated wasPresented=false")
+            assert trace_path.read_text().count(opener_action) == 1, "The initial Space did not calibrate the opener"
         activate_probe(1)
 
         if scenario == "external":
@@ -834,8 +850,25 @@ def main():
             activate_probe(2)
             verify_closed(2, 1)
             require_owner_trace(name, [presented, dismissed])
-            key(44, f"{name}-reopen-space-without-tab")
+            if opener is None:
+                key(44, f"{name}-reopen-space-without-tab")
+            else:
+                before = snapshot(f"{name}-before-first-space", retry_reopen_ax=True)
+                start = len(trace_path.read_text().splitlines())
+                print(f"REOPEN {opener}: pre-Space FKA outline {focus_in(before) or 'not visible'}", flush=True)
+                stage = f"{name}-reopen-space-without-tab"
+                send_key(44, stage)
+                try:
+                    after = snapshot(stage, retry_reopen_ax=True)
+                    print(f"REOPEN {opener}: post-Space FKA outline {focus_in(after) or 'not visible'}", flush=True)
+                finally:
+                    trace = trace_path.read_text().splitlines()[start:]
+                    print(f"REOPEN {opener}: actions={sum(opener_action in row for row in trace)}, "
+                          f"public accessibilityActivate calls={sum('accessibilityActivate began' in row for row in trace)}",
+                          flush=True)
             verify_open(2, 1, 2)
+            if opener is not None:
+                assert trace_path.read_text().count(opener_action) == 2, "First Space must invoke the opener exactly once"
             key(41, f"{name}-escape-cleanup")
             verify_closed(3, 2)
             require_owner_trace(name, [presented, dismissed] * 2)
@@ -1073,6 +1106,14 @@ def main():
               "the same public SheetTrigger with Space and no Tab", flush=True)
 
     def compare_sheet_hosts():
+        if args.compare_stable_reopen_openers:
+            verify_sheet_hosts((
+                ("stable cover native dismissal with stock UIKit opener", lambda: cover_programmatic_probe(
+                    "native-dismiss", "Run native dismiss", stable=True, opener="uikit-opener")),
+                ("stable cover native dismissal with public SheetTrigger", lambda: cover_programmatic_probe(
+                    "native-dismiss", "Run native dismiss", stable=True, opener="sheet-trigger")),
+            ))
+            return
         if args.verify_swiftui_stable_cover or args.verify_swiftui_stable_cover_first_mount:
             hosts = [("stock system Sheet DismissAction touch and direct Space", lambda: stock_system_dismiss(by_key=False))]
             if args.verify_swiftui_stable_cover:
@@ -1199,7 +1240,8 @@ def main():
         combobox_trigger()
     elif (args.compare_system_sheet or args.compare_edge_without_trigger_focus
           or args.verify_uikit_edge_binding_veto or args.verify_swiftui_cover or args.verify_swiftui_cover_epoch
-          or args.verify_swiftui_stable_cover or args.verify_swiftui_stable_cover_first_mount):
+          or args.verify_swiftui_stable_cover or args.verify_swiftui_stable_cover_first_mount
+          or args.compare_stable_reopen_openers):
         compare_sheet_hosts()
     elif args.edge_sheet:
         edge_sheet_trigger()

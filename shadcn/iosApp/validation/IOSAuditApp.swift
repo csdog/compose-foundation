@@ -353,7 +353,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     || ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover"),
                 auditsSwiftUICover: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover"),
                 coverProgrammaticCase: programmatic,
-                usesStockSystemDismiss: ProcessInfo.processInfo.arguments.contains("--sheet-stock-system-dismiss")
+                usesStockSystemDismiss: ProcessInfo.processInfo.arguments.contains("--sheet-stock-system-dismiss"),
+                usesUIKitOpener: ProcessInfo.processInfo.arguments.contains("--sheet-stock-uikit-opener")
             ))
             window.makeKeyAndVisible()
             return

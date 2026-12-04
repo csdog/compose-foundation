@@ -895,6 +895,40 @@ struct SheetTriggerFKAFixture: View {
         }
     }
 
+    private struct UIKitOpener: UIViewRepresentable {
+        let activate: () -> Void
+
+        func makeUIView(context: Context) -> OpenerButton {
+            let button = OpenerButton(frame: .zero)
+            button.setTitle("Target", for: .normal)
+            button.setTitleColor(.label, for: .normal)
+            button.accessibilityLabel = "Target"
+            button.addTarget(button, action: #selector(OpenerButton.activateFromControl), for: .primaryActionTriggered)
+            return button
+        }
+
+        func updateUIView(_ button: OpenerButton, context: Context) {
+            button.activate = activate
+        }
+
+        final class OpenerButton: UIButton {
+            var activate: (() -> Void)?
+
+            override func accessibilityActivate() -> Bool {
+                #if SHEET_TRIGGER_FOCUS_TRACE
+                SheetReopenTrace.record("stock UIKit opener accessibilityActivate began")
+                #endif
+                let handled = super.accessibilityActivate()
+                #if SHEET_TRIGGER_FOCUS_TRACE
+                SheetReopenTrace.record("stock UIKit opener accessibilityActivate handled=\(handled)")
+                #endif
+                return handled
+            }
+
+            @objc func activateFromControl() { activate?() }
+        }
+    }
+
     let usesSheetTrigger: Bool
     var usesEdgeSheet = false
     var usesStockNativeControls = false
@@ -903,6 +937,7 @@ struct SheetTriggerFKAFixture: View {
     var auditsSwiftUICover = false
     var coverProgrammaticCase: CoverProgrammaticCase? = nil
     var usesStockSystemDismiss = false
+    var usesUIKitOpener = false
     @Environment(\.shadcnTheme) private var inheritedTheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var focused: Control?
@@ -1112,7 +1147,13 @@ struct SheetTriggerFKAFixture: View {
 
     private var buttons: some View {
         HStack(spacing: 16) {
-            if usesSheetTrigger {
+            if usesUIKitOpener {
+                UIKitOpener {
+                    traceDismissalAudit("stock UIKit opener primary action wasPresented=\(presented)")
+                    edgePresentation.wrappedValue = !presented
+                }
+                .frame(width: 112, height: 44)
+            } else if usesSheetTrigger {
                 SheetTrigger("Target", isPresented: edgePresentation)
             } else {
                 nativeButton("Target", control: .target) { targetActions += 1 }
