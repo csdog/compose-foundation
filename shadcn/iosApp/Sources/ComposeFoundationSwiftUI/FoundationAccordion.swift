@@ -128,14 +128,18 @@ public struct Accordion<Value: Hashable, Panel: View>: View {
 }
 
 @available(iOS 16, macOS 13, *)
-private struct NovaAccordionReveal: ViewModifier, Animatable {
+private struct NovaAccordionReveal: Animatable {
     var progress: CGFloat
 
     var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
     }
+}
 
+@available(iOS 16, macOS 13, *)
+extension NovaAccordionReveal: ViewModifier {
+    @MainActor
     func body(content: Content) -> some View {
         NovaAccordionPanelLayout(progress: progress) { content }
             .clipped()
