@@ -919,7 +919,6 @@ private struct TabsInitialScreenshotFixture: View {
     }
 }
 
-@available(iOS 16, *)
 private struct AlertScreenshotFixture: View {
     enum Example: String, Decodable { case basic, destructive }
 
@@ -927,9 +926,7 @@ private struct AlertScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        var light = Palette.neutralLight
-        light.foreground = .black
-        let theme = Theme(preset: .nova, light: light)
+        let theme = Theme(preset: .nova)
         let destructive = example == .destructive
         return Shadcn.Alert(
             destructive ? "Payment failed" : "Account updated successfully",
@@ -958,10 +955,7 @@ private struct CardScreenshotFixture: View {
     @State private var password = ""
 
     var body: some View {
-        var light = Palette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = Theme(preset: .nova, light: light)
+        let theme = Theme(preset: .nova)
         let palette = theme.palette(for: scheme)
         let small = example == .small
         return Group {
@@ -1127,6 +1121,7 @@ private struct AlertCardScreenshotCase: Decodable {
     }
 }
 
+@available(iOS 16, *)
 private struct ButtonTypographyProbe: View {
     @Environment(\.font) private var font
     let report: (Font?) -> Void
