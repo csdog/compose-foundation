@@ -8,45 +8,24 @@ validation=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repository=$(git -C "$validation" rev-parse --show-toplevel)
 swiftui="$repository/shadcn/iosApp"
 work=$(mktemp -d)
-device=''
-owned=false
-cleanup() {
-    if [[ "$owned" == true && -n "$device" ]]; then
-        xcrun simctl delete "$device" || true
-    fi
-    rm -rf "$work"
-}
-trap cleanup EXIT
+trap 'rm -rf "$work"' EXIT
 exec > >(tee -a "$output/runner.log") 2>&1
 git -C "$repository" rev-parse HEAD > "$output/revision.txt"
 xcodebuild -version > "$output/xcode.txt"
 
 runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-2
 model=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
-xcrun simctl list devices available --json > "$output/devices.json"
-device=$(python3 - "$output/devices.json" "$runtime" "$model" <<'PYTHON'
-import json
-from pathlib import Path
-import sys
-
-devices = json.loads(Path(sys.argv[1]).read_text())["devices"].get(sys.argv[2], ())
-exact = [device for device in devices if device.get("isAvailable") and device.get("deviceTypeIdentifier") == sys.argv[3]]
-preferred = min(exact, key=lambda device: (device["state"] != "Booted", device["udid"]), default=None)
-if preferred:
-    print(preferred["udid"])
-PYTHON
-)
+device=$(python3 "$validation/select_ready_simulator.py" "$model" "$runtime" "$output")
 if [[ -z "$device" ]]; then
-    device=$(xcrun simctl create 'SwiftUI standalone registry audit' "$model" "$runtime")
-    owned=true
+    echo "No preprovisioned iPhone 17 Pro with the iOS 26.2 runtime is available" >&2
+    exit 1
 fi
-printf 'Simulator %s (created for this audit: %s)\n' "$device" "$owned"
-xcrun simctl bootstatus "$device" -b
+printf 'Preprovisioned simulator %s\n' "$device"
 python3 - "$device" <<'PYTHON'
 import subprocess
 import sys
 
-subprocess.run(["xcrun", "simctl", "launch", sys.argv[1], "com.apple.Preferences"], check=True, timeout=70)
+subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], check=True, timeout=200)
 PYTHON
 
 app="$work/ComposeFoundationAudit.app"
