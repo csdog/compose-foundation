@@ -93,6 +93,14 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--dialog-touch") {
+            window.rootViewController = UIHostingController(rootView: DialogTouchAuditFixture(
+                centered: ProcessInfo.processInfo.arguments.contains("--centered-dialog-touch")
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--overlay-focus") {
             window.rootViewController = UIHostingController(rootView: OverlayFocusInteractionFixture())
             window.makeKeyAndVisible()

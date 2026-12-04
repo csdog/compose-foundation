@@ -13,6 +13,8 @@ def main():
     parser.add_argument("--bundle", required=True)
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
+    parser.add_argument("--dialog-touch", action="store_true",
+                        help="Verify the original system and centered Dialog with simulator touch only.")
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
 
@@ -43,17 +45,51 @@ def main():
         frame = expect(label)[label]["frame"]
         x = round(frame["x"] + frame["width"] / 2)
         y = round(frame["y"] + frame["height"] / 2)
+        tap_point(x, y)
+
+    def tap_point(x, y):
         subprocess.run([*client, "ui", "tap", str(x), str(y)], check=True, timeout=10)
         time.sleep(0.65)
 
-    def launch():
+    def launch(*flags):
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-             "--overlay-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+             *(flags or ("--overlay-focus",)), "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
             check=True,
             timeout=15,
         )
-        expect("Open dialog", "Open sheet", "Open sheet by touch")
+        if not flags:
+            expect("Open dialog", "Open sheet", "Open sheet by touch")
+
+    def original_system_dialog():
+        launch("--dialog-touch")
+        trigger = "Open system dialog"
+        panel = ("Audit system dialog", "System dialog content", "Close")
+        expect(trigger, "System dismissals: 0", absent=panel)
+        for count in (1, 2):
+            tap(trigger)
+            expect(*panel, absent=(trigger,))
+            tap("Close")
+            expect(trigger, f"System dismissals: {count}", absent=panel)
+
+    def centered_dialog_touch():
+        launch("--dialog-touch", "--centered-dialog-touch")
+        trigger = "Open centered dialog"
+        panel = ("Audit centered dialog", "Done editing")
+        expect(trigger, "Centered dismissals: 0", "Centered close requests: 0", absent=panel)
+        tap(trigger)
+        rows = expect(*panel, "Panel close requests: 0", "Panel dismissals: 0", absent=(trigger, "Close"))
+        screen = next(row["frame"] for row in rows.values() if row.get("type") == "Application")
+        # The centered panel preserves a 16pt side inset. Tap its backdrop halfway down the screen.
+        backdrop = (round(screen["x"] + 8), round(screen["y"] + screen["height"] / 2))
+        tap_point(*backdrop)
+        expect(*panel, "Panel close requests: 1", "Panel dismissals: 0", absent=(trigger,))
+        tap_point(*backdrop)
+        expect(trigger, "Centered close requests: 2", "Centered dismissals: 1", absent=panel)
+        tap(trigger)
+        expect(*panel, "Panel close requests: 2", "Panel dismissals: 1", absent=(trigger,))
+        tap("Done editing")
+        expect(trigger, "Centered close requests: 3", "Centered dismissals: 2", absent=panel)
 
     def sheet_trigger():
         tap("Open sheet by touch")
@@ -75,10 +111,16 @@ def main():
                 f"{trigger} {key_name} dismissal after touch opening",
                 partial(dismiss, trigger, title, close, key_code),
             ))
+    if args.dialog_touch:
+        cases = [
+            ("Original system Dialog opens, closes, and reopens with touch", original_system_dialog),
+            ("Centered Dialog rejects backdrop touch, accepts a second touch, and reopens", centered_dialog_touch),
+        ]
     failures = []
     for label, check in cases:
         try:
-            launch()
+            if not args.dialog_touch:
+                launch()
             check()
         except (AssertionError, KeyError, subprocess.SubprocessError) as error:
             failures.append(f"{label}: {error}")

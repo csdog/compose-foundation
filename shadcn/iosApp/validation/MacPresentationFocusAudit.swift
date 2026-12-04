@@ -10,6 +10,7 @@ private final class PresentationResult: ObservableObject {
     var backgroundActivations = 0
     var rejectsDialogClose = true
     var dialogCloseRequests = 0
+    var dialogShortcutReopens = 0
     weak var dialogTriggerView: NSView?
     weak var dialogDoneView: NSView?
     weak var dialogFieldView: NSView?
@@ -58,6 +59,11 @@ private struct PresentationProbe: View {
                 .focusable(interactions: [.edit, .activate])
                 .focused($focused)
                 .onChange(of: focused) { _, value in state.triggerFocused = value }
+                .onKeyPress(keys: ["d"], phases: .down) { _ in
+                    state.dialogShortcutReopens += 1
+                    presented.wrappedValue = true
+                    return .handled
+                }
                 .background(DialogControlWitness { state.dialogTriggerView = $0 })
             Spacer()
         }
@@ -259,6 +265,19 @@ struct MacPresentationFocusAudit {
             fail("The accepted backdrop click delivered a duplicate dismissal", state)
         }
         print("PASS: Dialog backdrop veto retains native editing and an accepted click restores focus once")
+
+        press(2, "d", app: app)
+        guard await waitUntil({ state.presented && state.dialogDoneView?.window === window }),
+              state.dialogShortcutReopens == 1, state.dialogCloseRequests == 6, state.dismissals == 3 else {
+            fail("The trigger restored by the accepted backdrop did not reopen with the focused D key", state)
+        }
+        try? await Task.sleep(for: .milliseconds(200))
+        press(53, "\u{1b}", app: app)
+        guard await waitUntil({ !state.presented && state.dismissals == 4 && state.triggerFocused }),
+              state.dialogCloseRequests == 7, state.dialogShortcutReopens == 1 else {
+            fail("Escape did not close the keyboard-reopened Dialog and restore the same trigger", state)
+        }
+        print("PASS: Focused D reopens the backdrop-dismissed Dialog and Escape closes it once")
     }
 
     @MainActor
