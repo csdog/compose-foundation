@@ -100,6 +100,27 @@ final class CaptionKeysTests: XCTestCase {
         }) == true
         record("Calendar stock focus after resize", text: "key activated retained stock focus: \(retainedStockFocus)\n\(stockTree)")
         try resize(window, narrower: false)
+
+        let swiftUIStockLabel = "SwiftUI stock advance"
+        let swiftUIStock = app.buttons[swiftUIStockLabel]
+        try require(swiftUIStock.exists && swiftUIStock.isHittable, "The SwiftUI stock button in the Calendar host is unavailable")
+        for narrower in [true, false] {
+            try tabTo([swiftUIStockLabel], backward: true, app: app, ledger: ledger)
+            let priorSwiftUIClicks = ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count
+            app.typeKey(key, modifierFlags: [])
+            _ = try observe("stock SwiftUI button activating exactly once before resizing") {
+                ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count == priorSwiftUIClicks + 1 ? true : nil
+            }
+            try resize(window, narrower: narrower)
+            let swiftUIStockTree = app.debugDescription
+            app.typeKey(key, modifierFlags: [])
+            _ = try? observe("stock SwiftUI button responding after resizing") {
+                ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count == priorSwiftUIClicks + 2 ? true : nil
+            }
+            let activations = ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count - priorSwiftUIClicks - 1
+            let direction = narrower ? "narrow" : "wide"
+            record("Calendar SwiftUI stock focus after \(direction) resize", text: "activation count after resize: \(activations)\n\(swiftUIStockTree)")
+        }
         for wide in [true, false] {
             try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
             try assertNextPlacement(nextMatches, app: app, wide: wide, rtl: rtl)
@@ -125,6 +146,15 @@ final class CaptionKeysTests: XCTestCase {
                 }
             } catch {
                 record("Calendar tree after resize focus failure", text: app.debugDescription)
+                app.typeKey(key, modifierFlags: [])
+                let advanced: Bool
+                do {
+                    try assertViewport(app, months: ["Dec", "Jan"], absent: "Nov")
+                    advanced = true
+                } catch {
+                    advanced = false
+                }
+                record("Calendar key after resize focus failure", text: "key advanced Calendar: \(advanced)")
                 throw error
             }
             app.typeKey(key, modifierFlags: [])

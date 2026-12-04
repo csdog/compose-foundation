@@ -175,6 +175,9 @@ for title, suffix in [
     ("Calendar tree after resize placement failure", "resize-placement-tree"),
     ("Calendar tree after resize focus failure", "resize-focus-tree"),
     ("Calendar stock focus after resize", "resize-stock-focus"),
+    ("Calendar SwiftUI stock focus after narrow resize", "resize-narrow-swiftui-stock-focus"),
+    ("Calendar SwiftUI stock focus after wide resize", "resize-wide-swiftui-stock-focus"),
+    ("Calendar key after resize focus failure", "resize-focus-key"),
 ]:
     payloads = [payload for activity_title, payload in activities if activity_title == title]
     if len(payloads) == 1:

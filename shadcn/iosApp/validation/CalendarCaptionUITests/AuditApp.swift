@@ -83,7 +83,20 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
             .environment(\.calendar, Self.calendar)
             .environment(\.locale, Locale(identifier: "en_US"))
             .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
-            .shadcnTheme(Theme(preset: .nova)))
+            .shadcnTheme(Theme(preset: .nova))
+            .overlay(alignment: .bottomLeading) {
+                if resize, #available(macOS 14, *) {
+                    let advance = { self.record("swiftui-stock-advance", "-", "stock", "one activation") }
+                    SwiftUI.Button("SwiftUI stock advance", action: advance)
+                        .buttonStyle(PlainButtonStyle())
+                        .focusable(interactions: .activate)
+                        .onKeyPress(keys: [.return, .space], phases: .down) { press in
+                            guard press.modifiers.isEmpty else { return .ignored }
+                            advance()
+                            return .handled
+                        }
+                }
+            })
         calendar.frame = NSRect(x: 16, y: 10, width: 708, height: calendarHeight)
         if resize { calendar.autoresizingMask = [.width] }
         body.addSubview(calendar)
