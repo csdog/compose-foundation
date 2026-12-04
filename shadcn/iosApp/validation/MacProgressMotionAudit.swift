@@ -193,7 +193,11 @@ enum MacProgressMotionAudit {
                     }
                 }
             }
-            print("PASS: Nova Progress width, LTR and RTL anchoring, and \(mode) motion")
+            if mode == "control-trace" {
+                print("PASS: Plain SwiftUI timing-curve control reversed from its presented width")
+            } else {
+                print("PASS: Nova Progress width, LTR and RTL anchoring, and \(mode) motion")
+            }
             exit(0)
         }
         app.run()

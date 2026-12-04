@@ -88,6 +88,8 @@ for motion in "${modes[@]}"; do
   expected="PASS: Nova Progress width, LTR and RTL anchoring, and $motion motion"
   if [[ "$motion" == control ]]; then
     expected='PASS: The presentation layer showed the plain SwiftUI width animation'
+  elif [[ "$motion" == control-trace ]]; then
+    expected='PASS: Plain SwiftUI timing-curve control reversed from its presented width'
   fi
   if ! grep -Fxq "$expected" "$log" ||
      grep -q '^FAIL:' "$log"; then
