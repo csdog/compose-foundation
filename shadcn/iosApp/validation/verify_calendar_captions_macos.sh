@@ -50,6 +50,8 @@ audit() {
 }
 
 failed=0
-audit before "$before" 'PASS: before exposes two selectable caption no-ops' --expect-unfiltered || failed=1
-audit after "$after" 'PASS: after filters both impossible choices and preserves valid caption navigation' || failed=1
+entry=()
+if [[ "${CALENDAR_CAPTION_NATIVE_CELL:-0}" == 1 ]]; then entry+=(--native-cell-open); fi
+audit before "$before" 'PASS: before exposes two selectable caption no-ops' --expect-unfiltered ${entry[@]+"${entry[@]}"} || failed=1
+audit after "$after" 'PASS: after filters both impossible choices and preserves valid caption navigation' ${entry[@]+"${entry[@]}"} || failed=1
 exit "$failed"

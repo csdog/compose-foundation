@@ -3,12 +3,23 @@ import SwiftUI
 
 @MainActor
 private final class CaptionProbe: NSObject {
+    private struct PointerPress {
+        let point: NSPoint
+        let eventNumber: Int
+    }
+
     private var expectedChoices: [String] = []
     private var target: String?
     private var absent: String?
-    private weak var menu: NSMenu?
+    private var expectedMenu: NSMenu?
+    private var menu: NSMenu?
+    private var pointerPress: PointerPress?
+    private var nextEventNumber = 5000
     private var driver: Timer?
     private var deadline: TimeInterval = 0
+    private var openedAt: TimeInterval?
+    private var actions: [String] = []
+    private var failure: String?
     private var sentKey = false
     private var sentTerminalKey = false
     private var lastHighlight: String?
@@ -16,50 +27,135 @@ private final class CaptionProbe: NSObject {
     private(set) var finished = false
     var windowNumber = 0
 
-    func arm(choices: [String], target: String?, absent: String?) {
+    func arm(choices: [String], target: String?, absent: String?, nativeMenu: NSMenu?) {
         expectedChoices = choices
         self.target = target
         self.absent = absent
+        expectedMenu = nativeMenu
+        menu = nil
+        openedAt = nil
+        actions = []
+        failure = nil
         sentKey = false
         sentTerminalKey = false
         lastHighlight = nil
         finished = false
         armed = true
-    }
-
-    @objc func began(_ notification: Notification) {
-        guard armed, menu == nil, let menu = notification.object as? NSMenu else { return }
-        self.menu = menu
         deadline = ProcessInfo.processInfo.systemUptime + 4
-        let timer = Timer(timeInterval: 0.02, target: self, selector: #selector(advance(_:)),
+        let timer = Timer(fire: Date(), interval: 0.015, target: self, selector: #selector(advance(_:)),
                           userInfo: nil, repeats: true)
         driver = timer
+        RunLoop.main.add(timer, forMode: .common)
         RunLoop.main.add(timer, forMode: .eventTracking)
     }
 
+    func mouseDown(at point: NSPoint) {
+        let press = PointerPress(point: point, eventNumber: nextEventNumber)
+        nextEventNumber += 1
+        pointerPress = press
+        postPointer(.leftMouseDown, for: press)
+    }
+
+    private func releasePointer() {
+        guard let press = pointerPress else { return }
+        pointerPress = nil
+        // Balance the press only after tracking ends or times out. An early mouse-up can end tracking.
+        postPointer(.leftMouseUp, for: press)
+    }
+
+    private func postPointer(_ type: NSEvent.EventType, for press: PointerPress) {
+        let time = ProcessInfo.processInfo.systemUptime
+        guard let event = NSEvent.mouseEvent(
+            with: type, location: press.point, modifierFlags: [], timestamp: time, windowNumber: windowNumber,
+            context: nil, eventNumber: press.eventNumber, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+        ) else { fail("Could not make native caption mouse event") }
+        print("TRACE: queued pointer type=\(type.rawValue) number=\(press.eventNumber) time=\(time)")
+        NSApp.postEvent(event, atStart: false)
+    }
+
+    @objc func began(_ notification: Notification) {
+        guard armed, let menu = notification.object as? NSMenu else { return }
+        trace("begin", menu)
+        guard self.menu == nil else { return }
+        if let expectedMenu {
+            guard menu === expectedMenu else { return }
+        } else if let press = pointerPress {
+            // If the cell has no accessible NSMenu, link tracking to its exact native down event.
+            guard let event = NSApp.currentEvent, event.type == .leftMouseDown,
+                  event.windowNumber == windowNumber, event.eventNumber == press.eventNumber else { return }
+        }
+        self.menu = menu
+        openedAt = ProcessInfo.processInfo.systemUptime
+        if let mode = RunLoop.main.currentMode, mode != .eventTracking, mode != .common, let driver {
+            RunLoop.main.add(driver, forMode: mode)
+        }
+    }
+
     @objc func ended(_ notification: Notification) {
-        guard let endedMenu = notification.object as? NSMenu, endedMenu === menu else { return }
+        guard armed, let endedMenu = notification.object as? NSMenu else { return }
+        trace("end", endedMenu)
+        guard endedMenu === menu else { return }
         driver?.invalidate()
         driver = nil
-        menu = nil
-        armed = false
-        demand(sentTerminalKey, "Native caption menu closed before its requested keyboard action")
+        if !sentTerminalKey {
+            failure = failure ?? "Native caption menu closed before its requested keyboard action"
+        }
+        releasePointer()
         finished = true
     }
 
+    @objc func performed(_ notification: Notification) {
+        guard armed, let actionMenu = notification.object as? NSMenu, actionMenu === menu,
+              let item = notification.userInfo?["MenuItem"] as? NSMenuItem else { return }
+        actions.append(item.title)
+        trace("action \(item.title.debugDescription)", actionMenu)
+    }
+
+    func confirm() {
+        armed = false
+        if let failure { fail(failure) }
+        demand(finished && sentTerminalKey, "Caption menu did not finish the native keyboard route")
+        let expectedActions = target.map { [$0] } ?? []
+        demand(actions == expectedActions,
+               "Native caption action mismatch; expected \(target as Any), dispatched \(actions)")
+    }
+
+    private func trace(_ stage: String, _ menu: NSMenu) {
+        let time = ProcessInfo.processInfo.systemUptime
+        let event = NSApp.currentEvent
+        let mode = RunLoop.main.currentMode?.rawValue ?? "none"
+        let items = menu.items.map { "\($0.title)(enabled=\($0.isEnabled),hidden=\($0.isHidden))" }
+        print("TRACE: menu \(stage) id=\(ObjectIdentifier(menu)) time=\(time) openedAt=\(openedAt as Any) "
+              + "mode=\(mode) event=\(event?.type.rawValue as Any) eventNumber=\(event?.eventNumber as Any) "
+              + "eventWindow=\(event?.windowNumber as Any) items=\(items)")
+    }
+
     @objc private func advance(_ timer: Timer) {
-        guard let menu else { timer.invalidate(); return }
+        if ProcessInfo.processInfo.systemUptime >= deadline {
+            failure = "Native caption menu timed out; expected \(expectedChoices), "
+                + "observed \(menu?.items.map(\.title) ?? []), highlight \(menu?.highlightedItem?.title ?? "none")"
+            driver?.invalidate()
+            driver = nil
+            releasePointer()
+            menu?.cancelTracking()
+            finished = true
+            return
+        }
+        guard let menu else { return }
         let items = menu.items.filter { !$0.isHidden && !$0.isSeparatorItem }
         let enabled = items.filter(\.isEnabled)
         let choices = enabled.map(\.title)
-        demand(ProcessInfo.processInfo.systemUptime < deadline,
-               "Native caption menu timed out; expected \(expectedChoices), observed \(items.map { "\($0.title)(enabled=\($0.isEnabled))" }), highlight \(menu.highlightedItem?.title ?? "none")")
         guard !sentTerminalKey, !items.isEmpty else { return }
         if !sentKey {
-            print("TRACE: native caption choices \(choices), visible rows \(items.map(\.title))")
-            demand(choices == expectedChoices, "Unexpected enabled native caption choices; expected \(expectedChoices), observed \(choices)")
-            if let absent {
-                demand(!items.contains { $0.title == absent }, "Impossible caption choice remained visible: \(absent)")
+            trace("advance before keyboard", menu)
+            if choices != expectedChoices {
+                failure = "Unexpected enabled native caption choices; expected \(expectedChoices), observed \(choices)"
+            } else if let absent, items.contains(where: { $0.title == absent }) {
+                failure = "Impossible caption choice remained visible: \(absent)"
+            }
+            if failure != nil {
+                menu.cancelTracking()
+                return
             }
         }
         let highlightedItem = menu.highlightedItem
@@ -72,7 +168,11 @@ private final class CaptionProbe: NSObject {
             post(53, "\u{1b}")
             return
         }
-        guard let targetIndex = choices.firstIndex(of: target) else { fail("No enabled row named \(target)") }
+        guard let targetIndex = choices.firstIndex(of: target) else {
+            failure = "No enabled row named \(target)"
+            menu.cancelTracking()
+            return
+        }
         if highlighted == target {
             print("TRACE: Return on native highlight \(target)")
             sentTerminalKey = true
@@ -85,6 +185,7 @@ private final class CaptionProbe: NSObject {
     }
 
     private func post(_ code: UInt16, _ key: String) {
+        print("TRACE: queued keyboard code=\(code) time=\(ProcessInfo.processInfo.systemUptime)")
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: [],
@@ -136,6 +237,7 @@ private struct CaptionAXRow {
     let ancestorLabels: [String]
     let frame: NSRect
     let isVisibleNativeControl: Bool
+    let popupCell: NSPopUpButtonCell?
 
     var labels: [String] { [label, title, value, description, help] }
 
@@ -193,6 +295,7 @@ private struct CaptionFrames {
 private enum MacCalendarCaptionAudit {
     static func main() {
         let unfiltered = CommandLine.arguments.contains("--expect-unfiltered")
+        let nativeCellOpen = CommandLine.arguments.contains("--native-cell-open")
         let evidencePrefix = CommandLine.arguments.drop(while: { $0 != "--evidence-prefix" }).dropFirst().first
         let app = NSApplication.shared
         let selection = CaptionSelection()
@@ -219,6 +322,15 @@ private enum MacCalendarCaptionAudit {
                                                name: NSMenu.didBeginTrackingNotification, object: nil)
         NotificationCenter.default.addObserver(probe, selector: #selector(CaptionProbe.ended(_:)),
                                                name: NSMenu.didEndTrackingNotification, object: nil)
+        NotificationCenter.default.addObserver(probe, selector: #selector(CaptionProbe.performed(_:)),
+                                               name: NSMenu.didSendActionNotification, object: nil)
+        let pointerMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+            if event.windowNumber == window.windowNumber, (5000..<5010).contains(event.eventNumber) {
+                print("TRACE: AppKit dispatched pointer type=\(event.type.rawValue) number=\(event.eventNumber) "
+                    + "time=\(ProcessInfo.processInfo.systemUptime)")
+            }
+            return event
+        }
 
         Task { @MainActor in
             app.activate()
@@ -271,20 +383,31 @@ private enum MacCalendarCaptionAudit {
                     record("target-outside-window", bitmap: true)
                     fail("Caption \(label) fell outside the window at \(point)")
                 }
-                print("TRACE: clicking caption \(label) at \(point) via \(resolved.resolver.rawValue)")
-                probe.arm(choices: choices, target: target, absent: absent)
-                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    guard let event = NSEvent.mouseEvent(
-                        with: type, location: point, modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                        eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
-                    ) else { fail("Could not make native mouse event for \(label)") }
-                    app.postEvent(event, atStart: false)
+                let popupCells = accessibilityTree(window: window).filter {
+                    $0.frame == frame && $0.role == "AXMenuButton" && $0.isVisibleNativeControl
+                }.compactMap(\.popupCell).reduce(into: [NSPopUpButtonCell]()) { cells, cell in
+                    if !cells.contains(where: { $0 === cell }) { cells.append(cell) }
                 }
-                await wait("Native menu did not finish after clicking \(label)",
+                let popupCell = popupCells.count == 1 ? popupCells[0] : nil
+                let nativeMenu = popupCell?.menu
+                let entry = nativeCellOpen ? "native cell diagnostic" : "held pointer"
+                print("TRACE: opening caption \(label) at \(point) via \(resolved.resolver.rawValue), entry=\(entry), "
+                    + "expectedMenu=\(nativeMenu.map { ObjectIdentifier($0) } as Any)")
+                probe.arm(choices: choices, target: target, absent: absent, nativeMenu: nativeMenu)
+                if nativeCellOpen {
+                    guard let popupCell, nativeMenu != nil, let control = popupCell.controlView, control.window === window else {
+                        fail("Native cell fallback cannot attach the uniquely identified \(label) menu")
+                    }
+                    let cellFrame = control.convert(window.convertFromScreen(frame), from: nil)
+                    popupCell.performClick(withFrame: cellFrame, in: control)
+                } else {
+                    probe.mouseDown(at: point)
+                }
+                await wait("Native menu did not finish after opening \(label)",
                            onTimeout: { record("menu-failure", bitmap: true) }) { probe.finished }
-                // Allow the run loop to apply a Picker write before asserting either movement or a no-op.
+                // The target action may follow didEndTracking. Wait for it and the Picker render before checking captions.
                 try? await Task.sleep(for: .milliseconds(200))
+                probe.confirm()
             }
 
             await expect(november, december)
@@ -298,6 +421,7 @@ private enum MacCalendarCaptionAudit {
             await expect(december, january)
             await drive(january[1], in: december + january, choices: ["2025", "2026"], target: "2025")
             await expect(november, december)
+            if let pointerMonitor { NSEvent.removeMonitor(pointerMonitor) }
             print(unfiltered ? "PASS: before exposes two selectable caption no-ops" :
                                 "PASS: after filters both impossible choices and preserves valid caption navigation")
             exit(0)
@@ -336,7 +460,8 @@ private enum MacCalendarCaptionAudit {
                 value: text(node?.accessibilityValue() ?? attribute("AXValue", getter: "accessibilityValue", of: object)),
                 description: text(legacy("AXDescription", of: object)),
                 help: node?.accessibilityHelp() ?? text(attribute("AXHelp", getter: "accessibilityHelp", of: object)),
-                ancestorLabels: entry.ancestorLabels, frame: frame, isVisibleNativeControl: isVisibleNativeControl
+                ancestorLabels: entry.ancestorLabels, frame: frame, isVisibleNativeControl: isVisibleNativeControl,
+                popupCell: (object as? NSPopUpButtonCell) ?? ((object as? NSPopUpButton)?.cell as? NSPopUpButtonCell)
             )
             rows.append(row)
             // The SDK's navigation-order array type excludes some virtual SwiftUI child proxies.
