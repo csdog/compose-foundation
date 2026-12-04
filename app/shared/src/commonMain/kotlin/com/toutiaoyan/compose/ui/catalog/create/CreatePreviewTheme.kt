@@ -28,7 +28,7 @@ internal fun CreatePreviewTheme(
 ) {
     val parent = currentTheme
     val body = createFontFamily(configuration.bodyFont)
-    val heading = createFontFamily(configuration.headingFont)
+    val heading = createFontFamily(configuration.resolvedHeadingFont)
     Theme(
         preset = configuration.style,
         baseColor = configuration.baseColor,
@@ -40,7 +40,7 @@ internal fun CreatePreviewTheme(
     ) {
         val headingStyle = LocalCreateHeadingStyle provides TextStyle(fontFamily = heading)
         val previewConfiguration = LocalCreatePreviewConfiguration provides configuration
-        if (configuration.radius == "Default") {
+        if (configuration.effectiveRadius == "Default") {
             CompositionLocalProvider(headingStyle, previewConfiguration, content = content)
         } else {
             CompositionLocalProvider(

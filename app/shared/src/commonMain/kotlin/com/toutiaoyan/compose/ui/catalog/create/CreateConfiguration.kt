@@ -4,8 +4,9 @@ import com.toutiaoyan.compose.ui.tokens.Accent
 import com.toutiaoyan.compose.ui.tokens.BaseColor
 import com.toutiaoyan.compose.ui.tokens.StylePreset
 
-internal val HEADING_FONTS = listOf("Inter", "Geist", "Geist Mono", "System", "Serif")
 internal val BODY_FONTS = listOf("Inter", "Geist", "Geist Mono", "System", "Mono")
+private const val INHERIT_HEADING_FONT = "Inherit"
+internal val HEADING_FONTS = listOf(INHERIT_HEADING_FONT) + BODY_FONTS + "Serif"
 internal val ICON_LIBRARIES = listOf("Lucide", "Hugeicons", "Tabler", "Phosphor", "Remix Icon")
 private const val DEFAULT_RADIUS = 10f
 private const val SMALL_RADIUS = 7.2f
@@ -22,6 +23,7 @@ private val radiusValues =
     )
 internal val RADII = radiusValues.keys.toList()
 private const val PRESET_VERSION = "cf1"
+private const val MAX_PRESET_INPUT_LENGTH = 4096
 internal val MENU_COLORS =
     listOf(
         "Default / Solid",
@@ -45,7 +47,16 @@ internal data class CreateConfiguration(
     val menuAccent: String = MENU_ACCENTS.first(),
     val componentBase: String = COMPONENT_BASES.first(),
 ) {
-    val radiusDp: Float get() = radiusValues.getValue(radius)
+    val isRadiusFixed: Boolean get() = style == StylePreset.Lyra || style == StylePreset.Sera
+    val effectiveRadius: String get() = if (isRadiusFixed) "None" else radius
+    val radiusDp: Float get() = radiusValues.getValue(effectiveRadius)
+    val resolvedHeadingFont: String get() = if (headingFont == INHERIT_HEADING_FONT) bodyFont else headingFont
+    val hasTranslucentMenu: Boolean get() = menuColor.endsWith(" / Translucent")
+    val effectiveMenuAccent: String get() = if (hasTranslucentMenu) MENU_ACCENTS.first() else menuAccent
+
+    fun canChooseRadius(choice: String): Boolean = !isRadiusFixed && (style != StylePreset.Rhea || choice != "Large")
+
+    fun canChooseMenuAccent(choice: String): Boolean = !hasTranslucentMenu || choice == effectiveMenuAccent
 
     fun changeBase(next: BaseColor): CreateConfiguration =
         copy(
@@ -74,23 +85,26 @@ internal data class CreateConfiguration(
     companion object {
         fun shuffled(): CreateConfiguration {
             val base = BaseColor.entries.random()
-            return CreateConfiguration(
-                style = StylePreset.entries.random(),
-                baseColor = base,
-                accent = Accent.entries.random(),
-                chartColor = chartColors(base).random(),
-                headingFont = HEADING_FONTS.random(),
-                bodyFont = BODY_FONTS.random(),
-                iconLibrary = ICON_LIBRARIES.random(),
-                radius = RADII.random(),
-                menuColor = MENU_COLORS.random(),
-                menuAccent = MENU_ACCENTS.random(),
-                componentBase = COMPONENT_BASES.random(),
-            )
+            val configuration =
+                CreateConfiguration(
+                    style = StylePreset.entries.random(),
+                    baseColor = base,
+                    accent = Accent.entries.random(),
+                    chartColor = chartColors(base).random(),
+                    headingFont = HEADING_FONTS.random(),
+                    bodyFont = BODY_FONTS.random(),
+                    iconLibrary = ICON_LIBRARIES.random(),
+                    menuColor = MENU_COLORS.random(),
+                    menuAccent = MENU_ACCENTS.random(),
+                    componentBase = COMPONENT_BASES.random(),
+                )
+            val availableRadii = RADII.filter(configuration::canChooseRadius)
+            return configuration.copy(radius = availableRadii.randomOrNull() ?: configuration.radius)
         }
 
         fun fromPresetCode(input: String): CreateConfiguration? =
             runCatching {
+                require(input.length <= MAX_PRESET_INPUT_LENGTH)
                 val parts = input.trim().removePrefix("--preset ").trim().split('~')
                 require(parts.first() == PRESET_VERSION)
                 val values = parts.drop(1).associate { it.substringBefore('=') to it.substringAfter('=', "") }

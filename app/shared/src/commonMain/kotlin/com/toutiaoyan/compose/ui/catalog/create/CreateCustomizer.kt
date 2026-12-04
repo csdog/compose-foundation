@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.style.MutableStyleState
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Check
@@ -442,7 +444,7 @@ private fun CreateCustomizerPickers(
     val baseColor = configuration.baseColor
     val accent = configuration.accent
     val chartColor = configuration.chartColor
-    val radius = configuration.radius
+    val radius = configuration.effectiveRadius
     val rowModifier = if (compact) Modifier.width(144.dp) else Modifier.fillMaxWidth()
 
     PresetSelectorRow(
@@ -539,6 +541,8 @@ private fun CreateCustomizerPickers(
         onValueChange = { onConfigurationChange(configuration.copy(radius = it)) },
         optionLabel = { it },
         modifier = rowModifier,
+        enabled = !configuration.isRadiusFixed,
+        optionEnabled = configuration::canChooseRadius,
         swatch = {
             Box(
                 modifier =
@@ -572,11 +576,12 @@ private fun CreateCustomizerPickers(
     )
     PresetSelectorRow(
         label = "Menu Accent",
-        value = configuration.menuAccent,
+        value = configuration.effectiveMenuAccent,
         options = MENU_ACCENTS,
         onValueChange = { onConfigurationChange(configuration.copy(menuAccent = it)) },
         optionLabel = { it },
         modifier = rowModifier,
+        optionEnabled = configuration::canChooseMenuAccent,
         swatch = {},
     )
     PresetSelectorRow(
@@ -600,6 +605,8 @@ internal fun <T> PresetSelectorRow(
     modifier: Modifier = Modifier,
     swatch: @Composable () -> Unit,
     optionSwatch: (@Composable (T) -> Unit)? = null,
+    enabled: Boolean = true,
+    optionEnabled: (T) -> Boolean = { true },
 ) {
     var open by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
@@ -614,9 +621,10 @@ internal fun <T> PresetSelectorRow(
                     .fillMaxWidth()
                     .border(1.dp, currentTheme.colors.foreground.copy(alpha = 0.10f), triggerShape)
                     .clickable(
-                        enabled = !locked,
+                        enabled = enabled && !locked,
                         interactionSource = interactionSource,
                         indication = null,
+                        role = Role.Button,
                     ) { open = true }
                     // room for lock (right-8) + swatch (right-2.5)
                     .padding(start = 10.dp, end = 36.dp, top = 8.dp, bottom = 8.dp),
@@ -640,7 +648,10 @@ internal fun <T> PresetSelectorRow(
 
         // lock-button.tsx: absolute top-1/2 right-8, size-4 hit target
         Button(
-            onClick = { locked = !locked },
+            onClick = {
+                open = false
+                locked = !locked
+            },
             variant = ButtonVariant.Ghost,
             size = ButtonSize.IconXs,
             modifier =
@@ -655,7 +666,7 @@ internal fun <T> PresetSelectorRow(
             )
         }
 
-        AnchoredPopup(open = open && !locked, onDismissRequest = { open = false }) {
+        AnchoredPopup(open = open && enabled && !locked, onDismissRequest = { open = false }) {
             CreateSettingsPanel(Modifier.widthIn(min = 140.dp, max = 280.dp)) {
                 options.forEach { option ->
                     val isSelected = optionLabel(option) == value
@@ -665,7 +676,13 @@ internal fun <T> PresetSelectorRow(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .clickable(interactionSource = itemInteractionSource, indication = null) {
+                                .selectable(
+                                    selected = isSelected,
+                                    enabled = optionEnabled(option),
+                                    interactionSource = itemInteractionSource,
+                                    indication = null,
+                                    role = Role.RadioButton,
+                                ) {
                                     onValueChange(option)
                                     open = false
                                 }
