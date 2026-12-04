@@ -302,7 +302,8 @@ def main():
 
     def launch(mode, *labels):
         veto = mode == "uikit-edge-veto"
-        cover = mode == "swiftui-edge-cover"
+        guarded_cover = mode == "swiftui-edge-cover-guarded"
+        cover = mode == "swiftui-edge-cover" or guarded_cover
         uikit = mode == "uikit-edge-sheet" or veto
         bypass_focus = mode == "edge-without-trigger-focus"
         edge = uikit or cover or bypass_focus or (mode == "sheet-trigger" and args.edge_sheet)
@@ -319,6 +320,8 @@ def main():
             mode_args.append("--sheet-trigger-uikit-binding-veto")
         if cover:
             mode_args.append("--sheet-trigger-swiftui-cover")
+        if guarded_cover:
+            mode_args.append("--sheet-cover-filter-accepted-writeback")
         if bypass_focus:
             mode_args.append("--sheet-trigger-edge-without-focus-restoration")
         if system:
@@ -532,8 +535,10 @@ def main():
         print(f"PASS: iPad Tab and Space opened {prefix}, Escape closed each presentation exactly once, "
               "and Space without Tab reopened the same trigger", flush=True)
 
-    def edge_binding_veto(*, cover=False):
+    def edge_binding_veto(*, cover=False, guarded=False):
         name = "swiftui-edge-cover" if cover else "uikit-edge-veto"
+        if guarded:
+            name += "-guarded"
         cycle = ["SWIFTUI EDGE COVER: presented", "SWIFTUI EDGE COVER: dismissed"] if cover else animated_cycle
         open_cycle = cycle[:1] if cover else cycle[:2]
         panel = ("Sheet focus audit", "Close", "Sheet audit content", "Panel layout: regular", "Panel motion: enabled")
@@ -584,6 +589,10 @@ def main():
                 verify_open(2, 1)
         require_owner_trace(name, cycle * 2)
         if cover:
+            if guarded:
+                trace = (output / f"{name}-app-stderr.log").read_text().splitlines()
+                dropped = sum("presenter requested=false current=false forward=false" in entry for entry in trace)
+                print(f"CONTROL: guarded SwiftUI cover discarded {dropped} accepted presenter write-backs", flush=True)
             print("PASS: SwiftUI cover inherited caller EnvironmentKey and live EnvironmentObject", flush=True)
         print("PASS: subsequent hardware Escape closed twice with one callback each, and direct Space reopened",
               flush=True)
@@ -640,6 +649,7 @@ def main():
             hosts.append(("UIKit edge Sheet controlled veto", edge_binding_veto))
         if args.verify_swiftui_cover:
             hosts.append(("SwiftUI edge cover controlled veto", lambda: edge_binding_veto(cover=True)))
+            hosts.append(("SwiftUI edge cover guarded write-back", lambda: edge_binding_veto(cover=True, guarded=True)))
         for name, verify in hosts:
             try:
                 verify()

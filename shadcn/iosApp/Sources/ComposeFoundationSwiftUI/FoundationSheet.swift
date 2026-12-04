@@ -130,11 +130,18 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @available(iOS 17, *)
     private func swiftUICoverAuditSheet(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
+        let dropAcceptedWriteback = ProcessInfo.processInfo.arguments.contains("--sheet-cover-filter-accepted-writeback")
+        let coverPresentation = Binding(get: { isPresented }, set: { requested, transaction in
+            let current = isPresented
+            let forward = !dropAcceptedWriteback || requested || current
+            recordSwiftUICoverBinding("presenter requested=\(requested) current=\(current) forward=\(forward)")
+            if forward { $isPresented.transaction(transaction).wrappedValue = requested }
+        })
         return content
             .compositingGroup()
             .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
             .background(GeometryReader { geometry in
-                Color.clear.fullScreenCover(isPresented: $isPresented, onDismiss: {
+                Color.clear.fullScreenCover(isPresented: coverPresentation, onDismiss: {
                     recordSwiftUICoverAudit("dismissed")
                     onDismiss()
                 }) {
@@ -154,6 +161,10 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     private func recordSwiftUICoverAudit(_ event: String) {
         FileHandle.standardError.write(Data("SWIFTUI EDGE COVER: \(event)\n".utf8))
+    }
+
+    private func recordSwiftUICoverBinding(_ event: String) {
+        FileHandle.standardError.write(Data("SHEET COVER BINDING \(ProcessInfo.processInfo.systemUptime) \(event)\n".utf8))
     }
 
     @available(iOS 17, *)
@@ -579,6 +590,11 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     #endif
 
     private func close() {
+        #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
+        if ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover") {
+            recordSwiftUICoverBinding("panel close requested=false current=\(isPresented)")
+        }
+        #endif
         #if os(macOS)
         pendingBackdropClose = nil
         #endif
@@ -628,6 +644,7 @@ private struct SheetNativeOwnerAudit<Panel: View>: UIViewControllerRepresentable
         private var visualTransition: UUID?
         private var transitioning = false
         private var detached = false
+        private var lastRoute: String?
 
         override func loadView() {
             view = UIView()
@@ -647,6 +664,7 @@ private struct SheetNativeOwnerAudit<Panel: View>: UIViewControllerRepresentable
             self.blur = blur
             pendingPanel = panel
             self.onDismiss = onDismiss
+            traceRoute("representable updated attached=\(viewIfLoaded?.window != nil) parent=\(parent != nil)")
             // Present only after SwiftUI has finished this update and attached our view.
             Task { @MainActor [weak self] in self?.reconcile() }
         }
@@ -660,7 +678,10 @@ private struct SheetNativeOwnerAudit<Panel: View>: UIViewControllerRepresentable
         }
 
         private func reconcile() {
-            guard !transitioning else { return }
+            guard !transitioning else {
+                traceRoute("reconcile deferred while transitioning")
+                return
+            }
             let desired = presentation?.wrappedValue == true
             if let host, let panelPhase {
                 if detached || (!desired && !panelPhase.visible && visualTransition == nil) {
@@ -670,6 +691,9 @@ private struct SheetNativeOwnerAudit<Panel: View>: UIViewControllerRepresentable
                 }
                 return
             }
+            traceRoute("reconcile desired=\(desired) detached=\(detached) panel=\(pendingPanel != nil) " +
+                       "parent=\(parent != nil) attached=\(viewIfLoaded?.window != nil) " +
+                       "presenterBusy=\(parent?.presentedViewController != nil)")
             guard desired, !detached, let pendingPanel, let presenter = parent,
                   viewIfLoaded?.window != nil, presenter.presentedViewController == nil else { return }
             let phase = PanelPhase()
@@ -681,8 +705,11 @@ private struct SheetNativeOwnerAudit<Panel: View>: UIViewControllerRepresentable
             host = controller
             panelPhase = phase
             transitioning = true
+            traceRoute("invoking UIKit present")
             presenter.present(controller, animated: false) { [weak self, weak controller] in
-                guard let self, controller?.presentingViewController != nil else { return }
+                guard let self else { return }
+                self.traceRoute("UIKit present completion attached=\(controller?.presentingViewController != nil)")
+                guard controller?.presentingViewController != nil else { return }
                 self.transitioning = false
                 self.record("presented")
                 Task { @MainActor [weak self] in self?.reconcile() }
@@ -722,6 +749,12 @@ private struct SheetNativeOwnerAudit<Panel: View>: UIViewControllerRepresentable
 
         private func record(_ event: String) {
             FileHandle.standardError.write(Data("UIKIT EDGE AUDIT: \(event)\n".utf8))
+        }
+
+        private func traceRoute(_ route: String) {
+            guard lastRoute != route else { return }
+            lastRoute = route
+            FileHandle.standardError.write(Data("UIKIT EDGE ROUTE \(ProcessInfo.processInfo.systemUptime) \(route)\n".utf8))
         }
     }
 }

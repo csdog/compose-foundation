@@ -818,6 +818,7 @@ struct SheetTriggerFKAFixture: View {
                 .modifier(Sheet(isPresented: edgePresentation, title: "Sheet focus audit", side: .trailing, onDismiss: {
                     if auditsDismissalVeto {
                         dismissalAudit.completions += 1
+                        traceDismissalAudit("onDismiss callbacks=\(dismissalAudit.completions) requests=\(dismissalAudit.requests)")
                     } else {
                         dismissals += 1
                     }
@@ -854,12 +855,22 @@ struct SheetTriggerFKAFixture: View {
     private var edgePresentation: Binding<Bool> {
         guard auditsDismissalVeto else { return $presented }
         return Binding(get: { presented }, set: { requested in
+            traceDismissalAudit("caller setter request=\(requested) current=\(presented) priorRequests=\(dismissalAudit.requests)")
             if !requested {
                 dismissalAudit.requests += 1
-                if dismissalAudit.requests == 1 { return }
+                if dismissalAudit.requests == 1 {
+                    traceDismissalAudit("caller veto")
+                    return
+                }
             }
             presented = requested
         })
+    }
+
+    private func traceDismissalAudit(_ event: String) {
+        #if SHEET_NATIVE_OWNER_AUDIT
+        FileHandle.standardError.write(Data("SHEET FIXTURE BINDING \(ProcessInfo.processInfo.systemUptime) \(event)\n".utf8))
+        #endif
     }
 
     private var layout: String {
