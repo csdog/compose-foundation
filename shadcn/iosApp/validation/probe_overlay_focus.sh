@@ -65,6 +65,8 @@ if [[ "$mode" == fka ]]; then
         verification_args+=(--edge-sheet --compare-system-sheet --compare-uikit-edge --compare-edge-without-trigger-focus)
     elif [[ "$fka_component" == sheet-edge-uikit ]]; then
         verification_args+=(--edge-sheet --compare-system-sheet --compare-uikit-edge)
+    elif [[ "$fka_component" == sheet-edge-native-host-veto ]]; then
+        verification_args+=(--edge-sheet --verify-uikit-edge-binding-veto --verify-swiftui-cover)
     elif [[ "$fka_component" == sheet-edge-uikit-veto ]]; then
         verification_args+=(--edge-sheet --verify-uikit-edge-binding-veto)
     elif [[ "$fka_component" == sheet-edge-swiftui-cover ]]; then
@@ -85,7 +87,8 @@ else
         trace_flags+=(-D SHEET_TRIGGER_FOCUS_TRACE)
     fi
     if [[ "$fka_component" == sheet-edge-uikit || "$fka_component" == sheet-edge-all-hosts ||
-          "$fka_component" == sheet-edge-uikit-veto || "$fka_component" == sheet-edge-swiftui-cover ]]; then
+          "$fka_component" == sheet-edge-uikit-veto || "$fka_component" == sheet-edge-swiftui-cover ||
+          "$fka_component" == sheet-edge-native-host-veto ]]; then
         trace_flags+=(-D SHEET_NATIVE_OWNER_AUDIT)
     fi
     bash "$swiftui/validation/build_ios_audit_app.sh" "$app" "${trace_flags[@]}"

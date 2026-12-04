@@ -10,9 +10,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Verify animated native iPad Sheet focus and a controlled close veto
+      - name: Compare animated UIKit and SwiftUI Sheet hosts on one iPad
         env:
-          FKA_COMPONENT: sheet-edge-uikit-veto
+          FKA_COMPONENT: sheet-edge-native-host-veto
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad
