@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import plistlib
 import signal
 import subprocess
 import time
@@ -16,6 +17,11 @@ SCALE = 3
 STRIP_WIDTH = 180 * SCALE
 MAX_FRAME_GAP_MS = 100
 SAMPLE_WINDOW_MS = 2100
+FIRST_AX_TIMEOUT = 45
+FIRST_AX_READ_TIMEOUT = 18
+# The fixture polls for the activation command for about 30 s after appearing.
+FIRST_COMMAND_DEADLINE = 25
+FIRST_RECORDING_RESERVE = 6
 
 
 def run(*args, timeout=30):
@@ -29,6 +35,34 @@ def wait_until(predicate, message, timeout=20):
             return
         time.sleep(0.1)
     raise AssertionError(message)
+
+
+def wait_for_first_scene(client, app_names, timeout):
+    deadline = time.monotonic() + timeout
+    applications = []
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            response = subprocess.run([*client, "describe-all", "--api", "ax"], check=True,
+                                      capture_output=True, text=True, timeout=min(FIRST_AX_READ_TIMEOUT, remaining))
+            rows = json.loads(response.stdout)
+            if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+                raise ValueError("Expected a flat frontmost accessibility tree")
+        except (ValueError, subprocess.SubprocessError) as error:
+            print(f"Waiting for the first Shimmer AX tree ({type(error).__name__})", flush=True)
+        else:
+            applications = [row.get("AXLabel") for row in rows if row.get("type") == "Application"]
+            labels = [row.get("AXLabel") for row in rows]
+            if (len(applications) == 1 and applications[0] in app_names and labels.count("Shimmer ready") == 1
+                    and "Shimmer active" not in labels and "Other page" not in labels):
+                print(f"Verified the foreground Shimmer ready scene in {applications[0]}", flush=True)
+                return rows
+        time.sleep(min(0.35, max(0, deadline - time.monotonic())))
+    raise AssertionError(f"Could not verify the foreground Shimmer ready scene. AX applications: {applications}")
+
+
+def first_command_deadline(command):
+    age = max(0, time.time() - command.with_name("shimmer-settings.json").stat().st_mtime)
+    return time.monotonic() + FIRST_COMMAND_DEADLINE - age
 
 
 class CaptureUnavailable(AssertionError):
@@ -287,6 +321,13 @@ def main():
     if returned_idb_only and first_idb_only:
         parser.error("Select either the first-run or returned idb recording")
     idb_recorder = [*companion, "record-video"] if first_idb_only or returned_idb_only else None
+    first_app_names = set()
+    if first_idb_only:
+        application = Path(run(*sim, "get_app_container", args.device, args.bundle, "app"))
+        info = plistlib.loads((application / "Info.plist").read_bytes())
+        if info["CFBundleIdentifier"] != args.bundle:
+            raise AssertionError("The installed Shimmer bundle does not match the requested application")
+        first_app_names = {info[key] for key in ("CFBundleName", "CFBundleDisplayName", "CFBundleExecutable") if info.get(key)}
 
     def launch(direction, reduced):
         documents = Path(run(*sim, "get_app_container", args.device, args.bundle, "data")) / "Documents"
@@ -364,10 +405,24 @@ def main():
 
     def record_first(case, direction, reduced):
         command, settings = launch(direction, reduced)
+        activate = command.touch
         if first_idb_only:
-            wait_label("Shimmer ready")
+            deadline = first_command_deadline(command)
+            ready = wait_for_first_scene(client, first_app_names, FIRST_AX_TIMEOUT)
+            if deadline - time.monotonic() < FIRST_RECORDING_RESERVE:
+                (case / "ax-prewarm.json").write_text(json.dumps(ready, indent=2) + "\n")
+                print("The read-only AX prewarm used the activation window. Launching a fresh scene for recording.", flush=True)
+                command, settings = launch(direction, reduced)
+                deadline = first_command_deadline(command)
+                ready = wait_for_first_scene(client, first_app_names, deadline - time.monotonic() - FIRST_RECORDING_RESERVE)
+            (case / "ax-ready.json").write_text(json.dumps(ready, indent=2) + "\n")
+
+            def activate():
+                if time.monotonic() >= deadline:
+                    raise CaptureUnavailable("The recording did not start within the fresh Shimmer command window")
+                command.touch()
         try:
-            record_case(case, command.touch, settings=settings)
+            record_case(case, activate, settings=settings)
         finally:
             if (case / "inactive.png").is_file():
                 origins[direction] = case
