@@ -180,23 +180,30 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         try result.write(to: outputDirectory.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
     }
 
-    private typealias DisclosureCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
+    private typealias ComponentCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
-    private func loadDisclosureCaptures(_ name: String, explicit: Bool) throws -> [DisclosureCapture] {
-        guard name == "accordion" || name == "collapsible",
+    private func loadComponentCaptures(_ name: String, explicit: Bool) throws -> [ComponentCapture] {
+        guard ["accordion", "collapsible", "textarea"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && ["geist_regular", "geist_medium"].contains(where: {
             Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
         }) {
             return []
         }
-        let cases = try DisclosureScreenshotCase.load(name, from: Data(contentsOf: manifest))
+        let cases = try ComponentScreenshotCase.load(name, from: Data(contentsOf: manifest))
         return try cases.map { item in
             let invalidCase = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(name)-\(item.caseName)"])
             if name == "accordion" {
                 guard let example = AccordionScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
                 return ("accordion-\(item.caseName)", item.viewport, {
                     AnyView(AccordionScreenshotFixture(example: example))
+                })
+            }
+            if name == "textarea" {
+                guard item.status == "initial",
+                      let variant = TextareaScreenshotFixture.Example(rawValue: item.variant) else { throw invalidCase }
+                return ("textarea-\(item.caseName)", item.viewport, {
+                    AnyView(TextareaScreenshotFixture(example: variant))
                 })
             }
             guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
@@ -206,8 +213,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
     }
 
-    private func captureDisclosure(
-        _ item: DisclosureCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    private func captureComponentComparison(
+        _ item: ComponentCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
     ) async throws {
         let scheme: ColorScheme = dark ? .dark : .light
         window.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -278,12 +285,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
         var count = 0
         for name in names.sorted() {
-            let disclosureCaptures = try loadDisclosureCaptures(name, explicit: requested.contains(name))
-            if !disclosureCaptures.isEmpty {
+            let componentCaptures = try loadComponentCaptures(name, explicit: requested.contains(name))
+            if !componentCaptures.isEmpty {
                 if !comparisonFontsRegistered { try registerComparisonFonts() }
-                for item in disclosureCaptures {
+                for item in componentCaptures {
                     for dark in [false, true] {
-                        try await captureDisclosure(item, dark: dark, root: root, window: window,
+                        try await captureComponentComparison(item, dark: dark, root: root, window: window,
                                                     outputDirectory: outputDirectory)
                         count += 1
                     }
@@ -731,14 +738,14 @@ private struct AccordionScreenshotFixture: View {
     }
 }
 
-private struct DisclosureScreenshotCase: Decodable {
+private struct ComponentScreenshotCase: Decodable {
     private struct Plan<Components: Decodable>: Decodable {
         let components: Components
     }
 
     private struct Component: Decodable {
         struct PlatformCases: Decodable {
-            let swiftUIiOS: [DisclosureScreenshotCase]?
+            let swiftUIiOS: [ComponentScreenshotCase]?
 
             enum CodingKeys: String, CodingKey {
                 case swiftUIiOS = "swiftui-ios"
@@ -765,6 +772,10 @@ private struct DisclosureScreenshotCase: Decodable {
             struct Components: Decodable { let collapsible: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.collapsible?.platformCases?.swiftUIiOS ?? []
+        case "textarea":
+            struct Components: Decodable { let textarea: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.textarea?.platformCases?.swiftUIiOS ?? []
         default:
             return []
         }
@@ -832,6 +843,74 @@ private struct ProgressScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
+    }
+}
+
+private struct TextareaScreenshotFixture: View {
+    enum Example: String { case `default`, field, disabled, invalid, rtl }
+
+    let example: Example
+    @State private var value = ""
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        return VStack(alignment: .leading, spacing: 0) {
+            switch example {
+            case .default:
+                Textarea("Message", text: $value, placeholder: "Type your message here.")
+                    .font(fieldFont)
+                    .frame(height: 64)
+            case .field:
+                fieldLabel("Message")
+                description("Enter your message below.", palette: palette)
+                    .padding(.top, 5)
+                Textarea("Message", text: $value, placeholder: "Type your message here.")
+                    .font(fieldFont)
+                    .frame(height: 64)
+                    .padding(.top, 8)
+            case .disabled, .invalid, .rtl:
+                let rtl = example == .rtl
+                let disabled = example == .disabled
+                let invalid = example == .invalid
+                let title = rtl ? "التعليقات" : "Message"
+                fieldLabel(title)
+                    .foregroundColor(invalid ? palette.destructive : palette.foreground)
+                    .opacity(disabled ? 0.5 : 1)
+                Textarea(title, text: $value,
+                                   placeholder: rtl ? "تعليقاتك تساعدنا على التحسين..." : "Type your message here.",
+                                   invalid: invalid)
+                    .font(fieldFont)
+                    .frame(height: 64)
+                    .disabled(disabled)
+                    .padding(.top, 8)
+                if rtl || invalid {
+                    description(rtl ? "شاركنا أفكارك حول خدمتنا." : "Please enter a valid message.", palette: palette)
+                        .padding(.top, 7)
+                }
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .foregroundColor(palette.foreground)
+        .shadcnTheme(theme)
+        .frame(width: example == .rtl ? 320 : 672, alignment: .leading)
+        .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+        .padding(.leading, 24)
+        .padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func fieldLabel(_ title: String) -> some View {
+        Text(title).font(.custom("Geist-Medium", size: 14)).frame(height: 19)
+    }
+
+    private var fieldFont: Font { .custom("Geist-Regular", size: 16) }
+
+    private func description(_ text: String, palette: Palette) -> some View {
+        Text(text).foregroundColor(palette.mutedForeground).frame(height: 20)
     }
 }
 

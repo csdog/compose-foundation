@@ -139,6 +139,27 @@
       "behavior": "toggle the bound expansion while keeping the status visible",
       "accessibility": "named button with expanded or collapsed value and hidden collapsed content",
       "motion": "static settled frames"
+    },
+    "textarea": {
+      "title": "Textarea",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "field", "status": "initial", "viewport": [720, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [720, 520]},
+          {"variant": "invalid", "status": "initial", "viewport": [720, 520]},
+          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/textarea-demo.tsx",
+      "visual": "compare the editor, disabled surface, invalid outline, and Arabic placeholder",
+      "behavior": "bind multiline text and show and clear the focus ring",
+      "accessibility": "named multiline editor",
+      "motion": "static settled frames"
     }
   }
 }
