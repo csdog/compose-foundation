@@ -1,64 +1,100 @@
 name: Component baselines
-on: workflow_dispatch
+on:
+  push:
+    branches:
+      - automation/swiftui-stock-keyboard-and-menus
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  input-live-theme:
-    name: Verify macOS presentation focus and iOS live Theme editing
+  native:
+    name: Verify Theme keyboard delivery and AppKit menus
     runs-on: macos-15
-    timeout-minutes: 43
+    timeout-minutes: 38
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Select Xcode
+      - name: Select Xcode 26.2
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Check out the exact Popover fixture repair
-        id: popover
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+      - name: Check out Context Menu and Dropdown Menu
         uses: actions/checkout@v5
         with:
-          ref: c48c39c29affc94592d0463153f436f97f83784a
-          path: popover-native
+          ref: 3b52a896b384da1640b94ac3d96e5d2e99a0e5cf
+          path: menu-candidate
           persist-credentials: false
-      - name: Exercise real Popover interrupted presses and passive focus
-        if: ${{ !cancelled() && steps.popover.outcome == 'success' }}
-        timeout-minutes: 6
-        working-directory: popover-native
+      - name: Check out inline Command
+        uses: actions/checkout@v5
+        with:
+          ref: 2eb2762ad3292691e865a6e6b4b9d397512fed4d
+          path: command-candidate
+          persist-credentials: false
+      - name: Verify existing AppKit menu and Command expectations
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        timeout-minutes: 12
+        shell: bash
         run: |
-          git fetch --no-tags --depth=1 origin e6a125c55e1cc9885a57cb9fa8c301d112bd4a42 0370b23e7857ff8dd83ca216dd92690e957077bf
-          bash shadcn/iosApp/validation/verify_popover_trigger_macos.sh "$RUNNER_TEMP/popover-trigger-macos" "$(git rev-parse HEAD)"
-      - name: Save native Popover evidence
-        if: ${{ !cancelled() && steps.popover.outcome == 'success' }}
+          set -euo pipefail
+          output="$RUNNER_TEMP/swiftui-appkit-menus"
+          mkdir -p "$output"
+          audit() (
+            set -euo pipefail
+            local source_tree="$1" component="$2" expected="$3"
+            local swiftui="$source_tree/shadcn/iosApp"
+            local sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+            local executable="Mac${component}Audit"
+            local app="$RUNNER_TEMP/$executable.app"
+            mkdir -p "$app/Contents/MacOS"
+            local plist="$app/Contents/Info.plist"
+            plutil -create xml1 "$plist"
+            plutil -insert CFBundleExecutable -string "$executable" "$plist"
+            plutil -insert CFBundleIdentifier -string "com.composefoundation.audit.$component" "$plist"
+            plutil -insert CFBundlePackageType -string APPL "$plist"
+            xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+              "$sources/FoundationTheme.swift" "$sources/Foundation$component.swift" \
+              "$swiftui/validation/$executable.swift" -o "$app/Contents/MacOS/$executable"
+            local log="$output/$component.log"
+            : > "$log"
+            open -n -W --stdout "$log" --stderr "$log" "$app"
+            cat "$log"
+            if grep -q '^FAIL:' "$log" || ! grep -Fxq "$expected" "$log"; then
+              return 1
+            fi
+          )
+          result=0
+          for component in ContextMenu DropdownMenu Command; do
+            case "$component" in
+              ContextMenu)
+                source=menu-candidate
+                expected='PASS: Context Menu opens from blank outline space and skips a disabled item with Down and Return'
+                ;;
+              DropdownMenu)
+                source=menu-candidate
+                expected='PASS: Dropdown Menu renders live caller labels and reversible disabled appearance'
+                ;;
+              Command)
+                source=command-candidate
+                expected='PASS: Command navigation, selection, shortcuts, loading, fixed footer and theme colors'
+                ;;
+            esac
+            set +e
+            (audit "$source" "$component" "$expected") 2>&1 | tee "$output/$component-runner.log"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [[ "$status" != 0 ]]; then result=1; fi
+          done
+          exit "$result"
+      - name: Save AppKit menu and Command evidence
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-popover-native-focus
+          name: swiftui-appkit-menus
           retention-days: 7
-          path: ${{ runner.temp }}/popover-trigger-macos/
-      - name: Check out Drawer key pairing and lifecycle candidate
-        id: drawer
+          path: ${{ runner.temp }}/swiftui-appkit-menus/
+      - name: Calibrate stock UIKit typing and verify live Theme switching
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        uses: actions/checkout@v5
-        with:
-          ref: ea79d4992cc3c87d4382f5c35427a465bcf012d1
-          path: drawer-native
-          persist-credentials: false
-      - name: Release native Drawer keys before and after reversal
-        if: ${{ !cancelled() && steps.drawer.outcome == 'success' }}
-        timeout-minutes: 8
-        working-directory: drawer-native
-        run: bash shadcn/iosApp/validation/verify_drawer_exit_keys_macos.sh "$RUNNER_TEMP/drawer-key-pairing"
-      - name: Save native Drawer evidence
-        if: ${{ !cancelled() && steps.drawer.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-drawer-native-key-pairing
-          retention-days: 7
-          path: ${{ runner.temp }}/drawer-key-pairing/
-      - name: Type through default, Mira and default using one focused editor
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        timeout-minutes: 14
+        timeout-minutes: 17
         env:
           PYTHONUNBUFFERED: '1'
         run: |
