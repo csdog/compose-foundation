@@ -10,6 +10,18 @@ public enum CalendarCaptionLayout: Sendable {
     var selectsYear: Bool { self == .dropdown || self == .dropdownYears }
 }
 
+enum CalendarMonthLayout {
+    static func trailingFirstRowOffset(in frames: [Int: CGRect]) -> Int? {
+        guard let first = frames[0], !first.isEmpty else { return nil }
+        // Full month frames share a vertical span even when their day grids have different heights.
+        // Offsets are in logical order, so the largest offset trails in either layout direction.
+        return frames.keys.filter { offset in
+            guard let frame = frames[offset], !frame.isEmpty else { return false }
+            return frame.minY < first.maxY && first.minY < frame.maxY
+        }.max()
+    }
+}
+
 struct FoundationCalendarNavigation {
     enum FocusMove {
         case offset(Calendar.Component, Int)
