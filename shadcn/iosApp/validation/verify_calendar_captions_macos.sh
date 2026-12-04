@@ -44,12 +44,12 @@ audit() {
     plutil -insert CFBundlePackageType -string APPL "$plist" || return 1
 
   local status=0
-  open -n -W --stdout "$log" --stderr "$log" "$app" "$@" || status=$?
+  open -n -W --stdout "$log" --stderr "$log" "$app" --args --evidence-prefix "$output/$mode" "$@" || status=$?
   cat "$log"
   [[ "$status" == 0 ]] && ! grep -q '^FAIL:' "$log" && grep -Fxq "$expected" "$log"
 }
 
 failed=0
-audit before "$before" 'PASS: before exposes two selectable caption no-ops' --args --expect-unfiltered || failed=1
+audit before "$before" 'PASS: before exposes two selectable caption no-ops' --expect-unfiltered || failed=1
 audit after "$after" 'PASS: after filters both impossible choices and preserves valid caption navigation' || failed=1
 exit "$failed"
