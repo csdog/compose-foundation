@@ -11,6 +11,8 @@ private final class PresentationResult: ObservableObject {
     var acceptsDismissal = true
     var reduceMotion: Bool?
     var tracesDrawerFocus = false
+    var drawerFocusRecovery: DrawerFocusRecovery?
+    var drawerDecoyFocused = false
     weak var auditWindow: NSWindow?
     var triggerKeyActivations = 0
 
@@ -30,6 +32,11 @@ private final class PresentationResult: ObservableObject {
 private enum PresentationKind: String {
     case drawer, dialog, sheet
     case novaDrawer = "drawer-nova"
+}
+
+private enum DrawerFocusRecovery: String {
+    case scopedAssignment = "--drawer-scoped-assignment"
+    case scopedReset = "--drawer-scoped-reset"
 }
 
 @available(macOS 14, *)
@@ -53,6 +60,9 @@ private struct PresentationProbe: View {
     @ObservedObject var state: PresentationResult
     let kind: PresentationKind
     @FocusState private var focused: Bool
+    @FocusState private var decoyFocused: Bool
+    @Namespace private var callerFocusScope
+    @Environment(\.resetFocus) private var resetFocus
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @ViewBuilder var body: some View {
@@ -81,27 +91,50 @@ private struct PresentationProbe: View {
         }
     }
 
-    private var trigger: some View {
+    @ViewBuilder private var trigger: some View {
+        if state.drawerFocusRecovery != nil {
+            triggerLayout.focusScope(callerFocusScope)
+        } else {
+            triggerLayout
+        }
+    }
+
+    private var triggerLayout: some View {
         VStack {
-            Button("Open \(kind.rawValue)") { state.presented = true }
-                .focusable(interactions: [.edit, .activate])
-                .focused($focused)
-                .onChange(of: focused) { _, value in
-                    state.triggerFocused = value
-                    state.traceFocus("FocusState onChange=\(value)")
-                }
-                .onKeyPress(keys: ["d"], phases: .down) { _ in
-                    state.triggerKeyActivations += 1
-                    state.traceFocus("exact trigger handled D")
-                    state.presented = true
-                    return .handled
-                }
-                .modifier(TriggerAnchorTrace(state: state))
+            if state.drawerFocusRecovery != nil {
+                Button("Other caller control") {}
+                    .focusable(interactions: [.edit, .activate])
+                    .focused($decoyFocused)
+                    .onChange(of: decoyFocused) { _, value in
+                        state.drawerDecoyFocused = value
+                        state.traceFocus("decoy FocusState onChange=\(value)")
+                    }
+                opener.prefersDefaultFocus(in: callerFocusScope)
+            } else {
+                opener
+            }
             Button("Background action") { state.backgroundActivations += 1 }
                 .keyboardShortcut("b", modifiers: [])
             Spacer()
         }
         .frame(width: 420, height: 330)
+    }
+
+    private var opener: some View {
+        Button("Open \(kind.rawValue)") { state.presented = true }
+            .focusable(interactions: [.edit, .activate])
+            .focused($focused)
+            .onChange(of: focused) { _, value in
+                state.triggerFocused = value
+                state.traceFocus("FocusState onChange=\(value)")
+            }
+            .onKeyPress(keys: ["d"], phases: .down) { _ in
+                state.triggerKeyActivations += 1
+                state.traceFocus("exact trigger handled D")
+                state.presented = true
+                return .handled
+            }
+            .modifier(TriggerAnchorTrace(state: state))
     }
 
     private var content: some View {
@@ -120,6 +153,12 @@ private struct PresentationProbe: View {
 
     private func dismissed() {
         state.dismissals += 1
+        if state.drawerFocusRecovery == .scopedReset {
+            guard state.auditWindow?.isKeyWindow == true, !state.presented else { return }
+            print("DRAWER_SCOPE resetFocus callback=\(state.dismissals) opener=\(focused) decoy=\(decoyFocused)")
+            resetFocus(in: callerFocusScope)
+            return
+        }
         state.traceFocus("onDismiss #\(state.dismissals) before FocusState assignment=\(focused)")
         focused = true
         state.traceFocus("onDismiss #\(state.dismissals) after FocusState assignment=\(focused)")
@@ -136,6 +175,9 @@ struct MacPresentationFocusAudit {
         let state = PresentationResult()
         let kind = CommandLine.arguments.dropFirst().first.flatMap(PresentationKind.init(rawValue:)) ?? .drawer
         state.tracesDrawerFocus = kind == .novaDrawer && CommandLine.arguments.contains("--trace-drawer-focus")
+        if state.tracesDrawerFocus {
+            state.drawerFocusRecovery = CommandLine.arguments.compactMap(DrawerFocusRecovery.init(rawValue:)).first
+        }
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
@@ -215,7 +257,18 @@ struct MacPresentationFocusAudit {
             fail("The background shortcut failed while the Drawer was closed", state)
         }
 
-        state.presented = true
+        if let recovery = state.drawerFocusRecovery {
+            guard await waitUntil({ state.triggerFocused && !state.drawerDecoyFocused }) else {
+                fail("The scoped caller did not initially focus the preferred opener", state)
+            }
+            press(2, "d", app: app)
+            guard await waitUntil({ state.triggerKeyActivations == 1 && state.presented }) else {
+                fail("The scoped caller's preferred opener did not receive the initial D", state)
+            }
+            print("DRAWER_SCOPE initial opener handled D mode=\(recovery.rawValue)")
+        } else {
+            state.presented = true
+        }
         try? await Task.sleep(for: .milliseconds(500))
         state.acceptsDismissal = false
         press(53, "\u{1b}", app: app)
@@ -244,7 +297,9 @@ struct MacPresentationFocusAudit {
             }
         }
 
-        let observedFocus = await waitUntil { !state.presented && state.dismissals == 1 && state.triggerFocused }
+        let observedFocus = await waitUntil {
+            !state.presented && state.dismissals == 1 && state.triggerFocused && !state.drawerDecoyFocused
+        }
         if !observedFocus, !state.tracesDrawerFocus {
             fail("Final dismissal did not restore focus exactly once", state)
         }
