@@ -394,6 +394,61 @@ struct ThemePresetsInteractionFixture: View {
     }
 }
 
+#if os(iOS)
+@available(iOS 15, *)
+struct ThemeInputCallerFocusFixture: View {
+    private enum Phase: String {
+        case ready, programmatic, center, finished
+    }
+
+    @FocusState private var callerFocused: Bool
+    @State private var phase = Phase.ready
+    @State private var name = "Taylor"
+    @State private var activeEditor: ObjectIdentifier?
+    @State private var starts = 0
+    @State private var ends = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button("Focus from caller") {
+                phase = .programmatic
+                callerFocused = true
+            }
+            .disabled(phase != .ready)
+            Input("Display name", text: $name)
+                .focused($callerFocused)
+                .accessibilityLabel(Text("Display name"))
+            Text("Caller focus phase: \(phase.rawValue)")
+            Text("Caller focus binding: \(callerFocused ? "focused" : "clear")")
+            Text("Native editor: \(activeEditor == nil ? "inactive" : "active")")
+            Text("Editor lifecycle: \(starts) starts, \(ends) ends")
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .shadcnTheme(Theme(preset: .mira))
+        .onChange(of: name) { value in
+            if phase == .programmatic, value.contains("CallerFocusProbe") {
+                phase = .center
+                callerFocused = false
+            } else if phase == .center, value.contains("CenterInputProbe") {
+                phase = .finished
+                callerFocused = false
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { notice in
+            guard let field = notice.object as? UITextField, field.isFirstResponder, field.text == name else { return }
+            activeEditor = ObjectIdentifier(field)
+            starts += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { notice in
+            guard let field = notice.object as? UITextField, activeEditor == ObjectIdentifier(field) else { return }
+            activeEditor = nil
+            ends += 1
+        }
+    }
+}
+#endif
+
 struct CarouselInteractionFixture: View {
     let rightToLeft: Bool
 

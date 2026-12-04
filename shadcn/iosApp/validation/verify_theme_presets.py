@@ -74,7 +74,10 @@ def main():
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--device", help="Simulator UDID for geometry screenshots")
-    parser.add_argument("--input-geometry", type=Path, help="Measure an audit app launched with --theme-input-geometry")
+    parser.add_argument("--bundle", help="Installed bundle identifier for the caller focus fixture")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--input-geometry", type=Path, help="Measure an audit app launched with --theme-input-geometry")
+    mode.add_argument("--input-caller-focus", type=Path, help="Verify a public .focused modifier and native editing")
     parser.add_argument("--input-large-text", action="store_true",
                         help="Verify the separate accessibility text launch against the saved standard Nova sample")
     args = parser.parse_args()
@@ -82,6 +85,8 @@ def main():
         parser.error("--input-geometry requires --device")
     if args.input_large_text and args.input_geometry is None:
         parser.error("--input-large-text requires --input-geometry")
+    if args.input_caller_focus is not None and not (args.device and args.bundle):
+        parser.error("--input-caller-focus requires --device and --bundle")
     client = [args.idb, "--companion", args.companion, "ui"]
     styles = tuple(INPUT_HEIGHTS)
     field_label = "Display name"
@@ -94,6 +99,9 @@ def main():
     if args.input_geometry is not None:
         size = "accessibility" if args.input_large_text else "standard"
         startup_output = args.input_geometry / f"startup-{size}"
+    elif args.input_caller_focus is not None:
+        startup_output = args.input_caller_focus / "startup"
+    if startup_output is not None:
         startup_output.mkdir(parents=True, exist_ok=True)
 
     def capture_startup_screen():
@@ -200,6 +208,35 @@ def main():
     def tap_point(x, y):
         subprocess.run([*client, "tap", str(x), str(y)], check=True, timeout=10)
 
+    def verify_caller_focus():
+        subprocess.run([
+            "xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
+            "--theme-input-caller-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ], check=True, timeout=60)
+
+        def check(stage, phase, starts, ends, focused, *, name=None, fragment=None, startup=False):
+            rows = expect(
+                field_label, "Focus from caller", f"Caller focus phase: {phase}",
+                f"Caller focus binding: {'focused' if focused else 'clear'}",
+                f"Native editor: {'active' if focused else 'inactive'}",
+                f"Editor lifecycle: {starts} starts, {ends} ends",
+                name=name, name_fragment=fragment, startup=startup,
+            )
+            (args.input_caller_focus / f"{stage}.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
+            print(f"PASS PHASE: {stage} caller focused={focused}; native editing starts={starts}, ends={ends}", flush=True)
+
+        check("ready", "ready", 0, 0, False, name=initial_name, startup=True)
+        tap("Focus from caller")
+        check("programmatic-focus", "programmatic", 1, 0, True, name=initial_name)
+        subprocess.run([*client, "text", "CallerFocusProbe"], check=True, timeout=10)
+        check("programmatic-blur", "center", 1, 1, False, fragment="CallerFocusProbe")
+
+        tap(field_label)
+        check("center-focus", "center", 2, 1, True, fragment="CallerFocusProbe")
+        subprocess.run([*client, "text", "CenterInputProbe"], check=True, timeout=10)
+        check("center-blur", "finished", 2, 2, False, fragment="CenterInputProbe")
+        print("PASS: caller .focused starts and ends native Input editing, including after one center tap", flush=True)
+
     def measure_input(rows, name, style, reference=None):
         from PIL import Image
 
@@ -233,6 +270,10 @@ def main():
         (args.input_geometry / "mira-edge-tap.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
         print(f"Mira outer tap {evidence}", flush=True)
         return x, y
+
+    if args.input_caller_focus is not None:
+        verify_caller_focus()
+        return
 
     initial = expect(
         "Style preset", "Use dark appearance", "Saves: 0", field_label,
