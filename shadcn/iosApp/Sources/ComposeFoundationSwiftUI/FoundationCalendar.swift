@@ -9,11 +9,9 @@ public extension Shadcn {
         @Environment(\.colorScheme) private var colorScheme
         @ScaledMetric(relativeTo: .subheadline) private var cellTextSize: CGFloat = 14
         @ScaledMetric(relativeTo: .caption) private var weekdayTextSize: CGFloat = 12
-        @Namespace private var monthGridSpace
         @State private var visibleDate: Date
         @State private var selectionWrite: SelectionWrite?
         @State private var keyboardFocusRevision: UInt = 0
-        @State private var firstRowLastOffset = 0
 
         private struct SelectionWrite {
             let id = UUID()
@@ -169,26 +167,30 @@ public extension Shadcn {
                 monthView(month, offset: 0, showsNext: true, visibleMonths: months,
                           selection: selection, palette: palette, decorate: decorate)
             } else {
-                let lastOffset = months.count - 1
-                let nextOffset = isNova ? min(firstRowLastOffset, lastOffset) : lastOffset
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 264), spacing: 16)], alignment: .leading, spacing: 16) {
                     ForEach(months.indices, id: \.self) { index in
-                        monthView(months[index], offset: index, showsNext: index == nextOffset,
+                        monthView(months[index], offset: index, showsNext: !isNova && index == months.count - 1,
                                   visibleMonths: months, selection: selection, palette: palette, decorate: decorate)
-                            .background(GeometryReader { geometry in
-                                if isNova {
-                                    Color.clear.preference(key: CalendarMonthFrames.self, value: [
-                                        index: geometry.frame(in: .named(monthGridSpace)),
-                                    ])
-                                }
-                            }.allowsHitTesting(false).accessibilityHidden(true))
+                            .transformAnchorPreference(key: CalendarMonthFrames.self, value: .bounds) { frames, anchor in
+                                if isNova { frames[.month(index)] = anchor }
+                            }
                     }
                 }
-                .coordinateSpace(name: monthGridSpace)
-                .onPreferenceChange(CalendarMonthFrames.self) { [trailingOffset = $firstRowLastOffset] frames in
-                    if let measured = CalendarMonthLayout.trailingFirstRowOffset(in: frames),
-                       measured != trailingOffset.wrappedValue {
-                        trailingOffset.wrappedValue = measured
+                .overlayPreferenceValue(CalendarMonthFrames.self) { anchors in
+                    if isNova {
+                        GeometryReader { geometry in
+                            let frames = Dictionary(uniqueKeysWithValues: months.indices.compactMap { index in
+                                anchors[.month(index)].map { (index, geometry[$0]) }
+                            })
+                            let slot = CalendarMonthLayout.trailingFirstRowOffset(in: frames)
+                                .flatMap { anchors[.nextSlot($0)] }.map { geometry[$0] }
+                            // Move one button between the reserved slots without changing its focus identity.
+                            monthButton("chevron.forward", label: "Next month", offset: 1)
+                                .position(x: slot?.midX ?? 0, y: slot?.midY ?? 0)
+                                .opacity(slot == nil ? 0 : 1)
+                                .allowsHitTesting(slot != nil)
+                                .accessibilityHidden(slot == nil)
+                        }
                     }
                 }
                 .frame(maxWidth: CGFloat(months.count) * 344 - 16)
@@ -220,6 +222,9 @@ public extension Shadcn {
                         monthButton("chevron.forward", label: "Next month", offset: 1)
                     } else {
                         Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+                            .anchorPreference(key: CalendarMonthFrames.self, value: .bounds) { anchor in
+                                isNova ? [.nextSlot(offset): anchor] : [:]
+                            }
                     }
                 }
                 LazyVGrid(columns: columns, spacing: 2) {
@@ -458,9 +463,11 @@ public extension Shadcn {
 }
 
 private struct CalendarMonthFrames: PreferenceKey {
-    static let defaultValue: [Int: CGRect] = [:]
+    enum Slot: Hashable { case month(Int), nextSlot(Int) }
 
-    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+    static var defaultValue: [Slot: Anchor<CGRect>] { [:] }
+
+    static func reduce(value: inout [Slot: Anchor<CGRect>], nextValue: () -> [Slot: Anchor<CGRect>]) {
         value.merge(nextValue(), uniquingKeysWith: { _, current in current })
     }
 }
