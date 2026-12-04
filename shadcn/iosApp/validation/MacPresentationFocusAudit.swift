@@ -262,6 +262,11 @@ struct MacPresentationFocusAudit {
             }
             state.traceFocus("result observedFocus=\(observedFocus) nativeReopen=\(reopened) backgroundRestored=\(restoredBackground) BLeaks=\(isolationFailures.count) reversal=\(!skipReversal && !reduceMotion)")
             guard isolationFailures.isEmpty, observedFocus, reopened else {
+                if !observedFocus, !reopened, CommandLine.arguments.contains("--probe-drawer-tab") {
+                    print("FAIL Drawer focus and isolation trace recorded a failed assertion: presented=\(state.presented), triggerFocused=\(state.triggerFocused), dismissals=\(state.dismissals)")
+                    await probeDrawerTabRecovery(state, app: app)
+                    exit(1)
+                }
                 fail("Drawer focus and isolation trace recorded a failed assertion", state)
             }
         }
@@ -269,6 +274,65 @@ struct MacPresentationFocusAudit {
             fail("The background shortcut failed after the dismissal", state)
         }
         print("PASS: Nova Drawer isolates background keyboard input and restores it after dismissal")
+    }
+
+    @MainActor
+    private static func probeDrawerTabRecovery(_ state: PresentationResult, app: NSApplication) async {
+        guard let window = state.auditWindow, app.keyWindow === window, !state.presented, state.dismissals == 1 else {
+            print("DRAWER_TAB not run: the original window and completed dismissal are required")
+            return
+        }
+        traceDrawerKeyViews(window, stage: "before Tab")
+        let beforeD = state.triggerKeyActivations
+        press(48, "\t", app: app)
+        _ = await waitUntil { state.triggerFocused || app.keyWindow !== window }
+        let tabFocused = state.triggerFocused && app.keyWindow === window
+        traceDrawerKeyViews(window, stage: "after Tab")
+        guard app.keyWindow === window else {
+            print("DRAWER_TAB result triggerFocused=\(tabFocused) nativeReopen=false windowChanged=true")
+            return
+        }
+        press(2, "d", app: app)
+        let reopened = await waitUntil { state.triggerKeyActivations == beforeD + 1 && state.presented }
+        print("DRAWER_TAB result triggerFocused=\(tabFocused) nativeReopen=\(reopened) windowChanged=\(app.keyWindow !== window)")
+        if !reopened {
+            traceDrawerKeyViews(window, stage: "after unsuccessful D", inspectValidLinks: true)
+        }
+    }
+
+    @MainActor
+    private static func traceDrawerKeyViews(_ window: NSWindow, stage: String, inspectValidLinks: Bool = false) {
+        func describe(_ responder: NSResponder?) -> String {
+            guard let responder else { return "nil" }
+            let identity = "\(type(of: responder))@\(ObjectIdentifier(responder))"
+            guard let view = responder as? NSView else { return identity }
+            return "\(identity)(hidden=\(view.isHiddenOrHasHiddenAncestor),acceptsFirst=\(view.acceptsFirstResponder))"
+        }
+
+        func keyViews(from root: NSView?, next: (NSView) -> NSView?) -> String {
+            var seen = Set<ObjectIdentifier>()
+            var entries: [String] = []
+            var current = root
+            while let view = current, entries.count < 12 {
+                if !seen.insert(ObjectIdentifier(view)).inserted {
+                    entries.append("cycle:\(describe(view))")
+                    break
+                }
+                entries.append(describe(view))
+                current = next(view)
+            }
+            return entries.joined(separator: " -> ")
+        }
+
+        let first = window.firstResponder
+        let initial = window.initialFirstResponder
+        let roots = [("first", first as? NSView), ("initial", initial), ("content", window.contentView)]
+        print("DRAWER_TAB \(stage) first=\(describe(first)) initial=\(describe(initial)) key=\(window.isKeyWindow) main=\(window.isMainWindow)")
+        for (name, view) in roots {
+            let next = keyViews(from: view, next: { $0.nextKeyView })
+            let valid = inspectValidLinks ? keyViews(from: view, next: { $0.nextValidKeyView }) : nil
+            print("DRAWER_TAB \(stage) \(name) next=[\(next)]" + (valid.map { " valid=[\($0)]" } ?? ""))
+        }
     }
 
     @MainActor

@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   drawer-exit:
-    name: Compare Drawer focus with a nonanimated gate release
+    name: Trace the Drawer key-view loop after dismissal
     runs-on: macos-15
     timeout-minutes: 12
     steps:
@@ -12,7 +12,7 @@ jobs:
         with:
           fetch-depth: 6
           persist-credentials: false
-      - name: Compare the same Drawer input gate in two release transactions
+      - name: Compare release transactions and probe Tab after a strict focus failure
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           swiftui=shadcn/iosApp
@@ -63,7 +63,8 @@ jobs:
             local log="$RUNNER_TEMP/drawer-$label.log"
             local result=0
             defaults write "$preference" reduceMotion -bool "$reduced" || return
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args drawer-nova --trace-drawer-focus "$@" || result=1
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args \
+              drawer-nova --trace-drawer-focus --probe-drawer-tab "$@" || result=1
             cat "$log" || result=1
             grep -Fxq "macOS Reduce Motion=$reduced" "$log" || result=1
             grep -q 'result observedFocus=' "$log" || result=1
@@ -92,7 +93,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-drawer-release-transaction
+          name: swiftui-drawer-key-view-loop
           retention-days: 7
           path: |
             ${{ runner.temp }}/drawer-*.log
