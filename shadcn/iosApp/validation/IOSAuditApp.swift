@@ -5,6 +5,110 @@ import UIKit
 @main
 final class IOSAuditApp: NSObject, UIApplicationDelegate {}
 
+private final class CarouselContactAuditWindow: UIWindow {
+    private struct Contact: Encodable {
+        let id: Int
+        let phase: String
+        let uptime: TimeInterval
+        let x: CGFloat
+        let y: CGFloat
+        let maxTravel: CGFloat
+    }
+
+    private struct Event: Encodable {
+        let changes: [Contact]
+        let activeIDs: [Int]
+    }
+
+    private struct Path {
+        let id: Int
+        let start: CGPoint
+        var maxTravel: CGFloat = 0
+
+        mutating func sample(_ point: CGPoint) {
+            maxTravel = max(maxTravel, hypot(point.x - start.x, point.y - start.y))
+        }
+    }
+
+    private var nextID = 0
+    private var active: [ObjectIdentifier: Path] = [:]
+    private var journal: [Event] = []
+    private let marker = UIView()
+    private let stages: [UIColor] = [.magenta, .cyan, .yellow, .green, .red, .blue]
+
+    func prepareJournal() {
+        marker.frame = CGRect(x: 4, y: bounds.midY, width: 16, height: 16)
+        marker.isUserInteractionEnabled = false
+        marker.isAccessibilityElement = false
+        marker.backgroundColor = .darkGray
+        addSubview(marker)
+
+        // Keep video sampling active while the held slide is stationary.
+        let heartbeat = UIView(frame: marker.frame.offsetBy(dx: 0, dy: 20))
+        heartbeat.isUserInteractionEnabled = false
+        heartbeat.isAccessibilityElement = false
+        heartbeat.backgroundColor = .white
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 0.2
+        pulse.toValue = 1
+        pulse.duration = 0.25
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        heartbeat.layer.add(pulse, forKey: "recordingHeartbeat")
+        addSubview(heartbeat)
+        saveJournal()
+    }
+
+    override func sendEvent(_ event: UIEvent) {
+        super.sendEvent(event)
+        guard event.type == .touches, let touches = event.touches(for: self) else { return }
+        var changes: [Contact] = []
+        for touch in touches {
+            let identity = ObjectIdentifier(touch)
+            let point = touch.location(in: self)
+            let phase: String
+            var path: Path
+            switch touch.phase {
+            case .began:
+                if let existing = active[identity] {
+                    path = existing
+                } else {
+                    nextID += 1
+                    path = Path(id: nextID, start: point)
+                    active[identity] = path
+                }
+                phase = "began"
+            case .moved:
+                active[identity]?.sample(point)
+                continue
+            case .ended, .cancelled:
+                path = active.removeValue(forKey: identity) ?? Path(id: 0, start: point)
+                path.sample(point)
+                phase = touch.phase == .ended ? "ended" : "cancelled"
+            default:
+                continue
+            }
+            changes.append(Contact(id: path.id, phase: phase, uptime: touch.timestamp, x: point.x, y: point.y,
+                                   maxTravel: path.maxTravel))
+        }
+        guard !changes.isEmpty else { return }
+        marker.backgroundColor = journal.count < stages.count ? stages[journal.count] : .black
+        journal.append(Event(changes: changes.sorted { $0.id < $1.id }, activeIDs: active.values.map(\.id).sorted()))
+        saveJournal()
+    }
+
+    private func saveJournal() {
+        do {
+            let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                        appropriateFor: nil, create: true)
+            try JSONEncoder().encode(journal)
+                .write(to: documents.appendingPathComponent("carousel-contact-journal.json"), options: .atomic)
+        } catch {
+            print("Carousel contact journal: \(error)")
+        }
+    }
+}
+
 @objc(IOSAuditSceneDelegate)
 final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -12,7 +116,10 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
-        let window = UIWindow(windowScene: windowScene)
+        let arguments = ProcessInfo.processInfo.arguments
+        let contactAudit = arguments.contains("--carousel-interaction") && arguments.contains("--carousel-contact-audit")
+        let window: UIWindow = contactAudit ? CarouselContactAuditWindow(windowScene: windowScene)
+            : UIWindow(windowScene: windowScene)
         self.window = window
 
         if ProcessInfo.processInfo.arguments.contains("--sheet-animation") {
@@ -71,13 +178,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--carousel-interaction") {
-            let arguments = ProcessInfo.processInfo.arguments
             window.rootViewController = UIHostingController(rootView: CarouselInteractionFixture(
                 rightToLeft: arguments.contains("--carousel-rtl"),
-                nova: arguments.contains("--carousel-nova"),
+                nova: contactAudit || arguments.contains("--carousel-nova"),
                 disabled: arguments.contains("--carousel-disabled")
             ))
             window.makeKeyAndVisible()
+            (window as? CarouselContactAuditWindow)?.prepareJournal()
             return
         }
 
