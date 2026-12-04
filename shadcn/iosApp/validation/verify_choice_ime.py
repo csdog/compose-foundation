@@ -75,22 +75,32 @@ def main():
             check=True, timeout=60,
         )
 
-    def read_elements():
-        return json.loads(subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=8))
+    def read_elements(timeout=8):
+        return json.loads(subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=timeout))
 
-    def visible_element(labels, *, scroll=False, timeout=9, element_type=None, settings=False):
+    def visible_element(labels, *, scroll=False, timeout=9, element_type=None, settings=False, startup_app=None):
         deadline = time.monotonic() + timeout
         attempts = 0
         seen = []
         while time.monotonic() < deadline:
             try:
-                entries = read_elements()
-            except (ValueError, subprocess.SubprocessError):
+                if startup_app is not None:
+                    remaining = max(0.1, deadline - time.monotonic())
+                    entries = read_elements(timeout=min(18, remaining))
+                else:
+                    entries = read_elements()
+            except (ValueError, subprocess.SubprocessError) as error:
+                if startup_app is not None:
+                    print(f"Waiting for {startup_app} foreground accessibility: {error}", flush=True)
                 time.sleep(0.35)
                 continue
             seen = [(row.get("AXLabel"), row.get("type"), row.get("AXValue"))
                     for row in entries if row.get("AXLabel")]
-            screen = next((row["frame"] for row in entries if row.get("type") == "Application"), None)
+            application = next((row for row in entries if row.get("type") == "Application"), None)
+            if startup_app is not None and (application is None or application.get("AXLabel") != startup_app):
+                time.sleep(0.35)
+                continue
+            screen = application["frame"] if application else None
             if screen:
                 candidates = []
                 for row in entries:
@@ -118,8 +128,8 @@ def main():
             time.sleep(0.35)
         raise AssertionError(f"Cannot locate a visible {labels!r}. AX labels: {seen!r}")
 
-    def tap_labels(*labels, scroll=False, timeout=9, settings=False, horizontal=0.5):
-        row = visible_element(labels, scroll=scroll, timeout=timeout, settings=settings)
+    def tap_labels(*labels, scroll=False, timeout=9, settings=False, horizontal=0.5, startup_app=None):
+        row = visible_element(labels, scroll=scroll, timeout=timeout, settings=settings, startup_app=startup_app)
         frame = row["frame"]
         if settings:
             print(f"Settings tap {row.get('AXLabel')!r}, type={row.get('type')}, "
@@ -166,7 +176,7 @@ def main():
     def install_japanese_input_mode():
         add_keyboard = ("Add New Keyboard…", "Add New Keyboard...", "Add New Keyboard")
         launch("com.apple.Preferences")
-        tap_labels("General", scroll=True, settings=True)
+        tap_labels("General", scroll=True, timeout=45, settings=True, startup_app="Settings")
         tap_labels("Keyboard", scroll=True, settings=True)
         record_settings("keyboard-parent")
 
