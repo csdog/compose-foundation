@@ -257,7 +257,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 usesSheetTrigger: ProcessInfo.processInfo.arguments.contains("--sheet-trigger"),
                 usesEdgeSheet: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-edge"),
                 usesStockNativeControls: ProcessInfo.processInfo.arguments.contains("--sheet-stock-native-control"),
-                usesSystemSheetControl: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-system-control")
+                usesSystemSheetControl: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-system-control"),
+                auditsDismissalVeto: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-uikit-binding-veto")
             ))
             window.makeKeyAndVisible()
             return

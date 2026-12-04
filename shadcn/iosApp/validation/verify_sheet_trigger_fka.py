@@ -66,6 +66,8 @@ def main():
                         help="Also verify the diagnostic UIKit-hosted edge panel on the same iPad.")
     parser.add_argument("--compare-edge-without-trigger-focus", action="store_true",
                         help="Also test the custom edge Sheet without its explicit trigger focus wrapper.")
+    parser.add_argument("--verify-uikit-edge-binding-veto", action="store_true",
+                        help="Verify the animated UIKit owner and a controlled dismissal veto.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
@@ -75,6 +77,8 @@ def main():
         parser.error("--compare-edge-without-trigger-focus requires --edge-sheet")
     if args.compare_uikit_edge and not args.compare_system_sheet:
         parser.error("--compare-uikit-edge requires --compare-system-sheet")
+    if args.verify_uikit_edge_binding_veto and not args.edge_sheet:
+        parser.error("--verify-uikit-edge-binding-veto requires --edge-sheet")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     settings_bundle = "com.apple.Preferences"
@@ -289,7 +293,8 @@ def main():
         raise AssertionError(f"Full Keyboard Access switch did not turn On: {toggle}")
 
     def launch(mode, *labels):
-        uikit = mode == "uikit-edge-sheet"
+        veto = mode == "uikit-edge-veto"
+        uikit = mode == "uikit-edge-sheet" or veto
         bypass_focus = mode == "edge-without-trigger-focus"
         edge = uikit or bypass_focus or (mode == "sheet-trigger" and args.edge_sheet)
         system = mode == "system-sheet"
@@ -301,13 +306,17 @@ def main():
             print("LAUNCH: waiting for the edge Sheet audit to mount before sending keyboard input", flush=True)
         if uikit:
             mode_args.append("--sheet-trigger-uikit-owner")
+        if veto:
+            mode_args.append("--sheet-trigger-uikit-binding-veto")
         if bypass_focus:
             mode_args.append("--sheet-trigger-edge-without-focus-restoration")
         if system:
             mode_args.append("--sheet-trigger-system-control")
             print("LAUNCH: waiting for the system Sheet control before sending keyboard input", flush=True)
         if captured:
-            if uikit:
+            if veto:
+                prefix = mode
+            elif uikit:
                 prefix = "uikit-edge"
             elif bypass_focus:
                 prefix = "edge-without-trigger-focus"
@@ -432,6 +441,16 @@ def main():
             snapshot("sheet-reopened")
             print("PASS: Space without Tab reopened from the same SheetTrigger after dismissal", flush=True)
 
+    animated_cycle = [
+        "UIKIT EDGE AUDIT: presented", "UIKIT EDGE MOTION: showing",
+        "UIKIT EDGE MOTION: hiding", "UIKIT EDGE AUDIT: dismissed",
+    ]
+
+    def require_owner_trace(name, expected):
+        trace = (output / f"{name}-app-stderr.log").read_text().splitlines()
+        events = [line for line in trace if line.startswith(("UIKIT EDGE AUDIT: ", "UIKIT EDGE MOTION: "))]
+        assert events == expected, f"Expected animated native owner sequence {expected}, got {events}"
+
     def edge_sheet_trigger(*, uikit=False, bypass_focus=False):
         if uikit:
             prefix = "uikit-edge-sheet"
@@ -496,8 +515,41 @@ def main():
             assert events == ["UIKIT EDGE AUDIT: presented", "UIKIT EDGE AUDIT: dismissed"] * 2, (
                 f"Expected two actual UIKit presentations and dismissals; got {events}"
             )
+            if args.verify_uikit_edge_binding_veto:
+                require_owner_trace("uikit-edge", animated_cycle * 2)
         print(f"PASS: iPad Tab and Space opened {prefix}, Escape closed each presentation exactly once, "
               "and Space without Tab reopened the same trigger", flush=True)
+
+    def uikit_edge_binding_veto():
+        panel = ("Sheet focus audit", "Close", "Sheet audit content", "Panel layout: regular", "Panel motion: enabled")
+        host = ("Target", "Neighbor", "Layout: regular", "Neighbor actions: 0")
+        launch("uikit-edge-veto", "Host close requests: 0", "Sheet dismissals: 0")
+        tab_to_target("uikit-edge-veto-trigger")
+        wait_for("Host close requests: 0", "Sheet dismissals: 0", absent=panel)
+
+        key(44, "uikit-edge-veto-open-space")
+        wait_for(*panel, "Panel close requests: 0", "Panel dismissal callbacks: 0",
+                 absent=(*host, "Host close requests: 0", "Sheet dismissals: 0"))
+        key(41, "uikit-edge-veto-refused-escape")
+        wait_for(*panel, "Panel close requests: 1", "Panel dismissal callbacks: 0",
+                 absent=(*host, "Host close requests: 1", "Sheet dismissals: 0"))
+        snapshot("uikit-edge-veto-modal-still-open")
+        require_owner_trace("uikit-edge-veto", animated_cycle[:2])
+        print("PASS: first hardware Escape requested close once, binding veto retained the modal and no callback ran",
+              flush=True)
+
+        for number in (1, 2):
+            key(41, f"uikit-edge-veto-accepted-escape-{number}")
+            wait_for(*host, f"Host close requests: {number + 1}", f"Sheet dismissals: {number}", absent=panel)
+            snapshot(f"uikit-edge-veto-dismissed-{number}")
+            if number == 1:
+                require_owner_trace("uikit-edge-veto", animated_cycle)
+                key(44, "uikit-edge-veto-reopen-space-without-tab")
+                wait_for(*panel, "Panel close requests: 2", "Panel dismissal callbacks: 1",
+                         absent=(*host, "Host close requests: 2", "Sheet dismissals: 1"))
+        require_owner_trace("uikit-edge-veto", animated_cycle * 2)
+        print("PASS: subsequent hardware Escape closed twice with one callback each, and direct Space reopened",
+              flush=True)
 
     def system_sheet_trigger():
         panel = ("Sheet focus audit", "Sheet audit content", "Done", "Close")
@@ -538,13 +590,17 @@ def main():
 
     def compare_sheet_hosts():
         failures = []
-        hosts = [("edge Sheet", edge_sheet_trigger)]
+        hosts = []
+        if args.compare_system_sheet or args.compare_edge_without_trigger_focus:
+            hosts.append(("edge Sheet", edge_sheet_trigger))
         if args.compare_system_sheet:
             hosts.append(("system Sheet", system_sheet_trigger))
         if args.compare_edge_without_trigger_focus:
             hosts.append(("edge Sheet without restoring trigger wrapper", lambda: edge_sheet_trigger(bypass_focus=True)))
-        if args.compare_uikit_edge:
+        if args.compare_uikit_edge or args.verify_uikit_edge_binding_veto:
             hosts.append(("UIKit edge Sheet", lambda: edge_sheet_trigger(uikit=True)))
+        if args.verify_uikit_edge_binding_veto:
+            hosts.append(("UIKit edge Sheet controlled veto", uikit_edge_binding_veto))
         for name, verify in hosts:
             try:
                 verify()
@@ -610,7 +666,7 @@ def main():
         raise
     if args.combobox:
         combobox_trigger()
-    elif args.compare_system_sheet or args.compare_edge_without_trigger_focus:
+    elif args.compare_system_sheet or args.compare_edge_without_trigger_focus or args.verify_uikit_edge_binding_veto:
         compare_sheet_hosts()
     elif args.edge_sheet:
         edge_sheet_trigger()

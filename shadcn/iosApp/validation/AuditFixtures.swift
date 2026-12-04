@@ -757,10 +757,27 @@ struct SheetTriggerFKAFixture: View {
         }
     }
 
+    private final class DismissalAudit: ObservableObject {
+        @Published var requests = 0
+        @Published var completions = 0
+    }
+
+    private struct DismissalAuditProbe: View {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @ObservedObject var audit: DismissalAudit
+
+        var body: some View {
+            Text("Panel close requests: \(audit.requests)")
+            Text("Panel dismissal callbacks: \(audit.completions)")
+            Text(reduceMotion ? "Panel motion: reduced" : "Panel motion: enabled")
+        }
+    }
+
     let usesSheetTrigger: Bool
     var usesEdgeSheet = false
     var usesStockNativeControls = false
     var usesSystemSheetControl = false
+    var auditsDismissalVeto = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var focused: Control?
     @State private var presented = false
@@ -768,16 +785,22 @@ struct SheetTriggerFKAFixture: View {
     @State private var neighborActions = 0
     @State private var dismissals = 0
     @State private var systemCancelActivations = 0
+    @StateObject private var dismissalAudit = DismissalAudit()
 
     var body: some View {
         if usesSheetTrigger && usesEdgeSheet {
             controls
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .modifier(Sheet(isPresented: $presented, title: "Sheet focus audit", side: .trailing, onDismiss: {
-                    dismissals += 1
+                .modifier(Sheet(isPresented: edgePresentation, title: "Sheet focus audit", side: .trailing, onDismiss: {
+                    if auditsDismissalVeto {
+                        dismissalAudit.completions += 1
+                    } else {
+                        dismissals += 1
+                    }
                 }) {
                     Text("Sheet audit content")
                     PanelLayoutProbe()
+                    if auditsDismissalVeto { DismissalAuditProbe(audit: dismissalAudit) }
                 })
         } else if usesSheetTrigger && usesSystemSheetControl {
             controls
@@ -800,6 +823,17 @@ struct SheetTriggerFKAFixture: View {
         }
     }
 
+    private var edgePresentation: Binding<Bool> {
+        guard auditsDismissalVeto else { return $presented }
+        return Binding(get: { presented }, set: { requested in
+            if !requested {
+                dismissalAudit.requests += 1
+                if dismissalAudit.requests == 1 { return }
+            }
+            presented = requested
+        })
+    }
+
     private var layout: String {
         switch horizontalSizeClass {
         case .compact: return "compact"
@@ -812,8 +846,9 @@ struct SheetTriggerFKAFixture: View {
         VStack(alignment: .leading, spacing: 22) {
             if usesSheetTrigger {
                 buttons
-                Text("Sheet dismissals: \(dismissals)")
+                Text("Sheet dismissals: \(auditsDismissalVeto ? dismissalAudit.completions : dismissals)")
                 if usesSystemSheetControl { Text("System Close activations: \(systemCancelActivations)") }
+                if auditsDismissalVeto { Text("Host close requests: \(dismissalAudit.requests)") }
             } else {
                 if usesStockNativeControls {
                     buttons
@@ -833,7 +868,7 @@ struct SheetTriggerFKAFixture: View {
     private var buttons: some View {
         HStack(spacing: 16) {
             if usesSheetTrigger {
-                SheetTrigger("Target", isPresented: $presented)
+                SheetTrigger("Target", isPresented: edgePresentation)
             } else {
                 nativeButton("Target", control: .target) { targetActions += 1 }
             }
