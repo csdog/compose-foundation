@@ -10,9 +10,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Compare animated UIKit and SwiftUI Sheet hosts on one iPad
+      - name: Check guarded Sheet programmatic closing and interruption on one iPad
         env:
-          FKA_COMPONENT: sheet-edge-native-host-veto
+          FKA_COMPONENT: sheet-edge-swiftui-cover-programmatic
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad
