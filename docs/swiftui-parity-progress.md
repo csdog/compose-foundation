@@ -90,7 +90,7 @@
 
 移植 `bbe429ab895bc61a3b7a1fd6ce12f0a4d808a0a5` 的分组与字母数字模式，保留默认数字过滤和原初始化器。非 Nova 模式让所有格在同一行分配宽度，分隔符仍占 16 pt，每格高度至少 44 pt。历史 iPhone 测试分别覆盖实际键入和首尾焦点环。新候选待复验。 [字母数字键入](https://github.com/csdog/compose-foundation/actions/runs/46130067740/job/140933103602) · [数字输入与焦点环](https://github.com/csdog/compose-foundation/actions/runs/46806480941/job/143205692220)
 
-在 320 pt 的原生托管视图中用测试色标记格底与分隔符，测量非 Nova 无分组及 2+4 两种布局。断言六格宽度相差不超过一个设备像素、高度至少 44 pt，普通格间距为 5 pt，跨分隔符间距为 26 pt。分别核对 LTR、RTL 的分隔位置，以及 Nova 3+3 的焦点环。过滤断言覆盖数字归一化、ASCII 大小写与截断。实际剪贴板粘贴、短信验证码自动填充、禁用时阻止写入和 VoiceOver 待验收。
+macOS 夹具 `MacInputOTPGeometryAudit.swift` 在 320 pt 的原生托管视图中测量默认无分组、`--unequal` 2+4 和 `--nova` 3+3，分别运行 LTR 和 `--rtl`。非 Nova 验证六格宽度相差不超过一个设备像素、高度至少 44 pt，普通格间距为 5 pt，跨分隔符间距为 26 pt。夹具先验证系统输入控件可接收真实按键，再点击验证码首尾并检查禁用期间无写入。该夹具、Nova 首尾焦点环复验、实际剪贴板粘贴、短信验证码自动填充和 VoiceOver 待原生验收。
 
 ## SwiftUI 动画
 
