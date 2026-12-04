@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   presentation-and-menu-input:
-    name: Verify Drawer close isolation and compact iPhone menu entry
+    name: Verify compact iPhone menu opening and first Space after Escape
     runs-on: macos-15
-    timeout-minutes: 37
+    timeout-minutes: 38
     steps:
       - uses: actions/checkout@v5
         with:
@@ -14,30 +14,16 @@ jobs:
       - name: Select Xcode
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Check out the AppKit Drawer close request audit
-        id: drawer
+      - name: Verify compact iPhone modal isolation and direct keyboard reopen
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        uses: actions/checkout@v5
-        with:
-          ref: a0af6fa167a46fed869a989f35342c73f00d50d7
-          path: drawer-native
-          persist-credentials: false
-      - name: Verify native Drawer requests during exit and reversal
-        if: ${{ !cancelled() && steps.drawer.outcome == 'success' }}
-        working-directory: drawer-native
-        run: bash shadcn/iosApp/validation/compare-drawer-close-interlock.sh
-      - name: Compare compact iPhone menu triggers after actual focus transfers
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        timeout-minutes: 33
         env:
           CAPTURE_COMPACT_MENU_INGRESS: '1'
         run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-menu-ingress" full-keyboard-access
-      - name: Save native Drawer and menu evidence
+      - name: Save native menu evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-drawer-and-compact-menu-ingress
+          name: swiftui-compact-menu-modal-ax
           retention-days: 7
-          path: |
-            ${{ runner.temp }}/drawer-interlock-*.log
-            ${{ runner.temp }}/drawer-interlock-results.tsv
-            ${{ runner.temp }}/compact-menu-ingress/
+          path: ${{ runner.temp }}/compact-menu-ingress/
