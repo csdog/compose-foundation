@@ -77,19 +77,57 @@ print(case["stepMs"], case["endMs"])
   exit 0
 fi
 
+save_readiness_diagnostics() {
+  [[ "$platform" == swiftui-ios ]] || return 0
+  local directory="${diagnostics%/*}" pid process
+  mkdir -p "$directory" || return
+  if [[ -f "$work/readiness-last.png" ]]; then
+    cp "$work/readiness-last.png" "$directory/readiness-last.png"
+  fi
+  pid="$(awk -v bundle="$bundle:" '$1 == bundle && $2 ~ /^[0-9]+$/ { print $2 }' "$work/readiness-launch.log")"
+  {
+    if [[ "$pid" =~ ^[0-9]+$ ]]; then
+      printf 'Audit launch PID: %s\n' "$pid"
+      process="$(ps -ww -p "$pid" -o comm= 2>/dev/null || true)"
+      if [[ "${process##*/}" == ComposeFoundationAudit ]]; then
+        echo 'The audit executable is still present at this PID.'
+      else
+        echo 'The audit executable was not found at this PID.'
+      fi
+    else
+      echo 'The simulator did not report an audit PID.'
+    fi
+    if [[ -s "$work/readiness.stderr" ]]; then
+      echo 'Latest simulator screenshot stderr (up to 2048 bytes):'
+      tail -c 2048 "$work/readiness.stderr"
+    fi
+  } > "$directory/readiness-process.txt"
+}
+
 record_sheet() {
+  local screenshot_status
   rm -f "$documents"/{warm-sheet,sheet-warmed,open-sheet}
-  xcrun simctl launch --terminate-running-process "$device" "$bundle" --sheet-animation
+  rm -f "$work/readiness-last.png"
+  xcrun simctl launch --terminate-running-process "$device" "$bundle" --sheet-animation | tee "$work/readiness-launch.log"
   ready=false
   for ((attempt = 0; attempt < 30; attempt++)); do
-    xcrun simctl io "$device" screenshot "$work/ready.png" >/dev/null 2>&1
-    if python3 - "$work/ready.png" <<'PY'
+    xcrun simctl io "$device" screenshot "$work/ready.png" >/dev/null 2>"$work/readiness.stderr" || {
+      screenshot_status=$?
+      save_readiness_diagnostics || true
+      return "$screenshot_status"
+    }
+    if python3 - "$work/ready.png" "$work/readiness-last.png" <<'PY'
+from pathlib import Path
 from PIL import Image
 import sys
 
 with Image.open(sys.argv[1]) as screenshot:
     red, green, blue = screenshot.convert("RGB").getpixel((24, 216))
-sys.exit(0 if red > 180 and max(green, blue) < 80 else 1)
+if red > 180 and max(green, blue) < 80:
+    sys.exit(0)
+# Keep this decoded frame even if the next simulator screenshot is missing or corrupt.
+Path(sys.argv[1]).replace(sys.argv[2])
+sys.exit(1)
 PY
     then
       ready=true
@@ -98,6 +136,7 @@ PY
     sleep 1
   done
   if [[ "$ready" != true ]]; then
+    save_readiness_diagnostics || true
     echo "The Sheet fixture did not render its readiness marker" >&2
     exit 1
   fi

@@ -191,6 +191,8 @@ jobs:
             build/animation-candidates/*/sheet-open/comparison.gif
             build/animation-candidates/*/sheet-open/*-diff.png
             build/animation-candidates/*/sheet-open/recording*.mov
+            build/animation-candidates/swiftui-ios/sheet-open/readiness-last.png
+            build/animation-candidates/swiftui-ios/sheet-open/readiness-process.txt
           if-no-files-found: ignore
 
   review:
