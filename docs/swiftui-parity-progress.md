@@ -988,3 +988,4 @@
 | Input／Radio Group 当前 main 草稿 | #109 `b92657c7` 的独立复审无剩余阻塞。沿用已通过的 Radio Group macOS 双向真实键盘，Input 产品沿用主线。两组件以实际 Nova 样式加入十二张截图用例。 | iOS 当前截图与 VoiceOver 待验。 [PR #109](https://github.com/csdog/compose-foundation/pull/109) |
 | iPad 系统 sheet、原生全屏和稳定 cover 的对照 | `e70711e8` 在同一个 UIKit 开启按钮分别用系统 `.sheet`、原生 `.fullScreenCover` 和当前稳定 cover，关闭后只送出一枚 Space。保留原始焦点对象、焦点框和实际激活的见证。 | 原生对照已排队，不修改产品归焦路径。 [iPad 对照作业](https://github.com/csdog/compose-foundation/actions/runs/47288321083) |
 | Switch 和 Shimmer 的失败路径合批复验 | `55f41c84` 记录普通 Switch 对照禁用前后实际继承状态及原生 Space 带来的目标绑定写入。Shimmer 首遍只启动一次，确认就绪后沿用原始帧时间；避免以重播结果代替首帧。 | 保留原先的产品和动效判据。 [合批复验](https://github.com/csdog/compose-foundation/actions/runs/47288554865) |
+| Review 下载包新增本地验收脚本 | `e9c35a4a` 从 ZIP 读取固定平台的原图、复拍、shadcn 原图和差异图，复用报告像素比较器，可限定多个组件。验证历史 Alert／Card 八对和 Radio Group 六对，同时拒绝缺图、像素变化及缺少 shadcn 差异图。 | 已接入本地待审 Calendar／Toast 批次；可用于 #107 Review 下载后的核图，不触发新采集。 |
