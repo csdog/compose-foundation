@@ -5,117 +5,32 @@ permissions:
   contents: read
 jobs:
   swiftui-native-audits:
-    name: Compare legacy Dialog focus and verify Carousel side geometry
+    name: Verify Calendar captions, Carousel geometry, and PopoverTrigger
     runs-on: macos-15
-    timeout-minutes: 32
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Select Xcode
+        id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Check out the standalone Dialog candidate
-        uses: actions/checkout@v5
-        with:
-          ref: a61f942786b9a229f422c8053ad4e8d4ba53ddab
-          path: dialog-native
-          persist-credentials: false
-      - uses: actions/checkout@v5
-        with:
-          ref: 6872f12646ab25789950753a9aad875132d246e3
-          path: dialog-base
-          persist-credentials: false
-      - name: Build the unchanged fixture against both source trees
-        if: ${{ !cancelled() }}
-        shell: bash
+      - name: Compare native macOS Calendar caption menus
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         run: |
-          set -euo pipefail
-          output="$RUNNER_TEMP/dialog-macos-ab"
-          mkdir -p "$output"
-          swiftui=shadcn/iosApp
-          frozen_fixture="dialog-base/$swiftui/validation/MacPresentationFocusAudit.swift"
-          candidate_tree="dialog-native/$swiftui"
-          candidate_fixture="$candidate_tree/validation/MacPresentationFocusAudit.swift"
-          {
-            printf 'base=%s\ncandidate=%s\n' "$(git -C dialog-base rev-parse HEAD)" "$(git -C dialog-native rev-parse HEAD)"
-            uname -m
-            xcodebuild -version
-            printf 'Configured macOS Reduce Motion: '
-            defaults read com.apple.universalaccess reduceMotion 2>/dev/null || echo unset
-            shasum -a 256 "$frozen_fixture" "$candidate_fixture"
-          } | tee "$output/environment.log"
-
-          build_audit() {
-            local app="$1" sources="$2/Sources/ComposeFoundationSwiftUI" fixture="$3"
-            mkdir -p "$app/Contents/MacOS"
-            local plist="$app/Contents/Info.plist"
-            plutil -create xml1 "$plist"
-            plutil -insert CFBundleExecutable -string PresentationFocusAudit "$plist"
-            plutil -insert CFBundleIdentifier -string com.composefoundation.presentation-focus-audit "$plist"
-            plutil -insert CFBundlePackageType -string APPL "$plist"
-            xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-              "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Drawer,Dialog,Sheet}.swift \
-              "$fixture" -o "$app/Contents/MacOS/PresentationFocusAudit"
-          }
-
-          base="$RUNNER_TEMP/LegacyFocusBase.app"
-          candidate="$RUNNER_TEMP/LegacyFocusCandidate.app"
-          extended="$RUNNER_TEMP/DialogExtendedCandidate.app"
-          build_audit "$base" "dialog-base/$swiftui" "$frozen_fixture"
-          build_audit "$candidate" "$candidate_tree" "$frozen_fixture"
-          build_audit "$extended" "$candidate_tree" "$candidate_fixture"
-
-          run_audit() {
-            local name="$1" app="$2" mode="$3" status=0
-            shift 3
-            local log="$output/$name.log"
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args "$mode" "$@" || status=1
-            cat "$log" || status=1
-            if [[ "$mode" == dialog-centered ]]; then
-              grep -Fxq 'PASS: Focused D reopens the backdrop-dismissed Dialog and Escape closes it once' "$log" || status=1
-            else
-              grep -Fxq "PASS: $mode Return dismisses from initial focus and restores the trigger" "$log" || status=1
-              grep -Fxq "PASS: $mode Escape dismisses the reopened presentation and restores the trigger" "$log" || status=1
-            fi
-            if grep -q '^FAIL' "$log"; then status=1; fi
-            printf '%s\t%d\n' "$name" "$status" | tee -a "$output/results.tsv"
-            return "$status"
-          }
-
-          failed=0
-          for kind in dialog drawer sheet; do
-            run_audit "$kind-base-first" "$base" "$kind" || failed=1
-            run_audit "$kind-candidate-first" "$candidate" "$kind" || failed=1
-            run_audit "$kind-candidate-second" "$candidate" "$kind" || failed=1
-            run_audit "$kind-base-second" "$base" "$kind" || failed=1
-          done
-          run_audit drawer-candidate-extended-fixture "$extended" drawer || failed=1
-          run_audit centered-dialog-motion "$extended" dialog-centered || failed=1
-          run_audit centered-dialog-instant "$extended" dialog-centered --no-animation || failed=1
-          exit "$failed"
-      - name: Verify iPhone Carousel side accessibility
-        if: ${{ !cancelled() }}
-        run: |
-          validation=shadcn/iosApp/validation
-          output="$RUNNER_TEMP/native-iphone/carousel"
-          bundle=com.toutiaoyan.compose.foundation.audit
-          mkdir -p "$output"
-          app="$RUNNER_TEMP/CarouselAudit.app"
-          bash "$validation/build_ios_audit_app.sh" "$app"
-          device="$(xcrun simctl create 'SwiftUI Carousel side audit' \
-            com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
-          trap 'xcrun simctl delete "$device" || true' EXIT
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" "$app"
-          bash "$validation/with_simulator_hid.sh" "$device" "$output" \
-            "$validation/probe_carousel_side_hid.py" "$bundle" --output "$output" --side-only
-      - name: Save native logs and accessibility snapshots
+          git fetch --no-tags --depth=1 origin \
+            d977621c03db2f4ba6a4a858f3069a44863c40a2 \
+            f189df44dedd70519d5ca535a633b59af1e5abdd
+          bash shadcn/iosApp/validation/verify_calendar_captions_macos.sh "$RUNNER_TEMP/calendar-captions"
+      - name: Verify iPhone Carousel and PopoverTrigger with one build
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        run: bash shadcn/iosApp/validation/probe_carousel_popover_ios.sh "$RUNNER_TEMP/native-iphone"
+      - name: Save Calendar and iPhone native evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-dialog-and-carousel-native
+          name: swiftui-calendar-carousel-popover-native
           retention-days: 7
           path: |
-            ${{ runner.temp }}/dialog-macos-ab/
+            ${{ runner.temp }}/calendar-captions/
             ${{ runner.temp }}/native-iphone/
