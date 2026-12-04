@@ -3,12 +3,15 @@ package com.toutiaoyan.compose.ui.catalog
 import com.toutiaoyan.compose.ui.catalog.create.CreateConfiguration
 import com.toutiaoyan.compose.ui.catalog.create.CreatePackageManager
 import com.toutiaoyan.compose.ui.catalog.create.CreateShadcnPreset
+import com.toutiaoyan.compose.ui.catalog.create.CreateShuffleField
 import com.toutiaoyan.compose.ui.catalog.create.CreateWebProject
 import com.toutiaoyan.compose.ui.catalog.create.CreateWebTemplate
+import com.toutiaoyan.compose.ui.catalog.create.chartColors
 import com.toutiaoyan.compose.ui.catalog.docs.sourceInstallations
 import com.toutiaoyan.compose.ui.tokens.Accent
 import com.toutiaoyan.compose.ui.tokens.BaseColor
 import com.toutiaoyan.compose.ui.tokens.StylePreset
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -113,6 +116,87 @@ class CreateConfigurationTest {
         assertEquals(code, design.toOfficialPresetCode())
         assertEquals(design, CreateConfiguration.fromPresetCode("--PRESET\t$code", currentBase = "UI SDK"))
         assertNull(design.copy(bodyFont = "System").toOfficialPresetCode())
+    }
+
+    @Test
+    fun shuffleRetainsEachLockedValueAndKeepsTheArchitecturalBase() {
+        val allLocks = CreateShuffleField.entries.toSet()
+        val random = Random(12)
+        assertEquals(customized, customized.shuffled(allLocks, random))
+
+        val next = customized.copy(style = StylePreset.Nova)
+        assertEquals(next, next.shuffled(allLocks, random))
+
+        repeat(64) {
+            assertEquals(customized.style, customized.shuffled(setOf(CreateShuffleField.Style), random).style)
+            assertEquals(customized.baseColor, customized.shuffled(setOf(CreateShuffleField.BaseColor), random).baseColor)
+            assertEquals(customized.accent, customized.shuffled(setOf(CreateShuffleField.Accent), random).accent)
+            assertEquals(customized.chartColor, customized.shuffled(setOf(CreateShuffleField.ChartColor), random).chartColor)
+            assertEquals(
+                customized.headingFont,
+                customized.shuffled(setOf(CreateShuffleField.HeadingFont), random).headingFont,
+            )
+            assertEquals(customized.bodyFont, customized.shuffled(setOf(CreateShuffleField.BodyFont), random).bodyFont)
+            assertEquals(
+                customized.iconLibrary,
+                customized.shuffled(setOf(CreateShuffleField.IconLibrary), random).iconLibrary,
+            )
+            assertEquals(customized.radius, customized.shuffled(setOf(CreateShuffleField.Radius), random).radius)
+            assertEquals(customized.menuColor, customized.shuffled(setOf(CreateShuffleField.MenuColor), random).menuColor)
+            assertEquals(customized.menuAccent, customized.shuffled(setOf(CreateShuffleField.MenuAccent), random).menuAccent)
+            assertEquals(customized.componentBase, customized.shuffled(emptySet(), random).componentBase)
+        }
+    }
+
+    @Test
+    fun shuffleKeepsBaseLinkedChartAndThemeChoicesValid() {
+        val design = customized.copy(chartColor = BaseColor.Zinc.label, accent = Accent.Base)
+        val random = Random(19)
+        repeat(64) {
+            val chartLocked = design.shuffled(setOf(CreateShuffleField.ChartColor), random)
+            assertEquals(BaseColor.Zinc, chartLocked.baseColor)
+            assertEquals(BaseColor.Zinc.label, chartLocked.chartColor)
+
+            val accentLocked = design.shuffled(setOf(CreateShuffleField.Accent), random)
+            assertEquals(BaseColor.Zinc, accentLocked.baseColor)
+            assertEquals(Accent.Base, accentLocked.accent)
+
+            val unlocked = design.shuffled(emptySet(), random)
+            assertTrue(unlocked.chartColor in chartColors(unlocked.baseColor))
+        }
+    }
+
+    @Test
+    fun shuffleKeepsRadiusAndTranslucentMenuCompatibleWithLocks() {
+        val design = customized.copy(style = StylePreset.Nova, radius = "Large", menuColor = "Default / Solid")
+        val fixed = design.copy(style = StylePreset.Lyra)
+        val translucent = design.copy(menuColor = "Default / Translucent")
+        val random = Random(31)
+        repeat(64) {
+            val radiusLocked = design.shuffled(setOf(CreateShuffleField.Radius), random)
+            assertEquals("Large", radiusLocked.effectiveRadius)
+            assertTrue(radiusLocked.canChooseRadius(radiusLocked.effectiveRadius))
+
+            val accentLocked = design.shuffled(setOf(CreateShuffleField.MenuAccent), random)
+            assertEquals("Bold", accentLocked.effectiveMenuAccent)
+            assertFalse(accentLocked.hasTranslucentMenu)
+
+            val fixedRadiusLocked = fixed.shuffled(setOf(CreateShuffleField.Radius), random)
+            assertEquals("None", fixedRadiusLocked.effectiveRadius)
+            assertEquals("Large", fixedRadiusLocked.radius)
+
+            val translucentAccentLocked = translucent.shuffled(setOf(CreateShuffleField.MenuAccent), random)
+            assertEquals("Subtle", translucentAccentLocked.effectiveMenuAccent)
+            assertEquals("Bold", translucentAccentLocked.menuAccent)
+
+            val unlocked = design.shuffled(emptySet(), random)
+            if (unlocked.isRadiusFixed) {
+                assertEquals("None", unlocked.effectiveRadius)
+            } else {
+                assertTrue(unlocked.canChooseRadius(unlocked.effectiveRadius))
+            }
+            assertTrue(unlocked.canChooseMenuAccent(unlocked.menuAccent))
+        }
     }
 
     @Test

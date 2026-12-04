@@ -30,6 +30,7 @@ import com.toutiaoyan.compose.ui.catalog.create.CreateCustomizer
 import com.toutiaoyan.compose.ui.catalog.create.CreateDialog
 import com.toutiaoyan.compose.ui.catalog.create.CreatePreviewCanvas
 import com.toutiaoyan.compose.ui.catalog.create.CreatePreviewTheme
+import com.toutiaoyan.compose.ui.catalog.create.CreateShuffleField
 import com.toutiaoyan.compose.ui.catalog.create.CreateWelcomeDialog
 import com.toutiaoyan.compose.ui.components.command.Command
 import com.toutiaoyan.compose.ui.components.command.CommandGroup
@@ -51,7 +52,7 @@ import com.toutiaoyan.compose.ui.tokens.StylePreset
  * Official `md:flex-row-reverse` with Preview then Customizer in DOM → visual
  * Customizer (menu rail) on the **left**, Preview on the right.
  *
- * Theme options remain hoisted to the catalog. This screen owns only its preview and dialogs.
+ * Theme options remain hoisted to the catalog. This screen owns its preview, dialogs, and shuffle locks.
  */
 @Suppress("LongParameterList", "LongMethod")
 @Composable
@@ -71,6 +72,7 @@ fun CreatePage(
     var dialog by remember { mutableStateOf<CreateDialog?>(null) }
     var previewIndex by remember { mutableIntStateOf(0) }
     var choices by remember { mutableStateOf(CreateConfiguration(baseColor = baseColor)) }
+    var lockedFields by remember { mutableStateOf(emptySet<CreateShuffleField>()) }
     val configuration = choices.changeBase(baseColor).copy(style = stylePreset, accent = accent)
     val updateConfiguration: (CreateConfiguration) -> Unit = { next ->
         choices = next
@@ -78,6 +80,7 @@ fun CreatePage(
         if (next.baseColor != baseColor) onBaseColorChange(next.baseColor)
         if (next.accent != accent) onAccentChange(next.accent)
     }
+    val shuffle = { updateConfiguration(configuration.shuffled(lockedFields)) }
     LaunchedEffect(getCodeRequest) {
         if (getCodeRequest > 0) dialog = CreateDialog.GetCode
     }
@@ -103,6 +106,11 @@ fun CreatePage(
                 CreateCustomizer(
                     configuration = configuration,
                     onConfigurationChange = updateConfiguration,
+                    lockedFields = lockedFields,
+                    onToggleLock = { field ->
+                        lockedFields = if (field in lockedFields) lockedFields - field else lockedFields + field
+                    },
+                    onShuffle = shuffle,
                     dialog = dialog,
                     onDialogChange = { dialog = it },
                     onToggleTheme = onToggleTheme,
@@ -184,7 +192,7 @@ fun CreatePage(
                             CommandItem(
                                 "Shuffle",
                                 onSelect = {
-                                    updateConfiguration(CreateConfiguration.shuffled())
+                                    shuffle()
                                     dialog = null
                                 },
                             )

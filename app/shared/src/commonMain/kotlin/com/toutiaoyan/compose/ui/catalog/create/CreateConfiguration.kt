@@ -3,6 +3,7 @@ package com.toutiaoyan.compose.ui.catalog.create
 import com.toutiaoyan.compose.ui.tokens.Accent
 import com.toutiaoyan.compose.ui.tokens.BaseColor
 import com.toutiaoyan.compose.ui.tokens.StylePreset
+import kotlin.random.Random
 
 internal val BODY_FONTS = CREATE_FONT_FAMILIES + listOf("System", "Mono")
 private const val INHERIT_HEADING_FONT = "Inherit"
@@ -49,6 +50,19 @@ private val menuColorIds =
         "Inverted / Solid" to "inverted",
         "Inverted / Translucent" to "inverted-translucent",
     )
+
+internal enum class CreateShuffleField {
+    Style,
+    BaseColor,
+    Accent,
+    ChartColor,
+    HeadingFont,
+    BodyFont,
+    IconLibrary,
+    Radius,
+    MenuColor,
+    MenuAccent,
+}
 
 internal data class CreateConfiguration(
     val style: StylePreset = StylePreset.Nova,
@@ -124,26 +138,49 @@ internal data class CreateConfiguration(
             "componentBase" to componentBase,
         )
 
-    companion object {
-        fun shuffled(): CreateConfiguration {
-            val base = BaseColor.entries.random()
-            val configuration =
-                CreateConfiguration(
-                    style = StylePreset.entries.random(),
-                    baseColor = base,
-                    accent = Accent.entries.random(),
-                    chartColor = chartColors(base).random(),
-                    headingFont = HEADING_FONTS.random(),
-                    bodyFont = BODY_FONTS.random(),
-                    iconLibrary = ICON_LIBRARIES.random(),
-                    menuColor = MENU_COLORS.random(),
-                    menuAccent = MENU_ACCENTS.random(),
-                    componentBase = COMPONENT_BASES.random(),
-                )
-            val availableRadii = RADII.filter(configuration::canChooseRadius)
-            return configuration.copy(radius = availableRadii.randomOrNull() ?: configuration.radius)
+    fun shuffled(
+        locks: Set<CreateShuffleField>,
+        random: Random = Random.Default,
+    ): CreateConfiguration {
+        fun <T> pick(field: CreateShuffleField, current: T, options: List<T>): T =
+            if (field in locks) current else options.randomOrNull(random) ?: current
+
+        // Keep the displayed choice when another field changes its available options.
+        val styles = StylePreset.entries.filter { candidate ->
+            if (CreateShuffleField.Radius !in locks) {
+                true
+            } else {
+                val design = copy(style = candidate)
+                design.effectiveRadius == effectiveRadius && (design.isRadiusFixed || design.canChooseRadius(design.effectiveRadius))
+            }
+        }
+        val baseColors = BaseColor.entries.filter { candidate ->
+            val keepsTheme = CreateShuffleField.Accent !in locks || accent != Accent.Base || candidate == baseColor
+            val keepsChart = CreateShuffleField.ChartColor !in locks || chartColor in chartColors(candidate)
+            keepsTheme && keepsChart
+        }
+        val menuColors = MENU_COLORS.filter { candidate ->
+            CreateShuffleField.MenuAccent !in locks || copy(menuColor = candidate).effectiveMenuAccent == effectiveMenuAccent
         }
 
+        val design =
+            copy(
+                style = pick(CreateShuffleField.Style, style, styles),
+                baseColor = pick(CreateShuffleField.BaseColor, baseColor, baseColors),
+                accent = pick(CreateShuffleField.Accent, accent, Accent.entries),
+                headingFont = pick(CreateShuffleField.HeadingFont, headingFont, HEADING_FONTS),
+                bodyFont = pick(CreateShuffleField.BodyFont, bodyFont, BODY_FONTS),
+                iconLibrary = pick(CreateShuffleField.IconLibrary, iconLibrary, ICON_LIBRARIES),
+                menuColor = pick(CreateShuffleField.MenuColor, menuColor, menuColors),
+            )
+        return design.copy(
+            chartColor = pick(CreateShuffleField.ChartColor, chartColor, chartColors(design.baseColor)),
+            radius = pick(CreateShuffleField.Radius, radius, RADII.filter(design::canChooseRadius)),
+            menuAccent = pick(CreateShuffleField.MenuAccent, menuAccent, MENU_ACCENTS.filter(design::canChooseMenuAccent)),
+        )
+    }
+
+    companion object {
         fun fromPresetCode(
             input: String,
             currentBase: String = COMPONENT_BASES.first(),

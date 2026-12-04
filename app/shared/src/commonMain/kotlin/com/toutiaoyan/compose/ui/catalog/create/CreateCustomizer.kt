@@ -95,6 +95,9 @@ import com.toutiaoyan.compose.ui.utils.clipboard.rememberCopyToClipboard
 internal fun CreateCustomizer(
     configuration: CreateConfiguration,
     onConfigurationChange: (CreateConfiguration) -> Unit,
+    lockedFields: Set<CreateShuffleField>,
+    onToggleLock: (CreateShuffleField) -> Unit,
+    onShuffle: () -> Unit,
     dialog: CreateDialog?,
     onDialogChange: (CreateDialog?) -> Unit,
     onToggleTheme: () -> Unit,
@@ -120,7 +123,6 @@ internal fun CreateCustomizer(
         """.trimIndent()
     val presetCopy = rememberCopyToClipboard(presetCode)
     val codeCopy = rememberCopyToClipboard(snippet)
-    val shuffle = { onConfigurationChange(CreateConfiguration.shuffled()) }
     val reset = { onConfigurationChange(CreateConfiguration()) }
 
     Theme(
@@ -172,6 +174,8 @@ internal fun CreateCustomizer(
                             configuration = configuration,
                             onConfigurationChange = onConfigurationChange,
                             compact = true,
+                            lockedFields = lockedFields,
+                            onToggleLock = onToggleLock,
                         )
                     }
                     Row(
@@ -196,7 +200,7 @@ internal fun CreateCustomizer(
                             Text { "Open" }
                         }
                         Button(
-                            onClick = shuffle,
+                            onClick = onShuffle,
                             variant = ButtonVariant.Outline,
                             size = ButtonSize.Sm,
                         ) {
@@ -260,7 +264,7 @@ internal fun CreateCustomizer(
                                     }
                                     MainMenuItem("Shuffle", "R") {
                                         menuOpen = false
-                                        shuffle()
+                                        onShuffle()
                                     }
                                     MainMenuItem("Light/Dark", "D") {
                                         menuOpen = false
@@ -287,6 +291,8 @@ internal fun CreateCustomizer(
                         configuration = configuration,
                         onConfigurationChange = onConfigurationChange,
                         compact = false,
+                        lockedFields = lockedFields,
+                        onToggleLock = onToggleLock,
                     )
 
                     Column(
@@ -315,7 +321,7 @@ internal fun CreateCustomizer(
                             Text { "Open Preset" }
                         }
                         Button(
-                            onClick = shuffle,
+                            onClick = onShuffle,
                             variant = ButtonVariant.Outline,
                             size = ButtonSize.Sm,
                             modifier = Modifier.fillMaxWidth(),
@@ -485,7 +491,6 @@ private fun CreateWebProjectExport(
             onValueChange = { onChange(project.changeTemplate(it)) },
             optionLabel = { it.label },
             swatch = {},
-            lockable = false,
         )
         PresetSelectorRow(
             label = "Package manager",
@@ -494,7 +499,6 @@ private fun CreateWebProjectExport(
             onValueChange = { onChange(project.copy(packageManager = it)) },
             optionLabel = { it.label },
             swatch = {},
-            lockable = false,
         )
         Checkbox(
             text = "Monorepo",
@@ -552,7 +556,6 @@ private fun CreateRegistryExport(configuration: CreateConfiguration) {
             onValueChange = { target = it },
             optionLabel = { installs[it.ordinal].title },
             swatch = {},
-            lockable = false,
         )
         Text(variant = TextVariant.BodySmall) {
             "Save the registry JSON as $CREATE_PROFILE_FILENAME in your project root."
@@ -585,7 +588,11 @@ private fun CreateCustomizerPickers(
     configuration: CreateConfiguration,
     onConfigurationChange: (CreateConfiguration) -> Unit,
     compact: Boolean,
+    lockedFields: Set<CreateShuffleField>,
+    onToggleLock: (CreateShuffleField) -> Unit,
 ) {
+    fun pickerLock(field: CreateShuffleField) = PickerLock(field in lockedFields) { onToggleLock(field) }
+
     val stylePreset = configuration.style
     val baseColor = configuration.baseColor
     val accent = configuration.accent
@@ -595,6 +602,7 @@ private fun CreateCustomizerPickers(
 
     PresetSelectorRow(
         label = "Style",
+        lock = pickerLock(CreateShuffleField.Style),
         value = stylePreset.label,
         options = StylePreset.entries,
         onValueChange = { onConfigurationChange(configuration.copy(style = it)) },
@@ -615,6 +623,7 @@ private fun CreateCustomizerPickers(
     if (!compact) FieldSeparator()
     PresetSelectorRow(
         label = "Base Color",
+        lock = pickerLock(CreateShuffleField.BaseColor),
         value = baseColor.label,
         options = BaseColor.entries,
         onValueChange = { onConfigurationChange(configuration.changeBase(it)) },
@@ -626,6 +635,7 @@ private fun CreateCustomizerPickers(
     )
     PresetSelectorRow(
         label = "Theme",
+        lock = pickerLock(CreateShuffleField.Accent),
         value = if (accent == Accent.Base) baseColor.label else accent.label,
         options = Accent.entries,
         onValueChange = { onConfigurationChange(configuration.copy(accent = it)) },
@@ -638,6 +648,7 @@ private fun CreateCustomizerPickers(
     )
     PresetSelectorRow(
         label = "Chart Color",
+        lock = pickerLock(CreateShuffleField.ChartColor),
         value = chartColor,
         options = chartColors(baseColor),
         onValueChange = { onConfigurationChange(configuration.copy(chartColor = it)) },
@@ -650,6 +661,7 @@ private fun CreateCustomizerPickers(
     if (!compact) FieldSeparator()
     PresetSelectorRow(
         label = "Heading",
+        lock = pickerLock(CreateShuffleField.HeadingFont),
         value = configuration.headingFont,
         options = HEADING_FONTS,
         onValueChange = { onConfigurationChange(configuration.copy(headingFont = it)) },
@@ -661,6 +673,7 @@ private fun CreateCustomizerPickers(
     )
     PresetSelectorRow(
         label = "Font",
+        lock = pickerLock(CreateShuffleField.BodyFont),
         value = configuration.bodyFont,
         options = BODY_FONTS,
         onValueChange = { onConfigurationChange(configuration.copy(bodyFont = it)) },
@@ -673,6 +686,7 @@ private fun CreateCustomizerPickers(
     if (!compact) FieldSeparator()
     PresetSelectorRow(
         label = "Icon Library",
+        lock = pickerLock(CreateShuffleField.IconLibrary),
         value = configuration.iconLibrary,
         options = ICON_LIBRARIES,
         onValueChange = { onConfigurationChange(configuration.copy(iconLibrary = it)) },
@@ -682,6 +696,7 @@ private fun CreateCustomizerPickers(
     )
     PresetSelectorRow(
         label = "Radius",
+        lock = pickerLock(CreateShuffleField.Radius),
         value = radius,
         options = RADII,
         onValueChange = { onConfigurationChange(configuration.copy(radius = it)) },
@@ -713,6 +728,7 @@ private fun CreateCustomizerPickers(
     if (!compact) FieldSeparator()
     PresetSelectorRow(
         label = "Menu",
+        lock = pickerLock(CreateShuffleField.MenuColor),
         value = configuration.menuColor,
         options = MENU_COLORS,
         onValueChange = { onConfigurationChange(configuration.copy(menuColor = it)) },
@@ -722,6 +738,7 @@ private fun CreateCustomizerPickers(
     )
     PresetSelectorRow(
         label = "Menu Accent",
+        lock = pickerLock(CreateShuffleField.MenuAccent),
         value = configuration.effectiveMenuAccent,
         options = MENU_ACCENTS,
         onValueChange = { onConfigurationChange(configuration.copy(menuAccent = it)) },
@@ -741,8 +758,10 @@ private fun CreateCustomizerPickers(
     )
 }
 
+private data class PickerLock(val locked: Boolean, val toggle: () -> Unit)
+
 @Composable
-internal fun <T> PresetSelectorRow(
+private fun <T> PresetSelectorRow(
     label: String,
     value: String,
     options: List<T>,
@@ -753,10 +772,9 @@ internal fun <T> PresetSelectorRow(
     optionSwatch: (@Composable (T) -> Unit)? = null,
     enabled: Boolean = true,
     optionEnabled: (T) -> Boolean = { true },
-    lockable: Boolean = true,
+    lock: PickerLock? = null,
 ) {
     var open by remember { mutableStateOf(false) }
-    var locked by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     // picker.tsx PickerTrigger: rounded-lg + ring-foreground/10; lock absolute (style-picker.tsx)
     val triggerShape = RoundedCornerShape(10.dp)
@@ -768,7 +786,7 @@ internal fun <T> PresetSelectorRow(
                     .fillMaxWidth()
                     .border(1.dp, currentTheme.colors.foreground.copy(alpha = 0.10f), triggerShape)
                     .clickable(
-                        enabled = enabled && !locked,
+                        enabled = enabled,
                         interactionSource = interactionSource,
                         indication = null,
                         role = Role.Button,
@@ -794,12 +812,9 @@ internal fun <T> PresetSelectorRow(
         }
 
         // lock-button.tsx: absolute top-1/2 right-8, size-4 hit target
-        if (lockable) {
+        if (lock != null) {
             Button(
-                onClick = {
-                    open = false
-                    locked = !locked
-                },
+                onClick = lock.toggle,
                 variant = ButtonVariant.Ghost,
                 size = ButtonSize.IconXs,
                 modifier =
@@ -808,14 +823,14 @@ internal fun <T> PresetSelectorRow(
                         .padding(end = 32.dp),
             ) {
                 Icon(
-                    if (locked) Lucide.Lock else Lucide.LockOpen,
+                    if (lock.locked) Lucide.Lock else Lucide.LockOpen,
                     variant = IconVariant.Small,
-                    contentDescription = if (locked) "Unlock" else "Lock",
+                    contentDescription = if (lock.locked) "Unlock $label for shuffle" else "Lock $label for shuffle",
                 )
             }
         }
 
-        AnchoredPopup(open = open && enabled && !locked, onDismissRequest = { open = false }) {
+        AnchoredPopup(open = open && enabled, onDismissRequest = { open = false }) {
             CreateSettingsPanel(Modifier.widthIn(min = 140.dp, max = 280.dp).selectableGroup()) {
                 options.forEach { option ->
                     val isSelected = optionLabel(option) == value
