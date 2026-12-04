@@ -9,9 +9,11 @@ public extension Shadcn {
         @Environment(\.colorScheme) private var colorScheme
         @ScaledMetric(relativeTo: .subheadline) private var cellTextSize: CGFloat = 14
         @ScaledMetric(relativeTo: .caption) private var weekdayTextSize: CGFloat = 12
+        @Namespace private var monthGridSpace
         @State private var visibleDate: Date
         @State private var selectionWrite: SelectionWrite?
         @State private var keyboardFocusRevision: UInt = 0
+        @State private var firstRowLastOffset = 0
 
         private struct SelectionWrite {
             let id = UUID()
@@ -164,13 +166,29 @@ public extension Shadcn {
             decorate: @escaping (Date, Bool) -> Day
         ) -> some View {
             if months.count == 1, let month = months.first {
-                monthView(month, offset: 0, last: true, visibleMonths: months,
+                monthView(month, offset: 0, showsNext: true, visibleMonths: months,
                           selection: selection, palette: palette, decorate: decorate)
             } else {
+                let lastOffset = months.count - 1
+                let nextOffset = isNova ? min(firstRowLastOffset, lastOffset) : lastOffset
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 264), spacing: 16)], alignment: .leading, spacing: 16) {
                     ForEach(months.indices, id: \.self) { index in
-                        monthView(months[index], offset: index, last: index == months.count - 1, visibleMonths: months,
-                                  selection: selection, palette: palette, decorate: decorate)
+                        monthView(months[index], offset: index, showsNext: index == nextOffset,
+                                  visibleMonths: months, selection: selection, palette: palette, decorate: decorate)
+                            .background(GeometryReader { geometry in
+                                if isNova {
+                                    Color.clear.preference(key: CalendarMonthFrames.self, value: [
+                                        index: geometry.frame(in: .named(monthGridSpace)),
+                                    ])
+                                }
+                            }.allowsHitTesting(false).accessibilityHidden(true))
+                    }
+                }
+                .coordinateSpace(name: monthGridSpace)
+                .onPreferenceChange(CalendarMonthFrames.self) { [trailingOffset = $firstRowLastOffset] frames in
+                    if let measured = CalendarMonthLayout.trailingFirstRowOffset(in: frames),
+                       measured != trailingOffset.wrappedValue {
+                        trailingOffset.wrappedValue = measured
                     }
                 }
                 .frame(maxWidth: CGFloat(months.count) * 344 - 16)
@@ -178,7 +196,7 @@ public extension Shadcn {
         }
 
         private func monthView<Day: ViewModifier>(
-            _ month: Date, offset: Int, last: Bool, visibleMonths: [Date],
+            _ month: Date, offset: Int, showsNext: Bool, visibleMonths: [Date],
             selection: FoundationCalendarSelection, palette: Palette,
             decorate: @escaping (Date, Bool) -> Day
         ) -> some View {
@@ -198,7 +216,7 @@ public extension Shadcn {
                     Spacer(minLength: 0)
                     caption(for: month, offset: offset)
                     Spacer(minLength: 0)
-                    if last {
+                    if showsNext {
                         monthButton("chevron.forward", label: "Next month", offset: 1)
                     } else {
                         Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
@@ -436,6 +454,14 @@ public extension Shadcn {
             formatter.setLocalizedDateFormatFromTemplate(template)
             return formatter
         }
+    }
+}
+
+private struct CalendarMonthFrames: PreferenceKey {
+    static let defaultValue: [Int: CGRect] = [:]
+
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, current in current })
     }
 }
 

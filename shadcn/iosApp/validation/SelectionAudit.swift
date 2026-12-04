@@ -80,6 +80,23 @@ enum SelectionAudit {
         let short = FoundationCalendarNavigation(calendar: calendar, bounds: january...february, numberOfMonths: 3)
         try expect(short.visibleMonths(from: february) == [january, february], "Short bounds trim the window")
 
+        let tallMonth = CGRect(x: 0, y: 0, width: 308, height: 340)
+        let shortMonth = CGRect(x: 324, y: 24, width: 308, height: 288)
+        let secondRow = CGRect(x: 0, y: 356, width: 308, height: 316)
+        try expect(CalendarMonthLayout.trailingFirstRowOffset(in: [0: tallMonth]) == 0,
+                   "A single measured month owns both navigation slots")
+        try expect(CalendarMonthLayout.trailingFirstRowOffset(in: [0: tallMonth, 1: secondRow]) == 0,
+                   "A stacked viewport keeps Next in the first header")
+        try expect(CalendarMonthLayout.trailingFirstRowOffset(in: [0: tallMonth, 1: shortMonth]) == 1,
+                   "A horizontal viewport keeps Next beside the trailing caption")
+        try expect(CalendarMonthLayout.trailingFirstRowOffset(in: [0: tallMonth, 1: shortMonth, 2: secondRow]) == 1,
+                   "Uneven month heights and a partial final row keep Next at the trailing first-row month")
+        let rtlFrames = [0: tallMonth.offsetBy(dx: 324, dy: 0), 1: shortMonth.offsetBy(dx: -324, dy: 0), 2: secondRow]
+        try expect(CalendarMonthLayout.trailingFirstRowOffset(in: rtlFrames) == 1,
+                   "Logical trailing remains on the same month when the measured row is mirrored")
+        try expect(CalendarMonthLayout.trailingFirstRowOffset(in: [2: secondRow]) == nil,
+                   "A lazily hidden first row provides no new placement")
+
         let partialStart = try require(calendar.date(byAdding: .day, value: 14, to: januaryNextYear))
         let partialEnd = try require(calendar.date(byAdding: .day, value: 13, to: marchNextYear))
         let captions = FoundationCalendarNavigation(calendar: calendar, bounds: partialStart...partialEnd, numberOfMonths: 2)
