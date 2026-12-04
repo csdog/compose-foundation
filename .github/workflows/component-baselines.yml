@@ -1,6 +1,13 @@
 name: macOS system VoiceOver positive control
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      transport:
+        description: System VoiceOver input and speech interface
+        type: choice
+        options: [applescript, coregraphics]
+        default: applescript
 
 permissions:
   contents: read
@@ -12,6 +19,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Observe speech from two standard SwiftUI buttons
+        env:
+          VOICEOVER_TRANSPORT: ${{ inputs.transport }}
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/voiceover-stock"
@@ -22,15 +31,20 @@ jobs:
           plutil -insert CFBundleExecutable -string VoiceOverStockAudit "$plist"
           plutil -insert CFBundleIdentifier -string com.composefoundation.voiceover-stock-audit "$plist"
           plutil -insert CFBundlePackageType -string APPL "$plist"
+          plutil -insert NSAppleEventsUsageDescription -string 'Verify spoken output from the system VoiceOver service.' "$plist"
           xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
             shadcn/iosApp/validation/MacVoiceOverStockAudit.swift -o "$app/Contents/MacOS/VoiceOverStockAudit"
           log="$output/voiceover-speech.log"
           : > "$log"
+          args=()
+          if [[ "$VOICEOVER_TRANSPORT" == applescript ]]; then
+            args=(--args --system-applescript)
+          fi
           status=0
-          open -n -W --stdout "$log" --stderr "$log" "$app" || status=$?
+          open -n -W --stdout "$log" --stderr "$log" "$app" ${args[@]+"${args[@]}"} || status=$?
           cat "$log"
           test "$status" -eq 0
-          if grep -q '^INCONCLUSIVE:' "$log"; then exit 1; fi
+          if grep -q '^INCONCLUSIVE' "$log"; then exit 1; fi
           grep -Fxq 'PASS: System VoiceOver spoke Amber, Cobalt, Amber and activated Amber once.' "$log"
       - uses: actions/upload-artifact@v7
         if: always()
