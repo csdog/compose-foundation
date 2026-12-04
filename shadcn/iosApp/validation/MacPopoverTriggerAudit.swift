@@ -56,6 +56,7 @@ private final class PopoverPointerTraceApplication: NSApplication {
     private var releaseAtDownReturn: Set<Int> = []
     private var dispatchedRelease: Set<Int> = []
     private var releasePoints: [Int: NSPoint] = [:]
+    private var onTracking: (tag: Int, action: () -> Void)?
 
     func observeKeyWindows(parent: NSWindow) {
         parentNumber = parent.windowNumber
@@ -71,6 +72,10 @@ private final class PopoverPointerTraceApplication: NSApplication {
         return nextTag
     }
 
+    func whenTracking(_ tag: Int, perform action: @escaping () -> Void) {
+        onTracking = (tag, action)
+    }
+
     private func belongsToAudit(_ event: NSEvent) -> Bool {
         [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(event.type)
             && event.windowNumber == parentNumber && event.eventNumber > 8000 && event.eventNumber <= nextTag
@@ -78,6 +83,10 @@ private final class PopoverPointerTraceApplication: NSApplication {
 
     override func nextEvent(matching mask: NSEvent.EventTypeMask, until expiration: Date?, inMode mode: RunLoop.Mode,
                             dequeue deqFlag: Bool) -> NSEvent? {
+        if deqFlag, mode == .eventTracking, let onTracking, dispatchedDown == onTracking.tag {
+            self.onTracking = nil
+            onTracking.action()
+        }
         let event = super.nextEvent(matching: mask, until: expiration, inMode: mode, dequeue: deqFlag)
         if deqFlag, let event, belongsToAudit(event) {
             let nested = dispatchedDown == event.eventNumber
@@ -130,6 +139,15 @@ private enum PointerScenario: String {
     case dragOff = "drag-off"
     case veto
     case outside
+    case deactivation
+}
+
+@MainActor
+private final class ActivationWitness {
+    var trackedInKeyParent = false
+    var resignedActive = false
+    var closedBeforeRelease = false
+    var postedRelease = false
 }
 
 @MainActor
@@ -137,6 +155,7 @@ private struct TriggerAuditFixture: View {
     @ObservedObject var state: TriggerAuditState
     let keyboard: Bool
     let stock: Bool
+    let passive: Bool
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -147,10 +166,10 @@ private struct TriggerAuditFixture: View {
                 .background(NativeHitTarget { state.triggerView = $0 })
                 .modifier(Popover(isPresented: state.binding, arrowEdge: .top, onDismiss: {
                     state.dismissals += 1
-                    focused = true
+                    if !passive { focused = true }
                     print("TRACE: Popover onDismiss \(state.dismissals)")
                 }) {
-                    if keyboard {
+                    if keyboard && !passive {
                         KeyboardAuditPanel(state: state)
                     } else {
                         Button("Panel action") {}.padding(20)
@@ -205,11 +224,13 @@ private enum MacPopoverTriggerAudit {
         let isBaseline = CommandLine.arguments.contains("--expect-early-dismissal")
         let keyboard = CommandLine.arguments.contains("--keyboard")
         let stock = CommandLine.arguments.contains("--stock-trigger")
+        let passive = CommandLine.arguments.contains("--passive-focus")
         let scenarioArgument = CommandLine.arguments.drop(while: { $0 != "--pointer-scenario" }).dropFirst().first
         guard let scenario = PointerScenario(rawValue: scenarioArgument ?? "second-click") else {
             fail("Unrecognized pointer scenario \(scenarioArgument ?? "")")
         }
         require(!stock || keyboard, "Stock calibration requires the native keyboard lane")
+        require(!passive || (keyboard && !isBaseline), "Passive focus requires the candidate keyboard lane")
         require(scenario == .secondClick || (!isBaseline && !keyboard),
                 "Extra pointer scenarios require an isolated candidate launch")
         let app = scenario == .secondClick ? NSApplication.shared : PopoverPointerTraceApplication.shared
@@ -220,7 +241,9 @@ private enum MacPopoverTriggerAudit {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 330),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "PopoverTrigger native click audit"
-        window.contentView = NSHostingView(rootView: TriggerAuditFixture(state: state, keyboard: keyboard, stock: stock))
+        window.contentView = NSHostingView(rootView: TriggerAuditFixture(
+            state: state, keyboard: keyboard, stock: stock, passive: passive
+        ))
         window.center()
         app.setActivationPolicy(.regular)
         window.makeKeyAndOrderFront(nil)
@@ -252,6 +275,11 @@ private enum MacPopoverTriggerAudit {
             require(abs(trigger.x - sibling.x) > 80, "The sibling needs its own distinct hit region")
             let pointerTrace = app as? PopoverPointerTraceApplication
             pointerTrace?.observeKeyWindows(parent: window)
+
+            if passive {
+                await verifyPassiveKeyboard(state, window: window, app: app, trigger: trigger, stock: stock)
+                exit(0)
+            }
 
             click(trigger, in: window)
             let opened = await wait { state.presented && panel(of: window)?.isKeyWindow == true
@@ -312,6 +340,10 @@ private enum MacPopoverTriggerAudit {
                                               initialPanel: NSPanel, state: TriggerAuditState, window: NSWindow,
                                               trace: PopoverPointerTraceApplication) async {
         traceState("before \(scenario.rawValue)", state: state, window: window, initialPanel: initialPanel)
+        if scenario == .deactivation {
+            await verifyInterruptedPress(state, window: window, trace: trace, trigger: trigger, releaseAt: sibling)
+            return
+        }
         let target = scenario == .outside ? sibling : trigger
         state.veto = scenario == .veto
         let tag = click(target, in: window, releaseAt: scenario == .dragOff ? sibling : nil)
@@ -347,9 +379,69 @@ private enum MacPopoverTriggerAudit {
             require(!state.presented && state.dismissals == 1 && panel(of: window) == nil && window.isKeyWindow,
                     "Clicking the distinct sibling must close once and return the parent key window")
             print("PASS: distinct outside sibling click closes once")
-        case .secondClick:
-            fail("Second click must run in its separate comparison lane")
+        case .secondClick, .deactivation:
+            fail("This pointer scenario must run in its separate comparison lane")
         }
+    }
+
+    private static func verifyInterruptedPress(_ state: TriggerAuditState, window: NSWindow,
+                                               trace: PopoverPointerTraceApplication, trigger: NSPoint,
+                                               releaseAt outside: NSPoint) async {
+        let tag = trace.tag()
+        let witness = ActivationWitness()
+        let observer = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: trace, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                if witness.trackedInKeyParent && !trace.isActive {
+                    witness.resignedActive = true
+                    print("TRACE: AppKit didResignActive during tagged press \(tag)")
+                }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let deadline = ContinuousClock.now + .seconds(3)
+        let balance = Timer(timeInterval: 0.025, repeats: true) { timer in
+            MainActor.assumeIsolated {
+                let lost = witness.resignedActive && !trace.isActive
+                guard (lost && !state.presented) || ContinuousClock.now >= deadline else { return }
+                timer.invalidate()
+                witness.closedBeforeRelease = lost && !state.presented && state.writes.map(\.presented) == [true, false]
+                witness.postedRelease = true
+                print("TRACE: balancing mouse-up for tag \(tag) after activation loss=\(lost), closed=\(witness.closedBeforeRelease)")
+                postMouse(.leftMouseUp, at: outside, in: window, tag: tag)
+            }
+        }
+        // The native button drains releases in the tracking mode. The default
+        // mode also balances this process-local event if AppKit cancels tracking.
+        RunLoop.main.add(balance, forMode: .eventTracking)
+        RunLoop.main.add(balance, forMode: .default)
+        defer { balance.invalidate() }
+        trace.whenTracking(tag) {
+            let down = trace.currentEvent
+            witness.trackedInKeyParent = trace.isActive && trace.keyWindow === window && panel(of: window) != nil
+                && state.presented
+                && state.writes.map(\.presented) == [true]
+                && down?.type == .leftMouseDown && down?.window === window && down?.eventNumber == tag
+            if witness.trackedInKeyParent {
+                print("TRACE: actual parent key window \(window.windowNumber) is tracking trigger down \(tag)")
+                trace.deactivate()
+            }
+        }
+        postMouse(.leftMouseDown, at: trigger, in: window, tag: tag)
+        let balanced = await wait { witness.postedRelease }
+        await settle()
+        let release = trace.summarize(tag)
+        guard balanced, release == outside, witness.trackedInKeyParent, witness.resignedActive else {
+            print("INCONCLUSIVE: Did not observe tracking in the key parent, AppKit activation loss, and the balanced off-target release")
+            exit(2)
+        }
+        let closed = await wait { state.dismissals == 1 && panel(of: window) == nil }
+        require(witness.closedBeforeRelease && closed && !state.presented && state.writes.map(\.presented) == [true, false]
+                && state.mouseDowns == [trigger, trigger] && state.siblingActivations == 0,
+                "A tracked trigger must dismiss exactly once on activation loss before the balancing release")
+        print("PASS: activation loss closes the tracked Popover before the balancing release")
     }
 
     private static func traceState(_ phase: String, state: TriggerAuditState, window: NSWindow, initialPanel: NSPanel) {
@@ -357,20 +449,51 @@ private enum MacPopoverTriggerAudit {
         print("TRACE: \(phase) presented=\(state.presented) writes=\(writes) dismissals=\(state.dismissals) siblingActivations=\(state.siblingActivations) down=\(state.mouseDowns) parent=\(window.windowNumber) key=\(NSApp.keyWindow?.windowNumber ?? -1) initialPanel=\(initialPanel.windowNumber) visiblePanel=\(panel(of: window)?.windowNumber ?? -1) panelKey=\(initialPanel.isKeyWindow) panelVisible=\(initialPanel.isVisible)")
     }
 
-    private static func verifyEscapeAndSpace(_ state: TriggerAuditState, window: NSWindow, app: NSApplication) async {
+    private static func verifyPassiveKeyboard(_ state: TriggerAuditState, window: NSWindow, app: NSApplication,
+                                               trigger: NSPoint, stock: Bool) async {
+        var observedAway = !state.triggerFocused
+        for _ in 0..<4 {
+            press(48, "\t", app: app)
+            await settle()
+            observedAway = observedAway || !state.triggerFocused
+            if observedAway && state.triggerFocused { break }
+        }
+        require(observedAway && state.triggerFocused && state.writes.isEmpty && window.isKeyWindow,
+                "Real Tab input did not focus the unopened native trigger")
+        await reopenWithSpace(state, window: window, app: app, after: "Tab", requirePanelFocus: false)
+        await verifyEscapeAndSpace(state, window: window, app: app, requirePanelFocus: false)
+        if stock {
+            print("PASS: stock Button reopens with Space after Escape without a focus callback")
+            return
+        }
+        let writes = state.writes.count
+        let dismissals = state.dismissals
+        click(trigger, in: window)
+        let closed = await wait { !state.presented && state.dismissals == dismissals + 1
+            && state.triggerFocused && window.isKeyWindow && panel(of: window) == nil }
+        require(closed && state.writes.dropFirst(writes).map(\.presented) == [false]
+                && state.writes.last?.event == .leftMouseUp,
+                "The native click did not close once and passively return focus to the trigger")
+        await reopenWithSpace(state, window: window, app: app, after: "second click", requirePanelFocus: false)
+        print("PASS: PopoverTrigger reopens with Space after Escape and second click without a focus callback")
+    }
+
+    private static func verifyEscapeAndSpace(_ state: TriggerAuditState, window: NSWindow, app: NSApplication,
+                                             requirePanelFocus: Bool = true) async {
         let dismissals = state.dismissals
         press(53, "\u{1b}", app: app)
         let escaped = await wait { !state.presented && state.dismissals == dismissals + 1
             && window.isKeyWindow && state.triggerFocused && panel(of: window) == nil }
         require(escaped, "Native Escape did not dismiss once and restore the actual trigger")
-        await reopenWithSpace(state, window: window, app: app, after: "Escape")
+        await reopenWithSpace(state, window: window, app: app, after: "Escape", requirePanelFocus: requirePanelFocus)
     }
 
     private static func reopenWithSpace(_ state: TriggerAuditState, window: NSWindow,
-                                        app: NSApplication, after action: String) async {
+                                        app: NSApplication, after action: String, requirePanelFocus: Bool = true) async {
         let writeCount = state.writes.count
         press(49, " ", app: app)
-        let reopened = await wait { state.presented && state.panelFocused && panel(of: window)?.isKeyWindow == true }
+        let reopened = await wait { state.presented && (!requirePanelFocus || state.panelFocused)
+            && panel(of: window)?.isKeyWindow == true }
         require(reopened && state.writes.dropFirst(writeCount).map(\.presented) == [true],
                 "Restored native Space did not reactivate the trigger exactly once after \(action)")
         print("TRACE: restored native Space reopened the Popover after \(action)")

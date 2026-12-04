@@ -462,6 +462,7 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
         private var popover: PopoverPanel?
         private var mouseMonitor: Any?
         private var triggerPress: TriggerPress?
+        private var triggerDeactivationObserver: NSObjectProtocol?
         private weak var triggerAnchor: Anchor?
 
         func refresh(from anchor: Anchor) {
@@ -527,10 +528,12 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
         }
 
         func windowDidResignKey(_ notification: Notification) {
-            if let press = triggerPress, let currentEvent = NSApplication.shared.currentEvent,
+            if NSApplication.shared.isActive, let press = triggerPress,
+               let currentEvent = NSApplication.shared.currentEvent,
                let parent = triggerAnchor?.window, currentEvent.window === parent,
                (isRelease(currentEvent, of: press) || (currentEvent.type == .leftMouseDown &&
                    currentEvent.eventNumber == press.eventNumber && currentEvent.timestamp == press.timestamp)) {
+                observeTriggerDeactivation(of: press.id)
                 observeTrackedRelease(of: press.id)
                 return
             }
@@ -540,7 +543,6 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
         private func handleMouse(_ event: NSEvent, popover: PopoverPanel) {
             if event.type == .leftMouseUp {
                 if let press = triggerPress, isRelease(event, of: press) {
-                    traceTriggerRelease("local-up", id: press.id, event: event)
                     DispatchQueue.main.async { [weak self] in self?.finishTriggerPress(press.id) }
                 }
                 return
@@ -554,21 +556,14 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
                 return
             }
 
+            clearTriggerPress()
             triggerPress = TriggerPress(eventNumber: event.eventNumber, timestamp: event.timestamp)
         }
 
         private func isInsideTrigger(_ event: NSEvent, anchor: Anchor) -> Bool {
             let point = anchor.convert(event.locationInWindow, from: nil)
             // On newer AppKit, an unclipped view's visibleRect can extend outside its own bounds.
-            let bounds = anchor.bounds
-            let visibility = anchor.visibleRect
-            let hit = bounds.intersection(visibility).contains(point)
-            #if POPOVER_TRACKING_AUDIT
-            let message = "POPOVER TRACKING hit number=\(event.eventNumber) point=\(point) "
-                + "bounds=\(bounds) visible=\(visibility) accepted=\(hit)\n"
-            FileHandle.standardError.write(Data(message.utf8))
-            #endif
-            return hit
+            return anchor.bounds.intersection(anchor.visibleRect).contains(point)
         }
 
         private func isRelease(_ event: NSEvent, of press: TriggerPress) -> Bool {
@@ -577,7 +572,6 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
         }
 
         private func observeTrackedRelease(of id: UUID) {
-            traceTriggerRelease("deferred", id: id, event: NSApplication.shared.currentEvent)
             // Native controls may retrieve mouse-up while tracking without redispatching it through the local monitor.
             RunLoop.main.perform(inModes: [.default]) { [weak self] in
                 MainActor.assumeIsolated {
@@ -588,27 +582,34 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
 
         private func finishTrackedRelease(of id: UUID) {
             let event = NSApplication.shared.currentEvent
-            traceTriggerRelease("default-mode", id: id, event: event)
             guard let press = triggerPress, press.id == id, let event, isRelease(event, of: press) else { return }
-            traceTriggerRelease("tracked-up", id: id, event: event)
             finishTriggerPress(id)
         }
 
-        private func traceTriggerRelease(_ stage: String, id: UUID, event: NSEvent?) {
-            #if POPOVER_TRACKING_AUDIT
-            let app = NSApplication.shared
-            let message = "POPOVER TRACKING \(stage) press=\(id) pending=\(triggerPress?.id == id) "
-                + "event=\(event?.type.rawValue ?? 0) number=\(event?.eventNumber ?? -1) "
-                + "timestamp=\(event?.timestamp ?? -1) window=\(event?.windowNumber ?? -1) "
-                + "key=\(app.keyWindow?.windowNumber ?? -1) panel=\(popover?.windowNumber ?? -1) "
-                + "active=\(app.isActive) presented=\(configuration?.isStillPresented() == true)\n"
-            FileHandle.standardError.write(Data(message.utf8))
-            #endif
+        private func observeTriggerDeactivation(of id: UUID) {
+            guard triggerDeactivationObserver == nil else { return }
+            // An inactive app may never receive the pending mouse-up.
+            triggerDeactivationObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didResignActiveNotification, object: NSApplication.shared, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.triggerPress?.id == id else { return }
+                    self.dismiss()
+                }
+            }
+        }
+
+        private func clearTriggerPress() {
+            triggerPress = nil
+            if let triggerDeactivationObserver {
+                NotificationCenter.default.removeObserver(triggerDeactivationObserver)
+                self.triggerDeactivationObserver = nil
+            }
         }
 
         private func finishTriggerPress(_ id: UUID) {
             guard triggerPress?.id == id else { return }
-            triggerPress = nil
+            clearTriggerPress()
             // A canceled press or a vetoed binding write leaves the existing panel open.
             guard configuration?.isStillPresented() == true, let popover, !popover.isKeyWindow else { return }
             if NSApplication.shared.isActive, popover.parent?.isKeyWindow == true {
@@ -619,12 +620,12 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
         }
 
         private func dismiss() {
-            triggerPress = nil
+            clearTriggerPress()
             if let configuration, configuration.isStillPresented() { configuration.requestDismissal() }
         }
 
         func remove() {
-            triggerPress = nil
+            clearTriggerPress()
             triggerAnchor = nil
             if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
             mouseMonitor = nil

@@ -93,6 +93,9 @@ veto_status=1
 outside_status=1
 stock_status=1
 keyboard_status=1
+deactivation_status=skipped
+passive_stock_status=1
+passive_keyboard_status=1
 if build_audit after "$after"; then
   pointer_status=0
   run_audit after-pointer after 'PASS: second trigger click closes exactly once on release' || pointer_status=$?
@@ -116,8 +119,28 @@ if build_audit after "$after"; then
     keyboard_status=2
     echo 'INCONCLUSIVE: The stock keyboard control did not prove restored native Space activation.' | tee "$output/after-keyboard.log"
   fi
+  if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; then
+    deactivation_status=0
+    run_audit after-deactivation after 'PASS: activation loss closes the tracked Popover before the balancing release' \
+      --args --pointer-scenario deactivation || deactivation_status=$?
+  else
+    echo 'SKIP: App deactivation is only exercised on an ephemeral GitHub-hosted desktop.' | tee "$output/after-deactivation.log"
+  fi
+  passive_stock_status=0
+  run_audit stock-passive-keyboard after 'PASS: stock Button reopens with Space after Escape without a focus callback' \
+    --args --keyboard --stock-trigger --passive-focus || passive_stock_status=$?
+  if (( passive_stock_status == 0 )); then
+    passive_keyboard_status=0
+    run_audit after-passive-keyboard after 'PASS: PopoverTrigger reopens with Space after Escape and second click without a focus callback' \
+      --args --keyboard --passive-focus || passive_keyboard_status=$?
+  else
+    passive_keyboard_status=2
+    echo 'INCONCLUSIVE: The passive stock Button did not prove Tab and Space without a focus callback.' | tee "$output/after-passive-keyboard.log"
+  fi
 fi
-printf 'before-pointer\t%d\nafter-pointer\t%d\nafter-drag-off\t%d\nafter-veto\t%d\nafter-outside\t%d\nstock-keyboard\t%d\nafter-keyboard\t%d\n' \
-  "$before_status" "$pointer_status" "$drag_status" "$veto_status" "$outside_status" "$stock_status" "$keyboard_status" > "$output/results.tsv"
+printf '%s\t%s\n' before-pointer "$before_status" after-pointer "$pointer_status" after-drag-off "$drag_status" \
+  after-veto "$veto_status" after-outside "$outside_status" stock-keyboard "$stock_status" after-keyboard "$keyboard_status" \
+  after-deactivation "$deactivation_status" stock-passive-keyboard "$passive_stock_status" \
+  after-passive-keyboard "$passive_keyboard_status" > "$output/results.tsv"
 if grep -q $'\t1$' "$output/results.tsv"; then exit 1; fi
 if grep -q $'\t2$' "$output/results.tsv"; then exit 2; fi

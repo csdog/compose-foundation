@@ -3,10 +3,10 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  swiftui-appkit:
-    name: Verify Popover hit bounds and Drawer and Dialog input isolation
+  swiftui-native:
+    name: Verify native Calendar, Popover, Dialog and iPad Sheet behavior
     runs-on: macos-15
-    timeout-minutes: 24
+    timeout-minutes: 37
     steps:
       - uses: actions/checkout@v5
         with:
@@ -14,33 +14,54 @@ jobs:
       - name: Select Xcode
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Check Popover trigger geometry with AppKit pointer and keyboard events
+      - name: Verify native entries and actions in the Calendar caption menus
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         timeout-minutes: 7
-        env:
-          CAPTURE_POPOVER_PRODUCT_TRACKING: '1'
         run: |
-          git fetch --no-tags --depth=1 origin e6a125c55e1cc9885a57cb9fa8c301d112bd4a42 0370b23e7857ff8dd83ca216dd92690e957077bf
-          bash shadcn/iosApp/validation/verify_popover_trigger_macos.sh "$RUNNER_TEMP/popover-trigger-macos" "$GITHUB_SHA"
-      - name: Check Dialog backdrop and animated reversal
+          git fetch --no-tags --depth=1 origin d977621c03db2f4ba6a4a858f3069a44863c40a2 f189df44dedd70519d5ca535a633b59af1e5abdd
+          status=0
+          CALENDAR_CAPTION_ENTRIES_ONLY=1 bash shadcn/iosApp/validation/verify_calendar_captions_macos.sh "$RUNNER_TEMP/calendar-entries" || status=1
+          CALENDAR_CAPTION_NATIVE_CELL=1 bash shadcn/iosApp/validation/verify_calendar_captions_macos.sh "$RUNNER_TEMP/calendar-actions" || status=1
+          exit "$status"
+      - name: Test Popover interrupted presses and passive trigger focus
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         timeout-minutes: 6
         run: |
+          git fetch --no-tags --depth=1 origin e6a125c55e1cc9885a57cb9fa8c301d112bd4a42 0370b23e7857ff8dd83ca216dd92690e957077bf
+          bash shadcn/iosApp/validation/verify_popover_trigger_macos.sh "$RUNNER_TEMP/popover-trigger-macos" "$GITHUB_SHA"
+      - name: Test Dialog backdrop and reversal with native motion enabled
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        timeout-minutes: 5
+        run: |
           product=4ecb1ae1fbfe7ddd1950ad88fb553531ee571c54
           git fetch --no-tags --depth=1 origin "$product"
-          bash shadcn/iosApp/validation/verify_dialog_exit_macos.sh "$RUNNER_TEMP/dialog-exit" "$product"
-      - name: Compare Drawer input with a scoped monitor in an ordinary window
+          validation=shadcn/iosApp/validation
+          bash "$validation/with_macos_motion_preference.sh" false \
+            bash "$validation/verify_dialog_exit_macos.sh" "$RUNNER_TEMP/dialog-exit" "$product"
+      - name: Check out the exact iPad Settings and Sheet audit
+        id: ipad
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        timeout-minutes: 8
-        run: bash shadcn/iosApp/validation/compare-drawer-window-key-gate.sh
+        uses: actions/checkout@v5
+        with:
+          ref: 913ba57e70b14b3992c3640808b073b9b57b6268
+          path: ipad-native
+          persist-credentials: false
+      - name: Calibrate iPad keyboard and verify a mounted Sheet reversal
+        if: ${{ !cancelled() && steps.ipad.outcome == 'success' }}
+        timeout-minutes: 19
+        working-directory: ipad-native
+        env:
+          FKA_COMPONENT: sheet-edge-swiftui-stable-cover
+        run: bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad
       - name: Save native evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-appkit-window-input-follow-up
+          name: swiftui-native-captions-popover-dialog-ipad
           retention-days: 7
           path: |
+            ${{ runner.temp }}/calendar-entries/
+            ${{ runner.temp }}/calendar-actions/
             ${{ runner.temp }}/popover-trigger-macos/
             ${{ runner.temp }}/dialog-exit/
-            ${{ runner.temp }}/drawer-local-monitor-*.log
-            ${{ runner.temp }}/drawer-local-monitor-results.tsv
+            ${{ runner.temp }}/sheet-keyboard/
