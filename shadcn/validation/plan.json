@@ -102,6 +102,45 @@
       "accessibility": "panel content is reachable while open and absent after dismissal",
       "motion": "enter and exit with normal and reduced motion"
     },
+    "combobox": {
+      "title": "Combobox",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "reference": "apps/v4/examples/base/combobox-demo.tsx",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "groups", "status": "initial", "viewport": [720, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "visual": "compare the closed Nova triggers, including the grouped placeholder and disabled appearance",
+      "behavior": "skip disabled choices across groups and commit the selection with Return",
+      "accessibility": "preserve group headings and report the selected value",
+      "motion": "static closed triggers"
+    },
+    "select": {
+      "title": "Select",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "reference": "apps/v4/examples/base/select-demo.tsx",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "groups", "status": "initial", "viewport": [720, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [720, 520]},
+          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "visual": "compare the closed Nova triggers, including grouped, disabled, and RTL presentation",
+      "behavior": "skip disabled choices and activate a choice across sections in the native menu",
+      "accessibility": "preserve native section labels and expose the selection",
+      "motion": "static closed triggers"
+    },
     "accordion": {
       "title": "Accordion",
       "variant": "default",

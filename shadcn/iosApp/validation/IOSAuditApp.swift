@@ -180,34 +180,41 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         try result.write(to: outputDirectory.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
     }
 
-    private typealias DisclosureCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
+    private typealias ViewportCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
-    private func loadDisclosureCaptures(_ name: String, explicit: Bool) throws -> [DisclosureCapture] {
-        guard name == "accordion" || name == "collapsible",
+    private func loadViewportCaptures(_ name: String, explicit: Bool) throws -> [ViewportCapture] {
+        guard ["accordion", "collapsible", "combobox", "select"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
-        if !explicit && ["geist_regular", "geist_medium"].contains(where: {
+        let usesDisclosureFonts = name == "accordion" || name == "collapsible"
+        if usesDisclosureFonts && !explicit && ["geist_regular", "geist_medium"].contains(where: {
             Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
         }) {
             return []
         }
-        let cases = try DisclosureScreenshotCase.load(name, from: Data(contentsOf: manifest))
+        let cases = try ViewportScreenshotCase.load(name, from: Data(contentsOf: manifest))
         return try cases.map { item in
-            let invalidCase = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(name)-\(item.caseName)"])
-            if name == "accordion" {
+            let filename = "\(name)-\(item.caseName)"
+            let invalidCase = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: filename])
+            let comparison: () -> AnyView
+            switch name {
+            case "accordion":
                 guard let example = AccordionScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
-                return ("accordion-\(item.caseName)", item.viewport, {
-                    AnyView(AccordionScreenshotFixture(example: example))
-                })
+                comparison = { AnyView(AccordionScreenshotFixture(example: example)) }
+            case "collapsible":
+                guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
+                comparison = { AnyView(CollapsibleScreenshotFixture(expanded: item.status == "open")) }
+            default:
+                guard let control = ChoiceScreenshotFixture.Control(rawValue: name),
+                      let example = ChoiceScreenshotFixture.Example(rawValue: item.variant),
+                      item.status == "initial", control == .select || example != .rtl else { throw invalidCase }
+                comparison = { AnyView(ChoiceScreenshotFixture(control: control, example: example)) }
             }
-            guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
-            return ("collapsible-\(item.caseName)", item.viewport, {
-                AnyView(CollapsibleScreenshotFixture(expanded: item.status == "open"))
-            })
+            return (filename, item.viewport, comparison)
         }
     }
 
-    private func captureDisclosure(
-        _ item: DisclosureCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    private func captureViewportFixture(
+        _ item: ViewportCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
     ) async throws {
         let scheme: ColorScheme = dark ? .dark : .light
         window.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -278,13 +285,15 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
         var count = 0
         for name in names.sorted() {
-            let disclosureCaptures = try loadDisclosureCaptures(name, explicit: requested.contains(name))
-            if !disclosureCaptures.isEmpty {
-                if !comparisonFontsRegistered { try registerComparisonFonts() }
-                for item in disclosureCaptures {
+            let viewportCaptures = try loadViewportCaptures(name, explicit: requested.contains(name))
+            if !viewportCaptures.isEmpty {
+                if !comparisonFontsRegistered, name == "accordion" || name == "collapsible" {
+                    try registerComparisonFonts()
+                }
+                for item in viewportCaptures {
                     for dark in [false, true] {
-                        try await captureDisclosure(item, dark: dark, root: root, window: window,
-                                                    outputDirectory: outputDirectory)
+                        try await captureViewportFixture(item, dark: dark, root: root, window: window,
+                                                         outputDirectory: outputDirectory)
                         count += 1
                     }
                 }
@@ -731,14 +740,14 @@ private struct AccordionScreenshotFixture: View {
     }
 }
 
-private struct DisclosureScreenshotCase: Decodable {
+private struct ViewportScreenshotCase: Decodable {
     private struct Plan<Components: Decodable>: Decodable {
         let components: Components
     }
 
     private struct Component: Decodable {
         struct PlatformCases: Decodable {
-            let swiftUIiOS: [DisclosureScreenshotCase]?
+            let swiftUIiOS: [ViewportScreenshotCase]?
 
             enum CodingKeys: String, CodingKey {
                 case swiftUIiOS = "swiftui-ios"
@@ -765,6 +774,14 @@ private struct DisclosureScreenshotCase: Decodable {
             struct Components: Decodable { let collapsible: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.collapsible?.platformCases?.swiftUIiOS ?? []
+        case "combobox":
+            struct Components: Decodable { let combobox: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.combobox?.platformCases?.swiftUIiOS ?? []
+        case "select":
+            struct Components: Decodable { let select: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.select?.platformCases?.swiftUIiOS ?? []
         default:
             return []
         }
@@ -792,6 +809,71 @@ private struct PopoverAuditCase: Decodable {
     let variant: Variant
     let status: Status
     let viewport: [Int]
+}
+
+private struct ChoiceScreenshotFixture: View {
+    enum Control: String { case combobox, select }
+    enum Example: String { case standard = "default", groups, disabled, rtl }
+
+    @Environment(\.colorScheme) private var scheme
+    let control: Control
+    let example: Example
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let rightToLeft = example == .rtl
+        let selectWidth: CGFloat = rightToLeft ? 128 : 192
+        return Group {
+            if control == .combobox {
+                combobox
+            } else {
+                Select(rightToLeft ? "اختر فاكهة" : "Select a fruit", groups: selectGroups,
+                       selection: .constant(nil))
+            }
+        }
+        .disabled(example == .disabled)
+        .frame(width: control == .combobox ? 672 : selectWidth)
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+        .shadcnTheme(theme)
+        .padding(.horizontal, 24)
+        .padding(.top, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private var combobox: some View {
+        if example == .groups {
+            let timezones = [
+                ChoiceGroup("Americas", choices: choices(["(GMT-5) New York", "(GMT-8) Los Angeles"])),
+                ChoiceGroup("Europe", choices: choices(["(GMT+0) London", "(GMT+1) Paris"])),
+                ChoiceGroup("Asia/Pacific", choices: choices(["(GMT+9) Tokyo", "(GMT+8) Shanghai"])),
+            ]
+            Combobox("Select a timezone", groups: timezones, selection: .constant(nil))
+        } else {
+            Combobox("Select a framework", choices: choices(["Next.js", "SvelteKit", "Nuxt.js", "Remix", "Astro"]),
+                     selection: .constant(nil))
+        }
+    }
+
+    private var selectGroups: [ChoiceGroup<String>] {
+        if example == .rtl {
+            return [
+                .init("الفواكه", choices: [.init("تفاح", value: "apple"), .init("موز", value: "banana")]),
+                .init("الخضروات", choices: [.init("جزر", value: "carrot")]),
+            ]
+        }
+        let fruits = ChoiceGroup("Fruits", choices: [Choice("Apple", value: "apple"), Choice("Banana", value: "banana")])
+        if example == .groups {
+            return [fruits, .init("Vegetables", choices: [.init("Carrot", value: "carrot")])]
+        }
+        return [fruits]
+    }
+
+    private func choices(_ titles: [String]) -> [Choice<String>] {
+        titles.map { Choice($0, value: $0) }
+    }
 }
 
 private struct ProgressAccessibilityFixture: View {
