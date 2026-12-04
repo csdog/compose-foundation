@@ -81,11 +81,28 @@ def main():
     field_key = field_label.casefold()
     initial_name = "Taylor"
 
-    def expect(*labels, preset=None, name=None, name_fragment=None):
-        deadline = time.monotonic() + 4
+    def expect(*labels, preset=None, name=None, name_fragment=None, startup=False):
+        deadline = time.monotonic() + (45 if startup else 4)
         expected = {label.casefold() for label in labels}
         while True:
-            payload = subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=10)
+            try:
+                query_timeout = min(18, max(0.1, deadline - time.monotonic())) if startup else 10
+                payload = subprocess.check_output(
+                    [*client, "describe-all", "--api", "ax"], timeout=query_timeout, stderr=subprocess.PIPE if startup else None,
+                )
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                if not startup:
+                    raise
+                if isinstance(error, subprocess.CalledProcessError) and not any(
+                    reason in (error.stderr or b"").lower()
+                    for reason in (b"no frontmost application", b"cancellationerror", b"deadline exceeded")
+                ):
+                    raise
+                if time.monotonic() >= deadline:
+                    raise AssertionError("Theme foreground accessibility did not become ready") from error
+                print(f"Waiting for Theme foreground accessibility: {error}", flush=True)
+                time.sleep(0.35)
+                continue
             rows = json.loads(payload)
             elements = {row["AXLabel"].casefold(): row for row in rows if row.get("AXLabel")}
             # The form has a separate label with the same name as the editable control.
@@ -134,7 +151,10 @@ def main():
         assert_input_geometry(measurement, style, reference)
         print(f"PASS: rendered Input {name} {measurement}")
 
-    initial = expect("Style preset", "Use dark appearance", "Saves: 0", field_label, preset="Nova", name=initial_name)
+    initial = expect(
+        "Style preset", "Use dark appearance", "Saves: 0", field_label,
+        preset="Nova", name=initial_name, startup=True,
+    )
     if args.input_large_text:
         reference_path = args.input_geometry / "input-light-nova.json"
         reference = json.loads(reference_path.read_text(encoding="utf-8"))
