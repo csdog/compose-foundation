@@ -13,6 +13,13 @@ INPUT_HEIGHTS = {
 }
 
 
+def xctest_elements(nodes):
+    """Normalize actual native AX fields from idb's complete XCTest response."""
+    for node in nodes:
+        yield {**node, "AXLabel": node.get("label"), "AXValue": node.get("value")}
+        yield from xctest_elements(node.get("children") or ())
+
+
 def input_pixel_geometry(image, field, screen):
     """Measure the probe’s red border and green fill in a blank band of the live editor."""
     scale_x = image.width / screen["width"]
@@ -80,56 +87,109 @@ def main():
     field_label = "Display name"
     field_key = field_label.casefold()
     initial_name = "Taylor"
+    describe = [*client, "describe-all", "--api", "ax"]
+    readers = {"legacy": describe, "xctest": [*describe, "--client-type", "xctest", "--format", "complete"]}
+    selected_reader = "legacy"
+    startup_output = None
+    if args.input_geometry is not None:
+        size = "accessibility" if args.input_large_text else "standard"
+        startup_output = args.input_geometry / f"startup-{size}"
+        startup_output.mkdir(parents=True, exist_ok=True)
+
+    def capture_startup_screen():
+        try:
+            subprocess.run(["xcrun", "simctl", "io", args.device, "screenshot", str(startup_output / "screen.png")],
+                           check=True, timeout=8)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"Theme startup screenshot unavailable: {error}", flush=True)
+
+    def save_startup_readers(payloads):
+        for reader, payload in payloads.items():
+            (startup_output / f"last-{reader}.json").write_bytes(payload)
 
     def expect(*labels, preset=None, name=None, name_fragment=None, startup=False):
+        nonlocal selected_reader
         deadline = time.monotonic() + (45 if startup else 4)
         expected = {label.casefold() for label in labels}
-        while True:
-            try:
-                query_timeout = min(18, max(0.1, deadline - time.monotonic())) if startup else 10
-                payload = subprocess.check_output(
-                    [*client, "describe-all", "--api", "ax"], timeout=query_timeout, stderr=subprocess.PIPE if startup else None,
+        compare_readers = startup and startup_output is not None
+        attempts = readers if compare_readers else (selected_reader,)
+        last_readable = {}
+        observed = {}
+        errors = {}
+        captured_screen = False
+        while time.monotonic() < deadline:
+            match = None
+            for reader in attempts:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    query_timeout = min(10 if compare_readers else 18, remaining) if startup else 10
+                    payload = subprocess.check_output(
+                        readers[reader], timeout=query_timeout, stderr=subprocess.PIPE if startup else None,
+                    )
+                    decoded = json.loads(payload)
+                    rows = list(xctest_elements(decoded["elements"])) if reader == "xctest" else decoded
+                except (KeyError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                    if not startup:
+                        raise
+                    if not compare_readers and isinstance(error, subprocess.CalledProcessError) and not any(
+                        reason in (error.stderr or b"").lower()
+                        for reason in (b"no frontmost application", b"cancellationerror", b"deadline exceeded")
+                    ):
+                        raise
+                    if reader not in errors:
+                        print(f"Theme startup AX ({reader}): {error}", flush=True)
+                    errors[reader] = str(error)
+                    continue
+                if compare_readers and reader not in last_readable:
+                    (startup_output / f"first-{reader}.json").write_bytes(payload)
+                last_readable[reader] = payload
+                elements = {row["AXLabel"].casefold(): row for row in rows if row.get("AXLabel")}
+                # The form has a separate label with the same name as the editable control.
+                fields = [
+                    row for row in rows
+                    if (row.get("AXLabel") or "").casefold() == field_key
+                    and ((row.get("role") or "").casefold() == "axtextfield"
+                         or (row.get("type") or "").casefold().replace(" ", "") == "textfield")
+                ]
+                if len(fields) == 1:
+                    elements[field_key] = fields[0]
+                else:
+                    elements.pop(field_key, None)
+                shown = elements.get("style preset", {}).get("AXValue")
+                value = elements.get(field_key, {}).get("AXValue")
+                observed[reader] = (
+                    f"labels={tuple(elements)}, preset={shown!r}, native Display name fields={len(fields)}, value={value!r}"
                 )
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-                if not startup:
-                    raise
-                if isinstance(error, subprocess.CalledProcessError) and not any(
-                    reason in (error.stderr or b"").lower()
-                    for reason in (b"no frontmost application", b"cancellationerror", b"deadline exceeded")
-                ):
-                    raise
-                if time.monotonic() >= deadline:
-                    raise AssertionError("Theme foreground accessibility did not become ready") from error
-                print(f"Waiting for Theme foreground accessibility: {error}", flush=True)
-                time.sleep(0.35)
-                continue
-            rows = json.loads(payload)
-            elements = {row["AXLabel"].casefold(): row for row in rows if row.get("AXLabel")}
-            # The form has a separate label with the same name as the editable control.
-            fields = [
-                row for row in rows
-                if (row.get("AXLabel") or "").casefold() == field_key
-                and ((row.get("role") or "").casefold() == "axtextfield"
-                     or (row.get("type") or "").casefold().replace(" ", "") == "textfield")
-            ]
-            if len(fields) == 1:
-                elements[field_key] = fields[0]
-            else:
-                elements.pop(field_key, None)
-            shown = elements.get("style preset", {}).get("AXValue")
-            value = elements.get(field_key, {}).get("AXValue")
-            fragment_matches = name_fragment is None or (isinstance(value, str) and name_fragment in value)
-            if (expected <= elements.keys() and (preset is None or shown == preset)
-                    and (name is None or name == value) and fragment_matches):
-                if args.input_geometry is not None:
-                    elements["__screen"] = next(row for row in rows if row.get("type") == "Application")
+                fragment_matches = name_fragment is None or (isinstance(value, str) and name_fragment in value)
+                if (expected <= elements.keys() and (preset is None or shown == preset)
+                        and (name is None or name == value) and fragment_matches):
+                    if args.input_geometry is not None:
+                        screen = next((row for row in rows if row.get("type") == "Application" and row.get("frame")), None)
+                        if screen is None:
+                            continue
+                        elements["__screen"] = screen
+                    if match is None:
+                        match = reader, elements
+            if compare_readers and last_readable and not captured_screen:
+                capture_startup_screen()
+                captured_screen = True
+            if match is not None:
+                selected_reader, elements = match
+                if compare_readers:
+                    save_startup_readers(last_readable)
+                    print(f"Theme startup selected {selected_reader} AX after exact fixture validation", flush=True)
                 return elements
-            if time.monotonic() >= deadline:
-                raise AssertionError(
-                    f"Expected {labels}, preset {preset}, name {name!r}, fragment {name_fragment!r}; "
-                    f"got {tuple(elements)}, preset {shown}, {len(fields)} text fields with name {value!r}"
-                )
-            time.sleep(0.12)
+            time.sleep(0.35 if startup else 0.12)
+        if compare_readers:
+            save_startup_readers(last_readable)
+            if not captured_screen:
+                capture_startup_screen()
+        raise AssertionError(
+            f"Expected {labels}, preset {preset}, name {name!r}, fragment {name_fragment!r}; "
+            f"last readable AX: {observed}; AX errors: {errors}"
+        )
 
     def tap(label, *, from_bottom=None):
         frame = expect(label)[label.casefold()]["frame"]
