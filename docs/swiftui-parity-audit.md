@@ -88,7 +88,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | shimmer | 支持开关、穿过内容的光带、减少动态效果。Compose 另有文本遮罩及可调颜色、宽度、方向、时序。 |
 | sidebar | 可开关侧栏，宽容器并排、窄容器遮罩。Compose 另有侧栏方位、collapsible/rail 策略、菜单 slots 和键盘快捷键。 |
 | skeleton | 支持静态主题占位圆角。Compose 默认包含 pulse 动画。 |
-| slider | 包装系统 Slider，支持范围和步长。Compose 的轨道、滑块外观、纵向布局和更多手势参数未移植。 |
+| slider | Nova 在 iOS 17 和 macOS 14 起采用自定义单值、横向滑块。其他预设和较旧系统仍用系统控件。iPhone 已验证点按、横拖连续更新、LTR／RTL、禁用及纵向滚动不写入，macOS 在旧候选验证鼠标、按键与禁用态。本地 Swift 6 验证从非整步长端点按方向移动到相邻合法刻度。修改后的原生按键、自定义主题轨道、实际无障碍调节、iOS 硬件键盘及旧系统交互仍待验收。 [iPhone 触控](https://github.com/csdog/compose-foundation/actions/runs/46810562419/job/143219412629) · [macOS 输入](https://github.com/csdog/compose-foundation/actions/runs/46981901409/job/143825098630) |
 | spinner | 系统不定进度控件及无障碍标签。Compose 提供原有旋转外观和 size 参数。 |
 | stepper | 支持当前、已完成状态和点击回调。Compose 的横向排列、连接线与描述 slots 未移植。 |
 | switch | 原生 SwiftUI 开关，使用主题 tint；尺寸和交互由平台决定。Compose 提供专有 size 和轨道样式。 |
