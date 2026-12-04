@@ -732,6 +732,17 @@ struct ToastInteractionFixture: View {
 }
 
 #if os(iOS)
+private enum SheetCoverAuditTokenKey: EnvironmentKey {
+    static let defaultValue = "missing"
+}
+
+private extension EnvironmentValues {
+    var sheetCoverAuditToken: String {
+        get { self[SheetCoverAuditTokenKey.self] }
+        set { self[SheetCoverAuditTokenKey.self] = newValue }
+    }
+}
+
 @available(iOS 17, *)
 struct SheetTriggerFKAFixture: View {
     private enum Control: Hashable { case target, neighbor }
@@ -773,11 +784,22 @@ struct SheetTriggerFKAFixture: View {
         }
     }
 
+    private struct CoverEnvironmentProbe: View {
+        @Environment(\.sheetCoverAuditToken) private var token
+        @EnvironmentObject private var audit: DismissalAudit
+
+        var body: some View {
+            Text("Cover environment: \(token)")
+            Text("Cover environment object requests: \(audit.requests)")
+        }
+    }
+
     let usesSheetTrigger: Bool
     var usesEdgeSheet = false
     var usesStockNativeControls = false
     var usesSystemSheetControl = false
     var auditsDismissalVeto = false
+    var auditsSwiftUICover = false
     @Environment(\.shadcnTheme) private var inheritedTheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var focused: Control?
@@ -792,6 +814,7 @@ struct SheetTriggerFKAFixture: View {
         if usesSheetTrigger && usesEdgeSheet {
             controls
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(auditsSwiftUICover ? Color(red: 0.25, green: 0.50, blue: 0.75) : .clear)
                 .modifier(Sheet(isPresented: edgePresentation, title: "Sheet focus audit", side: .trailing, onDismiss: {
                     if auditsDismissalVeto {
                         dismissalAudit.completions += 1
@@ -802,8 +825,11 @@ struct SheetTriggerFKAFixture: View {
                     Text("Sheet audit content")
                     PanelLayoutProbe()
                     if auditsDismissalVeto { DismissalAuditProbe(audit: dismissalAudit) }
+                    if auditsSwiftUICover { CoverEnvironmentProbe() }
                 })
                 .shadcnTheme(auditsDismissalVeto ? Theme(preset: .nova) : inheritedTheme)
+                .environmentObject(dismissalAudit)
+                .environment(\.sheetCoverAuditToken, auditsSwiftUICover ? "caller" : "missing")
         } else if usesSheetTrigger && usesSystemSheetControl {
             controls
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

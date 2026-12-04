@@ -259,6 +259,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 usesStockNativeControls: ProcessInfo.processInfo.arguments.contains("--sheet-stock-native-control"),
                 usesSystemSheetControl: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-system-control"),
                 auditsDismissalVeto: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-uikit-binding-veto")
+                    || ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover"),
+                auditsSwiftUICover: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover")
             ))
             window.makeKeyAndVisible()
             return

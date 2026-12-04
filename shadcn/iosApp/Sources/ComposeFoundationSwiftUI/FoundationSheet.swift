@@ -114,15 +114,48 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     public func body(content: Content) -> some View {
         #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
         if #available(iOS 17, *), edge == .trailing, showsCloseButton,
-           nativeAuditWidth == .regular, UIDevice.current.userInterfaceIdiom == .pad,
-           ProcessInfo.processInfo.arguments.contains("--sheet-trigger-uikit-owner") {
-            return AnyView(nativeAuditSheet(content: content))
+           nativeAuditWidth == .regular, UIDevice.current.userInterfaceIdiom == .pad {
+            if ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover") {
+                return AnyView(swiftUICoverAuditSheet(content: content))
+            }
+            if ProcessInfo.processInfo.arguments.contains("--sheet-trigger-uikit-owner") {
+                return AnyView(nativeAuditSheet(content: content))
+            }
         }
         #endif
         return AnyView(sheetBody(content: content))
     }
 
     #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
+    @available(iOS 17, *)
+    private func swiftUICoverAuditSheet(content: Content) -> some View {
+        let palette = theme.palette(for: colorScheme)
+        return content
+            .compositingGroup()
+            .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
+            .background(GeometryReader { geometry in
+                Color.clear.fullScreenCover(isPresented: $isPresented, onDismiss: {
+                    recordSwiftUICoverAudit("dismissed")
+                    onDismiss()
+                }) {
+                    ZStack {
+                        backdrop.zIndex(1)
+                        positionedPanel(panelSurface(edge: .trailing, size: geometry.size, palette: palette),
+                                        edge: .trailing)
+                            .zIndex(2)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .presentationBackground(.clear)
+                    .interactiveDismissDisabled()
+                    .onAppear { recordSwiftUICoverAudit("presented") }
+                }
+            })
+    }
+
+    private func recordSwiftUICoverAudit(_ event: String) {
+        FileHandle.standardError.write(Data("SWIFTUI EDGE COVER: \(event)\n".utf8))
+    }
+
     @available(iOS 17, *)
     private func nativeAuditSheet(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
