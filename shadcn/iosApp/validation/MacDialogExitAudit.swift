@@ -46,6 +46,7 @@ private final class DialogJournal: ObservableObject {
     private(set) var callbacksWithMountedPanel: [Int] = []
     private(set) var rendered: [Int: [Bool]] = [:]
     private(set) var deliveries: [Int: Delivery] = [:]
+    private(set) var escapeDownTimes: [Int: TimeInterval] = [:]
     private(set) var backgroundActions = 0
     var motionDisabled: Bool?
     var backgroundView: NSView?
@@ -75,6 +76,21 @@ private final class DialogJournal: ObservableObject {
         deliveries[event.eventNumber] = Delivery(time: time, mounted: mounted, callbackCount: callbacks.count)
         print("POINTER number=\(event.eventNumber) episode=\(episode) mounted=\(mounted) "
               + "callbacks=\(callbacks.count) time=\(time)")
+    }
+
+    func recordKey(_ event: NSEvent, in window: NSWindow) {
+        let time = ProcessInfo.processInfo.systemUptime
+        if event.keyCode == 53, event.type == .keyDown { escapeDownTimes[episode] = time }
+        print("KEY code=\(event.keyCode) type=\(event.type.rawValue) episode=\(episode) "
+              + "presented=\(presented) time=\(time) queuedAt=\(event.timestamp)")
+        traceResponder("key delivery", in: window)
+    }
+
+    func traceResponder(_ stage: String, in window: NSWindow) {
+        let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
+        print("RESPONDER \(stage) episode=\(episode) window=\(window.windowNumber) key=\(window.isKeyWindow) "
+              + "active=\(NSApplication.shared.isActive) responder=\(responder) isWindow=\(window.firstResponder === window) "
+              + "isContent=\(window.firstResponder === window.contentView) time=\(ProcessInfo.processInfo.systemUptime)")
     }
 
     func recordBackground() {
@@ -146,14 +162,17 @@ private struct MacDialogExitAudit {
         app.activate()
         window.makeKeyAndOrderFront(nil)
         // Only this validation window can receive F6 to simulate the caller reopening the binding.
-        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .leftMouseUp]) {
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .leftMouseDown, .leftMouseUp]) {
             event in
             guard event.window === window else { return event }
+            if (event.type == .keyDown || event.type == .keyUp) && (event.keyCode == 53 || event.keyCode == 97) {
+                journal.recordKey(event, in: window)
+            }
             if event.type == .keyDown, event.keyCode == 97 {
                 journal.openFromController()
                 return nil
             }
-            if event.eventNumber >= 6000, event.type == .leftMouseDown || event.type == .leftMouseUp {
+            if (event.type == .leftMouseDown || event.type == .leftMouseUp), event.eventNumber >= 6000 {
                 journal.recordPointer(event)
             }
             return event
@@ -174,8 +193,10 @@ private struct MacDialogExitAudit {
                 }
                 switch CommandLine.arguments.dropFirst().first {
                 case "background": try await auditBackground(journal, window, app)
-                case "reversal": try await auditReversal(journal, window, app)
-                default: throw AuditFailure.inconclusive("Specify background or reversal")
+                case "stable-escape": try await auditStableEscape(journal, window, app)
+                case "reversal": try await auditReversal(journal, window, app, handoff: false)
+                case "reversal-handoff": try await auditReversal(journal, window, app, handoff: true)
+                default: throw AuditFailure.inconclusive("Specify background, stable-escape, reversal, or reversal-handoff")
                 }
                 if let monitor { NSEvent.removeMonitor(monitor) }
                 exit(0)
@@ -288,7 +309,24 @@ private struct MacDialogExitAudit {
     }
 
     @MainActor
-    private static func auditReversal(_ journal: DialogJournal, _ window: NSWindow, _ app: NSApplication) async throws {
+    private static func auditStableEscape(_ journal: DialogJournal, _ window: NSWindow, _ app: NSApplication) async throws {
+        try await open(1, journal, window, app)
+        try await Task.sleep(for: .milliseconds(140))
+        journal.traceResponder("before stable Escape", in: window)
+        try postKey(53, characters: "\u{1b}", window, app)
+        try await wait("The audit window did not receive its stable native Escape") { journal.escapeDownTimes[1] != nil }
+        try await wait("The settled panel did not close and complete after native Escape") { !journal.callbacks.isEmpty }
+        try await Task.sleep(for: .milliseconds(200))
+        guard journal.callbacks == [1], journal.closes.map(\.episode) == [1], !journal.presented, !journal.panelMounted(1),
+              journal.callbacksWithMountedPanel.isEmpty else {
+            throw AuditFailure.regression("Settled native Escape did not close exactly once after removal")
+        }
+        print("PASS: stable native Escape closed the same centered Dialog fixture exactly once")
+    }
+
+    @MainActor
+    private static func auditReversal(_ journal: DialogJournal, _ window: NSWindow, _ app: NSApplication,
+                                      handoff: Bool) async throws {
         try await open(1, journal, window, app)
         try await Task.sleep(for: .milliseconds(140))
         try postClick(NSPoint(x: 8, y: 8), number: 6100, window, app)
@@ -301,15 +339,38 @@ private struct MacDialogExitAudit {
         guard journal.panelMounted(1), journal.callbacks.isEmpty else {
             throw AuditFailure.inconclusive("The first exit was already complete before native F6 could reopen")
         }
+        journal.traceResponder("before reopening", in: window)
+        if handoff {
+            guard window.isKeyWindow, app.isActive, window.firstResponder === window,
+                  let content = window.contentView, content.window === window else {
+                throw AuditFailure.inconclusive("The interrupted exit did not have the key window itself as first responder")
+            }
+            guard window.makeFirstResponder(content), window.firstResponder !== window else {
+                throw AuditFailure.inconclusive("AppKit did not hand the key window responder back to its mounted content")
+            }
+            journal.traceResponder("after diagnostic content handoff", in: window)
+        }
         try await open(2, journal, window, app, before: endOfFirstExit)
         guard journal.callbacks.isEmpty else {
             throw AuditFailure.regression("Superseded episode called onDismiss when the next panel was open")
         }
+        journal.traceResponder("before reversed Escape; deadline=\(endOfFirstExit)", in: window)
         try postKey(53, characters: "\u{1b}", window, app)
-        try await wait("The second native Escape did not close the reopened panel before the first exit deadline",
-                       until: endOfFirstExit) { journal.closes.count == 2 }
+        do {
+            try await wait("The reopened panel did not accept its native Escape before the first exit deadline",
+                           until: endOfFirstExit) { journal.closes.count == 2 }
+        } catch {
+            journal.traceResponder("reversed Escape deadline reached", in: window)
+            if let time = journal.escapeDownTimes[2], time <= endOfFirstExit {
+                throw AuditFailure.regression("Native Escape reached the reopened Dialog before the deadline but made no close request")
+            }
+            throw AuditFailure.inconclusive("No native Escape delivery to the reopened Dialog was witnessed before the deadline")
+        }
         guard journal.closes.map(\.episode) == [1, 2], journal.closes[1].time <= endOfFirstExit else {
             throw AuditFailure.inconclusive("The two accepted close requests did not overlap the first exit")
+        }
+        guard let escape = journal.escapeDownTimes[2], escape <= journal.closes[1].time else {
+            throw AuditFailure.inconclusive("The second accepted close could not be attributed to a delivered Escape")
         }
         try await wait("The second close did not reach SwiftUI") { journal.rendered[2]?.contains(false) == true }
         try await wait("The final panel did not detach from its native window") { !journal.panelMounted(2) }

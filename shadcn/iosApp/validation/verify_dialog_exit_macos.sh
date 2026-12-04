@@ -39,8 +39,14 @@ audit() {
 
 background=0
 audit background 'PASS: measured mid-exit background click was blocked and the post-exit click activated' || background=$?
+stable=0
+audit stable-escape 'PASS: stable native Escape closed the same centered Dialog fixture exactly once' || stable=$?
 reversal=0
 audit reversal 'PASS: native backdrop / F6 / Escape rendered close-open-close; only episode 2 delivered onDismiss' || reversal=$?
-printf 'background\t%d\nreversal\t%d\n' "$background" "$reversal" > "$output/results.tsv"
-if (( background == 1 || reversal == 1 )); then exit 1; fi
-if (( background == 2 || reversal == 2 )); then exit 2; fi
+handoff=0
+audit reversal-handoff 'PASS: native backdrop / F6 / Escape rendered close-open-close; only episode 2 delivered onDismiss' || handoff=$?
+printf 'background\t%d\nstable-escape\t%d\nreversal\t%d\nreversal-handoff\t%d\n' \
+    "$background" "$stable" "$reversal" "$handoff" > "$output/results.tsv"
+# A diagnostic handoff cannot satisfy or invalidate the unmodified behavioral route.
+if (( background == 1 || stable == 1 || reversal == 1 )); then exit 1; fi
+if (( background == 2 || stable == 2 || reversal == 2 )); then exit 2; fi
