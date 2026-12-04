@@ -64,6 +64,70 @@ def hardware_press_interval(trace, usage):
     return observed[1][1] - observed[0][1]
 
 
+def home_settings_icon(entries, screen):
+    candidates = []
+    pending = [entries]
+    while pending:
+        entry = pending.pop()
+        if isinstance(entry, list):
+            pending.extend(entry)
+        elif isinstance(entry, dict):
+            pending.extend(entry.get(key, []) for key in ("elements", "children"))
+            label = entry.get("AXLabel") or entry.get("label")
+            kind = str(entry.get("type", "")).removeprefix("XCUIElementType").lower()
+            frame = entry.get("frame")
+            if (label != "Settings" or kind not in ("button", "icon") or entry.get("enabled") is False
+                    or not isinstance(frame, dict) or not all(isinstance(frame.get(key), (int, float))
+                                                             for key in ("x", "y", "width", "height"))):
+                continue
+            x, y, width, height = (frame[key] for key in ("x", "y", "width", "height"))
+            if (0 < width <= screen["width"] / 4 and 0 < height <= screen["height"] / 4
+                    and screen["x"] <= x <= screen["x"] + screen["width"] - width
+                    and screen["y"] <= y <= screen["y"] + screen["height"] - height):
+                if frame not in candidates:
+                    candidates.append(frame)
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def visible_home_settings_icon(image, screen, observations):
+    """Locate a gray Settings glyph above its unique label in the recorded four-app grid."""
+    if abs(image.width / image.height - screen["width"] / screen["height"]) > 0.01:
+        return None
+    centers = {}
+    for label in ("Files", "Reminders", "News", "Settings"):
+        matches = [row for row in observations if row["text"] == label and row["confidence"] >= 0.75]
+        if len(matches) != 1:
+            return None
+        row = matches[0]
+        if not (0.004 <= row["height"] <= 0.018 and 0.01 <= row["width"] <= 0.12):
+            return None
+        centers[label] = ((row["x"] + row["width"] / 2) * image.width,
+                          (row["y"] + row["height"] / 2) * image.height)
+    files, reminders, news, settings = (centers[label] for label in ("Files", "Reminders", "News", "Settings"))
+    spacing = settings[1] - files[1]
+    if not (image.height * 0.07 <= spacing <= image.height * 0.18
+            and abs(files[0] - settings[0]) < spacing * 0.12
+            and abs(files[1] - reminders[1]) < spacing * 0.12
+            and abs(settings[1] - news[1]) < spacing * 0.12
+            and 0.7 * spacing < min(reminders[0] - files[0], settings[0] - news[0])
+            and max(reminders[0] - files[0], settings[0] - news[0]) < 1.4 * spacing):
+        return None
+    x, y = settings[0], settings[1] - spacing / 3
+    radius = spacing * 0.12
+    box = tuple(round(value) for value in (x - radius, y - radius, x + radius, y + radius))
+    if not (0 <= box[0] < box[2] <= image.width and 0 <= box[1] < box[3] <= image.height):
+        return None
+    glyph = image.convert("RGB").crop(box)
+    gray = [red for red, green, blue in glyph.getdata() if max(red, green, blue) - min(red, green, blue) <= 12]
+    count = glyph.width * glyph.height
+    if (len(gray) < count * 0.85 or sum(75 <= value <= 155 for value in gray) < count * 0.15
+            or sum(195 <= value <= 255 for value in gray) < count * 0.15):
+        return None
+    # tap() takes a logical frame. The screenshot and simulator AX frame have different scales.
+    return {"x": screen["x"] + x * screen["width"] / image.width,
+            "y": screen["y"] + y * screen["height"] / image.height, "width": 0, "height": 0}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", required=True)
@@ -204,19 +268,64 @@ def main():
         raise AssertionError(f"Settings could not locate {names}")
 
     def open_settings_from_ipad_home():
+        def settings_application(entries):
+            return any(row.get("type") == "Application" and row.get("AXLabel") == "Settings" for row in entries)
+
+        def confirm_settings_application():
+            last = []
+            for _ in range(4):
+                try:
+                    last = rows(timeout=5)
+                except subprocess.SubprocessError:
+                    last = []
+                if settings_application(last):
+                    print("SETTINGS: verified Settings application after Home Screen tap", flush=True)
+                    break
+                time.sleep(0.5)
+            (output / "settings-home-open-confirmation.json").write_text(json.dumps(last, indent=2), encoding="utf-8")
+            if not settings_application(last):
+                raise AssertionError("Home Screen tap did not open the native Settings application")
+
         for page in range(1, 4):
-            _, entries = snapshot(f"settings-home-page-{page}", retry_settings_ax=True)
+            screenshot, entries = snapshot(f"settings-home-page-{page}", retry_settings_ax=True)
+            if settings_application(entries):
+                return
             application = next((row for row in entries if row.get("type") == "Application"), None)
-            if application and application.get("AXLabel") == "Settings":
-                return
-            icon = next((row for row in entries if row.get("AXLabel") == "Settings"
-                         and row.get("type") != "Application" and row.get("frame")), None)
-            if icon:
-                tap(icon["frame"])
-                return
             if not application or not application.get("frame"):
                 break
             screen = application["frame"]
+            icon = home_settings_icon(entries, screen)
+            route = "AX"
+            if icon is None:
+                try:
+                    alternate = json.loads(subprocess.check_output(
+                        [*client, "describe-all", "--api", "ax", "--client-type", "xctest", "--format", "complete"],
+                        timeout=12,
+                    ))
+                    screenshot.with_suffix(".xctest.json").write_text(json.dumps(alternate, indent=2), encoding="utf-8")
+                    icon = home_settings_icon(alternate, screen)
+                    route = "XCTest AX"
+                except (subprocess.SubprocessError, json.JSONDecodeError) as error:
+                    print(f"SETTINGS: Home Screen page {page} XCTest AX unavailable ({type(error).__name__})", flush=True)
+            if icon is None:
+                recognition = Path(__file__).with_name("recognize_simulator_home_labels.swift")
+                try:
+                    observations = json.loads(subprocess.check_output(
+                        ["xcrun", "swift", str(recognition), str(screenshot)], timeout=20,
+                    ))
+                    screenshot.with_suffix(".vision.json").write_text(json.dumps(observations, indent=2), encoding="utf-8")
+                    with Image.open(screenshot) as image:
+                        icon = visible_home_settings_icon(image, screen, observations)
+                    route = "Vision Home Screen grid and Settings glyph"
+                except (subprocess.SubprocessError, json.JSONDecodeError) as error:
+                    print(f"SETTINGS: Home Screen page {page} Vision unavailable ({type(error).__name__})", flush=True)
+            if icon is not None:
+                print(f"SETTINGS: Home Screen page {page} Settings target from {route}: {icon}", flush=True)
+                tap(icon)
+                confirm_settings_application()
+                return
+            if page == 3:
+                break
             y = round(screen["y"] + screen["height"] * 0.55)
             start = round(screen["x"] + screen["width"] * 0.24)
             end = round(screen["x"] + screen["width"] * 0.80)
