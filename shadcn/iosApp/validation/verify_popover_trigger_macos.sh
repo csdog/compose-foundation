@@ -84,10 +84,12 @@ run_deactivation_audit() (
   local app="$scratch/PopoverActivationTarget.app"
   local plist="$app/Contents/Info.plist"
   local executable="$app/Contents/MacOS/PopoverActivationTarget"
-  local request="$scratch/activate-target"
+  local channel="$scratch/activation"
   local compile_log="$output/activation-target-compile.log"
+  local launch_log="$output/activation-target-launch.log"
+  local helper_log="$output/activation-target.log"
   local helper_pid
-  mkdir -p "$app/Contents/MacOS" || return 1
+  mkdir -p "$app/Contents/MacOS" "$channel" || return 1
   if ! xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
     "$validation/MacPopoverActivationTarget.swift" -o "$executable" > "$compile_log" 2>&1; then
     cat "$compile_log"
@@ -98,11 +100,40 @@ run_deactivation_audit() (
     plutil -insert CFBundleIdentifier -string com.composefoundation.popover-activation-target "$plist" &&
     plutil -insert CFBundlePackageType -string APPL "$plist" || return 1
 
-  "$executable" "$request" > "$output/activation-target.log" 2>&1 &
-  helper_pid=$!
-  trap 'kill "$helper_pid" 2>/dev/null || true; wait "$helper_pid" 2>/dev/null || true' EXIT
+  stop_activation_target() {
+    touch "$channel/stop"
+    if [[ -s "$channel/ready" ]]; then
+      for _ in {1..40}; do
+        [[ ! -f "$channel/stopped" ]] || return 0
+        sleep 0.05
+      done
+      printf 'TRACE: helper did not acknowledge stop within 2s\n' >> "$launch_log"
+    fi
+  }
+  trap stop_activation_target EXIT
+  if ! python3 - "$app" "$channel" "$helper_log" > "$launch_log" 2>&1 <<'PYTHON'
+import subprocess
+import sys
+
+app, channel, log = sys.argv[1:]
+subprocess.run(["open", "-g", "-n", "--stdout", log, "--stderr", log, app, "--args", channel],
+               check=True, timeout=15)
+PYTHON
+  then
+    echo 'INCONCLUSIVE: LaunchServices could not start the isolated AppKit activation target.' | tee "$output/after-deactivation.log"
+    return 2
+  fi
+  for _ in {1..60}; do
+    [[ ! -s "$channel/ready" ]] || break
+    sleep 0.2
+  done
+  if [[ ! -s "$channel/ready" ]] || ! read -r helper_pid < "$channel/ready" || [[ ! "$helper_pid" =~ ^[1-9][0-9]*$ ]]; then
+    echo 'INCONCLUSIVE: The activation target did not publish its own AppKit launch handshake.' | tee "$output/after-deactivation.log"
+    return 2
+  fi
+  printf 'TRACE: LaunchServices target declared AppKit-ready pid=%s\n' "$helper_pid" >> "$launch_log"
   run_audit after-deactivation after 'PASS: activation loss closes the tracked Popover before the balancing release' \
-    --args --pointer-scenario deactivation --activation-helper-pid "$helper_pid" --activation-request "$request"
+    --args --pointer-scenario deactivation --activation-helper-pid "$helper_pid" --activation-request "$channel/request"
 )
 
 if [[ "${CAPTURE_POPOVER_DEACTIVATION_ONLY:-0}" == 1 ]]; then
