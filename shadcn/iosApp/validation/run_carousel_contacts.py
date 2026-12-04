@@ -1,0 +1,369 @@
+"""Run the staged Carousel contacts on one disposable iPhone Simulator.
+
+Requires Xcode 26.2, Node 24.15+, npm 10+, and ffmpeg/ffprobe for the
+visual gate. The Appium project is temporary and all automation listeners
+are bound to IPv4 loopback. No repository or global package settings change.
+"""
+
+import argparse
+from contextlib import contextmanager
+import http.client
+from itertools import groupby
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+from uuid import UUID, uuid4
+import xml.etree.ElementTree as ET
+
+from carousel_contact_actions import build_actions, verify_journal
+
+
+VERSIONS = {"appium": "4.0.2", "appium-xcuitest-driver": "13.8.5", "appium-webdriveragent": "17.2.0"}
+SIMCTL = ("xcrun", "simctl")
+DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
+RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
+BUNDLE = "com.toutiaoyan.compose.foundation.audit"
+
+
+def save(path, data):
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def stop(process, first=signal.SIGTERM):
+    try:
+        os.killpg(process.pid, first)
+    except ProcessLookupError:
+        pass
+    try:
+        process.wait(timeout=8)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait(timeout=5)
+
+
+@contextmanager
+def background(command, log, *, cwd=None, env=None, shutdown=signal.SIGTERM):
+    with log.open("wb") as stream:
+        process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT, cwd=cwd, env=env,
+                                   start_new_session=True)
+        try:
+            yield process
+        finally:
+            if process.poll() is None:
+                stop(process, shutdown)
+
+
+def run(command, log, timeout, **kwargs):
+    with background(command, log, **kwargs) as process:
+        if process.wait(timeout=timeout):
+            raise RuntimeError(f"{command[0]} exited {process.returncode}; see {log.name}")
+    return log.read_text(encoding="utf-8", errors="replace").strip()
+
+
+def loopback_ports():
+    sockets = [socket.socket() for _ in range(3)]
+    try:
+        for server in sockets:
+            server.bind(("127.0.0.1", 0))
+        return [server.getsockname()[1] for server in sockets]
+    finally:
+        for server in sockets:
+            server.close()
+
+
+def verify_loopback(ports, log):
+    with log.open("w", encoding="utf-8") as trace:
+        for name, port in ports.items():
+            report = subprocess.run(["lsof", "-nP", "-a", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fn"],
+                                    capture_output=True, text=True, timeout=8)
+            trace.write(f"{name} {port}\n{report.stdout}{report.stderr}\n")
+            endpoints = [line[1:] for line in report.stdout.splitlines() if line.startswith("n")]
+            assert endpoints or (name == "MJPEG" and report.returncode == 1 and not report.stderr), (
+                f"Could not attest the {name} listener"
+            )
+            assert all(endpoint == f"127.0.0.1:{port}" for endpoint in endpoints), f"Non-loopback {name} listener"
+
+
+def request(port, method, path, *, body=None, timeout=15):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+    try:
+        connection.request(method, path, body=json.dumps(body) if body is not None else None,
+                           headers={"Content-Type": "application/json"})
+        response = connection.getresponse()
+        data = response.read()
+        payload = json.loads(data) if data else {}
+        value = payload.get("value")
+        if not 200 <= response.status < 300 or isinstance(value, dict) and value.get("error"):
+            raise RuntimeError(f"{method} {path}: {response.status}: {value}")
+        return value
+    finally:
+        connection.close()
+
+
+def wait_for(probe, seconds, description):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        result = probe()
+        if result:
+            return result
+        time.sleep(0.2)
+    raise RuntimeError(f"Timed out waiting for {description}")
+
+
+def parse_elements(source):
+    rows = {}
+    for element in ET.fromstring(source).iter():
+        label = element.get("label")
+        if label and element.get("visible") != "false" and all(field in element.attrib for field in ("x", "y", "width", "height")):
+            rows[label] = tuple(float(element.get(field)) for field in ("x", "y", "width", "height"))
+    return rows
+
+
+def coordinates(screen, rows):
+    origin_x, origin_y, width, height = screen
+    assert origin_x == origin_y == 0, "Expected a full-screen Simulator window"
+    assert rows["Slide 1"][2] > 0 and width > 200 and height > width, "Expected the portrait Carousel fixture"
+    x, y, w, h = rows["Slide 1"]
+    center, sample_y = round(x + w / 2), round(y + h / 2 - 24)
+    # The existing fixture uses a 24pt inset. Anchor the actual hit points to the visible title.
+    viewport = width - 48
+    stride = round(viewport * 0.32)
+    bx, by, bw, bh = rows["Bound selection: 1"]
+    secondary = (round(bx + bw / 2), round(by + bh / 2))
+    assert 24 < center - stride < center + stride < width - 24 and 0 < secondary[1] < sample_y - 20
+    actions = build_actions((center + stride, sample_y), (center - stride, sample_y), (center, sample_y), secondary)
+    return actions, sample_y, round(viewport)
+
+
+def marker_stage(rgb):
+    red, green, blue = (int(value > 150) for value in rgb)
+    return {(1, 0, 1): 1, (0, 1, 1): 2, (1, 1, 0): 3, (0, 1, 0): 4, (1, 0, 0): 5,
+            (0, 0, 1): 6}.get((red, green, blue), 0)
+
+
+def video_samples(video, width, height, sample_y):
+    probe = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams",
+        "-show_entries", "stream=width,height:frame=best_effort_timestamp_time", "-of", "json", str(video),
+    ], timeout=30)
+    metadata = json.loads(probe)
+    stream = metadata["streams"][0]
+    assert abs(stream["width"] / stream["height"] - width / height) < 0.02, "Recording orientation changed"
+    marker_y = round(height / 2) + 8
+    filters = (f"scale={width}:{height}:flags=area,format=rgb24,split[a][b];"
+               f"[a]crop={width}:1:0:{sample_y}[slide];[b]crop={width}:1:0:{marker_y}[marker];"
+               "[slide][marker]vstack,settb=1/600,setpts=N")
+    raw = subprocess.check_output([
+        "ffmpeg", "-nostdin", "-v", "error", "-i", str(video), "-filter_complex", filters,
+        "-fps_mode", "passthrough", "-enc_time_base", "1:600", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+    ], timeout=45)
+    line = 3 * width
+    assert len(raw) == len(metadata["frames"]) * line * 2, "Recorder timestamps and decoded frames differ"
+    samples = []
+    for index, frame in enumerate(metadata["frames"]):
+        start = index * line * 2
+        row = raw[start:start + line]
+        marker = start + line + 3 * 12
+        blue = sum(b > 145 and r < 115 and g < 145 and b - max(r, g) > 55
+                   for r, g, b in zip(row[::3], row[1::3], row[2::3]))
+        samples.append({"ms": float(frame["best_effort_timestamp_time"]) * 1000,
+                        "phase": marker_stage(raw[marker:marker + 3]), "blue": blue})
+    return samples
+
+
+def verify_video(samples, viewport):
+    phases = [frame["phase"] for frame in samples if frame["phase"] >= 3]
+    assert [phase for phase, _ in groupby(phases)] == [3, 4, 5, 6], "The recording did not show the ordered hold and release"
+    hold = [frame for frame in samples if frame["phase"] in (3, 4, 5)]
+    for phase in (3, 4, 5):
+        window = [frame["ms"] for frame in hold if frame["phase"] == phase]
+        assert len(window) >= 2 and max(window) - min(window) >= 30, f"Insufficient held phase {phase} video samples"
+    widths = [frame["blue"] for frame in hold]
+    assert max(widths) - min(widths) <= 5, "The Carousel resumed settling before the primary contact ended"
+    assert 20 <= min(widths) <= max(widths) <= viewport - 20, "Primary contact did not hold a partially exposed page"
+    released = [frame["blue"] for frame in samples if frame["phase"] == 6]
+    assert len(released) >= 3 and min(released[-3:]) >= viewport - 5, "No settled page after the primary release"
+    return {"heldExposureRange": [min(widths), max(widths)], "releasedExposure": released[-1]}
+
+
+def build_app(scratch, output):
+    validation = Path(__file__).resolve().parent
+    app = scratch / "ComposeFoundationAudit.app"
+    app.mkdir()
+    shutil.copyfile(validation / "IOSAuditInfo.plist", app / "Info.plist")
+    sdk = run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], output / "sdk.log", 15)
+    sources = sorted((validation.parent / "Sources" / "ComposeFoundationSwiftUI").glob("*.swift"))
+    run(["xcrun", "--sdk", "iphonesimulator", "swiftc", "-sdk", sdk, "-parse-as-library", "-swift-version", "6",
+         "-target", f"{platform.machine()}-apple-ios14.0-simulator", *sources, validation / "AuditFixtures.swift",
+         validation / "IOSAuditApp.swift", "-o", app / "ComposeFoundationAudit"], output / "build.log", 300)
+    return app
+
+
+def perform_session(port, session, device, output, transport_only, result):
+    route = f"/session/{session}"
+
+    def visible(expected, absent=()):
+        xml = request(port, "GET", f"{route}/source", timeout=10)
+        rows = parse_elements(xml)
+        if all(label in rows for label in expected) and all(label not in rows for label in absent):
+            return xml, rows
+        return None
+
+    started, rows = wait_for(lambda: visible(("Slide 1", "Bound selection: 1", "Activated slide: 0")), 22, "initial Carousel AX")
+    (output / "before.xml").write_text(started, encoding="utf-8")
+    bounds = request(port, "GET", f"{route}/window/rect")
+    screen = tuple(int(bounds[key]) for key in ("x", "y", "width", "height"))
+    payload, sample_y, viewport = coordinates(screen, rows)
+    save(output / "actions.json", payload)
+    container = run([*SIMCTL, "get_app_container", device, BUNDLE, "data"], output / "container.log", 12)
+    journal = Path(container) / "Documents" / "carousel-contact-journal.json"
+    assert journal.is_file() and json.loads(journal.read_text()) == [], "Contact fixture was not freshly armed"
+
+    def act():
+        request(port, "POST", f"{route}/actions", body=payload, timeout=22)
+        save(output / "actions-result.json", {"status": "accepted"})
+
+    video = output / "contacts.mov"
+    try:
+        if transport_only:
+            act()
+        else:
+            log = output / "record.log"
+            with background([*SIMCTL, "io", device, "recordVideo", "--codec=h264", str(video)], log,
+                            shutdown=signal.SIGINT) as recorder:
+                wait_for(lambda: recorder.poll() is None and "Recording started" in log.read_text(), 8, "recorder")
+                time.sleep(0.7)
+                act()
+                time.sleep(1.5)
+    finally:
+        if journal.is_file():
+            shutil.copyfile(journal, output / journal.name)
+    handoff = verify_journal(json.loads(journal.read_text()))
+    result.update(transport="passed", handoffMilliseconds=handoff)
+    print(f"PASS: UIKit transport delivered three distinct touch lifetimes ({handoff:.1f} ms handoff)", flush=True)
+    if transport_only:
+        return
+    samples = video_samples(video, screen[2], screen[3], sample_y)
+    save(output / "frames.json", samples)
+    result.update(verify_video(samples, viewport))
+    after, _ = wait_for(lambda: visible(("Slide 2", "Bound selection: 2", "Activated slide: 0"), ("Slide 1", "Slide 3")),
+                        12, "settled page and unchanged activation")
+    (output / "after.xml").write_text(after, encoding="utf-8")
+    result["visual"] = "passed"
+    print("PASS: Carousel held until the primary release and settled on page 2", flush=True)
+
+
+def clean_device(device, name, output):
+    if device is None:
+        # A timed-out simctl create may already have made the uniquely named device.
+        try:
+            inventory = json.loads(run([*SIMCTL, "list", "devices", "--json"], output / "cleanup-inventory.log", 10))
+            matches = [row["udid"] for row in inventory["devices"].get(RUNTIME, []) if row["name"] == name]
+            if len(matches) == 1:
+                UUID(matches[0])
+                device = matches[0]
+        except (KeyError, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+            print(f"Simulator cleanup inventory: {error}", flush=True)
+    if device is None:
+        return
+    for command in ("shutdown", "delete"):
+        try:
+            run([*SIMCTL, command, device], output / f"{command}.log", 20)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+            print(f"Simulator {command}: {error}", flush=True)
+
+
+def audit(scratch, output, transport_only, result):
+    env = dict(os.environ, NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
+    env.pop("APPIUM_HOME", None)
+    save(scratch / "package.json", {"private": True, "dependencies": VERSIONS})
+    run(["xcodebuild", "-version"], output / "xcode.log", 15)
+    run(["npm", "install", "--no-audit", "--no-fund", "--ignore-scripts", "--engine-strict",
+         "--registry=https://registry.npmjs.org", "--cache", scratch / "npm-cache"], output / "npm-install.log", 210,
+        cwd=scratch, env=env)
+    shutil.copyfile(scratch / "package-lock.json", output / "appium-package-lock.json")
+    run(["npm", "ls", "appium", "appium-xcuitest-driver", "appium-webdriveragent", "--json"],
+        output / "appium-versions.json", 15, cwd=scratch, env=env)
+    app = build_app(scratch, output)
+    name = f"Carousel contacts {uuid4()}"
+    device = None
+    try:
+        created = run([*SIMCTL, "create", name, DEVICE, RUNTIME], output / "create.log", 35).splitlines()[-1]
+        UUID(created)
+        device = created
+        run([*SIMCTL, "boot", device], output / "boot.log", 35)
+        run([*SIMCTL, "bootstatus", device, "-b"], output / "boot-ready.log", 180)
+        run([*SIMCTL, "install", device, app], output / "install.log", 60)
+        appium_port, wda_port, mjpeg_port = loopback_ports()
+        command = [scratch / "node_modules" / ".bin" / "appium", "--address", "127.0.0.1", "--port", str(appium_port),
+                   "--use-drivers", "xcuitest", "--log-no-colors"]
+        with background(command, output / "appium.log", cwd=scratch, env=env) as server:
+            def ready():
+                if server.poll() is not None:
+                    raise RuntimeError("Appium exited before initial status; see appium.log")
+                try:
+                    return request(appium_port, "GET", "/status", timeout=2).get("ready")
+                except ConnectionRefusedError:
+                    return False
+
+            wait_for(ready, 30, "Appium loopback status")
+            session = request(appium_port, "POST", "/session", timeout=210, body={"capabilities": {"alwaysMatch": {
+                "platformName": "iOS", "appium:automationName": "XCUITest", "appium:udid": device,
+                "appium:bundleId": BUNDLE, "appium:noReset": True, "appium:forceAppLaunch": True,
+                "appium:processArguments": {"args": ["--carousel-interaction", "--carousel-contact-audit"]},
+                "appium:wdaBindingIP": "127.0.0.1", "appium:wdaLocalPort": wda_port, "appium:wdaRemotePort": wda_port,
+                "appium:mjpegServerPort": mjpeg_port, "appium:derivedDataPath": str(scratch / "wda"),
+                "appium:waitForIdleTimeout": 2, "appium:wdaLaunchTimeout": 180000, "appium:wdaStartupRetries": 1,
+                "appium:showXcodeLog": True,
+            }}})["sessionId"]
+            try:
+                verify_loopback({"Appium": appium_port, "WDA": wda_port, "MJPEG": mjpeg_port}, output / "listeners.log")
+                perform_session(appium_port, session, device, output, transport_only, result)
+            finally:
+                try:
+                    request(appium_port, "DELETE", f"/session/{session}", timeout=12)
+                except (OSError, RuntimeError, ValueError) as error:
+                    print(f"Session cleanup: {error}", flush=True)
+    finally:
+        clean_device(device, name, output)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, help="New artifact directory")
+    parser.add_argument("--transport-only", action="store_true", help="Verify native contact delivery without recording")
+    args = parser.parse_args()
+    if platform.system() != "Darwin":
+        parser.error("This runner requires an Apple host")
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    result = {"transport": "unverified", "visual": "skipped" if args.transport_only else "unverified"}
+
+    def interrupt(_signum, _frame):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, interrupt)
+    try:
+        with tempfile.TemporaryDirectory(prefix="carousel-contacts-") as temp:
+            audit(Path(temp), output, args.transport_only, result)
+    except (AssertionError, IndexError, KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        result["error"] = str(error)
+        print(f"FAIL: {error}", flush=True)
+        return 1
+    except KeyboardInterrupt:
+        result["error"] = "interrupted"
+        return 130
+    finally:
+        save(output / "result.json", result)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
