@@ -55,7 +55,7 @@ jobs:
       revision: ${{ steps.resolve.outputs.revision }}
       pr_platforms: ${{ steps.scope.outputs.platforms }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_revision || github.sha }}
           fetch-depth: ${{ github.event_name == 'pull_request' && startsWith(github.workflow_ref, format('{0}/.github/workflows/animation-baselines.yml@', github.repository)) && 2 || 1 }}
@@ -99,16 +99,16 @@ jobs:
       PLATFORM: ${{ matrix.platform }}
       OUTPUT: build/animation-candidates
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_revision || github.sha }}
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         if: startsWith(matrix.platform, 'cmp-') || matrix.platform == 'jetpack-compose'
         with:
           distribution: zulu
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         if: startsWith(matrix.platform, 'cmp-') || matrix.platform == 'jetpack-compose'
       - name: Capture JVM frames
         if: matrix.platform == 'cmp-desktop'
@@ -116,7 +116,7 @@ jobs:
           ./gradlew :shadcn:core:jvmTest --tests '*SheetAnimationBaselineTest' --rerun
           mkdir -p "$OUTPUT/$PLATFORM/sheet-open"
           cp -r shadcn/shared/build/reports/animation-baselines/cmp-desktop/sheet-open/actual "$OUTPUT/$PLATFORM/sheet-open/"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         if: matrix.platform == 'cmp-web'
         with:
           node-version: '24'
@@ -144,7 +144,7 @@ jobs:
           profile: pixel_7
           disable-animations: false
           script: bash shadcn/validation/capture_sheet_android.sh "$PLATFORM" "$OUTPUT" --skip-build
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python3 -m pip install Pillow==11.3.0
@@ -154,13 +154,13 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
           bash shadcn/validation/capture_sheet_ios.sh "$PLATFORM" "$OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.review == true && format('animation-review-{0}-sheet-open-{1}', matrix.platform, matrix.pass) || format('animation-candidate-{0}-sheet-open', matrix.platform) }}
           path: build/animation-candidates/${{ matrix.platform }}/sheet-open/actual/*.png
           if-no-files-found: error
           overwrite: true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ inputs.review == true && matrix.platform == 'swiftui-ios' }}
         with:
           name: animation-recording-${{ matrix.platform }}-sheet-open-${{ matrix.pass }}
@@ -168,7 +168,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: inputs.review != true
         with:
           repository: ${{ needs.reference.outputs.repository }}
@@ -183,7 +183,7 @@ jobs:
         run: |
           python3 shadcn/validation/animation_baseline.py "$PLATFORM" sheet-open --strict \
             --baselines build/animation-references/animations --output "$OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: animation-diffs-${{ matrix.platform }}-sheet-open-${{ matrix.pass }}-attempt-${{ github.run_attempt }}
@@ -205,19 +205,19 @@ jobs:
     env:
       PLATFORM: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.source_revision || github.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: animation-review-${{ matrix.platform }}-sheet-open-first
           path: build/animation-first/${{ matrix.platform }}/sheet/sheet-open
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: animation-review-${{ matrix.platform }}-sheet-open-repeat
           path: build/animation-repeat/${{ matrix.platform }}/sheet-open/actual
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python3 -m pip install Pillow==11.3.0
@@ -225,13 +225,13 @@ jobs:
         run: |
           python3 shadcn/validation/animation_baseline.py "$PLATFORM" sheet-open --strict \
             --baselines build/animation-first --output build/animation-repeat
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: animation-candidate-${{ matrix.platform }}-sheet-open
           path: build/animation-first/${{ matrix.platform }}/sheet/sheet-open/*.png
           if-no-files-found: error
           overwrite: true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: animation-review-diffs-${{ matrix.platform }}-sheet-open-attempt-${{ github.run_attempt }}
