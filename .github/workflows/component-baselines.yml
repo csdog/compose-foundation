@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   shimmer-first-ltr:
-    name: Verify Switch keyboard input and Shimmer first activation
+    name: Trace Switch disabled events and the first Shimmer activation
     runs-on: macos-15
     timeout-minutes: 31
     steps:
@@ -24,7 +24,7 @@ jobs:
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: e8a68481f0ed7dd2962b1a065603451f1e4d9a0c
+          ref: 3191546bc8811ae4bff312c98cd4d2da8069ce7e
           path: switch-native
           persist-credentials: false
       - name: Check out the macOS keyboard navigation helper
