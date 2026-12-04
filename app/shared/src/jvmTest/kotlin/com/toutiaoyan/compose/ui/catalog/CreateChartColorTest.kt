@@ -71,6 +71,50 @@ class CreateChartColorTest {
         trigger.assert(hasText("Inter"))
     }
 
+    @Test
+    fun menuPickerIndependentlySelectsColorAndAppearance() {
+        var dark by mutableStateOf(false)
+        rule.setContent {
+            Theme(preset = StylePreset.Nova, isDark = dark, minTouchTarget = null) {
+                OverlayHost {
+                    Box(Modifier.size(1000.dp, 760.dp)) {
+                        CreatePage(StylePreset.Nova, {}, BaseColor.Neutral, {}, Accent.Base, {})
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText("Get Started").performClick()
+        val menu = rule.onNode(hasText("Menu") and hasText("Default / Solid"))
+        val radio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+        val default = rule.onNode(hasText("Default") and radio)
+        val solid = rule.onNode(hasText("Solid") and radio)
+        val inverted = rule.onNode(hasText("Inverted") and radio)
+        val translucent = rule.onNode(hasText("Translucent") and radio)
+        menu.performClick()
+        val heading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
+        rule.onNode(hasText("Color") and heading).assertExists()
+        rule.onNode(hasText("Appearance") and heading).assertExists()
+        default.assertIsSelected()
+        solid.assertIsSelected()
+        translucent.performClick()
+        translucent.assertIsSelected()
+        default.assertIsSelected()
+        inverted.performClick()
+        inverted.assertIsSelected()
+        translucent.assertIsSelected()
+        inverted.performKeyInput { pressKey(Key.Escape) }
+
+        rule.runOnIdle { dark = true }
+        val invertedMenu = rule.onNode(hasText("Menu") and hasText("Inverted / Translucent"))
+        invertedMenu.performClick()
+        inverted.assertIsSelected().assertIsNotEnabled()
+        translucent.assertIsSelected().performKeyInput { pressKey(Key.Escape) }
+        val accent = rule.onNode(hasText("Menu Accent") and hasText("Subtle"))
+        accent.performScrollTo().performClick()
+        accent.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+        rule.onNodeWithText("Bold").assertIsNotEnabled()
+    }
+
     @Test fun allChartChoicesMatchIndependentOfficialRoles() {
         val rows =
             checkNotNull(javaClass.getResourceAsStream("/themes/create-chart-colors.tsv"))
@@ -94,6 +138,29 @@ class CreateChartColorTest {
         }
     }
 
+    @Test
+    fun chartHighlightPreviewsAndRevertsWithoutCommittingThePalette() {
+        rule.setContent {
+            Theme(preset = StylePreset.Nova, minTouchTarget = null) {
+                OverlayHost {
+                    Box(Modifier.size(1000.dp, 760.dp)) {
+                        CreatePage(StylePreset.Nova, {}, BaseColor.Neutral, {}, Accent.Base, {})
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText("Get Started").performClick()
+        val chartPicker = rule.onNodeWithText("Chart Color")
+        val amber = pickerOption("Amber")
+        chartPicker.performClick()
+        amber.requestFocus()
+        rule.mainClock.advanceTimeBy(150)
+        assertBar(TwColors.amber500)
+        chartPicker.assert(hasText("Neutral"))
+        amber.performKeyInput { pressKey(Key.Escape) }
+        assertBar(TwColors.neutral500)
+    }
+
     @Test fun chartSelectionIsIndependentAndSurvivesResponsiveBranchAndModeChanges() {
         var width by mutableStateOf(1000.dp)
         var dark by mutableStateOf(false)
@@ -110,8 +177,9 @@ class CreateChartColorTest {
         }
         rule.onNodeWithText("Get Started").performClick()
         assertBar(TwColors.neutral500)
-        rule.onNodeWithText("Chart Color").performClick()
-        rule.onNodeWithText("Amber").performClick()
+        val chartPicker = rule.onNodeWithText("Chart Color")
+        chartPicker.performClick()
+        selectAndCloseDesktopPicker("Amber")
         assertBar(TwColors.amber500)
         rule.runOnIdle { accent = Accent.Lime }
         assertBar(TwColors.amber500)
@@ -130,14 +198,14 @@ class CreateChartColorTest {
         assertBar(TwColors.amber500)
         rule.runOnIdle { width = 1000.dp }
         rule.onNodeWithText("Base Color").performClick()
-        rule.onNode(hasText("Mauve") and !hasText("Base Color")).performClick()
+        selectAndCloseDesktopPicker("Mauve")
         assertBar(TwColors.amber500)
-        rule.onNodeWithText("Chart Color").performClick()
+        chartPicker.performClick()
         rule.onAllNodesWithText("Neutral").assertCountEquals(0)
-        rule.onNode(hasText("Mauve") and !hasText("Base Color")).performClick()
+        selectAndCloseDesktopPicker("Mauve")
         assertBar(TwColors.mauve500)
         rule.onNodeWithText("Base Color").performClick()
-        rule.onNodeWithText("Olive").performClick()
+        selectAndCloseDesktopPicker("Olive")
         assertBar(TwColors.olive500)
         cancelAndConfirmReset()
         rule.runOnIdle {
@@ -149,6 +217,13 @@ class CreateChartColorTest {
             .requestFocus()
             .performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Z) } }
         assertBar(TwColors.olive500)
+    }
+
+    private fun pickerOption(label: String): SemanticsNodeInteraction =
+        rule.onNode(hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+
+    private fun selectAndCloseDesktopPicker(label: String) {
+        pickerOption(label).performClick().assertIsSelected().performKeyInput { pressKey(Key.Escape) }
     }
 
     private fun cancelAndConfirmReset() {
@@ -231,14 +306,21 @@ class CreateChartColorTest {
         }
     }
 
-    private fun assertBar(expected: Color) {
+    private fun barFill(): Color {
         val pixels = rule.onNodeWithContentDescription("Dec: 800.0").captureToImage().toPixelMap()
-        val actual = pixels[pixels.width / 2, pixels.height / 2]
-        assertTrue(
-            abs(expected.red - actual.red) < .012f &&
-                abs(expected.green - actual.green) < .012f &&
-                abs(expected.blue - actual.blue) < .012f,
-            "Expected chart fill $expected, actual $actual",
-        )
+        return pixels[pixels.width / 2, pixels.height / 2]
+    }
+
+    private fun matchesBar(
+        expected: Color,
+        actual: Color,
+    ): Boolean =
+        abs(expected.red - actual.red) < .012f &&
+            abs(expected.green - actual.green) < .012f &&
+            abs(expected.blue - actual.blue) < .012f
+
+    private fun assertBar(expected: Color) {
+        val actual = barFill()
+        assertTrue(matchesBar(expected, actual), "Expected chart fill $expected, actual $actual")
     }
 }

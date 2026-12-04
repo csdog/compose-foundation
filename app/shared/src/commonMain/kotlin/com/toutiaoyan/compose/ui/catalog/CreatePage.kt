@@ -28,13 +28,13 @@ import com.toutiaoyan.compose.tailwind.core.twSpacing
 import com.toutiaoyan.compose.ui.catalog.create.CreateConfiguration
 import com.toutiaoyan.compose.ui.catalog.create.CreateCustomizer
 import com.toutiaoyan.compose.ui.catalog.create.CreateDialog
-import com.toutiaoyan.compose.ui.catalog.create.CreateFontPreview
 import com.toutiaoyan.compose.ui.catalog.create.CreatePreviewCanvas
+import com.toutiaoyan.compose.ui.catalog.create.CreatePreviewOverride
 import com.toutiaoyan.compose.ui.catalog.create.CreatePreviewTheme
 import com.toutiaoyan.compose.ui.catalog.create.CreateHistoryActions
 import com.toutiaoyan.compose.ui.catalog.create.CreateSettingsHistory
 import com.toutiaoyan.compose.ui.catalog.create.CreateShuffleField
-import com.toutiaoyan.compose.ui.catalog.create.withFontPreview
+import com.toutiaoyan.compose.ui.catalog.create.withPreview
 import com.toutiaoyan.compose.ui.catalog.create.CreateWelcomeDialog
 import com.toutiaoyan.compose.ui.components.command.Command
 import com.toutiaoyan.compose.ui.components.command.CommandGroup
@@ -78,7 +78,7 @@ fun CreatePage(
     var choices by remember { mutableStateOf(CreateConfiguration(baseColor = baseColor)) }
     var lockedFields by remember { mutableStateOf(emptySet<CreateShuffleField>()) }
     var history by remember { mutableStateOf(CreateSettingsHistory()) }
-    var fontPreview by remember { mutableStateOf<CreateFontPreview?>(null) }
+    var previewOverride by remember { mutableStateOf<CreatePreviewOverride?>(null) }
     val renderedChoices = choices
     val configuration = renderedChoices.changeBase(baseColor).copy(style = stylePreset, accent = accent)
 
@@ -112,7 +112,7 @@ fun CreatePage(
     val shuffle = { updateConfiguration(latestConfiguration().shuffled(lockedFields)) }
 
     val changeDialog: (CreateDialog?) -> Unit = { next ->
-        fontPreview = null
+        previewOverride = null
         dialog = next
     }
 
@@ -120,7 +120,7 @@ fun CreatePage(
         if (getCodeRequest > 0) changeDialog(CreateDialog.GetCode)
     }
 
-    val previewConfiguration by rememberUpdatedState(configuration.withFontPreview(fontPreview, dialog))
+    val previewConfiguration by rememberUpdatedState(configuration.withPreview(previewOverride, dialog))
     val preview =
         remember {
             movableContentOf<Modifier> { placement ->
@@ -141,7 +141,8 @@ fun CreatePage(
                 CreateCustomizer(
                     configuration = configuration,
                     onConfigurationChange = updateConfiguration,
-                    onFontPreviewChange = { fontPreview = it },
+                    onSettingChange = { update -> updateConfiguration(update(latestConfiguration())) },
+                    onPreviewChange = { previewOverride = it },
                     lockedFields = lockedFields,
                     onToggleLock = { field ->
                         lockedFields = if (field in lockedFields) lockedFields - field else lockedFields + field

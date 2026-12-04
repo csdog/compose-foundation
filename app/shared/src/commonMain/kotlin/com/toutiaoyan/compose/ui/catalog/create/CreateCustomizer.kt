@@ -106,7 +106,8 @@ import com.toutiaoyan.compose.ui.utils.clipboard.rememberCopyToClipboard
 internal fun CreateCustomizer(
     configuration: CreateConfiguration,
     onConfigurationChange: (CreateConfiguration) -> Unit,
-    onFontPreviewChange: (CreateFontPreview?) -> Unit,
+    onSettingChange: (CreatePreviewOverride) -> Unit,
+    onPreviewChange: (CreatePreviewOverride?) -> Unit,
     lockedFields: Set<CreateShuffleField>,
     onToggleLock: (CreateShuffleField) -> Unit,
     onShuffle: () -> Unit,
@@ -138,6 +139,7 @@ internal fun CreateCustomizer(
     val codeCopy = rememberCopyToClipboard(snippet)
     val requestReset = { onDialogChange(CreateDialog.Reset) }
     val settingsModifier = modifier.createSettingsShortcuts(dialog != null, historyActions, requestReset)
+    val previewIsDark = currentTheme.isDark
     val pickerLock: (CreateShuffleField) -> PickerLock = { field ->
         PickerLock(field in lockedFields) { onToggleLock(field) }
     }
@@ -189,9 +191,9 @@ internal fun CreateCustomizer(
                         }
                         CreateCustomizerPickers(
                             configuration = configuration,
-                            onConfigurationChange = onConfigurationChange,
-                            compact = true,
-                            onFontPreviewChange = null,
+                            onSettingChange = onSettingChange,
+                            layout = CreatePickerLayout(compact = true, previewIsDark = previewIsDark),
+                            onPreviewChange = null,
                             pickerLock = pickerLock,
                         )
                     }
@@ -244,9 +246,9 @@ internal fun CreateCustomizer(
 
                     CreateCustomizerPickers(
                         configuration = configuration,
-                        onConfigurationChange = onConfigurationChange,
-                        compact = false,
-                        onFontPreviewChange = onFontPreviewChange.takeIf { dialog == null },
+                        onSettingChange = onSettingChange,
+                        layout = CreatePickerLayout(compact = false, previewIsDark = previewIsDark),
+                        onPreviewChange = onPreviewChange.takeIf { dialog == null },
                         pickerLock = pickerLock,
                     )
 
@@ -541,16 +543,39 @@ private fun CreateRegistryExport(configuration: CreateConfiguration) {
     }
 }
 
+private data class CreatePickerLayout(val compact: Boolean, val previewIsDark: Boolean)
+
+private enum class CreateMenuChoice(val label: String, val group: String) {
+    Default("Default", "Color"),
+    Inverted("Inverted", "Color"),
+    Solid("Solid", "Appearance"),
+    Translucent("Translucent", "Appearance"),
+    ;
+
+    fun isSelected(menu: String): Boolean =
+        when (this) {
+            Default, Inverted -> menu.startsWith("$label / ")
+            Solid, Translucent -> menu.endsWith(" / $label")
+        }
+
+    fun applyTo(menu: String): String =
+        when (this) {
+            Default, Inverted -> "$label / ${menu.substringAfter(" / ")}"
+            Solid, Translucent -> "${menu.substringBefore(" / ")} / $label"
+        }
+}
+
 // Each section of the configuration is declared in its navigation order.
 @Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 private fun CreateCustomizerPickers(
     configuration: CreateConfiguration,
-    onConfigurationChange: (CreateConfiguration) -> Unit,
-    onFontPreviewChange: ((CreateFontPreview?) -> Unit)?,
-    compact: Boolean,
+    onSettingChange: (CreatePreviewOverride) -> Unit,
+    onPreviewChange: ((CreatePreviewOverride?) -> Unit)?,
+    layout: CreatePickerLayout,
     pickerLock: (CreateShuffleField) -> PickerLock,
 ) {
+    val compact = layout.compact
     val stylePreset = configuration.style
     val baseColor = configuration.baseColor
     val accent = configuration.accent
@@ -565,12 +590,33 @@ private fun CreateCustomizerPickers(
         }
     val popupAlign = if (compact) PopupAlign.Center else PopupAlign.Start
 
+    fun <T : Any> changes(update: CreateConfiguration.(T) -> CreateConfiguration): CreateOptionChanges<T> =
+        CreateOptionChanges(
+            commit = { option -> onSettingChange { update(option) } },
+            preview =
+                onPreviewChange?.let { show ->
+                    { value -> show(value?.let { option -> { update(option) } }) }
+                },
+        )
+
+    val styleChanges = changes<StylePreset> { copy(style = it) }
+    val baseChanges = changes<BaseColor> { changeBase(it) }
+    val accentChanges = changes<Accent> { copy(accent = it) }
+    val chartChanges = changes<String> { copy(chartColor = it) }
+    val headingChanges = changes<String> { copy(headingFont = it) }
+    val bodyChanges = changes<String> { copy(bodyFont = it) }
+    val iconsChanges = changes<String> { copy(iconLibrary = it) }
+    val radiusChanges = changes<String> { copy(radius = it) }
+    val menuChanges = changes<CreateMenuChoice> { copy(menuColor = it.applyTo(menuColor)) }
+    val menuAccentChanges = changes<String> { copy(menuAccent = it) }
+
     PresetSelectorRow(
         label = "Style",
         lock = pickerLock(CreateShuffleField.Style),
         value = stylePreset.label,
         options = StylePreset.entries,
-        onValueChange = { onConfigurationChange(configuration.copy(style = it)) },
+        onValueChange = styleChanges.commit,
+        onPreviewChange = styleChanges.preview,
         optionLabel = { it.label },
         modifier = rowModifier,
         placement = popupPlacement,
@@ -593,7 +639,8 @@ private fun CreateCustomizerPickers(
         lock = pickerLock(CreateShuffleField.BaseColor),
         value = baseColor.label,
         options = BaseColor.entries,
-        onValueChange = { onConfigurationChange(configuration.changeBase(it)) },
+        onValueChange = baseChanges.commit,
+        onPreviewChange = baseChanges.preview,
         optionLabel = { it.label },
         modifier = rowModifier,
         placement = popupPlacement,
@@ -607,7 +654,8 @@ private fun CreateCustomizerPickers(
         lock = pickerLock(CreateShuffleField.Accent),
         value = if (accent == Accent.Base) baseColor.label else accent.label,
         options = Accent.entries,
-        onValueChange = { onConfigurationChange(configuration.copy(accent = it)) },
+        onValueChange = accentChanges.commit,
+        onPreviewChange = accentChanges.preview,
         optionLabel = { if (it == Accent.Base) baseColor.label else it.label },
         modifier = rowModifier,
         placement = popupPlacement,
@@ -622,7 +670,8 @@ private fun CreateCustomizerPickers(
         lock = pickerLock(CreateShuffleField.ChartColor),
         value = chartColor,
         options = chartColors(baseColor),
-        onValueChange = { onConfigurationChange(configuration.copy(chartColor = it)) },
+        onValueChange = chartChanges.commit,
+        onPreviewChange = chartChanges.preview,
         optionLabel = { it },
         modifier = rowModifier,
         placement = popupPlacement,
@@ -642,11 +691,8 @@ private fun CreateCustomizerPickers(
         value = headingOptionLabel(configuration.headingFont),
         displayValue = configuration.resolvedHeadingFont,
         options = HEADING_FONTS,
-        onValueChange = { onConfigurationChange(configuration.copy(headingFont = it)) },
-        onPreviewChange =
-            onFontPreviewChange?.let { preview ->
-                { value -> preview(value?.let { CreateFontPreview(CreateFontTarget.Heading, it) }) }
-            },
+        onValueChange = headingChanges.commit,
+        onPreviewChange = headingChanges.preview,
         optionLabel = ::headingOptionLabel,
         optionGroup = ::createFontOptionGroup,
         modifier = rowModifier,
@@ -661,11 +707,8 @@ private fun CreateCustomizerPickers(
         lock = pickerLock(CreateShuffleField.BodyFont),
         value = configuration.bodyFont,
         options = BODY_FONTS,
-        onValueChange = { onConfigurationChange(configuration.copy(bodyFont = it)) },
-        onPreviewChange =
-            onFontPreviewChange?.let { preview ->
-                { value -> preview(value?.let { CreateFontPreview(CreateFontTarget.Body, it) }) }
-            },
+        onValueChange = bodyChanges.commit,
+        onPreviewChange = bodyChanges.preview,
         optionLabel = { it },
         optionGroup = ::createFontOptionGroup,
         modifier = rowModifier,
@@ -681,7 +724,8 @@ private fun CreateCustomizerPickers(
         lock = pickerLock(CreateShuffleField.IconLibrary),
         value = configuration.iconLibrary,
         options = ICON_LIBRARIES,
-        onValueChange = { onConfigurationChange(configuration.copy(iconLibrary = it)) },
+        onValueChange = iconsChanges.commit,
+        onPreviewChange = iconsChanges.preview,
         optionLabel = { it },
         modifier = rowModifier,
         placement = popupPlacement,
@@ -693,7 +737,8 @@ private fun CreateCustomizerPickers(
         lock = pickerLock(CreateShuffleField.Radius),
         value = radius,
         options = RADII,
-        onValueChange = { onConfigurationChange(configuration.copy(radius = it)) },
+        onValueChange = radiusChanges.commit,
+        onPreviewChange = radiusChanges.preview,
         optionLabel = { it },
         modifier = rowModifier,
         placement = popupPlacement,
@@ -726,9 +771,14 @@ private fun CreateCustomizerPickers(
         label = "Menu",
         lock = pickerLock(CreateShuffleField.MenuColor),
         value = configuration.menuColor,
-        options = MENU_COLORS,
-        onValueChange = { onConfigurationChange(configuration.copy(menuColor = it)) },
-        optionLabel = { it },
+        options = CreateMenuChoice.entries,
+        onValueChange = menuChanges.commit,
+        onPreviewChange = menuChanges.preview,
+        optionLabel = { it.label },
+        optionGroup = { it.group },
+        optionEnabled = { !layout.previewIsDark || it != CreateMenuChoice.Inverted },
+        optionSelected = { it.isSelected(configuration.menuColor) },
+        separateSelectionGroups = true,
         modifier = rowModifier,
         placement = popupPlacement,
         align = popupAlign,
@@ -739,7 +789,8 @@ private fun CreateCustomizerPickers(
         lock = pickerLock(CreateShuffleField.MenuAccent),
         value = configuration.effectiveMenuAccent,
         options = MENU_ACCENTS,
-        onValueChange = { onConfigurationChange(configuration.copy(menuAccent = it)) },
+        onValueChange = menuAccentChanges.commit,
+        onPreviewChange = menuAccentChanges.preview,
         optionLabel = { it },
         modifier = rowModifier,
         placement = popupPlacement,
@@ -751,7 +802,8 @@ private fun CreateCustomizerPickers(
         label = "Base",
         value = configuration.componentBase,
         options = COMPONENT_BASES,
-        onValueChange = { onConfigurationChange(configuration.copy(componentBase = it)) },
+        dismissOnSelection = compact,
+        onValueChange = { base -> onSettingChange { copy(componentBase = base) } },
         optionLabel = { it },
         modifier = rowModifier,
         placement = popupPlacement,
@@ -759,6 +811,11 @@ private fun CreateCustomizerPickers(
         swatch = {},
     )
 }
+
+private data class CreateOptionChanges<T>(
+    val commit: (T) -> Unit,
+    val preview: ((T?) -> Unit)?,
+)
 
 internal data class PickerLock(val locked: Boolean, val toggle: () -> Unit)
 
@@ -776,8 +833,11 @@ internal fun <T> PresetSelectorRow(
     displayValue: String = value,
     optionGroup: (T) -> String? = { null },
     onPreviewChange: ((T?) -> Unit)? = null,
+    dismissOnSelection: Boolean = onPreviewChange == null,
     enabled: Boolean = true,
     optionEnabled: (T) -> Boolean = { true },
+    optionSelected: (T) -> Boolean = { optionLabel(it) == value },
+    separateSelectionGroups: Boolean = false,
     lock: PickerLock? = null,
     placement: PopupPlacement = PopupPlacement.Bottom,
     align: PopupAlign = PopupAlign.Start,
@@ -786,8 +846,8 @@ internal fun <T> PresetSelectorRow(
     val keyboard = remember { CreatePickerKeyboard() }
     val popupOpen = open && enabled
     val optionGroups = options.groupBy(optionGroup)
-    val orderedOptions = optionGroups.values.flatten()
-    val preview = rememberCreatePickerPreview<T>(popupOpen, onPreviewChange)
+    val enabledOptions = optionGroups.values.flatten().filter(optionEnabled)
+    val preview = rememberCreatePickerPreview<T>(popupOpen, enabledOptions, onPreviewChange)
     val close: (CreatePickerKeyboard.Exit) -> Unit = { dismissal ->
         preview?.clear()
         keyboard.close(dismissal) { open = false }
@@ -799,9 +859,9 @@ internal fun <T> PresetSelectorRow(
     ) {
         preview?.clear()
         onValueChange(option)
-        if (preview == null) close(dismissal)
+        if (dismissOnSelection) close(dismissal)
     }
-    keyboard.Focus(popupOpen, orderedOptions.filter(optionEnabled).map(optionLabel))
+    keyboard.Focus(popupOpen, enabledOptions.map(optionLabel))
     val interactionSource = remember { MutableInteractionSource() }
     val sideBySide = placement == PopupPlacement.Start || placement == PopupPlacement.End
     val panelWidth = if (sideBySide) Modifier.width(twSpacing.scale52) else Modifier.widthIn(min = 140.dp, max = 280.dp)
@@ -876,10 +936,11 @@ internal fun <T> PresetSelectorRow(
             CreatePickerPopup(
                 groups = optionGroups,
                 panelWidth = panelWidth,
-                value = value,
                 open = popupOpen,
                 optionLabel = optionLabel,
                 optionEnabled = optionEnabled,
+                optionSelected = optionSelected,
+                separateSelectionGroups = separateSelectionGroups,
                 optionSwatch = optionSwatch,
                 keyboard = keyboard,
                 preview = preview,
@@ -895,10 +956,11 @@ internal fun <T> PresetSelectorRow(
 private fun <T> CreatePickerPopup(
     groups: Map<String?, List<T>>,
     panelWidth: Modifier,
-    value: String,
     open: Boolean,
     optionLabel: (T) -> String,
     optionEnabled: (T) -> Boolean,
+    optionSelected: (T) -> Boolean,
+    separateSelectionGroups: Boolean,
     optionSwatch: (@Composable (T) -> Unit)?,
     keyboard: CreatePickerKeyboard,
     preview: CreatePickerPreview<T>?,
@@ -907,6 +969,7 @@ private fun <T> CreatePickerPopup(
 ) {
     val optionsByLabel = groups.values.flatten().associateBy(optionLabel)
     val optionStyle = createPickerOptionStyle()
+    val groupModifier = if (separateSelectionGroups) Modifier else Modifier.selectableGroup()
     CreateSettingsPanel(
         modifier =
             keyboard
@@ -917,12 +980,12 @@ private fun <T> CreatePickerPopup(
                 }.then(preview?.clearOnPointerExit() ?: Modifier)
                 .then(panelWidth)
                 .heightIn(max = twSpacing.scale96)
-                .selectableGroup(),
+                .then(groupModifier),
     ) {
-        CreatePickerOptionGroups(groups) { option ->
+        CreatePickerOptionGroups(groups, separateSelectionGroups) { option ->
             val itemLabel = optionLabel(option)
             val itemEnabled = optionEnabled(option)
-            val isSelected = itemLabel == value
+            val isSelected = optionSelected(option)
             val interaction = remember { MutableInteractionSource() }
             val itemFocus = keyboard.optionModifier(itemLabel, itemEnabled, open, interaction)
             val styleState = remember { MutableStyleState(interaction) }
@@ -973,6 +1036,7 @@ private fun createPickerOptionStyle(): Style {
 @Composable
 private fun <T> CreatePickerOptionGroups(
     groups: Map<String?, List<T>>,
+    separateSelectionGroups: Boolean,
     option: @Composable (T) -> Unit,
 ) {
     groups.entries.forEachIndexed { index, (group, members) ->
@@ -987,7 +1051,11 @@ private fun <T> CreatePickerOptionGroups(
                 textStyle = TextColors.Muted,
             ) { group }
         }
-        members.forEach { option(it) }
+        if (separateSelectionGroups) {
+            Column(Modifier.selectableGroup()) { members.forEach { option(it) } }
+        } else {
+            members.forEach { option(it) }
+        }
     }
 }
 

@@ -28,7 +28,7 @@ class CreatePickerKeyboardTest {
     val rule = createComposeRule()
 
     private val choices = listOf("Aardvark", "Amber", "Cedar", "Indigo", "Zinc")
-    private val enabled = setOf("Amber", "Indigo")
+    private var enabled by mutableStateOf(setOf("Amber", "Indigo"))
     private val changes = mutableListOf<String>()
 
     private fun showPicker(
@@ -168,6 +168,20 @@ class CreatePickerKeyboardTest {
         rule.onNodeWithText("Cedar").assertIsDisplayed()
         rule.onNodeWithText("Color choice").assert(hasText("Amber"))
         rule.runOnIdle { assertEquals(listOf("Indigo", "Indigo", "Amber"), changes) }
+    }
+
+    @Test
+    fun disablingAnOpenPickerOptionClearsItsActivePreview() {
+        showPicker(previewEnabled = true)
+        rule.onNodeWithText("Color choice").requestFocus().performKeyInput { pressKey(Key.DirectionUp) }
+        val indigo = rule.onNodeWithText("Indigo")
+        rule.waitUntil(5_000) { rule.onAllNodesWithText("Preview: Indigo").fetchSemanticsNodes().isNotEmpty() }
+        rule.runOnIdle { enabled = setOf("Indigo") }
+        rule.onNodeWithText("Preview: Indigo").assertExists()
+        rule.runOnIdle { enabled = setOf("Amber") }
+        indigo.assertIsNotEnabled()
+        rule.onNodeWithText("Preview: none").assertExists()
+        rule.runOnIdle { assertEquals(emptyList(), changes) }
     }
 
     @Test

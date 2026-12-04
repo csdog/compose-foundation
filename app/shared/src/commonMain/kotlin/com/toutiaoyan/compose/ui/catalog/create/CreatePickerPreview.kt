@@ -2,6 +2,7 @@ package com.toutiaoyan.compose.ui.catalog.create
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -15,30 +16,24 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-internal enum class CreateFontTarget { Body, Heading }
+internal typealias CreatePreviewOverride = CreateConfiguration.() -> CreateConfiguration
 
-internal data class CreateFontPreview(val target: CreateFontTarget, val font: String) {
-    fun applyTo(configuration: CreateConfiguration): CreateConfiguration =
-        when (target) {
-            CreateFontTarget.Body -> configuration.copy(bodyFont = font)
-            CreateFontTarget.Heading -> configuration.copy(headingFont = font)
-        }
-}
-
-internal fun CreateConfiguration.withFontPreview(
-    preview: CreateFontPreview?,
+internal fun CreateConfiguration.withPreview(
+    preview: CreatePreviewOverride?,
     dialog: CreateDialog?,
-): CreateConfiguration = preview.takeIf { dialog == null }?.applyTo(this) ?: this
+): CreateConfiguration = preview.takeIf { dialog == null }?.invoke(this) ?: this
 
 @Composable
 internal fun <T> rememberCreatePickerPreview(
     open: Boolean,
+    enabledOptions: List<T>,
     onChange: ((T?) -> Unit)?,
 ): CreatePickerPreview<T>? {
     if (!open || onChange == null) return null
     val scope = rememberCoroutineScope()
     val latestChange = rememberUpdatedState(onChange)
     val preview = remember(scope) { CreatePickerPreview<T>(scope) { latestChange.value(it) } }
+    SideEffect { preview.retainEnabledOptions(enabledOptions) }
     DisposableEffect(preview) {
         onDispose { preview.clear() }
     }
@@ -50,19 +45,39 @@ internal class CreatePickerPreview<T>(
     private val onChange: (T?) -> Unit,
 ) {
     private var pending: Job? = null
+    private var pendingOption: T? = null
+    private var shownOption: T? = null
 
     private fun schedule(option: T) {
         pending?.cancel()
+        pendingOption = option
         pending =
             scope.launch {
                 delay(PREVIEW_DEBOUNCE_MS)
+                pendingOption = null
+                shownOption = option
                 onChange(option)
             }
     }
 
+    fun retainEnabledOptions(options: List<T>) {
+        pendingOption?.let { if (it !in options) cancelPending() }
+        shownOption?.let { if (it !in options) clearShownOption() }
+    }
+
     fun clear() {
+        cancelPending()
+        clearShownOption()
+    }
+
+    private fun cancelPending() {
         pending?.cancel()
         pending = null
+        pendingOption = null
+    }
+
+    private fun clearShownOption() {
+        shownOption = null
         onChange(null)
     }
 
