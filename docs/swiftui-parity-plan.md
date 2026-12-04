@@ -34,7 +34,7 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 ### iOS 27 模拟器 VoiceOver 候选
 
-工具链支持时，用 Xcode 27 的 `XCUIVoiceOverService` 实际读取 VoiceOver 焦点和朗读，再发送 VoiceOver 导航和激活。GitHub Actions 的 `xcode-27` 镜像包含 Xcode 27.2 及预置 iOS 27.2 模拟器。先在同一普通双按钮场景验证 Amber → Cobalt → Amber 的朗读与焦点，并确认仅 Amber 激活一次。保留 XCTest 结果、工具链和运行时版本、收到的焦点与朗读记录。此路径尚待原生验证。iPhone 真机流程覆盖设备及目标系统的独立证据。 [Apple Xcode 27 说明](https://developer.apple.com/documentation/xcode-release-notes/xcode-27-release-notes) · [GitHub runner 镜像](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+工具链支持时，用 Xcode 27 的 `XCUIVoiceOverService` 实际读取 VoiceOver 焦点和朗读，再发送 VoiceOver 导航和激活。GitHub Actions 的 `xcode-27` 镜像包含 Xcode 27.2 及预置 iOS 27.2 模拟器。先在同一普通双按钮场景验证 Amber → Cobalt → Amber 的朗读与焦点，并确认仅 Amber 激活一次。保留 XCTest 结果、工具链和运行时版本、收到的焦点与朗读记录。iOS 27.0 的先前试跑未取得朗读，另一次连普通按钮也返回系统错误 Code 3。iOS 27.2 仍需重新验证。iPhone 真机流程覆盖设备及目标系统的独立证据。 [iOS 27.0 朗读日志](https://github.com/csdog/compose-foundation/actions/runs/46619818745) · [iOS 27.0 普通按钮日志](https://github.com/csdog/compose-foundation/actions/runs/46625291385) [Apple Xcode 27 说明](https://developer.apple.com/documentation/xcode-release-notes/xcode-27-release-notes) · [GitHub runner 镜像](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
 
 ### macOS VoiceOver 自动化候选
 
