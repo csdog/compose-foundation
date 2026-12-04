@@ -14,6 +14,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     #if os(macOS)
     @State private var pendingDismissal: Task<Void, Never>?
     @State private var pendingBackdropClose: BackdropClose?
+    @State private var panelAttachment = FoundationSheetPanelAttachment.Tracker()
 
     private struct BackdropClose {
         let id: UUID
@@ -166,6 +167,13 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
 
         let height = min(size.height, panelHeightLimit ?? size.height)
         return styledPanel(palette, fullHeight: horizontal)
+            #if os(macOS)
+            .background(
+                FoundationSheetPanelAttachment(tracker: panelAttachment)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            )
+            #endif
             .frame(width: max(1, width), height: horizontal ? height : nil)
             .frame(maxHeight: horizontal ? nil : height)
             .background(palette.card)
@@ -320,8 +328,11 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         // A departing AppKit field editor can clear focus while the edge transition is still running.
         pendingDismissal?.cancel()
         let delay = reduceMotion ? 0 : UInt64(transitionDuration * 1_000_000_000)
+        let panel = panelAttachment.view
         pendingDismissal = Task { @MainActor in
             do { try await Task.sleep(nanoseconds: delay) } catch { return }
+            // SwiftUI disappearance can precede AppKit detachment, even without animation.
+            await panel?.waitUntilDetached()
             guard !Task.isCancelled, !isPresented else { return }
             onDismiss()
         }
@@ -339,3 +350,42 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         isPresented = false
     }
 }
+
+#if os(macOS)
+private struct FoundationSheetPanelAttachment: NSViewRepresentable {
+    @MainActor
+    final class Tracker {
+        weak var view: AttachmentView?
+    }
+
+    final class AttachmentView: NSView {
+        private var detachContinuation: AsyncStream<Void>.Continuation?
+
+        func waitUntilDetached() async {
+            guard window != nil, !Task.isCancelled else { return }
+            let (stream, continuation) = AsyncStream<Void>.makeStream()
+            detachContinuation = continuation
+            var iterator = stream.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil {
+                detachContinuation?.finish()
+                detachContinuation = nil
+            }
+        }
+    }
+
+    let tracker: Tracker
+
+    func makeNSView(context: Context) -> AttachmentView {
+        let view = AttachmentView()
+        tracker.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: AttachmentView, context: Context) {}
+}
+#endif
