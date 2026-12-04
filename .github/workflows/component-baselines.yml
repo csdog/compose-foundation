@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   calendar:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 26
     env:
       CALENDAR_XCUITEST_AFTER_REVISION: 8ce4c97692bda9f272ee30de20ae4d2ccca46acf
