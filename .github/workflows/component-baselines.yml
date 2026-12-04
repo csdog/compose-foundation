@@ -1,0 +1,43 @@
+name: PR 46 macOS Sheet backdrop audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        type: string
+        default: sheet-backdrop-focus-audit
+      platform:
+        type: choice
+        options: [swiftui-ios]
+        default: swiftui-ios
+      update:
+        type: choice
+        options: ["no"]
+        default: "no"
+
+permissions:
+  contents: read
+
+jobs:
+  sheet-backdrop:
+    if: inputs.component == 'sheet-backdrop-focus-audit' && inputs.platform == 'swiftui-ios' && inputs.update == 'no'
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact PR 46 product sources
+        run: git diff --exit-code eb6a99cb52d82c8f42a48861adf010150af585ce HEAD -- shadcn/iosApp/Sources
+      - name: Verify accepted backdrop dismissal and the independent RTL veto
+        run: >-
+          bash shadcn/iosApp/validation/verify_sheet_backdrop_macos.sh
+          "$RUNNER_TEMP/sheet-backdrop-focus" hosted-modes --include-caller-disabled --include-rtl-veto
+      - name: Retain each native lane
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr46-exact-sheet-backdrop
+          path: ${{ runner.temp }}/sheet-backdrop-focus
+          retention-days: 7
