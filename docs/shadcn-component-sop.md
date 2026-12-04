@@ -159,7 +159,7 @@ xcrun simctl install "$ios_device" "$audit_app"
 xcrun simctl launch --terminate-running-process "$ios_device" "$bundle_id"
 ```
 
-等新一轮输出目录中的 `result.txt` 出现 `PASS`，再复制本轮结果。重复运行时核对摘要更新时间。复验弹层或菜单展开后状态时，使用 [SwiftUI 逐项验收](swiftui-parity-audit.md) 中的对应启动参数和验证脚本。
+等新一轮输出目录中的 `result.txt` 出现 `PASS`，再复制本轮结果。重复运行时核对摘要更新时间。这套独立 iOS 应用只需打包清单和 registry，未提供对照配置时使用系统字体回退。要复现 Progress 或 Popover 的对照排版，请用 `shadcn/validation/capture.sh swiftui-ios`，它会打包对照配置和 Geist 字体。复验弹层或菜单展开后状态时，使用 [SwiftUI 逐项验收](swiftui-parity-audit.md) 中的对应启动参数和验证脚本。
 
 ```sh
 sim_data="$(xcrun simctl get_app_container "$ios_device" "$bundle_id" data)"
