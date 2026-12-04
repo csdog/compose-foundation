@@ -3,25 +3,33 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  native-sheet-host:
-    name: Compare native iPad Sheet dismissal and reversible visual exit
+  native:
+    name: Compare native sheet and covers on iPad Full Keyboard Access
     runs-on: macos-15
-    timeout-minutes: 29
+    timeout-minutes: 34
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Select Xcode
+      - name: Select Xcode 26.2
+        id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Exercise real iPad focus, DismissAction, and reversal in one mounted cover
-        timeout-minutes: 24
+      - name: Check out the iPad Sheet opener comparison
+        id: sheet
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          path: sheet-native
+          persist-credentials: false
+      - name: Check first Space after system sheet, full-screen cover and stable cover
+        if: ${{ !cancelled() && steps.sheet.outcome == 'success' }}
+        timeout-minutes: 29
+        working-directory: sheet-native
         env:
           FKA_COMPONENT: sheet-edge-swiftui-stable-cover
-        run: bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad
-      - name: Save native iPad evidence
-        if: ${{ !cancelled() }}
+          SHEET_NATIVE_COVER_REOPEN: '1'
+        run: bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-stock-cover-ab" fka ipad
+      - name: Save iPad native opener and first Space evidence
+        if: ${{ !cancelled() && steps.sheet.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-ipad-stable-cover-native
+          name: swiftui-ipad-stock-native-cover-ab
           retention-days: 7
-          path: ${{ runner.temp }}/sheet-keyboard/
+          path: ${{ runner.temp }}/sheet-stock-cover-ab/
