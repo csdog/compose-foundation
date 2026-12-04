@@ -59,6 +59,9 @@ class CreateChartColorTest {
         for (group in listOf("Sans", "Mono", "Serif", "System fonts")) {
             rule.onNode(hasText(group) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
         }
+        rule.onNode(hasText("Inter (Body font)") and fontOption).performKeyInput { pressKey(Key.MoveEnd) }
+        rule.onNode(hasText("Serif") and fontOption).assertIsFocused().performKeyInput { pressKey(Key.MoveHome) }
+        rule.onNode(hasText("Inter (Body font)") and fontOption).assertIsFocused()
         rule.onNode(hasText("Geist") and fontOption).performClick()
         trigger.assert(hasText("Geist")).performClick()
         rule.onNode(hasText("Geist") and fontOption).assertIsSelected()
