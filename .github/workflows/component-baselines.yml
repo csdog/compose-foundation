@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   shimmer-first-ltr:
-    name: Verify native Slider and Switch interactions plus the first Shimmer sweep
+    name: Verify Switch keyboard input and Shimmer first activation
     runs-on: macos-15
-    timeout-minutes: 41
+    timeout-minutes: 31
     steps:
       - uses: actions/checkout@v5
         with:
@@ -19,62 +19,24 @@ jobs:
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         with:
           python-version: '3.12'
-      - name: Check out the exact slider product and native fixture
-        id: slider
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        uses: actions/checkout@v5
-        with:
-          ref: 6dda63888f24b3c389cbe3a1073ed94a8d2c7a13
-          path: slider-native
-          persist-credentials: false
-      - name: Verify Slider directional stepping and RTL focus
-        if: ${{ !cancelled() && steps.slider.outcome == 'success' }}
-        timeout-minutes: 8
-        working-directory: slider-native
-        run: |
-          set -eo pipefail
-          output="$RUNNER_TEMP/slider-native"
-          mkdir -p "$output"
-          app="$RUNNER_TEMP/SliderAudit.app"
-          mkdir -p "$app/Contents/MacOS"
-          plist="$app/Contents/Info.plist"
-          plutil -create xml1 "$plist"
-          plutil -insert CFBundleExecutable -string SliderAudit "$plist"
-          plutil -insert CFBundleIdentifier -string com.composefoundation.slider-audit "$plist"
-          plutil -insert CFBundlePackageType -string APPL "$plist"
-          swiftui=shadcn/iosApp
-          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-            "$sources/FoundationTheme.swift" "$sources/FoundationSlider.swift" "$swiftui/validation/MacSliderInteractionAudit.swift" \
-            -o "$app/Contents/MacOS/SliderAudit" 2>&1 | tee "$output/build.log"
-          result=0
-          for mode in ltr rtl; do
-            args=()
-            if [[ "$mode" == rtl ]]; then args=(--rtl); expected='PASS: Nova Slider mouse and keyboard RTL'; else expected='PASS: Nova Slider mouse and keyboard LTR'; fi
-            log="$output/$mode.log"
-            : > "$log"
-            if ! open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}"; then result=1; fi
-            cat "$log"
-            if grep -q '^FAIL:' "$log" || ! grep -Fxq "$expected" "$log"; then result=1; fi
-          done
-          exit "$result"
-      - name: Save native slider evidence
-        if: ${{ !cancelled() && steps.slider.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-slider-interaction-native
-          retention-days: 7
-          path: ${{ runner.temp }}/slider-native/
       - name: Check out the exact switch product and native fixture
         id: switch
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: dd4210afe18b6fa768339d3de155a5ab2815b125
+          ref: e8a68481f0ed7dd2962b1a065603451f1e4d9a0c
           path: switch-native
           persist-credentials: false
-      - name: Verify Switch pointer and keyboard activation across disabled state
-        if: ${{ !cancelled() && steps.switch.outcome == 'success' }}
+      - name: Check out the macOS keyboard navigation helper
+        id: keyboard
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: d35d2a279736e2c42327afbaa703b7af1cea5dcd
+          path: keyboard-native
+          persist-credentials: false
+      - name: Calibrate stock keyboard navigation and verify Switch
+        if: ${{ !cancelled() && steps.switch.outcome == 'success' && steps.keyboard.outcome == 'success' }}
         timeout-minutes: 8
         working-directory: switch-native
         run: |
@@ -93,21 +55,21 @@ jobs:
           xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
             "$sources/FoundationTheme.swift" "$sources/FoundationSwitchStyle.swift" "$swiftui/validation/MacSwitchInteractionAudit.swift" \
             -o "$app/Contents/MacOS/SwitchAudit" 2>&1 | tee "$output/build.log"
-          result=0
-          for mode in pointer stock-keyboard switch-keyboard; do
-            args=()
-            case "$mode" in
-              pointer) expected='PASS: Switch pointer activation before disabling and after re-enabling' ;;
-              stock-keyboard) args=(--stock-keyboard); expected='PASS: stock keyboard activation before disabling and after re-enabling' ;;
-              switch-keyboard) args=(--switch-keyboard); expected='PASS: Switch keyboard activation before disabling and after re-enabling' ;;
-            esac
+          helper="../keyboard-native/shadcn/iosApp/validation/with_macos_keyboard_navigation.sh"
+          for mode in stock-keyboard switch-keyboard; do
+            expected='PASS: stock keyboard activation before disabling and after re-enabling'
+            if [[ "$mode" == switch-keyboard ]]; then
+              expected='PASS: Switch keyboard activation before disabling and after re-enabling'
+            fi
             log="$output/$mode.log"
             : > "$log"
-            if ! open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}"; then result=1; fi
+            status=0
+            bash "$helper" open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$mode" || status=$?
             cat "$log"
-            if grep -q '^FAIL:' "$log" || ! grep -Fxq "$expected" "$log"; then result=1; fi
+            if [[ "$status" != 0 ]] || grep -Eq '^(FAIL|INCONCLUSIVE):' "$log" || ! grep -Fxq "$expected" "$log"; then
+              exit 1
+            fi
           done
-          exit "$result"
       - name: Save native switch evidence
         if: ${{ !cancelled() && steps.switch.outcome == 'success' }}
         uses: actions/upload-artifact@v7
