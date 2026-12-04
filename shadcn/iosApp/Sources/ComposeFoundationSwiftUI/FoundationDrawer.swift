@@ -17,6 +17,9 @@ public struct Drawer<Panel: View>: ViewModifier {
     @State private var novaPanelMounted = false
     @State private var novaPresentation = UUID()
     @State private var pendingNovaDismissal: UUID?
+    #if os(macOS) && DRAWER_DISMISSAL_LEDGER
+    @State private var novaDismissalLedger = NovaDrawerDismissalLedger()
+    #endif
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
 
@@ -243,8 +246,14 @@ public struct Drawer<Panel: View>: ViewModifier {
 
     private func deliverNovaDismissal(_ dismissal: UUID) {
         guard pendingNovaDismissal == dismissal, novaPresentation == dismissal, !isPresented else { return }
+        #if os(macOS) && DRAWER_DISMISSAL_LEDGER
+        // Claim before calling out, without invalidating the background's SwiftUI graph.
+        guard novaDismissalLedger.claim(dismissal) else { return }
+        print("DRAWER_LEDGER \(ProcessInfo.processInfo.systemUptime) deliver \(dismissal)")
+        #else
         pendingNovaDismissal = nil
         novaPresentation = UUID()
+        #endif
         onDismiss()
     }
 
@@ -549,6 +558,19 @@ private struct NovaDrawerPanelHeight: PreferenceKey {
         value = max(value, nextValue())
     }
 }
+
+#if os(macOS) && DRAWER_DISMISSAL_LEDGER
+@MainActor
+private final class NovaDrawerDismissalLedger {
+    private var lastDelivered: UUID?
+
+    func claim(_ dismissal: UUID) -> Bool {
+        guard lastDelivered != dismissal else { return false }
+        lastDelivered = dismissal
+        return true
+    }
+}
+#endif
 
 private struct NovaDrawerDismissalObserver: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
