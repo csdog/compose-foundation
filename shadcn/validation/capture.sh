@@ -13,10 +13,35 @@ if [[ "${1:-}" == --update-baselines ]]; then
 fi
 swiftui=shadcn/iosApp
 plan=shadcn/validation/plan.json
+selection="$(python3 - "$plan" "$platform" "$@" <<'PYTHON'
+import json
+import sys
+
+path, platform, *requested = sys.argv[1:]
+with open(path) as source:
+    plan = json.load(source)
+if platform not in plan["platforms"]:
+    sys.exit(f"Unknown capture platform: {platform}")
+
+components = plan["components"]
+available = [slug for slug, config in components.items()
+             if platform in config.get("platforms", [platform])]
+unknown = [slug for slug in requested if slug not in components]
+if unknown:
+    sys.exit(f"Unknown capture components: {', '.join(unknown)}")
+unsupported = [slug for slug in requested if slug not in available]
+if unsupported:
+    sys.exit(f"Components unavailable on {platform}: {', '.join(unsupported)}")
+if not available:
+    sys.exit(f"No planned capture components on {platform}")
+
+print(*(requested or available), sep="\n")
+PYTHON
+)"
 components=()
 while IFS= read -r component; do
   components+=("$component")
-done < <(python3 -c 'import json, sys; print(*(sys.argv[2:] or json.load(open(sys.argv[1]))["components"]), sep="\n")' "$plan" "$@")
+done <<< "$selection"
 
 mkdir -p "$output"
 work="$(mktemp -d)"
@@ -78,18 +103,22 @@ if [[ "$platform" == swiftui-ios ]]; then
   cp "$registry" "$app/registry.json"
   cp app/shared/src/commonMain/composeResources/font/geist_{medium,regular}.ttf "$app/"
   cp "$plan" "$app/parity-plan.json"
-  audit_components=()
-  for component in "${components[@]}"; do
-    audit_components+=("--audit-component=$component")
-  done
   xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
     -target "$(uname -m)-apple-ios14.0-simulator" \
     "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
     "$swiftui"/validation/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
-  runtime='com.apple.CoreSimulator.SimRuntime.iOS-26-2'
-  type='com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro'
+fi
+
+capture_ios_group() {
+  local type="com.apple.CoreSimulator.SimDeviceType.$1"
+  shift
+  local runtime='com.apple.CoreSimulator.SimRuntime.iOS-26-2'
+  local -a audit_components=()
+  local component pass container mobile_output attempt
+  for component in "$@"; do
+    audit_components+=("--audit-component=$component")
+  done
   device="$(xcrun simctl create 'Compose Foundation screenshots' "$type" "$runtime")"
-  trap 'xcrun simctl delete "$device" || true; rm -rf "$work"' EXIT
   printf '%s %s\n' "$runtime" "$type"
   xcrun simctl boot "$device"
   xcrun simctl bootstatus "$device" -b
@@ -99,6 +128,55 @@ if [[ "$platform" == swiftui-ios ]]; then
   xcrun simctl spawn "$device" defaults write com.apple.Accessibility ReduceMotionEnabled -bool YES
   xcrun simctl install "$device" "$app"
   container="$(xcrun simctl get_app_container "$device" "$bundle" data)"
+  mobile_output="$container/Documents/ParityAudit"
+  for pass in "${passes[@]}"; do
+    mkdir -p "$work/$pass"
+    rm -rf "$mobile_output"
+    xcrun simctl launch --terminate-running-process "$device" "$bundle" \
+      -AppleLanguages '(en)' -AppleLocale en_US "${audit_components[@]}"
+    for ((attempt = 0; attempt < 180; attempt++)); do
+      [[ ! -s "$mobile_output/result.txt" ]] || break
+      sleep 1
+    done
+    if ! grep '^PASS ' "$mobile_output/result.txt"; then
+      if [[ -f "$mobile_output/result.txt" ]]; then
+        cat "$mobile_output/result.txt" >&2
+      else
+        echo "iOS audit did not finish before its deadline" >&2
+      fi
+      exit 1
+    fi
+    printf '%s\n' "$(cat "$mobile_output/result.txt")" >> "$output/$pass-render.txt"
+    cp "$mobile_output"/*.png "$work/$pass/"
+  done
+  xcrun simctl shutdown "$device"
+  xcrun simctl delete "$device"
+  device=''
+}
+
+if [[ "$platform" == swiftui-ios ]]; then
+  device=''
+  trap 'if [[ -n "$device" ]]; then xcrun simctl shutdown "$device" || true; xcrun simctl delete "$device" || true; fi; rm -rf "$work"' EXIT
+  groups="$(python3 - "$plan" "${components[@]}" <<'PYTHON'
+import json
+import sys
+
+components = json.load(open(sys.argv[1]))["components"]
+groups = {}
+for component in sys.argv[2:]:
+    device = components[component].get("swiftuiDevice", "iPhone-17-Pro")
+    groups.setdefault(device, []).append(component)
+for device, slugs in groups.items():
+    print(device, *slugs)
+PYTHON
+)"
+  for pass in "${passes[@]}"; do
+    : > "$output/$pass-render.txt"
+  done
+  while read -r device_type group; do
+    read -ra slugs <<< "$group"
+    capture_ios_group "$device_type" "${slugs[@]}"
+  done <<< "$groups"
 fi
 
 capture_status=0
@@ -125,24 +203,6 @@ for pass in "${passes[@]}"; do
         xvfb-run -a -s '-screen 0 1024x768x24' ./gradlew "${desktop_tasks[@]}" --console=plain || capture_status=1
       ;;
     swiftui-ios)
-      mobile_output="$container/Documents/ParityAudit"
-      rm -rf "$mobile_output"
-      xcrun simctl launch --terminate-running-process "$device" "$bundle" \
-        -AppleLanguages '(en)' -AppleLocale en_US "${audit_components[@]}"
-      for ((attempt = 0; attempt < 180; attempt++)); do
-        [[ ! -s "$mobile_output/result.txt" ]] || break
-        sleep 1
-      done
-      if ! grep '^PASS ' "$mobile_output/result.txt"; then
-        if [[ -f "$mobile_output/result.txt" ]]; then
-          cat "$mobile_output/result.txt" >&2
-        else
-          echo "iOS audit did not finish before its deadline" >&2
-        fi
-        exit 1
-      fi
-      cp "$mobile_output/result.txt" "$output/$pass-render.txt"
-      cp "$mobile_output"/*.png "$work/$pass/"
       python3 - "$work/$pass" <<'PYTHON' || capture_status=1
 from pathlib import Path
 import sys
@@ -150,6 +210,12 @@ import sys
 from PIL import Image
 
 directory = Path(sys.argv[1])
+for capture in directory.glob("progress-*.png"):
+    with Image.open(capture) as image:
+        pixels = image.convert("RGB")
+        if pixels.getpixel((0, 0)) != pixels.getpixel((0, pixels.height - 1)):
+            raise ValueError(f"{capture.name}: the entire comparison viewport must use the theme background")
+
 for theme in ("light", "dark"):
     initial = directory / f"popover-default-initial-{theme}.png"
     if not initial.is_file():
@@ -165,14 +231,19 @@ PYTHON
       ;;
   esac
   for component in "${components[@]}"; do
-    if [[ "$platform" == swiftui-ios && "$component" == popover ]]; then
+    if [[ "$platform" == swiftui-ios ]]; then
+      keys="$(python3 -c 'import json, sys; print(*(c["variant"] + ":" + c["status"] for c in json.load(open(sys.argv[1]))["components"][sys.argv[2]].get("platformCases", {}).get("swiftui-ios", [])), sep="\n")' "$plan" "$component")"
+    else
+      keys=''
+    fi
+    if [[ -n "$keys" ]]; then
       while IFS= read -r key; do
         for theme in light dark; do
           destination="$output/$pass/$component/${key%%:*}/${key##*:}"
           mkdir -p "$destination"
           cp "$work/$pass/$component-${key/:/-}-$theme.png" "$destination/$theme.png" || capture_status=1
         done
-      done < <(python3 -c 'import json, sys; print(*(c["variant"] + ":" + c["status"] for c in json.load(open(sys.argv[1]))["components"]["popover"]["platformCases"]["swiftui-ios"]), sep="\n")' "$plan")
+      done <<< "$keys"
       continue
     fi
     destination="$output/$pass/$component/initial"
