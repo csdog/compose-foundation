@@ -78,6 +78,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--input-geometry", type=Path, help="Measure an audit app launched with --theme-input-geometry")
     mode.add_argument("--input-caller-focus", type=Path, help="Verify a public .focused modifier and native editing")
+    mode.add_argument("--input-live-focus", type=Path, help="Verify the same native editor survives live theme changes")
     parser.add_argument("--input-large-text", action="store_true",
                         help="Verify the separate accessibility text launch against the saved standard Nova sample")
     parser.add_argument("--input-standard-reference", type=Path,
@@ -91,6 +92,8 @@ def main():
         parser.error("--input-standard-reference requires --input-large-text")
     if args.input_caller_focus is not None and not (args.device and args.bundle):
         parser.error("--input-caller-focus requires --device and --bundle")
+    if args.input_live_focus is not None and not (args.device and args.bundle):
+        parser.error("--input-live-focus requires --device and --bundle")
     client = [args.idb, "--companion", args.companion, "ui"]
     styles = tuple(INPUT_HEIGHTS)
     field_label = "Display name"
@@ -105,6 +108,8 @@ def main():
         startup_output = args.input_geometry / f"startup-{size}"
     elif args.input_caller_focus is not None:
         startup_output = args.input_caller_focus / "startup"
+    elif args.input_live_focus is not None:
+        startup_output = args.input_live_focus / "startup"
     if startup_output is not None:
         startup_output.mkdir(parents=True, exist_ok=True)
 
@@ -198,6 +203,9 @@ def main():
             save_startup_readers(last_readable)
             if not captured_screen:
                 capture_startup_screen()
+        elif args.input_live_focus is not None:
+            for reader, payload in last_readable.items():
+                (args.input_live_focus / f"failure-{reader}.json").write_bytes(payload)
         raise AssertionError(
             f"Expected {labels}, preset {preset}, name {name!r}, fragment {name_fragment!r}; "
             f"last readable AX: {observed}; AX errors: {errors}"
@@ -241,6 +249,41 @@ def main():
         check("center-blur", "finished", 2, 2, False, fragment="CenterInputProbe")
         print("PASS: caller .focused starts and ends native Input editing, including after one center tap", flush=True)
 
+    def verify_live_theme_focus():
+        subprocess.run([
+            "xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
+            "--theme-input-live-focus", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ], check=True, timeout=60)
+
+        def check(phase, theme, focused, starts, ends, tokens, *, startup=False):
+            rows = expect(
+                field_label, "Focus default Input", f"Live theme phase: {phase}", f"Input theme: {theme}",
+                f"Caller focus binding: {'focused' if focused else 'clear'}",
+                f"Native first responder: {'original' if focused else 'none'}",
+                f"Editor lifecycle: {starts} starts, {ends} ends", name_fragment=tokens[-1], startup=startup,
+            )
+            (args.input_live_focus / f"{phase}.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
+            value = rows[field_key]["AXValue"]
+            assert len(value) == sum(map(len, tokens)) and all(value.count(token) == 1 for token in tokens), (
+                f"Native editor must retain all typed markers; {phase}, expected {tokens}, value={value!r}"
+            )
+            print(f"PASS PHASE: {phase}, {theme}, caller focused={focused}, starts={starts}, ends={ends}", flush=True)
+
+        tokens = [initial_name]
+        check("ready", "default", False, 0, 0, tokens, startup=True)
+        tap("Focus default Input")
+        check("defaultEditing", "default", True, 1, 0, tokens)
+        for marker, phase, theme, focused, ends in (
+            ("BeforePresetTheme", "presetEditing", "Mira", True, 0),
+            ("WhilePresetTheme", "defaultRestored", "default", True, 0),
+            ("AfterDefaultTheme", "defaultContinued", "default", True, 0),
+            ("ClearDefaultFocus", "finished", "default", False, 1),
+        ):
+            subprocess.run([*client, "text", marker], check=True, timeout=10)
+            tokens.append(marker)
+            check(phase, theme, focused, 1, ends, tokens)
+        print("PASS: default and preset changes preserve the caller's focus and original native editor", flush=True)
+
     def measure_input(rows, name, style, reference=None):
         from PIL import Image
 
@@ -277,6 +320,9 @@ def main():
 
     if args.input_caller_focus is not None:
         verify_caller_focus()
+        return
+    if args.input_live_focus is not None:
+        verify_live_theme_focus()
         return
 
     initial = expect(

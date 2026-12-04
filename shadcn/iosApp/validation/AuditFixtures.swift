@@ -447,6 +447,73 @@ struct ThemeInputCallerFocusFixture: View {
         }
     }
 }
+
+@available(iOS 15, *)
+struct ThemeInputLiveFocusFixture: View {
+    private enum Phase: String {
+        case ready, defaultEditing, presetEditing, defaultRestored, defaultContinued, finished
+    }
+
+    @FocusState private var callerFocused: Bool
+    @State private var phase = Phase.ready
+    @State private var name = "Taylor"
+    @State private var originalEditor: UITextField?
+    @State private var activeEditor: UITextField?
+    @State private var observedEditors: Set<ObjectIdentifier> = []
+    @State private var starts = 0
+    @State private var ends = 0
+
+    private var editorStatus: String {
+        guard let editor = activeEditor, editor.window != nil, editor.isFirstResponder else { return "none" }
+        return editor === originalEditor ? "original" : "replacement"
+    }
+
+    var body: some View {
+        let preset = phase == .presetEditing
+        VStack(alignment: .leading, spacing: 12) {
+            Button("Focus default Input") {
+                phase = .defaultEditing
+                callerFocused = true
+            }
+            .disabled(phase != .ready)
+            Input("Display name", text: $name)
+                .focused($callerFocused)
+                .accessibilityLabel(Text("Display name"))
+            Text("Live theme phase: \(phase.rawValue)")
+            Text("Input theme: \(preset ? "Mira" : "default")")
+            Text("Caller focus binding: \(callerFocused ? "focused" : "clear")")
+            Text("Native first responder: \(editorStatus)")
+            Text("Editor lifecycle: \(starts) starts, \(ends) ends")
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .shadcnTheme(preset ? Theme(preset: .mira) : Theme())
+        .onChange(of: name) { value in
+            // Markers arrive through the existing native field. Neither theme change taps another control.
+            switch phase {
+            case .defaultEditing where value.contains("BeforePresetTheme"): phase = .presetEditing
+            case .presetEditing where value.contains("WhilePresetTheme"): phase = .defaultRestored
+            case .defaultRestored where value.contains("AfterDefaultTheme"): phase = .defaultContinued
+            case .defaultContinued where value.contains("ClearDefaultFocus"):
+                phase = .finished
+                callerFocused = false
+            default: break
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { notice in
+            guard let editor = notice.object as? UITextField, editor.isFirstResponder, editor.text == name else { return }
+            if originalEditor == nil { originalEditor = editor }
+            activeEditor = editor
+            observedEditors.insert(ObjectIdentifier(editor))
+            starts += 1
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidEndEditingNotification)) { notice in
+            guard let editor = notice.object as? UITextField, observedEditors.contains(ObjectIdentifier(editor)) else { return }
+            if activeEditor === editor { activeEditor = nil }
+            ends += 1
+        }
+    }
+}
 #endif
 
 struct CarouselInteractionFixture: View {

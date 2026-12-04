@@ -81,6 +81,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if #available(iOS 15, *), ProcessInfo.processInfo.arguments.contains("--theme-input-live-focus") {
+            window.rootViewController = UIHostingController(rootView: ThemeInputLiveFocusFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 15, *), ProcessInfo.processInfo.arguments.contains("--theme-input-caller-focus") {
             window.rootViewController = UIHostingController(rootView: ThemeInputCallerFocusFixture())
             window.makeKeyAndVisible()
