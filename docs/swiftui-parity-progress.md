@@ -944,3 +944,5 @@
 | Chart iOS 对照候选就绪 | `688cc5cb` 增加坐标轴、图例、提示牌初始态及 February 预选态的八个深浅色视图，已核对固定 shadcn 参考索引。图表与 Theme 源码和此前 AppKit 验收版本一致。 | #99 合入后接入现有固定视口采集。预选态是视觉样例，iOS 实拍及真实触控尚待验收。 |
 | #105 iOS 动画采集停在应用就绪前 | `0fd72751` 的 iOS 模拟器启动成功，审计应用返回 PID，Sheet 夹具未在上限内渲染就绪标记，尚未录制或执行像素比较。独立 AppKit 的系统 SheetClose 四项通过。 | 调查采集启动和动画夹具。 [iOS 动画失败作业](https://github.com/csdog/compose-foundation/actions/runs/47279091687/job/144860063681) · [macOS 系统关闭原始结果](https://github.com/csdog/compose-foundation/actions/runs/47279798268/artifacts/15815856840) |
 | Accordion 收起修复候选 | `1e39324e` 关闭期间保留同一内容参与动画布局，立即停止点击并从辅助功能树隐藏。快速重开取消卸载，减少动态效果即时移除。 | 最低版本 Swift 语法与静态检查已通过。待 macOS 复核正常关闭、反转和减少动态效果。 |
+| Accordion 双模式 Mac 复验排队 | 候选 `51d65200` 使用同一 AppKit 邻接视图和已有反转及输入检查，单一 runner 分别验证默认动效与减少动态效果。 | 等待原生运行。 [复验](https://github.com/csdog/compose-foundation/actions/runs/47282512556) |
+| #105 定向重跑 iOS Sheet 动画 | 独立逐文件对照确认启动标记、动画夹具和采集脚本与此前通过版本相同。第一次在录制前超时，未留下就绪图或进程日志可判定原因。 | 相同 `0fd72751` 只重跑 SwiftUI iOS 动画采集及依赖汇总。 [尝试二](https://github.com/csdog/compose-foundation/actions/runs/47279091687/attempts/2) |
