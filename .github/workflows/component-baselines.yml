@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   shimmer-first-ltr:
-    name: Trace Switch disabled events and the first Shimmer activation
+    name: Calibrate the first native LTR Shimmer recording
     runs-on: macos-15
-    timeout-minutes: 31
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
@@ -19,65 +19,6 @@ jobs:
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         with:
           python-version: '3.12'
-      - name: Check out the exact switch product and native fixture
-        id: switch
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        uses: actions/checkout@v5
-        with:
-          ref: 9b966dbd5da57376337ab81653bbf6d75e9cc45f
-          path: switch-native
-          persist-credentials: false
-      - name: Check out the macOS keyboard navigation helper
-        id: keyboard
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        uses: actions/checkout@v5
-        with:
-          ref: d35d2a279736e2c42327afbaa703b7af1cea5dcd
-          path: keyboard-native
-          persist-credentials: false
-      - name: Calibrate stock keyboard navigation and verify Switch
-        if: ${{ !cancelled() && steps.switch.outcome == 'success' && steps.keyboard.outcome == 'success' }}
-        timeout-minutes: 8
-        working-directory: switch-native
-        run: |
-          set -eo pipefail
-          output="$RUNNER_TEMP/switch-native"
-          mkdir -p "$output"
-          app="$RUNNER_TEMP/SwitchAudit.app"
-          mkdir -p "$app/Contents/MacOS"
-          plist="$app/Contents/Info.plist"
-          plutil -create xml1 "$plist"
-          plutil -insert CFBundleExecutable -string SwitchAudit "$plist"
-          plutil -insert CFBundleIdentifier -string com.composefoundation.switch-audit "$plist"
-          plutil -insert CFBundlePackageType -string APPL "$plist"
-          swiftui=shadcn/iosApp
-          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-            "$sources/FoundationTheme.swift" "$sources/FoundationSwitchStyle.swift" \
-            "$GITHUB_WORKSPACE/$swiftui/validation/MacSwitchInteractionAudit.swift" \
-            -o "$app/Contents/MacOS/SwitchAudit" 2>&1 | tee "$output/build.log"
-          helper="../keyboard-native/shadcn/iosApp/validation/with_macos_keyboard_navigation.sh"
-          for mode in stock-keyboard switch-keyboard; do
-            expected='PASS: stock keyboard activation before disabling and after re-enabling'
-            if [[ "$mode" == switch-keyboard ]]; then
-              expected='PASS: Switch keyboard activation before disabling and after re-enabling'
-            fi
-            log="$output/$mode.log"
-            : > "$log"
-            status=0
-            bash "$helper" open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$mode" || status=$?
-            cat "$log"
-            if [[ "$status" != 0 ]] || grep -Eq '^(FAIL|INCONCLUSIVE):' "$log" || ! grep -Fxq "$expected" "$log"; then
-              exit 1
-            fi
-          done
-      - name: Save native switch evidence
-        if: ${{ !cancelled() && steps.switch.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-switch-interaction-native
-          retention-days: 7
-          path: ${{ runner.temp }}/switch-native/
       - name: Record the first LTR activation and qualify its raw frame clock
         if: ${{ !cancelled() && steps.python.outcome == 'success' }}
         timeout-minutes: 16
