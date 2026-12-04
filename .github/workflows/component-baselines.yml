@@ -3,24 +3,32 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  drawer-exit:
-    name: Compare Nova Drawer primary focus during exit
+  presentation-focus:
+    name: Verify macOS Drawer exit focus and Dialog window isolation
     runs-on: macos-15
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Compare native keyboard input with and without the mounted panel
+      - name: Select Xcode
+        id: xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Compare native keyboard input while the Drawer exits
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        run: bash shadcn/iosApp/validation/compare-drawer-mounted-focus.sh
+      - name: Verify the Dialog backdrop only ends editing in its own originating window
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          bash shadcn/iosApp/validation/compare-drawer-mounted-focus.sh
-      - name: Save keyboard and Reduce Motion evidence
+          git fetch --no-tags --depth=1 origin a61f942786b9a229f422c8053ad4e8d4ba53ddab
+          bash shadcn/iosApp/validation/verify_dialog_window_origin_macos.sh "$RUNNER_TEMP/dialog-window-origin"
+      - name: Save keyboard and window-origin evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-drawer-mounted-focus
+          name: swiftui-drawer-dialog-macos-focus
           retention-days: 7
           path: |
             ${{ runner.temp }}/drawer-*.log
             ${{ runner.temp }}/drawer-results.tsv
+            ${{ runner.temp }}/dialog-window-origin/
