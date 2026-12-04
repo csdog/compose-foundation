@@ -598,9 +598,7 @@ private struct CollapsibleScreenshotFixture: View {
     @State var expanded: Bool
 
     var body: some View {
-        var light = Palette.neutralLight
-        light.foreground = .black
-        let theme = Theme(preset: .nova, light: light)
+        let theme = Theme(preset: .nova)
         let palette = theme.palette(for: scheme)
 
         return VStack(alignment: .leading, spacing: 8) {
@@ -704,9 +702,7 @@ private struct AccordionScreenshotFixture: View {
     }
 
     var body: some View {
-        var light = Palette.neutralLight
-        light.foreground = .black
-        let theme = Theme(preset: .nova, light: light)
+        let theme = Theme(preset: .nova)
         return Accordion(
             headings.enumerated().map { index, title in
                 Choice(title, value: index, isEnabled: example != .disabled || index != 1)

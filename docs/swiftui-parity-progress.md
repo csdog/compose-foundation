@@ -92,7 +92,7 @@
 
 保留 Accordion 和 Collapsible 原有初始化器。Accordion 使用 `51d652002765cb0fbf1172d5934882f24441aee8` 的源码，macOS 原生测试通过展开、收起、途中反转和系统减少动态效果。追加的 AppKit 断言已用归档轨迹验证，会检查相邻视图确实随展开和收起移动。追加断言待原生复跑。Collapsible 沿用 `a57c41c3` 的源码和夹具，覆盖自定义触发器、外部改写展开状态、关闭时内容隔离和禁用触发器。 [Accordion 原生结果](https://github.com/csdog/compose-foundation/actions/runs/47282512556/artifacts/15816408674) · [Collapsible 原生结果](https://github.com/csdog/compose-foundation/actions/runs/47267863902/artifacts/15809093112)
 
-iPad mini 上的 Accordion 十张与 iPhone 17 Pro 上的 Collapsible 四张深浅色候选图在此前 Review 中均与复拍一致。该 Review 使用早期 Accordion 源码。当前组合的 iOS 截图待验收，两组件保留原用例、设备和固定 shadcn 对照。 [历史 iOS 候选和对照](https://github.com/csdog/compose-foundation/actions/runs/47268861366/artifacts/15812201296)
+iPad mini 上的 Accordion 十张与 iPhone 17 Pro 上的 Collapsible 四张深浅色候选图在此前 Review 中均与复拍一致。该 Review 使用早期 Accordion 源码与截图专用前景色。当前夹具使用原生 Nova 主题的实际前景 token，浅色与固定 shadcn 参考存在的前景差异保留在 Review。当前组合的 iOS 截图待验收，两组件保留原用例、设备和固定 shadcn 对照。 [历史 iOS 候选和对照](https://github.com/csdog/compose-foundation/actions/runs/47268861366/artifacts/15812201296)
 
 ## SwiftUI 动画
 
