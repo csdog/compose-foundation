@@ -78,15 +78,18 @@ def main():
     def read_elements(timeout=8):
         return json.loads(subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=timeout))
 
-    def visible_element(labels, *, scroll=False, timeout=9, element_type=None, settings=False, startup_app=None):
+    def visible_element(labels, *, scroll=False, timeout=9, element_type=None, settings=False, startup_app=None,
+                        keyboard_swipes=0):
         deadline = time.monotonic() + timeout
         attempts = 0
         seen = []
+        seen_keyboard_rows = set()
+        unchanged_views = 0
         while time.monotonic() < deadline:
             try:
-                if startup_app is not None:
+                if startup_app is not None or keyboard_swipes:
                     remaining = max(0.1, deadline - time.monotonic())
-                    entries = read_elements(timeout=min(18, remaining))
+                    entries = read_elements(timeout=min(8 if keyboard_swipes else 18, remaining))
                 else:
                     entries = read_elements()
             except (ValueError, subprocess.SubprocessError) as error:
@@ -100,8 +103,17 @@ def main():
             if startup_app is not None and (application is None or application.get("AXLabel") != startup_app):
                 time.sleep(0.35)
                 continue
+            if keyboard_swipes and (
+                application is None or application.get("AXLabel") != "Settings"
+                or not any(row.get("type") == "Heading" and row.get("AXLabel") == "Add New Keyboard" for row in entries)
+            ):
+                time.sleep(0.35)
+                continue
             screen = application["frame"] if application else None
             if screen:
+                top_margin, bottom_margin = (120, 60) if keyboard_swipes else (40, 20)
+                top = screen["y"] + top_margin
+                bottom = screen["y"] + screen["height"] - bottom_margin
                 candidates = []
                 for row in entries:
                     frame = row.get("frame")
@@ -114,22 +126,41 @@ def main():
                         continue
                     priority = settings_row_priority(row) if settings else 0
                     y = frame["y"] + frame["height"] / 2
-                    if priority is not None and screen["y"] + 40 < y < screen["y"] + screen["height"] - 20:
+                    if priority is not None and top < y < bottom:
                         candidates.append((priority, row))
                 if candidates:
                     return min(candidates, key=lambda candidate: candidate[0])[1]
-                if scroll:
+                if keyboard_swipes:
+                    visible_keys = [
+                        (row["AXUniqueId"], row["AXLabel"]) for row in entries
+                        if row.get("type") == "StaticText" and row.get("AXUniqueId") and row.get("AXLabel")
+                        and (frame := row.get("frame"))
+                        and top < frame["y"] + frame["height"] / 2 < bottom
+                    ]
+                    if not visible_keys:
+                        time.sleep(0.35)
+                        continue
+                    last_id, last_label = visible_keys[-1]
+                    unchanged_views = unchanged_views + 1 if last_id in seen_keyboard_rows else 0
+                    seen_keyboard_rows.update(identifier for identifier, _ in visible_keys)
+                    print(f"Keyboard picker after {attempts} forward swipes: "
+                          f"{visible_keys[0][1]!r} to {last_label!r}", flush=True)
+                    if attempts >= keyboard_swipes or unchanged_views >= 2:
+                        break
+                if scroll or keyboard_swipes:
                     x = str(round(screen["x"] + screen["width"] / 2))
                     higher = str(round(screen["y"] + screen["height"] * 0.28))
                     lower = str(round(screen["y"] + screen["height"] * 0.78))
-                    start, end = (lower, higher) if attempts < 5 else (higher, lower)
+                    start, end = (lower, higher) if keyboard_swipes or attempts < 5 else (higher, lower)
                     send("swipe", x, start, x, end, "--duration", "0.3")
                     attempts += 1
             time.sleep(0.35)
         raise AssertionError(f"Cannot locate a visible {labels!r}. AX labels: {seen!r}")
 
-    def tap_labels(*labels, scroll=False, timeout=9, settings=False, horizontal=0.5, startup_app=None):
-        row = visible_element(labels, scroll=scroll, timeout=timeout, settings=settings, startup_app=startup_app)
+    def tap_labels(*labels, scroll=False, timeout=9, settings=False, horizontal=0.5, startup_app=None,
+                   keyboard_swipes=0):
+        row = visible_element(labels, scroll=scroll, timeout=timeout, settings=settings, startup_app=startup_app,
+                              keyboard_swipes=keyboard_swipes)
         frame = row["frame"]
         if settings:
             print(f"Settings tap {row.get('AXLabel')!r}, type={row.get('type')}, "
@@ -191,7 +222,7 @@ def main():
         record_settings("keyboards-list")
         tap_labels(*add_keyboard, settings=True)
         record_settings("add-keyboard")
-        tap_labels("Japanese", "日本語", scroll=True, timeout=20, settings=True)
+        tap_labels("Japanese", "日本語", timeout=60, settings=True, keyboard_swipes=12)
         tap_labels("Romaji", "Rōmaji", "ローマ字", settings=True)
         try:
             tap_labels("Done", timeout=3, settings=True)
