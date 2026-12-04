@@ -2,8 +2,136 @@
 
 import argparse
 import json
+from pathlib import Path
 import subprocess
 import time
+
+
+def query_simulator(command, *, timeout=10):
+    try:
+        return subprocess.run(command, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f"Retrying timed-out simulator query: {' '.join(command)}", flush=True)
+        return subprocess.run(command, capture_output=True, timeout=timeout)
+
+
+def labeled_elements(nodes):
+    for node in nodes:
+        if node.get("label"):
+            yield {**node, "AXLabel": node["label"]}
+        yield from labeled_elements(node.get("children", ()))
+
+
+def verify_side_status(client, args):
+    describe = [*client, "ui", "describe-all", "--api", "ax"]
+    describe_side = [*describe, "--client-type", "voiceOver", "--format", "complete"]
+
+    def save_ax(stage, raw):
+        if args.ax_output is None:
+            return
+        args.ax_output.mkdir(parents=True, exist_ok=True)
+        prefix = args.ax_output / f"side-{'rtl' if args.rtl else 'ltr'}-{stage}"
+        prefix.with_suffix(".voiceOver.json").write_bytes(raw)
+        try:
+            snapshot = subprocess.check_output(
+                [*describe, "--client-type", "xctest", "--format", "complete"], timeout=10,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            print(f"AX snapshot unavailable for xctest: {error}")
+        else:
+            prefix.with_suffix(".xctest.json").write_bytes(snapshot)
+
+    def snapshot():
+        result = query_simulator(describe_side)
+        if result.returncode and b"no frontmost application" in result.stderr:
+            return b'{"elements":[]}', [], {}
+        result.check_returncode()
+        raw = result.stdout
+        tree = json.loads(raw)
+        entries = list(labeled_elements(tree["elements"]))
+        return raw, [row["AXLabel"] for row in entries], {row["AXLabel"]: row for row in entries}
+
+    def expect(*present, absent=(), ax_stage=None):
+        deadline = time.monotonic() + 4
+        while True:
+            raw, labels, rows = snapshot()
+            if set(present) <= rows.keys() and not rows.keys() & absent:
+                if ax_stage:
+                    save_ax(ax_stage, raw)
+                    assert all(labels.count(label) == 1 for label in present), "Expected distinct AX elements"
+                return rows
+            if time.monotonic() >= deadline:
+                if ax_stage:
+                    save_ax(ax_stage, raw)
+                raise AssertionError(f"Expected {present} and absent {absent}, got {tuple(rows)}")
+            time.sleep(0.12)
+
+    def center(row, axis):
+        frame = row["frame"]
+        size = "width" if axis == "x" else "height"
+        return round(frame[axis] + frame[size] / 2)
+
+    def tap(label):
+        row = expect(label)[label]
+        subprocess.run([*client, "ui", "tap", str(center(row, "x")), str(center(row, "y"))], check=True, timeout=10)
+
+    def side_page(page, stage=None):
+        status = f"Page {page} of 3"
+        label = f"Slide {page}"
+        action = f"Activate slide {page}"
+        expected_height = {1: 132, 2: 184, 3: 132}[page]
+        rows = expect(
+            status, label, action, f"Bound selection: {page}", f"Carousel row height: {expected_height}",
+            "Previous", "Next",
+            absent=tuple(
+                name for other in (1, 2, 3) if other != page
+                for name in (f"Slide {other}", f"Activate slide {other}", f"Page {other} of 3")
+            ),
+            ax_stage=stage or f"page-{page}",
+        )
+        assert "Adjustable" in rows[status]["traits"]
+        assert rows[action]["enabled"]
+        assert rows["Previous"]["enabled"] == (page > 1)
+        assert rows["Next"]["enabled"] == (page < 3)
+        arrows = center(rows["Next"], "x") - center(rows["Previous"], "x")
+        assert (arrows < 0) == args.rtl
+        assert abs(center(rows["Next"], "y") - center(rows[label], "y")) < 40, "Arrows must be beside the slide"
+        assert abs(center(rows["Previous"], "y") - center(rows["Next"], "y")) <= 1, "Side arrows must stay aligned"
+        frame = rows[status]["frame"]
+        assert round(frame["width"], 2) >= 44 and round(frame["height"], 2) >= 44, (
+            f"Page status needs a 44 × 44 pt frame: {frame}"
+        )
+        assert abs(center(rows[status], "x") - center(rows["Previous"], "x")) <= 1
+        assert frame["y"] + frame["height"] <= rows["Previous"]["frame"]["y"] + 0.1, (
+            "Page status must sit above Previous"
+        )
+        previous = rows["Previous"]["frame"]
+        row_mid_y = previous["y"] + previous["height"] / 2
+        row_top = row_mid_y - expected_height / 2
+        row_bottom = row_mid_y + expected_height / 2
+        for name in (status, "Previous", "Next", label, action):
+            other = rows[name]["frame"]
+            assert row_top - 0.1 <= other["y"] and other["y"] + other["height"] <= row_bottom + 0.1, (
+                f"{name} lies outside the {expected_height} pt row: {other}"
+            )
+            if name == status:
+                continue
+            horizontal = min(frame["x"] + frame["width"], other["x"] + other["width"]) - max(frame["x"], other["x"])
+            vertical = min(frame["y"] + frame["height"], other["y"] + other["height"]) - max(frame["y"], other["y"])
+            assert horizontal <= 0.1 or vertical <= 0.1, f"Page status overlaps {name}"
+
+    for page in (1, 2, 3):
+        side_page(page)
+        tap(f"Activate slide {page}")
+        expect(f"Activated slide: {page}")
+        if page < 3:
+            tap("Next")
+            time.sleep(0.35)
+    tap("Previous")
+    time.sleep(0.35)
+    side_page(2, "page-2-return")
+    print(f"PASS: 44 pt adjustable status and independent side controls ({'RTL' if args.rtl else 'LTR'}); "
+          "the 84 pt slide sits in a 132 pt row while the other rows retain 132 and 184 pt")
 
 
 def main():
@@ -13,8 +141,15 @@ def main():
     parser.add_argument("--rtl", action="store_true")
     parser.add_argument("--disabled", action="store_true")
     parser.add_argument("--capture-drag")
+    parser.add_argument("--side-status", action="store_true", help="Check side layout accessibility and row dimensions")
+    parser.add_argument("--ax-output", type=Path, help="Save complete side-layout AX snapshots")
     args = parser.parse_args()
+    if args.ax_output is not None and not args.side_status:
+        parser.error("--ax-output requires --side-status")
     client = [args.idb, "--companion", args.companion]
+    if args.side_status:
+        verify_side_status(client, args)
+        return
 
     def elements():
         rows = subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=10)

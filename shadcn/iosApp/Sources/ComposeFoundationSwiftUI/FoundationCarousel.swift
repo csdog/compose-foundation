@@ -69,17 +69,19 @@ public struct Carousel<Page: View>: View {
             let index = currentPage
 
             if navigation == .sides {
-                let spacing: CGFloat = 12
-                HStack(spacing: 0) {
-                    arrow("chevron.backward", label: "Previous", change: -1, enabled: index > 0)
-                    // Give the adjustable status its own element in the existing gap.
-                    Color.clear
-                        .frame(width: spacing, height: 44)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text("Page \(index + 1) of \(pageCount)"))
-                        .accessibilityAdjustableAction(adjustPage)
+                let targetSize: CGFloat = 44
+                HStack(spacing: 12) {
+                    VStack(spacing: 0) {
+                        // Balance the column around Previous. Short side rows need 132 pt to keep the status clear of controls.
+                        Color.clear
+                            .frame(width: targetSize, height: targetSize)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(Text("Page \(index + 1) of \(pageCount)"))
+                            .accessibilityAdjustableAction(adjustPage)
+                        arrow("chevron.backward", label: "Previous", change: -1, enabled: index > 0)
+                        Color.clear.frame(width: targetSize, height: targetSize).accessibilityHidden(true)
+                    }
                     viewport(at: index)
-                    Color.clear.frame(width: spacing, height: 0).accessibilityHidden(true)
                     arrow("chevron.forward", label: "Next", change: 1, enabled: index + 1 < pageCount)
                 }
             } else {

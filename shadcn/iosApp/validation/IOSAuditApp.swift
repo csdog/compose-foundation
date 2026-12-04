@@ -75,7 +75,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             window.rootViewController = UIHostingController(rootView: CarouselInteractionFixture(
                 rightToLeft: arguments.contains("--carousel-rtl"),
                 nova: arguments.contains("--carousel-nova"),
-                disabled: arguments.contains("--carousel-disabled")
+                disabled: arguments.contains("--carousel-disabled"),
+                navigation: arguments.contains("--carousel-sides") ? .sides : .below
             ))
             window.makeKeyAndVisible()
             return

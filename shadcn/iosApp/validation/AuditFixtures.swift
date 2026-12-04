@@ -348,29 +348,33 @@ struct CarouselInteractionFixture: View {
     let rightToLeft: Bool
     let nova: Bool
     let disabled: Bool
+    let navigation: CarouselNavigationPlacement
 
     @Environment(\.shadcnTheme) private var theme
     @State private var selection = 0
     @State private var activated = 0
+    @State private var rowHeight: CGFloat = 0
 
-    private let heights: [CGFloat] = [132, 184, 154]
+    private var heights: [CGFloat] { [132, 184, navigation == .sides ? 84 : 154] }
     private let colors: [Color] = [
         Color(red: 0.66, green: 0.12, blue: 0.24),
         Color(red: 0.14, green: 0.30, blue: 0.82),
         Color(red: 0.11, green: 0.39, blue: 0.30),
     ]
 
-    init(rightToLeft: Bool, nova: Bool = false, disabled: Bool = false) {
+    init(rightToLeft: Bool, nova: Bool = false, disabled: Bool = false,
+         navigation: CarouselNavigationPlacement = .below) {
         self.rightToLeft = rightToLeft
         self.nova = nova
         self.disabled = disabled
+        self.navigation = navigation
     }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
                 Text("Bound selection: \(selection + 1)")
-                Carousel(pageCount: heights.count, selection: $selection) { index in
+                Carousel(pageCount: heights.count, selection: $selection, navigation: navigation) { index in
                     ZStack {
                         colors[index].accessibilityHidden(true)
                         VStack(spacing: 8) {
@@ -384,12 +388,34 @@ struct CarouselInteractionFixture: View {
                 .shadcnTheme(nova ? Theme(preset: .nova) : theme)
                 .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
                 .disabled(disabled)
+                .background(Group {
+                    if navigation == .sides {
+                        GeometryReader { geometry in
+                            Color.clear.preference(key: CarouselAuditRowHeight.self, value: geometry.size.height)
+                        }
+                        .accessibilityHidden(true)
+                    }
+                })
+                .onPreferenceChange(CarouselAuditRowHeight.self) { [height = $rowHeight] value in
+                    height.wrappedValue = value
+                }
+                if navigation == .sides {
+                    Text("Carousel row height: \(Int(rowHeight.rounded()))")
+                }
                 Text("Activated slide: \(activated)")
                 Button("Jump to last slide") { selection = heights.count - 1 }
                 Color.clear.frame(height: 700).accessibilityHidden(true)
             }
             .padding(24)
         }
+    }
+}
+
+private struct CarouselAuditRowHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
     }
 }
 
