@@ -199,6 +199,18 @@ public struct Drawer<Panel: View>: ViewModifier {
                                 guard !isPresented else { return }
                                 DispatchQueue.main.async {
                                     guard !isPresented, novaPresentation == presentation else { return }
+                                    #if os(macOS) && DRAWER_RELEASE_TRANSACTION
+                                    if !reduceMotion {
+                                        var release = Transaction(animation: nil)
+                                        release.disablesAnimations = true
+                                        withTransaction(release) {
+                                            novaDrag = 0
+                                            novaPanelMounted = false
+                                            pendingNovaDismissal = presentation
+                                        }
+                                        return
+                                    }
+                                    #endif
                                     // Keep the released drag until the departing panel is gone.
                                     novaDrag = 0
                                     novaPanelMounted = false
@@ -557,11 +569,20 @@ private struct NovaDrawerDismissalObserver: ViewModifier {
     let deliver: @MainActor (UUID) -> Void
 
     func body(content: Content) -> some View {
-        content.onChange(of: isEnabled == inheritedIsEnabled ? dismissal : nil) { ready in
-            guard let ready else { return }
-            // Wait for the background update before the caller requests focus.
-            DispatchQueue.main.async { deliver(ready) }
-        }
+        let ready = isEnabled == inheritedIsEnabled ? dismissal : nil
+        return content
+            .onChange(of: ready) { ready in
+                guard let ready else { return }
+                // Wait for the background update before the caller requests focus.
+                DispatchQueue.main.async { deliver(ready) }
+            }
+            #if os(macOS) && DRAWER_RELEASE_TRANSACTION
+            .transaction { transaction in
+                guard let ready else { return }
+                print("DRAWER_TRANSACTION \(ProcessInfo.processInfo.systemUptime) ready=\(ready) "
+                    + "animation=\(transaction.animation != nil) disabled=\(transaction.disablesAnimations)")
+            }
+            #endif
     }
 }
 

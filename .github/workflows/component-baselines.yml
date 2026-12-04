@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   drawer-exit:
-    name: Trace macOS Drawer focus after native animation
+    name: Compare Drawer focus with a nonanimated gate release
     runs-on: macos-15
     timeout-minutes: 12
     steps:
@@ -12,25 +12,26 @@ jobs:
         with:
           fetch-depth: 6
           persist-credentials: false
-      - name: Compare native focus and key delivery for both Drawer sources
+      - name: Compare the same Drawer input gate in two release transactions
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           swiftui=shadcn/iosApp
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
           reference="$RUNNER_TEMP/drawer-before"
           mkdir -p "$reference"
-          git show "ff32e642c226ab48e8e2ff636ffe581bf2792cb8:$sources/FoundationDrawer.swift" > "$reference/FoundationDrawer.swift"
+          git show "ae548db755f00d46863973ea7f0e37d7997fd7e8:$sources/FoundationDrawer.swift" > "$reference/FoundationDrawer.swift"
 
           build_audit() {
             local app="$1"
             local drawer="$2"
+            shift 2
             mkdir -p "$app/Contents/MacOS"
             local plist="$app/Contents/Info.plist"
             plutil -create xml1 "$plist" &&
               plutil -insert CFBundleExecutable -string DrawerFocus "$plist" &&
               plutil -insert CFBundleIdentifier -string com.composefoundation.drawer-focus "$plist" &&
               plutil -insert CFBundlePackageType -string APPL "$plist" &&
-              xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+              xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" "$@" \
                 "$sources"/Foundation{Theme,ButtonStyle,PresentationHeader,Dialog,Sheet}.swift "$drawer" \
                 "$swiftui/validation/MacPresentationFocusAudit.swift" -o "$app/Contents/MacOS/DrawerFocus"
           }
@@ -66,6 +67,9 @@ jobs:
             cat "$log" || result=1
             grep -Fxq "macOS Reduce Motion=$reduced" "$log" || result=1
             grep -q 'result observedFocus=' "$log" || result=1
+            if [[ "$label" == candidate-* && "$reduced" == false ]]; then
+              grep -q '^DRAWER_TRANSACTION .* ready=.* animation=false disabled=true$' "$log" || result=1
+            fi
             grep -Fxq 'PASS: Nova Drawer isolates background keyboard input and restores it after dismissal' "$log" || result=1
             printf '%s\t%s\t%s\n' "$label" "$reduced" "$result" | tee -a "$RUNNER_TEMP/drawer-results.tsv"
             return "$result"
@@ -75,9 +79,10 @@ jobs:
           new="$RUNNER_TEMP/DrawerAfter.app"
           uname -m
           build_audit "$old" "$reference/FoundationDrawer.swift"
-          build_audit "$new" "$sources/FoundationDrawer.swift"
+          build_audit "$new" "$sources/FoundationDrawer.swift" -D DRAWER_RELEASE_TRANSACTION
           run_trace before-reversal "$old" false || true
           run_trace before-normal "$old" false --without-reversal || true
+          run_trace before-reduced "$old" true || true
           result=0
           run_trace candidate-reversal "$new" false || result=1
           run_trace candidate-normal "$new" false --without-reversal || result=1
@@ -87,7 +92,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-drawer-focus-registration
+          name: swiftui-drawer-release-transaction
           retention-days: 7
           path: |
             ${{ runner.temp }}/drawer-*.log
