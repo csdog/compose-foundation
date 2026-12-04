@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   native-window-audits:
-    name: Verify macOS Calendar caption menus and PopoverTrigger click routing
+    name: Verify Calendar caption menus and PopoverTrigger pointer and keyboard input
     runs-on: macos-15
-    timeout-minutes: 16
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v5
         with:
@@ -19,19 +19,32 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin d977621c03db2f4ba6a4a858f3069a44863c40a2 f189df44dedd70519d5ca535a633b59af1e5abdd
           bash shadcn/iosApp/validation/verify_calendar_captions_macos.sh "$RUNNER_TEMP/calendar-captions"
-      - name: Compare native second-click PopoverTrigger behavior
+      - name: Compare native macOS PopoverTrigger input
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         run: |
           before=e6a125c55e1cc9885a57cb9fa8c301d112bd4a42
           fixed=dbbb92a8ef230c3e538742680dc19feacb1ed9cf
-          git fetch --no-tags --depth=1 origin "$before" "$fixed"
+          git fetch --no-tags --depth=1 origin "$before" "$fixed" 0370b23e7857ff8dd83ca216dd92690e957077bf
           bash shadcn/iosApp/validation/verify_popover_trigger_macos.sh "$RUNNER_TEMP/popover-trigger-macos" "$fixed"
-      - name: Save Calendar and Popover AppKit evidence
+      - name: Check out the exact PopoverTrigger iPhone focus audit
+        id: iphone
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: a75bf864e66301e6a047b71ff11b5f7007e4723f
+          path: popover-iphone
+          persist-credentials: false
+      - name: Calibrate iPhone focus and verify the first Space after Escape
+        if: ${{ !cancelled() && steps.iphone.outcome == 'success' }}
+        working-directory: popover-iphone
+        run: bash shadcn/iosApp/validation/probe_popover_trigger_fka.sh "$RUNNER_TEMP/popover-trigger-fka"
+      - name: Save Calendar and Popover native evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-calendar-popover-native-clicks
+          name: swiftui-calendar-popover-native-input
           retention-days: 7
           path: |
             ${{ runner.temp }}/calendar-captions/
             ${{ runner.temp }}/popover-trigger-macos/
+            ${{ runner.temp }}/popover-trigger-fka/
