@@ -30,9 +30,13 @@ from carousel_contact_actions import build_actions, verify_journal
 VERSIONS = {"appium": "4.0.2", "appium-xcuitest-driver": "13.8.5", "appium-webdriveragent": "17.2.0"}
 SIMCTL = ("xcrun", "simctl")
 DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
-RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
+IOS_VERSION = "26.2"
+RUNTIME = f"com.apple.CoreSimulator.SimRuntime.iOS-{IOS_VERSION.replace('.', '-')}"
 BUNDLE = "com.toutiaoyan.compose.foundation.audit"
 SETTINGS = "com.apple.Preferences"
+WDA_BUILD_TIMEOUT_SECONDS = 360
+WDA_LAUNCH_TIMEOUT_MS = 180_000
+APPIUM_SESSION_TIMEOUT_SECONDS = 360
 
 
 def save(path, data):
@@ -388,6 +392,33 @@ def install_appium(scratch, output, env):
         output / "appium-versions.json", 15, cwd=scratch, env=env)
 
 
+def build_wda(scratch, output, env, device):
+    # Resolve WebDriverAgent as the pinned XCUITest driver sees it, including a nested npm dependency.
+    probe = """
+const { createRequire } = require('node:module');
+const driver = require.resolve('appium-xcuitest-driver/package.json');
+const fromDriver = createRequire(driver);
+const agent = fromDriver.resolve('appium-webdriveragent/package.json');
+console.log(JSON.stringify({driver: require(driver).version, agent: require(agent).version, manifest: agent}));
+"""
+    packages = json.loads(run(["node", "-e", probe], output / "wda-packages.json", 15, cwd=scratch, env=env))
+    if (packages["driver"] != VERSIONS["appium-xcuitest-driver"]
+            or packages["agent"] != VERSIONS["appium-webdriveragent"]):
+        raise RuntimeError("The driver-resolved WebDriverAgent dependencies do not match the pinned versions")
+    project = Path(packages["manifest"]).parent / "WebDriverAgent.xcodeproj"
+    derived = scratch / "wda"
+    print("Building the pinned WebDriverAgent before creating the Appium session", flush=True)
+    run(["xcodebuild", "build-for-testing", "-project", project, "-scheme", "WebDriverAgentRunner",
+         "-derivedDataPath", derived, "-destination", f"id={device}", f"IPHONEOS_DEPLOYMENT_TARGET={IOS_VERSION}",
+         "GCC_TREAT_WARNINGS_AS_ERRORS=0", "COMPILER_INDEX_STORE_ENABLE=NO"],
+        output / "wda-build.log", WDA_BUILD_TIMEOUT_SECONDS, cwd=project.parent, env=env)
+    products = derived / "Build" / "Products"
+    runner = products / "Debug-iphonesimulator" / "WebDriverAgentRunner-Runner.app"
+    if not (runner / "PlugIns" / "WebDriverAgentRunner.xctest").is_dir() or not list(products.glob("*.xctestrun")):
+        raise RuntimeError("WebDriverAgent build did not produce a simulator test runner and xctestrun file")
+    return derived
+
+
 def audit(scratch, output, transport_only, result):
     env = dict(os.environ, NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
     env.pop("APPIUM_HOME", None)
@@ -408,6 +439,9 @@ def audit(scratch, output, transport_only, result):
         app = build_app(scratch, output, bundle)
         installed_bundle = bundle
         run([*SIMCTL, "install", device, app], output / "install.log", 60)
+        wda = result["webdriverAgent"] = {"build": "started", "session": "unverified"}
+        derived = build_wda(scratch, output, env, device)
+        wda["build"] = "passed"
         appium_port, wda_port, mjpeg_port = loopback_ports()
         command = [scratch / "node_modules" / ".bin" / "appium", "--address", "127.0.0.1", "--port", str(appium_port),
                    "--use-drivers", "xcuitest", "--log-no-colors"]
@@ -421,15 +455,25 @@ def audit(scratch, output, transport_only, result):
                     return False
 
             wait_for(ready, 30, "Appium loopback status")
-            session = request(appium_port, "POST", "/session", timeout=210, body={"capabilities": {"alwaysMatch": {
-                "platformName": "iOS", "appium:automationName": "XCUITest", "appium:udid": device,
+            capabilities = {
+                "platformName": "iOS", "appium:platformVersion": IOS_VERSION,
+                "appium:automationName": "XCUITest", "appium:udid": device,
                 "appium:bundleId": bundle, "appium:noReset": True, "appium:forceAppLaunch": True,
                 "appium:processArguments": {"args": ["--carousel-interaction", "--carousel-contact-audit"]},
                 "appium:wdaBindingIP": "127.0.0.1", "appium:wdaLocalPort": wda_port, "appium:wdaRemotePort": wda_port,
-                "appium:mjpegServerPort": mjpeg_port, "appium:derivedDataPath": str(scratch / "wda"),
-                "appium:waitForIdleTimeout": 2, "appium:wdaLaunchTimeout": 180000, "appium:wdaStartupRetries": 1,
-                "appium:showXcodeLog": True,
-            }}})["sessionId"]
+                "appium:mjpegServerPort": mjpeg_port, "appium:usePrebuiltWDA": True, "appium:derivedDataPath": str(derived),
+                "appium:waitForIdleTimeout": 2, "appium:wdaLaunchTimeout": WDA_LAUNCH_TIMEOUT_MS,
+                "appium:wdaStartupRetries": 1, "appium:showXcodeLog": True,
+            }
+            wda["session"] = "requested"
+            try:
+                session = request(appium_port, "POST", "/session", timeout=APPIUM_SESSION_TIMEOUT_SECONDS,
+                                  body={"capabilities": {"alwaysMatch": capabilities}})["sessionId"]
+            except TimeoutError as error:
+                wda["session"] = "timed-out"
+                raise RuntimeError("The single Appium session request timed out after the pinned WDA build. "
+                                   "See appium.log for simulator startup or test-without-building.") from error
+            wda["session"] = "created"
             try:
                 verify_loopback({"Appium": appium_port, "WDA": wda_port, "MJPEG": mjpeg_port}, output / "listeners.log")
                 perform_session(appium_port, session, device, bundle, output, transport_only, result)
