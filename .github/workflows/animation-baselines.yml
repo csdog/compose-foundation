@@ -196,7 +196,8 @@ jobs:
   review:
     name: Verify reproducibility / ${{ matrix.platform }}
     needs: capture
-    if: inputs.review == true && needs.capture.result == 'success'
+    # Review intentionally skips the reference job needed by ordinary regression.
+    if: ${{ !cancelled() && inputs.review == true && needs.capture.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
