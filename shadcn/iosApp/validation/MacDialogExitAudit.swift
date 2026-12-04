@@ -26,7 +26,20 @@ private final class DialogJournal: ObservableObject {
         let callbackCount: Int
     }
 
-    @Published private(set) var presented = false
+    @Published var presented = false {
+        didSet {
+            if !presented { print("CLOSE REQUEST episode=\(episode) accepted=\(oldValue)") }
+            guard presented != oldValue else { return }
+            if presented {
+                episode += 1
+                print("OPEN episode=\(episode)")
+            } else {
+                let time = ProcessInfo.processInfo.systemUptime
+                closes.append(Close(episode: episode, time: time))
+                print("CLOSE episode=\(episode) time=\(time)")
+            }
+        }
+    }
     private(set) var episode = 0
     private(set) var closes: [Close] = []
     private(set) var callbacks: [Int] = []
@@ -38,18 +51,9 @@ private final class DialogJournal: ObservableObject {
     var backgroundView: NSView?
     var panels: [Int: NSView] = [:]
 
-    func setPresented(_ value: Bool) {
-        if !value { print("CLOSE REQUEST episode=\(episode) accepted=\(presented)") }
-        guard value != presented else { return }
-        if value {
-            episode += 1
-            print("OPEN episode=\(episode)")
-        } else {
-            let time = ProcessInfo.processInfo.systemUptime
-            closes.append(Close(episode: episode, time: time))
-            print("CLOSE episode=\(episode) time=\(time)")
-        }
-        presented = value
+    func openFromController() {
+        guard !presented else { return }
+        presented = true
     }
 
     func observed(_ value: Bool, episode: Int) {
@@ -89,11 +93,6 @@ private struct DialogExitFixture: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // Explicit closures avoid reabstracting the isolated setter method reference on Swift 6.2.3.
-        let presentation = Binding(
-            get: { @MainActor in journal.presented },
-            set: { @MainActor value in journal.setPresented(value) }
-        )
         let episode = journal.episode
         VStack {
             HStack {
@@ -107,7 +106,7 @@ private struct DialogExitFixture: View {
         .frame(width: 560, height: 420)
         .onAppear { journal.motionDisabled = reduceMotion }
         .onChange(of: journal.presented) { _, value in journal.observed(value, episode: episode) }
-        .modifier(Dialog(isPresented: presentation, title: "Dialog exit audit", presentation: .centered,
+        .modifier(Dialog(isPresented: $journal.presented, title: "Dialog exit audit", presentation: .centered,
                          onDismiss: { journal.dismissed(episode) }) {
             Text("Presented content").frame(height: 60)
                 .background(WindowWitness { journal.panels[episode] = $0 })
@@ -151,7 +150,7 @@ private struct MacDialogExitAudit {
             event in
             guard event.window === window else { return event }
             if event.type == .keyDown, event.keyCode == 97 {
-                journal.setPresented(true)
+                journal.openFromController()
                 return nil
             }
             if event.eventNumber >= 6000, event.type == .leftMouseDown || event.type == .leftMouseUp {
