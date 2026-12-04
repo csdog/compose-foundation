@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   native-macos:
-    name: Verify InputOTP editing and Popover application deactivation
+    name: Verify native InputOTP, Popover and Table diagnostics
     runs-on: macos-15
-    timeout-minutes: 29
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
@@ -19,7 +19,7 @@ jobs:
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: d3391699757597187754344bce90e8de98a19e0e
+          ref: 15fe6822c8be162dd0618896dfad007f833ff5fa
           path: otp-native
           persist-credentials: false
       - name: Verify InputOTP geometry, native input, and Disabled in both directions
@@ -73,7 +73,7 @@ jobs:
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: e2e289d923f008199b3d322a4998f9ec64cd1219
+          ref: 250b2c3642042038facd18660aa460038b562a22
           path: popover-native
           persist-credentials: false
       - name: Verify actual Popover deactivation through the helper app
@@ -92,3 +92,52 @@ jobs:
           name: swiftui-popover-launchservices-native
           retention-days: 7
           path: ${{ runner.temp }}/popover-activation-handoff/
+      - name: Check out the exact Table caption diagnostic
+        id: table
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: 928a54434af7a7eac272a875efd6b486c987809f
+          path: table-native
+          persist-credentials: false
+      - name: Measure native Table caption lines in both directions
+        id: table-audit
+        if: ${{ !cancelled() && steps.table.outcome == 'success' }}
+        timeout-minutes: 8
+        working-directory: table-native
+        run: |
+          set -eo pipefail
+          output="$RUNNER_TEMP/swiftui-table-caption"
+          app="$RUNNER_TEMP/MacTableWidthAudit.app"
+          mkdir -p "$output" "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string MacTableWidthAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.table-caption-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$sources/FoundationTheme.swift" "$sources/FoundationTable.swift" \
+            "$swiftui/validation/MacTableWidthAudit.swift" -o "$app/Contents/MacOS/MacTableWidthAudit" \
+            2>&1 | tee "$output/build.log"
+          result=0
+          for direction in ltr rtl; do
+            log="$output/$direction.log"
+            : > "$log"
+            args=("--trace-dir=$output/$direction")
+            if [[ "$direction" == rtl ]]; then args+=(--rtl); fi
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || result=1
+            cat "$log"
+            if grep -q '^FAIL:' "$log" || ! grep -q '^PASS: Table column, footer and caption alignment after viewport changes,' "$log"; then
+              result=1
+            fi
+          done
+          exit "$result"
+      - name: Save native Table frames and caption measurements
+        if: ${{ !cancelled() && steps.table-audit.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-table-caption-native
+          retention-days: 7
+          path: ${{ runner.temp }}/swiftui-table-caption/
