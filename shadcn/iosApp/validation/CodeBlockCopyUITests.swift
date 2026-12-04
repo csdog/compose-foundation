@@ -40,10 +40,13 @@ final class CodeBlockCopyUITests: XCTestCase {
         let copy = app.buttons["code-block-copy"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
 
+        let started = ProcessInfo.processInfo.systemUptime
         copy.tap()
         XCTAssertEqual(copy.label, "Code copied")
         app.buttons["Switch to composed code"].tap()
         XCTAssertEqual(copy.label, "Copy code")
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 2,
+                          "The reset must be observed before the copy feedback timer can expire.")
         app.buttons["Inspect clipboard"].tap()
         XCTAssertTrue(app.staticTexts["Unexpected clipboard content"].exists)
 
