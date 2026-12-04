@@ -5,6 +5,7 @@ device=${1:?Pass the UDID of a booted simulator}
 output=${2:?Pass a directory for HID logs}
 driver=${3:?Pass the Python interaction driver}
 bundle=${4:?Pass the installed audit bundle identifier}
+shift 4
 mkdir -p "$output"
 
 work=$(mktemp -d)
@@ -35,4 +36,4 @@ done
 nc -z 127.0.0.1 "$port"
 
 "$work/venv/bin/python" "$driver" --device "$device" --bundle "$bundle" \
-  --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" 2>&1 | tee "$output/verification.log"
+  --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" "$@" 2>&1 | tee "$output/verification.log"

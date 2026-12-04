@@ -586,6 +586,46 @@ struct DialogTouchAuditFixture: View {
         }
     }
 }
+
+struct SystemSheetCloseTouchAuditFixture: View {
+    let stock: Bool
+    @State private var presented = false
+    @State private var closeRequests = 0
+    @State private var dismissals = 0
+
+    private var controlled: Binding<Bool> {
+        Binding(get: { presented }, set: { requested in
+            if !requested {
+                closeRequests += 1
+                if closeRequests == 1 { return }
+            }
+            presented = requested
+        })
+    }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            SheetTrigger("Open system sheet", isPresented: controlled)
+            Text("System sheet close requests: \(closeRequests)")
+            Text("System sheet dismissals: \(dismissals)")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(Sheet(isPresented: controlled, title: "Audit system SheetClose", onDismiss: { dismissals += 1 }) {
+            VStack(spacing: 12) {
+                Text("Sheet content close requests: \(closeRequests)")
+                Text("Sheet content dismissals: \(dismissals)")
+                if stock {
+                    Shadcn.Button(variant: .ghost, size: .iconSmall, action: { controlled.wrappedValue = false }) {
+                        Image(systemName: "xmark")
+                    }
+                    .accessibilityLabel(Text("Close from content"))
+                } else {
+                    SheetClose(accessibilityLabel: "Close from content")
+                }
+            }
+        })
+    }
+}
 #endif
 
 @available(iOS 17, macOS 14, *)

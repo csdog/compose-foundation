@@ -15,6 +15,8 @@ def main():
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--dialog-touch", action="store_true",
                         help="Verify the original system and centered Dialog with simulator touch only.")
+    parser.add_argument("--sheet-close-touch", action="store_true",
+                        help="Verify a stock close button and SheetClose in the native system Sheet.")
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
 
@@ -91,6 +93,23 @@ def main():
         tap("Done editing")
         expect(trigger, "Centered close requests: 3", "Centered dismissals: 2", absent=panel)
 
+    def system_sheet_close_touch(stock):
+        launch("--sheet-close-touch", *(("--stock-sheet-close",) if stock else ()))
+        trigger = "Open system sheet"
+        close = "Close from content"
+        panel = ("Audit system SheetClose", close)
+        expect(trigger, "System sheet close requests: 0", "System sheet dismissals: 0", absent=panel)
+        tap(trigger)
+        expect(*panel, "Sheet content close requests: 0", "Sheet content dismissals: 0")
+        tap(close)
+        expect(*panel, "Sheet content close requests: 1", "Sheet content dismissals: 0")
+        tap(close)
+        expect(trigger, "System sheet close requests: 2", "System sheet dismissals: 1", absent=panel)
+        tap(trigger)
+        expect(*panel, "Sheet content close requests: 2", "Sheet content dismissals: 1")
+        tap(close)
+        expect(trigger, "System sheet close requests: 3", "System sheet dismissals: 2", absent=panel)
+
     def sheet_trigger():
         tap("Open sheet by touch")
         expect("Audit sheet", "Done")
@@ -103,23 +122,31 @@ def main():
         key(key_code)
         expect(f"{trigger} dismissals: 1", f"Trigger focus: {trigger}", absent=(title, close))
 
-    # SheetTrigger Space activation uses the separate Full Keyboard Access audit.
-    cases = [("SheetTrigger tap to open and Done tap to dismiss", sheet_trigger)]
-    for trigger, title, close in (("Sheet", "Audit sheet", "Done"), ("Dialog", "Audit dialog", "Close")):
-        for key_name, key_code in (("Return", 40), ("Escape", 41)):
-            cases.append((
-                f"{trigger} {key_name} dismissal after touch opening",
-                partial(dismiss, trigger, title, close, key_code),
-            ))
+    touch_only = args.dialog_touch or args.sheet_close_touch
+    cases = []
+    if not touch_only:
+        # SheetTrigger Space activation uses the separate Full Keyboard Access audit.
+        cases.append(("SheetTrigger tap to open and Done tap to dismiss", sheet_trigger))
+        for trigger, title, close in (("Sheet", "Audit sheet", "Done"), ("Dialog", "Audit dialog", "Close")):
+            for key_name, key_code in (("Return", 40), ("Escape", 41)):
+                cases.append((
+                    f"{trigger} {key_name} dismissal after touch opening",
+                    partial(dismiss, trigger, title, close, key_code),
+                ))
     if args.dialog_touch:
-        cases = [
+        cases.extend([
             ("Original system Dialog opens, closes, and reopens with touch", original_system_dialog),
             ("Centered Dialog rejects backdrop touch, accepts a second touch, and reopens", centered_dialog_touch),
-        ]
+        ])
+    if args.sheet_close_touch:
+        cases.extend([
+            ("Stock Sheet content button honors veto and closes after reopening", partial(system_sheet_close_touch, True)),
+            ("Native SheetClose honors veto and closes after reopening", partial(system_sheet_close_touch, False)),
+        ])
     failures = []
     for label, check in cases:
         try:
-            if not args.dialog_touch:
+            if not touch_only:
                 launch()
             check()
         except (AssertionError, KeyError, subprocess.SubprocessError) as error:

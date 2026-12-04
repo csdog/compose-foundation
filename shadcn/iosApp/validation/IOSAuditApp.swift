@@ -115,6 +115,14 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--sheet-close-touch") {
+            window.rootViewController = UIHostingController(rootView: SystemSheetCloseTouchAuditFixture(
+                stock: ProcessInfo.processInfo.arguments.contains("--stock-sheet-close")
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--overlay-focus") {
             window.rootViewController = UIHostingController(rootView: OverlayFocusInteractionFixture())
             window.makeKeyAndVisible()
