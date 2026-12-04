@@ -5,9 +5,9 @@ permissions:
   contents: read
 jobs:
   swiftui-native-audits:
-    name: Verify Calendar captions, Carousel geometry, and PopoverTrigger
+    name: Verify macOS Calendar caption menus and PopoverTrigger focus
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
         with:
@@ -22,15 +22,47 @@ jobs:
             d977621c03db2f4ba6a4a858f3069a44863c40a2 \
             f189df44dedd70519d5ca535a633b59af1e5abdd
           bash shadcn/iosApp/validation/verify_calendar_captions_macos.sh "$RUNNER_TEMP/calendar-captions"
-      - name: Verify iPhone Carousel and PopoverTrigger with one build
+      - name: Verify stock and native PopoverTrigger keyboard activation
+        shell: bash
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        run: bash shadcn/iosApp/validation/probe_carousel_popover_ios.sh "$RUNNER_TEMP/native-iphone"
-      - name: Save Calendar and iPhone native evidence
+        run: |
+          validation=shadcn/iosApp/validation
+          sources=shadcn/iosApp/Sources/ComposeFoundationSwiftUI
+          fixture_revision=0370b23e7857ff8dd83ca216dd92690e957077bf
+          result="$RUNNER_TEMP/popover-keyboard"
+          export result
+          app="$RUNNER_TEMP/PopoverSlots.app"
+          export app
+          mkdir -p "$result" "$app/Contents/MacOS"
+          git fetch --no-tags --depth=1 origin "$fixture_revision"
+          git show "$fixture_revision:$validation/MacPopoverFocusAudit.swift" > "$RUNNER_TEMP/MacPopoverFocusAudit.swift"
+          git show "$fixture_revision:$validation/with_macos_keyboard_navigation.sh" > "$RUNNER_TEMP/with_macos_keyboard_navigation.sh"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string PopoverSlots "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.audit.PopoverSlots "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$sources"/Foundation{Theme,Popover}.swift "$RUNNER_TEMP/MacPopoverFocusAudit.swift" \
+            -o "$app/Contents/MacOS/PopoverSlots" 2>&1 | tee "$result/build.log"
+          bash "$RUNNER_TEMP/with_macos_keyboard_navigation.sh" bash -c '
+            failed=0
+            for kind in stock-trigger popover-trigger; do
+              log="$result/$kind.log"
+              args=(--trigger-activation)
+              if [[ "$kind" == stock-trigger ]]; then args+=(--stock-trigger); fi
+              open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
+              cat "$log" || failed=1
+              grep -Fxq "PASS: Escape dismisses the Popover and the focused trigger reopens it" "$log" || failed=1
+            done
+            exit "$failed"
+          '
+      - name: Save Calendar and Popover AppKit evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-calendar-carousel-popover-native
+          name: swiftui-calendar-popover-macos
           retention-days: 7
           path: |
             ${{ runner.temp }}/calendar-captions/
-            ${{ runner.temp }}/native-iphone/
+            ${{ runner.temp }}/popover-keyboard/
