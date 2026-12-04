@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -744,11 +745,11 @@ private fun CreateCustomizerPickers(
     )
 }
 
-private data class PickerLock(val locked: Boolean, val toggle: () -> Unit)
+internal data class PickerLock(val locked: Boolean, val toggle: () -> Unit)
 
 @Suppress("LongMethod", "LongParameterList")
 @Composable
-private fun <T> PresetSelectorRow(
+internal fun <T> PresetSelectorRow(
     label: String,
     value: String,
     options: List<T>,
@@ -766,9 +767,28 @@ private fun <T> PresetSelectorRow(
     align: PopupAlign = PopupAlign.Start,
 ) {
     var open by remember { mutableStateOf(false) }
+    val keyboard = remember { CreatePickerKeyboard() }
+    val popupOpen = open && enabled
+    val optionGroups = options.groupBy(optionGroup)
+    val orderedOptions = optionGroups.values.flatten()
+    val optionsByLabel = orderedOptions.associateBy(optionLabel)
+    val close: (Boolean) -> Unit = { restore -> keyboard.close(restore) { open = false } }
+    keyboard.Focus(popupOpen, orderedOptions.filter(optionEnabled).map(optionLabel))
     val interactionSource = remember { MutableInteractionSource() }
     val sideBySide = placement == PopupPlacement.Start || placement == PopupPlacement.End
     val panelWidth = if (sideBySide) Modifier.width(twSpacing.scale52) else Modifier.widthIn(min = 140.dp, max = 280.dp)
+    val triggerFocused by interactionSource.collectIsFocusedAsState()
+    val colors = currentTheme.colors
+    val triggerBorder = if (triggerFocused && !popupOpen) colors.ring else colors.foreground.copy(alpha = 0.10f)
+    val itemFocusStyle =
+        remember(colors) {
+            Style {
+                focused {
+                    background(colors.accent)
+                    contentColor(colors.accentForeground)
+                }
+            }
+        }
     // picker.tsx PickerTrigger: rounded-lg + ring-foreground/10; lock absolute (style-picker.tsx)
     val triggerShape = RoundedCornerShape(10.dp)
 
@@ -777,14 +797,15 @@ private fun <T> PresetSelectorRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .border(1.dp, currentTheme.colors.foreground.copy(alpha = 0.10f), triggerShape)
+                    .border(1.dp, triggerBorder, triggerShape)
+                    .then(keyboard.triggerModifier(enabled, popupOpen) { open = true })
                     .clickable(
                         enabled = enabled,
                         interactionSource = interactionSource,
                         indication = null,
                         role = Role.Button,
-                    ) { open = true }
-                    .semantics { stateDescription = if (open && enabled) "Expanded" else "Collapsed" }
+                    ) { keyboard.openWithPointer { open = true } }
+                    .semantics { stateDescription = if (popupOpen) "Expanded" else "Collapsed" }
                     // room for lock (right-8) + swatch (right-2.5)
                     .padding(start = 10.dp, end = 36.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -825,17 +846,27 @@ private fun <T> PresetSelectorRow(
         }
 
         AnchoredPopup(
-            open = open && enabled,
-            onDismissRequest = { open = false },
+            open = popupOpen,
+            onDismissRequest = { close(false) },
+            focusable = popupOpen,
             placement = placement,
             align = align,
             offset = if (sideBySide) twSpacing.scale5 else twSpacing.scale1,
             alignOffset = if (sideBySide) twSpacing.scale2 else 0.dp,
         ) {
             CreateSettingsPanel(
-                panelWidth.heightIn(max = twSpacing.scale96).selectableGroup(),
+                modifier =
+                    keyboard
+                        .panelModifier(optionsByLabel.keys.toList(), close) { selected ->
+                            optionsByLabel[selected]?.takeIf(optionEnabled)?.let {
+                                onValueChange(it)
+                                close(true)
+                            }
+                        }.then(panelWidth)
+                        .heightIn(max = twSpacing.scale96)
+                        .selectableGroup(),
             ) {
-                options.groupBy(optionGroup).entries.forEachIndexed { index, (group, members) ->
+                optionGroups.entries.forEachIndexed { index, (group, members) ->
                     if (index > 0) FieldSeparator()
                     if (group != null) {
                         Text(
@@ -848,24 +879,28 @@ private fun <T> PresetSelectorRow(
                         ) { group }
                     }
                     members.forEach { option ->
-                        val isSelected = optionLabel(option) == value
+                        val itemLabel = optionLabel(option)
+                        val isSelected = itemLabel == value
+                        val itemEnabled = optionEnabled(option)
                         val itemInteractionSource = remember { MutableInteractionSource() }
+                        val itemFocus = keyboard.optionModifier(itemLabel, itemEnabled, popupOpen, itemInteractionSource)
                         val itemStyleState = remember { MutableStyleState(itemInteractionSource) }
                         Row(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
+                                    .then(itemFocus)
                                     .selectable(
                                         selected = isSelected,
-                                        enabled = optionEnabled(option),
+                                        enabled = popupOpen && itemEnabled,
                                         interactionSource = itemInteractionSource,
                                         indication = null,
                                         role = Role.RadioButton,
                                     ) {
                                         onValueChange(option)
-                                        open = false
+                                        close(false)
                                     }
-                                    .styleable(itemStyleState, rememberSelectItemStyle()),
+                                    .styleable(itemStyleState, rememberSelectItemStyle(), itemFocusStyle),
                             horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
