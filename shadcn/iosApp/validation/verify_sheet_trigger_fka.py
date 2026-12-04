@@ -161,6 +161,8 @@ def main():
                         help="Test early close and reassertion before the stable cover content appears.")
     parser.add_argument("--compare-stable-reopen-openers", action="store_true",
                         help="Compare stock UIKit and SheetTrigger after native dismissal in the same stable cover.")
+    parser.add_argument("--compare-native-cover-reopen", action="store_true",
+                        help="Compare native sheet, native full-screen cover and stable cover with one UIKit opener.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
@@ -186,6 +188,8 @@ def main():
         parser.error("--verify-swiftui-stable-cover-first-mount requires --edge-sheet")
     if args.compare_stable_reopen_openers and not args.edge_sheet:
         parser.error("--compare-stable-reopen-openers requires --edge-sheet")
+    if args.compare_native_cover_reopen and not args.edge_sheet:
+        parser.error("--compare-native-cover-reopen requires --edge-sheet")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     settings_bundle = "com.apple.Preferences"
@@ -456,13 +460,15 @@ def main():
             programmatic = mode.removeprefix(stable_prefix).removesuffix("-uikit-opener").removesuffix("-sheet-trigger")
         generation_guard = programmatic == "reversal-generation"
         stock_system = mode.startswith("stock-system-dismiss-")
+        stock_fullscreen = mode.startswith("stock-fullscreen-dismiss-")
+        stock_presentation = stock_system or stock_fullscreen
         guarded_cover = mode == "swiftui-edge-cover-guarded" or programmatic is not None
         cover = mode == "swiftui-edge-cover" or guarded_cover
         uikit = mode == "uikit-edge-sheet" or veto
         bypass_focus = mode == "edge-without-trigger-focus"
         edge = uikit or cover or bypass_focus or (mode == "sheet-trigger" and args.edge_sheet)
         system = mode == "system-sheet"
-        captured = edge or system or stock_system
+        captured = edge or system or stock_presentation
         mode_args = ["--sheet-trigger"] if mode == "sheet-trigger" or edge or system else []
         launch_args = [*sim, "launch", "--terminate-running-process"]
         if edge:
@@ -484,9 +490,12 @@ def main():
             mode_args.append(f"--sheet-cover-programmatic={programmatic.removesuffix('-generation')}")
         if generation_guard:
             mode_args.append("--sheet-cover-generation-completion")
-        if stock_system:
-            mode_args.extend(("--sheet-stock-system-dismiss", "--sheet-stock-native-control"))
-        if (stable_cover and programmatic == "native-dismiss") or mode == "stock-system-dismiss-touch":
+        if stock_presentation:
+            mode_args.append("--sheet-stock-fullscreen-dismiss" if stock_fullscreen else "--sheet-stock-system-dismiss")
+            if not uikit_opener:
+                mode_args.append("--sheet-stock-native-control")
+        if ((stable_cover and programmatic == "native-dismiss") or mode == "stock-system-dismiss-touch"
+                or (stock_presentation and uikit_opener)):
             mode_args.append("--sheet-reopen-route-trace")
         if uikit_opener:
             mode_args.append("--sheet-stock-uikit-opener")
@@ -496,7 +505,7 @@ def main():
             mode_args.append("--sheet-trigger-system-control")
             print("LAUNCH: waiting for the system Sheet control before sending keyboard input", flush=True)
         if captured:
-            if veto or cover or stock_system:
+            if veto or cover or stock_presentation:
                 prefix = mode
             elif uikit:
                 prefix = "uikit-edge"
@@ -534,6 +543,35 @@ def main():
     def key(code, name, *, duration=0.14):
         send_key(code, name, duration=duration)
         return snapshot(name)
+
+    def uikit_opener_identities(trace):
+        marker = " stock UIKit opener primary identity="
+        return [line.split(marker, 1)[1] for line in trace if marker in line]
+
+    def first_space_with_trace(name, opener, opener_action, trace_path):
+        before = snapshot(f"{name}-before-first-space", retry_reopen_ax=True)
+        trace = trace_path.read_text().splitlines()
+        settled = [line for line in trace if " close settled " in line]
+        if settled:
+            print(settled[-1], flush=True)
+        identities = uikit_opener_identities(trace)
+        if identities:
+            original = identities[0]
+            original_focus = bool(settled and f"focus={original} " in settled[-1])
+            original_responder = bool(settled and f"firstResponder={original} " in settled[-1])
+            print(f"REOPEN {name}: original UIKit opener {original} "
+                  f"restoredFocus={original_focus} restoredFirstResponder={original_responder}", flush=True)
+        print(f"REOPEN {opener}: pre-Space FKA outline {focus_in(before) or 'not visible'}", flush=True)
+        stage = f"{name}-reopen-space-without-tab"
+        send_key(44, stage)
+        try:
+            after = snapshot(stage, retry_reopen_ax=True)
+            print(f"REOPEN {opener}: post-Space FKA outline {focus_in(after) or 'not visible'}", flush=True)
+        finally:
+            after_trace = trace_path.read_text().splitlines()[len(trace):]
+            print(f"REOPEN {opener}: actions={sum(opener_action in row for row in after_trace)}, "
+                  f"public accessibilityActivate calls={sum('accessibilityActivate began' in row for row in after_trace)}",
+                  flush=True)
 
     def focus_in(capture, target="Target", neighbor="Neighbor"):
         screenshot, entries = capture
@@ -853,22 +891,13 @@ def main():
             if opener is None:
                 key(44, f"{name}-reopen-space-without-tab")
             else:
-                before = snapshot(f"{name}-before-first-space", retry_reopen_ax=True)
-                start = len(trace_path.read_text().splitlines())
-                print(f"REOPEN {opener}: pre-Space FKA outline {focus_in(before) or 'not visible'}", flush=True)
-                stage = f"{name}-reopen-space-without-tab"
-                send_key(44, stage)
-                try:
-                    after = snapshot(stage, retry_reopen_ax=True)
-                    print(f"REOPEN {opener}: post-Space FKA outline {focus_in(after) or 'not visible'}", flush=True)
-                finally:
-                    trace = trace_path.read_text().splitlines()[start:]
-                    print(f"REOPEN {opener}: actions={sum(opener_action in row for row in trace)}, "
-                          f"public accessibilityActivate calls={sum('accessibilityActivate began' in row for row in trace)}",
-                          flush=True)
+                first_space_with_trace(name, opener, opener_action, trace_path)
             verify_open(2, 1, 2)
             if opener is not None:
                 assert trace_path.read_text().count(opener_action) == 2, "First Space must invoke the opener exactly once"
+                if opener == "uikit-opener":
+                    identities = uikit_opener_identities(trace_path.read_text().splitlines())
+                    assert len(identities) == 2 and identities[0] == identities[1], identities
             key(41, f"{name}-escape-cleanup")
             verify_closed(3, 2)
             require_owner_trace(name, [presented, dismissed] * 2)
@@ -1022,17 +1051,27 @@ def main():
         else:
             print("PASS: closed once before panel entry, then direct hardware Space reopened without Tab", flush=True)
 
-    def stock_system_dismiss(*, by_key, calibrate=False):
+    def stock_system_dismiss(*, by_key, calibrate=False, fullscreen=False, uikit=False):
         name = "stock-system-dismiss-key" if by_key else "stock-system-dismiss-touch"
+        if fullscreen:
+            name = "stock-fullscreen-dismiss-touch"
+        if uikit:
+            name += "-uikit-opener"
         trace_path = output / f"{name}-app-stderr.log"
         label = "Run stock native dismiss"
-        panel = ("Stock system Sheet", label)
+        panel = ("Stock full-screen cover" if fullscreen else "Stock system Sheet", label)
         host = ("Target", "Neighbor", "Layout: regular", "Neighbor actions: 0")
+        opener_action = " stock UIKit opener primary action wasPresented=false"
         launch(name, "Sheet dismissals: 0", "Stock dismiss actions: 0")
         tab_to_target(name)
         key(44, f"{name}-open-space")
         for count in (1, 2):
             wait_for(*panel, absent=(*host, f"Sheet dismissals: {count - 1}"))
+            if uikit:
+                trace = trace_path.read_text().splitlines()
+                identities = uikit_opener_identities(trace)
+                assert sum(opener_action in line for line in trace) == count, "Expected one opener action per Space"
+                assert len(identities) == count and len(set(identities)) == 1, identities
             if calibrate:
                 before = len(trace_path.read_text().splitlines())
                 key(7, f"{name}-close-{count}-hardware-d", duration=0.05)
@@ -1055,17 +1094,24 @@ def main():
                 assert frame, "Stock DismissAction did not expose a native touch frame"
                 tap(frame)
             wait_for(*host, f"Sheet dismissals: {count}", f"Stock dismiss actions: {count}", absent=panel)
+            if uikit:
+                trace = trace_path.read_text().splitlines()
+                actions = [row for row in trace if " stock system dismiss action=" in row]
+                assert len(actions) == count and actions[-1].endswith(f"action={count}"), actions
             if calibrate:
                 assert len(actions) == 1 and actions[0].endswith(f"action={count}"), (
                     f"Expected one stock DismissAction at logical close {count}, got {actions}"
                 )
                 assert calibrated, f"Short hardware D calibration was inconclusive: {observed}"
-            closed = snapshot(f"{name}-closed-{count}")
-            print(f"STOCK SYSTEM DISMISS: {name} closed {count}, pre-Space focus "
-                  f"{focus_in(closed) or 'not visible'}", flush=True)
-            if count == 1:
-                after = key(44, f"{name}-first-reopen-space-without-tab")
-                print(f"STOCK SYSTEM DISMISS: {name} post-Space focus {focus_in(after) or 'not visible'}", flush=True)
+            if uikit and count == 1:
+                first_space_with_trace(name, "uikit-opener", opener_action, trace_path)
+            else:
+                closed = snapshot(f"{name}-closed-{count}")
+                print(f"STOCK SYSTEM DISMISS: {name} closed {count}, pre-Space focus "
+                      f"{focus_in(closed) or 'not visible'}", flush=True)
+                if count == 1:
+                    after = key(44, f"{name}-first-reopen-space-without-tab")
+                    print(f"STOCK SYSTEM DISMISS: {name} post-Space focus {focus_in(after) or 'not visible'}", flush=True)
         print(f"PASS: {name} genuine DismissAction closed twice and first direct Space reopened", flush=True)
 
     def system_sheet_trigger():
@@ -1106,6 +1152,15 @@ def main():
               "the same public SheetTrigger with Space and no Tab", flush=True)
 
     def compare_sheet_hosts():
+        if args.compare_native_cover_reopen:
+            verify_sheet_hosts((
+                ("native system Sheet with the stock UIKit opener", lambda: stock_system_dismiss(by_key=False, uikit=True)),
+                ("native full-screen cover with the stock UIKit opener", lambda: stock_system_dismiss(
+                    by_key=False, fullscreen=True, uikit=True)),
+                ("stable cover with the same stock UIKit opener", lambda: cover_programmatic_probe(
+                    "native-dismiss", "Run native dismiss", stable=True, opener="uikit-opener")),
+            ))
+            return
         if args.compare_stable_reopen_openers:
             verify_sheet_hosts((
                 ("stable cover native dismissal with stock UIKit opener", lambda: cover_programmatic_probe(
@@ -1241,7 +1296,7 @@ def main():
     elif (args.compare_system_sheet or args.compare_edge_without_trigger_focus
           or args.verify_uikit_edge_binding_veto or args.verify_swiftui_cover or args.verify_swiftui_cover_epoch
           or args.verify_swiftui_stable_cover or args.verify_swiftui_stable_cover_first_mount
-          or args.compare_stable_reopen_openers):
+          or args.compare_stable_reopen_openers or args.compare_native_cover_reopen):
         compare_sheet_hosts()
     elif args.edge_sheet:
         edge_sheet_trigger()

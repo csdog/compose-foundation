@@ -925,7 +925,14 @@ struct SheetTriggerFKAFixture: View {
                 return handled
             }
 
-            @objc func activateFromControl() { activate?() }
+            @objc func activateFromControl() {
+                #if SHEET_TRIGGER_FOCUS_TRACE
+                if SheetReopenTrace.enabled {
+                    SheetReopenTrace.record("stock UIKit opener primary identity=\(SheetReopenTrace.describe(self))")
+                }
+                #endif
+                activate?()
+            }
         }
     }
 
@@ -938,6 +945,7 @@ struct SheetTriggerFKAFixture: View {
     var coverProgrammaticCase: CoverProgrammaticCase? = nil
     var usesStockSystemDismiss = false
     var usesUIKitOpener = false
+    var usesStockFullScreenDismiss = false
     @Environment(\.shadcnTheme) private var inheritedTheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var focused: Control?
@@ -955,35 +963,10 @@ struct SheetTriggerFKAFixture: View {
     @StateObject private var dismissalAudit = DismissalAudit()
 
     var body: some View {
-        if usesStockSystemDismiss {
-            VStack(alignment: .leading, spacing: 22) {
-                HStack(spacing: 16) {
-                    nativeButton("Target", control: .target) { presented = true }
-                    nativeButton("Neighbor", control: .neighbor) { neighborActions += 1 }
-                }
-                Text("Sheet dismissals: \(dismissals)")
-                Text("Stock dismiss actions: \(stockSystemDismissActions)")
-                Text("Neighbor actions: \(neighborActions)")
-                Text("Layout: \(layout)")
-                Spacer()
-            }
-            .padding()
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .sheet(isPresented: $presented, onDismiss: {
-                dismissals += 1
-                #if SHEET_TRIGGER_FOCUS_TRACE
-                SheetReopenTrace.afterClose("stock system Sheet callbacks=\(dismissals)")
-                #endif
-            }) {
-                VStack {
-                    Text("Stock system Sheet")
-                    PanelLayoutProbe()
-                    StockSystemDismissAction {
-                        stockSystemDismissActions += 1
-                        traceDismissalAudit("stock system dismiss action=\(stockSystemDismissActions)")
-                    }
-                }
-            }
+        if usesStockFullScreenDismiss {
+            stockDismissHost.fullScreenCover(isPresented: $presented, onDismiss: stockDismissed) { stockDismissPanel }
+        } else if usesStockSystemDismiss {
+            stockDismissHost.sheet(isPresented: $presented, onDismiss: stockDismissed) { stockDismissPanel }
         } else if usesSheetTrigger && usesEdgeSheet {
             firstMountControls
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1047,6 +1030,48 @@ struct SheetTriggerFKAFixture: View {
         } else {
             controls
         }
+    }
+
+    private var stockDismissTitle: String {
+        usesStockFullScreenDismiss ? "Stock full-screen cover" : "Stock system Sheet"
+    }
+
+    private var stockDismissHost: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            if usesUIKitOpener {
+                buttons
+            } else {
+                HStack(spacing: 16) {
+                    nativeButton("Target", control: .target) { presented = true }
+                    nativeButton("Neighbor", control: .neighbor) { neighborActions += 1 }
+                }
+            }
+            Text("Sheet dismissals: \(dismissals)")
+            Text("Stock dismiss actions: \(stockSystemDismissActions)")
+            Text("Neighbor actions: \(neighborActions)")
+            Text("Layout: \(layout)")
+            Spacer()
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var stockDismissPanel: some View {
+        VStack {
+            Text(stockDismissTitle)
+            PanelLayoutProbe()
+            StockSystemDismissAction {
+                stockSystemDismissActions += 1
+                traceDismissalAudit("stock system dismiss action=\(stockSystemDismissActions)")
+            }
+        }
+    }
+
+    private func stockDismissed() {
+        dismissals += 1
+        #if SHEET_TRIGGER_FOCUS_TRACE
+        SheetReopenTrace.afterClose("\(stockDismissTitle) callbacks=\(dismissals)")
+        #endif
     }
 
     @ViewBuilder

@@ -354,7 +354,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 auditsSwiftUICover: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover"),
                 coverProgrammaticCase: programmatic,
                 usesStockSystemDismiss: ProcessInfo.processInfo.arguments.contains("--sheet-stock-system-dismiss"),
-                usesUIKitOpener: ProcessInfo.processInfo.arguments.contains("--sheet-stock-uikit-opener")
+                usesUIKitOpener: ProcessInfo.processInfo.arguments.contains("--sheet-stock-uikit-opener"),
+                usesStockFullScreenDismiss: ProcessInfo.processInfo.arguments.contains("--sheet-stock-fullscreen-dismiss")
             ))
             window.makeKeyAndVisible()
             return
