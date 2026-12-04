@@ -587,6 +587,10 @@ struct DialogTouchAuditFixture: View {
     }
 }
 
+func traceSystemSheetCloseAudit(_ stage: String) {
+    FileHandle.standardError.write(Data("SystemSheetCloseAudit \(stage)\n".utf8))
+}
+
 struct SystemSheetCloseTouchAuditFixture: View {
     let stock: Bool
     @State private var presented = false
@@ -604,6 +608,7 @@ struct SystemSheetCloseTouchAuditFixture: View {
     }
 
     var body: some View {
+        let _ = traceSystemSheetCloseAudit("fixture body")
         VStack(spacing: 18) {
             SheetTrigger("Open system sheet", isPresented: controlled)
             Text("System sheet close requests: \(closeRequests)")
@@ -623,7 +628,9 @@ struct SystemSheetCloseTouchAuditFixture: View {
                     SheetClose(accessibilityLabel: "Close from content")
                 }
             }
+            .onAppear { traceSystemSheetCloseAudit("sheet content appeared") }
         })
+        .onAppear { traceSystemSheetCloseAudit("fixture appeared") }
     }
 }
 #endif

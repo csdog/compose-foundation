@@ -10,6 +10,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
     private var animationMarker: UIWindow?
 
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        if ProcessInfo.processInfo.arguments.contains("--sheet-close-touch") {
+            traceSystemSheetCloseAudit("scene active")
+        }
+    }
+
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
@@ -116,10 +122,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--sheet-close-touch") {
+            traceSystemSheetCloseAudit("creating Sheet host")
             window.rootViewController = UIHostingController(rootView: SystemSheetCloseTouchAuditFixture(
                 stock: ProcessInfo.processInfo.arguments.contains("--stock-sheet-close")
             ))
+            traceSystemSheetCloseAudit("host created")
             window.makeKeyAndVisible()
+            traceSystemSheetCloseAudit("window made visible")
             return
         }
 

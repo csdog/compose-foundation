@@ -3,8 +3,11 @@
 import argparse
 from functools import partial
 import json
+from pathlib import Path
 import subprocess
 import time
+
+from simulator_launch_diagnostics import capture_launch
 
 
 def main():
@@ -17,6 +20,7 @@ def main():
                         help="Verify the original system and centered Dialog with simulator touch only.")
     parser.add_argument("--sheet-close-touch", action="store_true",
                         help="Verify a stock close button and SheetClose in the native system Sheet.")
+    parser.add_argument("--launch-diagnostics", type=Path, help="Keep bounded launch evidence for each SheetClose role.")
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion]
 
@@ -94,7 +98,17 @@ def main():
         expect(trigger, "Centered close requests: 3", "Centered dismissals: 2", absent=panel)
 
     def system_sheet_close_touch(stock):
-        launch("--sheet-close-touch", *(("--stock-sheet-close",) if stock else ()))
+        flags = ("--sheet-close-touch", *(("--stock-sheet-close",) if stock else ()))
+        if args.launch_diagnostics is None:
+            launch(*flags)
+            verify_sheet_close_touch()
+        else:
+            role = "stock" if stock else "slot"
+            with capture_launch(args.device, args.bundle, (*flags, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"),
+                                args.launch_diagnostics / role):
+                verify_sheet_close_touch()
+
+    def verify_sheet_close_touch():
         trigger = "Open system sheet"
         close = "Close from content"
         panel = ("Audit system SheetClose", close)

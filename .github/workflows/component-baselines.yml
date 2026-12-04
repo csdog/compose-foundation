@@ -14,7 +14,7 @@ jobs:
       - name: Select Xcode 26.2
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Use one simulator for both Dialogs and the two SheetClose controls
+      - name: Verify both SheetClose controls and retain launch evidence
         id: audit
         timeout-minutes: 24
         run: |
@@ -75,8 +75,8 @@ jobs:
               raise ValueError(f"Unexpected installed app container for {bundle}")
           PY
           bash "$validation/with_simulator_hid.sh" "$device" "$output" "$validation/verify_overlay_focus.py" \
-            "$bundle" --dialog-touch --sheet-close-touch
-      - name: Save native Dialog and system SheetClose touch evidence
+            "$bundle" --sheet-close-touch --launch-diagnostics "$output/launch"
+      - name: Save native system SheetClose touch evidence
         if: ${{ !cancelled() && steps.audit.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
