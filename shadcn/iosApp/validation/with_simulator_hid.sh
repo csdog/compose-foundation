@@ -4,7 +4,8 @@ set -euo pipefail
 device=${1:?Pass the UDID of a booted simulator}
 output=${2:?Pass a directory for HID logs}
 driver=${3:?Pass the Python interaction driver}
-bundle=${4:?Pass the installed audit bundle identifier}
+bundle=${4:?Pass the installed audit bundle identifier or - if the driver needs none}
+shift 4
 mkdir -p "$output"
 
 work=$(mktemp -d)
@@ -23,6 +24,9 @@ mkdir "$work/companion"
 tar -xzf "$work/companion.tar.gz" -C "$work/companion"
 python3 -m venv "$work/venv"
 "$work/venv/bin/pip" install "$release/fb_idb-1.7.8-py3-none-any.whl"
+if [[ "${SIMULATOR_HID_PILLOW:-0}" == 1 ]]; then
+  "$work/venv/bin/pip" install Pillow==11.3.0
+fi
 
 port=10882
 "$work/companion/idb_companion" --udid "$device" --grpc-port "$port" > "$output/companion.log" 2>&1 &
@@ -34,5 +38,7 @@ for _ in {1..30}; do
 done
 nc -z 127.0.0.1 "$port"
 
-"$work/venv/bin/python" "$driver" --device "$device" --bundle "$bundle" \
-  --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" 2>&1 | tee "$output/verification.log"
+bundle_args=()
+if [[ "$bundle" != - ]]; then bundle_args=(--bundle "$bundle"); fi
+"$work/venv/bin/python" "$driver" --device "$device" ${bundle_args[@]+"${bundle_args[@]}"} \
+  --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" "$@" 2>&1 | tee "$output/verification.log"
