@@ -53,11 +53,19 @@ public struct CodeBlock: View {
 
 /// Copies the supplied code verbatim. Place this button in the caller's code block header or actions.
 public struct CodeBlockCopyButton: View {
+    private struct ClipboardValue: Equatable {
+        let text: String
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.text.utf8.elementsEqual(rhs.text.utf8)
+        }
+    }
+
     @Environment(\.isEnabled) private var isEnabled
-    @State private var copiedValue: String?
+    @State private var copiedValue: ClipboardValue?
     @State private var resetFeedback: Task<Void, Never>?
 
-    private let value: String
+    private let value: ClipboardValue
     private let variant: Shadcn.ButtonStyle.Variant
     private let size: Shadcn.ButtonStyle.Size
     private let copyLabel: String
@@ -70,7 +78,7 @@ public struct CodeBlockCopyButton: View {
         copyLabel: String = "Copy",
         copiedLabel: String = "Copied"
     ) {
-        self.value = value
+        self.value = ClipboardValue(text: value)
         self.variant = variant
         self.size = size
         self.copyLabel = copyLabel
@@ -92,12 +100,12 @@ public struct CodeBlockCopyButton: View {
     private func copy() {
         guard isEnabled else { return }
         #if os(iOS)
-        UIPasteboard.general.string = value
+        UIPasteboard.general.string = value.text
         UIAccessibility.post(notification: .announcement, argument: copiedLabel)
         #elseif os(macOS)
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        guard pasteboard.setString(value, forType: .string) else { return }
+        guard pasteboard.setString(value.text, forType: .string) else { return }
         if let window = NSApp.keyWindow {
             NSAccessibility.post(
                 element: window,

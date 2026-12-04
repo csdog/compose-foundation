@@ -7,9 +7,14 @@ import AppKit
 
 struct CodeBlockCopyInteractionFixture: View {
     @State private var disabled = false
+    @State private var usesComposedCode = false
     @State private var clipboardStatus = ""
-    private let code = "  let hello = \"你好\"\n\n\tprint(hello)  \n"
     private let sentinel = "Code Block audit clipboard seed"
+
+    private var code: String {
+        let accent = usesComposedCode ? "\u{00E9}" : "e\u{0301}"
+        return "  let hello = \"你好 \(accent)\"\n\n\tprint(hello)  \n"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -22,6 +27,7 @@ struct CodeBlockCopyInteractionFixture: View {
             }
             CodeBlock(code, language: "Swift", showLineNumbers: true)
             Toggle("Disable copying", isOn: $disabled)
+            Button("Switch to composed code") { usesComposedCode = true }
             Button("Seed clipboard", action: seedClipboard)
             Button("Inspect clipboard", action: inspectClipboard)
             Text(clipboardStatus)

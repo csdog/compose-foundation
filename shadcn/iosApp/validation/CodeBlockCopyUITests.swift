@@ -35,6 +35,24 @@ final class CodeBlockCopyUITests: XCTestCase {
     }
 
     @MainActor
+    func testEquivalentUnicodeWithDifferentBytesResetsFeedback() {
+        let app = launchFixture()
+        let copy = app.buttons["code-block-copy"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+
+        copy.tap()
+        XCTAssertEqual(copy.label, "Code copied")
+        app.buttons["Switch to composed code"].tap()
+        XCTAssertEqual(copy.label, "Copy code")
+        app.buttons["Inspect clipboard"].tap()
+        XCTAssertTrue(app.staticTexts["Unexpected clipboard content"].exists)
+
+        copy.tap()
+        app.buttons["Inspect clipboard"].tap()
+        XCTAssertTrue(app.staticTexts["Exact code on clipboard"].exists)
+    }
+
+    @MainActor
     private func launchFixture() -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
