@@ -4,6 +4,7 @@ set -euo pipefail
 output=${1:?Pass a directory for the PopoverTrigger audit logs}
 after=${2:?Pass the exact fixed product commit SHA}
 before=e6a125c55e1cc9885a57cb9fa8c301d112bd4a42
+keyboard_setup=0370b23e7857ff8dd83ca216dd92690e957077bf
 if [[ ! "$after" =~ ^[0-9a-f]{40}$ || "$after" == "$before" ]]; then
   printf 'Expected a different 40-character fixed product commit SHA\n' >&2
   exit 1
@@ -15,19 +16,16 @@ repo=$(git -C "$validation" rev-parse --show-toplevel)
 source_path=shadcn/iosApp/Sources/ComposeFoundationSwiftUI
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-printf 'before %s\nafter %s\n' "$before" "$after" > "$output/revisions.txt"
+printf 'before %s\nafter %s\nfallback-keyboard-setup %s\n' "$before" "$after" "$keyboard_setup" > "$output/revisions.txt"
 
-audit() {
-  local mode=$1 revision=$2 expected=$3
-  shift 3
+build_audit() {
+  local mode=$1 revision=$2
   local sources="$scratch/$mode"
   local app="$sources/PopoverTriggerAudit.app"
   local plist="$app/Contents/Info.plist"
   local compile_log="$output/$mode-compile.log"
-  local log="$output/$mode.log"
   local file
   mkdir -p "$app/Contents/MacOS" || return 1
-  : > "$log"
   : > "$compile_log"
   for file in Foundation{Theme,Popover}.swift; do
     if ! git -C "$repo" show "$revision:$source_path/$file" > "$sources/$file" 2>> "$compile_log"; then
@@ -44,18 +42,64 @@ audit() {
   plutil -create xml1 "$plist" &&
     plutil -insert CFBundleExecutable -string PopoverTriggerAudit "$plist" &&
     plutil -insert CFBundleIdentifier -string "com.composefoundation.popover-trigger-audit.$mode" "$plist" &&
-    plutil -insert CFBundlePackageType -string APPL "$plist" || return 1
+    plutil -insert CFBundlePackageType -string APPL "$plist"
+}
 
+run_audit() {
+  local lane=$1 mode=$2 expected=$3
+  shift 3
+  local app="$scratch/$mode/PopoverTriggerAudit.app"
+  local log="$output/$lane.log"
+  local setup_log="$output/$lane-launch.log"
+  local command=(open -n -W --stdout "$log" --stderr "$log" "$app" "$@")
+  : > "$log"
+  : > "$setup_log"
+  if [[ "$lane" == *-keyboard && "${GITHUB_ACTIONS:-}" == true ]]; then
+    local setup="$validation/with_macos_keyboard_navigation.sh"
+    if [[ ! -f "$setup" ]]; then
+      setup="$scratch/with_macos_keyboard_navigation.sh"
+      if ! git -C "$repo" show "$keyboard_setup:shadcn/iosApp/validation/with_macos_keyboard_navigation.sh" \
+        > "$setup" 2> "$setup_log"; then
+        cat "$setup_log"
+        echo 'INCONCLUSIVE: The GitHub-hosted keyboard navigation helper is unavailable.' | tee "$log"
+        return 2
+      fi
+    fi
+    command=(bash "$setup" "${command[@]}")
+  fi
   local status=0
-  open -n -W --stdout "$log" --stderr "$log" "$app" "$@" || status=$?
-  cat "$log"
+  "${command[@]}" > "$setup_log" 2>&1 || status=$?
+  cat "$setup_log" "$log"
+  if grep -q '^INCONCLUSIVE:' "$setup_log" "$log"; then return 2; fi
   [[ "$status" == 0 ]] && ! grep -q '^FAIL:' "$log" && grep -Fxq "$expected" "$log"
 }
 
-before_status=0
-audit before "$before" 'PASS: before attempts dismissal on the trigger mouse down before button release' \
-  --args --expect-early-dismissal || before_status=$?
-after_status=0
-audit after "$after" 'PASS: after preserves release-time close, native Escape and reopen, veto, drag-off, and outside dismissal' || after_status=$?
-printf 'before\t%d\nafter\t%d\n' "$before_status" "$after_status" > "$output/results.tsv"
-if (( before_status != 0 || after_status != 0 )); then exit 1; fi
+before_status=1
+if build_audit before "$before"; then
+  before_status=0
+  run_audit before-pointer before 'PASS: before attempts dismissal on the trigger mouse down before button release' \
+    --args --expect-early-dismissal || before_status=$?
+fi
+
+pointer_status=1
+stock_status=1
+keyboard_status=1
+if build_audit after "$after"; then
+  pointer_status=0
+  run_audit after-pointer after 'PASS: after pointer preserves release-time close, veto, drag-off, and outside dismissal' || pointer_status=$?
+  stock_status=0
+  run_audit stock-keyboard after 'PASS: stock Button receives restored native Space after Escape' \
+    --args --keyboard --stock-trigger || stock_status=$?
+  if (( stock_status == 0 )); then
+    keyboard_status=0
+    run_audit after-keyboard after 'PASS: PopoverTrigger receives restored native Space after second click and Escape' \
+      --args --keyboard || keyboard_status=$?
+  else
+    keyboard_status=2
+    echo 'INCONCLUSIVE: The stock keyboard control did not prove restored native Space activation.' | tee "$output/after-keyboard.log"
+  fi
+fi
+printf 'before-pointer\t%d\nafter-pointer\t%d\nstock-keyboard\t%d\nafter-keyboard\t%d\n' \
+  "$before_status" "$pointer_status" "$stock_status" "$keyboard_status" > "$output/results.tsv"
+if (( before_status == 1 || pointer_status == 1 || stock_status == 1 || keyboard_status == 1 )); then exit 1; fi
+if (( before_status == 2 || pointer_status == 2 || stock_status == 2 || keyboard_status == 2 )); then exit 2; fi
