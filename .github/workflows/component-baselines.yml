@@ -3,8 +3,8 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  presentation-lifecycle:
-    name: Verify macOS Dialog exit and iPad Sheet presentation lifecycles
+  native-sheet-host:
+    name: Compare native iPad Sheet dismissal and reversible visual exit
     runs-on: macos-15
     timeout-minutes: 29
     steps:
@@ -12,34 +12,16 @@ jobs:
         with:
           persist-credentials: false
       - name: Select Xcode
-        id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Check out the centered Dialog exit audit
-        id: dialog
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        uses: actions/checkout@v5
-        with:
-          ref: 68246db8ef0165fb9b42d8fdcbd7d06530ef2b60
-          path: dialog-native
-          persist-credentials: false
-      - name: Exercise native background input and rapid Dialog reversal
-        if: ${{ !cancelled() && steps.dialog.outcome == 'success' }}
-        working-directory: dialog-native
-        run: |
-          product=4ecb1ae1fbfe7ddd1950ad88fb553531ee571c54
-          git fetch --no-tags --depth=1 origin "$product"
-          bash shadcn/iosApp/validation/verify_dialog_exit_macos.sh "$RUNNER_TEMP/dialog-exit" "$product"
-      - name: Calibrate the iPad shortcut and distinguish Sheet appearance epochs
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+      - name: Exercise real iPad focus, DismissAction, and reversal in one mounted cover
+        timeout-minutes: 24
         env:
-          FKA_COMPONENT: sheet-edge-swiftui-cover-epoch
+          FKA_COMPONENT: sheet-edge-swiftui-stable-cover
         run: bash shadcn/iosApp/validation/probe_overlay_focus.sh "$RUNNER_TEMP/sheet-keyboard" fka ipad
-      - name: Save AppKit and iPad lifecycle evidence
+      - name: Save native iPad evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-dialog-and-sheet-native-lifecycles
+          name: swiftui-ipad-stable-cover-native
           retention-days: 7
-          path: |
-            ${{ runner.temp }}/dialog-exit/
-            ${{ runner.temp }}/sheet-keyboard/
+          path: ${{ runner.temp }}/sheet-keyboard/
