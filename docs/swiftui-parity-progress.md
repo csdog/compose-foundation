@@ -91,6 +91,10 @@
 
 更新进度时记录状态、验证范围、对应的源码提交或 PR，以及 Actions 日志或产物链接。若 Review 产物过期，链接仍可指向运行，重要结论和复现条件保留在逐项审计里。
 
+### macOS SwiftUI Progress 反向验收
+
+#109 的旧断言因多采到一帧旧方向而失败。相同产品与同一 150 毫秒缓动的 SwiftUI 原生对照都在约 0.7 毫秒内观察到反向请求，随后呈现宽度短暂续行，在请求后约 33–34 毫秒达到 107–108 pt，约 145–161 毫秒回到 50 pt。新夹具按 macOS SwiftUI 原生时序验证有限续行、80 毫秒内开始回落、回落中间帧、200 毫秒内稳定以及后续无反弹。继续验证 LTR、RTL、轨道颜色和系统减少动态效果。这组证据仅覆盖 macOS SwiftUI 呈现时序。 [原生计时附件](https://github.com/csdog/compose-foundation/actions/runs/47298547927/artifacts/15826424053) · [旧断言失败](https://github.com/csdog/compose-foundation/actions/runs/47288288085/job/144928497315)
+
 ### Accordion 与 Collapsible 直连 main
 
 保留 Accordion 和 Collapsible 原有初始化器。Accordion 使用 `51d652002765cb0fbf1172d5934882f24441aee8` 的源码，macOS 原生测试通过展开、收起、途中反转和系统减少动态效果。追加的 AppKit 断言已用归档轨迹验证，会检查相邻视图确实随展开和收起移动。追加断言待原生复跑。Collapsible 沿用 `a57c41c3` 的源码和夹具，覆盖自定义触发器、外部改写展开状态、关闭时内容隔离和禁用触发器。 [Accordion 原生结果](https://github.com/csdog/compose-foundation/actions/runs/47282512556/artifacts/15816408674) · [Collapsible 原生结果](https://github.com/csdog/compose-foundation/actions/runs/47267863902/artifacts/15809093112)
