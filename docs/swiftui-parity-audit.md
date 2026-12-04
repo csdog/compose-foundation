@@ -38,6 +38,9 @@ Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生�
 | switch | #112 `3c589f8a` 对应的 AppKit 复验中，Space 切换一次，禁用时不写入。Tab 离开后，重新启用可用 Shift-Tab 归焦并再次切换。 [键盘记录](https://github.com/csdog/compose-foundation/actions/runs/47390389197/artifacts/15877673170) | iOS 触控与真机 VoiceOver。 |
 | table | #112 `3c589f8a` 对应的 AppKit 复验覆盖 LTR／RTL 分隔线、页脚与列对齐、长短标题及缩窗后的滚轮往返。 [原始测量](https://github.com/csdog/compose-foundation/actions/runs/47390389197/artifacts/15877943024) | 行内菜单、排序后激活及真实辅助技术遍历。 |
 | tooltip | `f72a1565` 在 iPhone 17 Pro 模拟器通过短按保持关闭、长按后自动关闭及禁用长按保持关闭。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47382213098/artifacts/15877848879) | 真机 VoiceOver 和完整动画时间轴。 |
+| tabs | macOS SwiftUI 导航模型与原生构建通过入口焦点、LTR／RTL 移动、跳过禁用项与自动及手动提交。iPhone 模拟器的相邻触控测试覆盖动态字号、44 pt 区域和禁用项。 [macOS 模型](https://github.com/csdog/compose-foundation/actions/runs/47381085636/job/145209311861) · [iOS 记录](swiftui-parity-progress.md) | 真机 VoiceOver 的选中状态与激活。 |
+| toast | `39cf1cbf` 在 iPhone 模拟器通过队列上限、递补、撤销、到期和清空。`bc0ddb8c` 另通过单条及队列两向动画和系统减少动态效果。 [队列交互](https://github.com/csdog/compose-foundation/actions/runs/47118357493/artifacts/15732498535) · [动效录像](https://github.com/csdog/compose-foundation/actions/runs/47217763690/artifacts/15782001088) | 真机 VoiceOver 的通知播报和操作。 |
+| theme | `d056ed1e` 的 macOS 原生窗口通过八套预设的深浅色切换、自定义色与 RTL，编辑内容和保存计数保持。`84e16cd4` 的 iPhone 模拟器真实逐键编辑在默认 → Mira → 默认时保持同一 UITextField 和调用方焦点。 [macOS 窗口](https://github.com/csdog/compose-foundation/actions/runs/47136703746/artifacts/15745444955) · [iPhone 编辑](https://github.com/csdog/compose-foundation/actions/runs/47273083592/artifacts/15814732157) | 旧系统真实运行及辅助技术操作。 |
 
 ## shadcn 视觉对齐范围
 
