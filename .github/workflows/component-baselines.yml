@@ -19,7 +19,7 @@ jobs:
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: 15fe6822c8be162dd0618896dfad007f833ff5fa
+          ref: 2c9706f7b69289d4321f8ce172c86a1153045c22
           path: otp-native
           persist-credentials: false
       - name: Verify InputOTP geometry, native input, and Disabled in both directions
@@ -73,7 +73,7 @@ jobs:
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: 250b2c3642042038facd18660aa460038b562a22
+          ref: 878fbdeaeaf5e9ba67c7d3d616e90c4f7409d11d
           path: popover-native
           persist-credentials: false
       - name: Verify actual Popover deactivation through the helper app
@@ -97,7 +97,7 @@ jobs:
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: 928a54434af7a7eac272a875efd6b486c987809f
+          ref: 4a70940b01d3c659cce21c69954c2b3edeea971b
           path: table-native
           persist-credentials: false
       - name: Measure native Table caption lines in both directions
