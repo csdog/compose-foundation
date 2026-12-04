@@ -115,10 +115,14 @@ async function record(side) {
     const page = await context.newPage();
     const checkOrigin = () => {
       const current = new URL(page.url());
-      if (current.origin !== url.origin) throw new Error(`${side}: the top-level page left the requested origin.`);
+      if (current.origin !== url.origin || current.username || current.password) {
+        throw new Error(`${side}: the top-level page left the requested origin or includes credentials.`);
+      }
       return current.origin + current.pathname;
     };
-    const response = await page.goto(url.href, { waitUntil: "load" });
+    const response = await page.goto(url.href, { waitUntil: "load" }).catch(() => {
+      throw new Error(`${side}: could not load the configured target.`);
+    });
     if (!response?.ok()) throw new Error(`${side}: navigation returned HTTP ${response?.status()}.`);
     checkOrigin();
     if (target.ready) await element(page, target.ready).waitFor({ state: "visible" });
@@ -170,6 +174,12 @@ async function record(side) {
     if (!times.some((time) => time < 0) || !times.some((time) => time >= 0)) {
       throw new Error(`${side}: received ${frames.length} browser frames (${Math.min(...times).toFixed(1)} to ${Math.max(...times).toFixed(1)} ms relative to input), without an observation on both sides of the event.`);
     }
+    if (target.expect) {
+      await element(page, target.expect).waitFor({ state: target.expect.state ?? "visible", timeout: 5000 });
+    }
+    checkOrigin();
+    const after = await page.screenshot({ animations: "allow", clip });
+    checkOrigin();
     const directory = join(output, side);
     await mkdir(directory);
     const timeline = [];
@@ -180,7 +190,7 @@ async function record(side) {
       if (frame.window) sample.windowMs = frame.window.map((epochMs) => epochMs - start);
       timeline.push(sample);
     }
-    await page.screenshot({ path: join(directory, "after.png"), animations: "allow", clip });
+    await writeFile(join(directory, "after.png"), after);
     const result = {
       url: recordedPage,
       events: events.map((event) => ({ type: event.type, timeMs: event.epochMs - start })),
@@ -190,10 +200,6 @@ async function record(side) {
       after: `${side}/after.png`,
     };
     await writeFile(join(directory, "trace.json"), JSON.stringify(result, null, 2));
-    if (target.expect) {
-      await element(page, target.expect).waitFor({ state: target.expect.state ?? "visible", timeout: 5000 });
-      checkOrigin();
-    }
     return result;
   } finally {
     await context.close();
