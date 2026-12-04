@@ -1523,6 +1523,7 @@ private struct CardScreenshotFixture: View {
 
     private func passwordField(theme: Theme, palette: Palette) -> some View {
         // Match the adjacent Input's resting chrome for the native secure editor.
+        let fill = scheme == .dark ? palette.novaDarkOutlineFill : Color.clear
         let fieldHeight = theme.preset.map { preset in
             let height = preset.metrics.inputHeight
             return max(height, scaledFieldHeight * height / 32)
@@ -1536,7 +1537,7 @@ private struct CardScreenshotFixture: View {
             .padding(.vertical, fieldHeight == nil ? 6 : 0)
             .frame(minHeight: max(44, fieldHeight ?? 0))
             .contentShape(Rectangle())
-            .background(shape.fill(palette.card).frame(height: fieldHeight))
+            .background(shape.fill(fill).frame(height: fieldHeight))
             .overlay(shape.strokeBorder(palette.input).frame(height: fieldHeight).allowsHitTesting(false))
             .accessibilityLabel(Text("Password"))
     }
