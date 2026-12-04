@@ -5,7 +5,7 @@ permissions:
 jobs:
   floating-controls-touch:
     name: Verify native Tooltip and grouped Choice touch
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 24
     steps:
       - uses: actions/checkout@v5

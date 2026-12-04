@@ -1,6 +1,7 @@
 """Verify SwiftUI Tooltip with coordinate HID touches on an installed iPhone audit app."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import subprocess
@@ -88,10 +89,20 @@ def main():
         short_dark = dark_area(capture("02-short-tap"), initial)
         assert abs(short_dark - initial_dark) <= 4, "A short tap drew tooltip ink"
 
-        press(short, 0.75)
-        open_image = capture("03-long-press")
+        # HID and screenshot commands can take as long as the tooltip's viewing window.
+        # Sample the screen while the actual long press runs and during its immediate aftermath.
+        open_dark = initial_dark
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            held = executor.submit(press, short, 0.75)
+            deadline = time.monotonic() + 5
+            sample = 0
+            while time.monotonic() < deadline and open_dark < initial_dark + 100:
+                sample += 1
+                image = capture(f"03-long-press-{sample:02}")
+                open_dark = max(open_dark, dark_area(image, initial))
+                time.sleep(0.12)
+            held.result()
         expect("03-long-press", "Tooltip shows: 1")
-        open_dark = dark_area(open_image, initial)
         assert open_dark >= initial_dark + 100, "Long press did not draw the inverse-color bubble below the trigger"
 
         settled = expect("04-timer-dismissal", "Tooltip hidden", "Tooltip shows: 1", "Tooltip hides: 1")
