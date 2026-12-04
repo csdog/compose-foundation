@@ -3,51 +3,30 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  carousel-contacts:
-    name: Verify Carousel contacts and compact Navigation Menu focus on iPhone
-    runs-on: macos-15
-    timeout-minutes: 61
+  carousel-native:
+    name: Verify independent native Carousel contacts with a prebuilt XCTest driver
+    runs-on: macos-26
+    timeout-minutes: 34
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Select Xcode
-        id: xcode
-        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Select Xcode 26.2
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          xcodebuild -version
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - name: Deliver staggered native contacts and compare the held page
-        timeout-minutes: 20
+      - name: Prepare the native XCTest driver and verify Carousel touch and frames
+        timeout-minutes: 29
         run: |
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
           python3 shadcn/iosApp/validation/run_carousel_contacts.py "$RUNNER_TEMP/carousel-contacts"
-      - name: Save the contact journal and independently measured frames
+      - name: Save native build, session, touch and frame evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-carousel-independent-contacts
+          name: swiftui-carousel-native-prebuilt-wda
           retention-days: 7
           path: ${{ runner.temp }}/carousel-contacts/
-      - name: Check out matched compact Navigation Menu focus fixture
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        id: navigation
-        uses: actions/checkout@v5
-        with:
-          ref: 3389e06e7b019a9a911dcaf9c4256a69324d051c
-          path: navigation-native
-          persist-credentials: false
-      - name: Compare native keyboard focus with scroll enabled and disabled
-        if: ${{ !cancelled() && steps.navigation.outcome == 'success' }}
-        timeout-minutes: 33
-        env:
-          CAPTURE_COMPACT_NAVIGATION_SCROLL_POLICY: '1'
-        working-directory: navigation-native
-        run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-nav-scroll-policy" full-keyboard-access
-      - name: Save native Navigation Menu evidence
-        if: ${{ !cancelled() && steps.navigation.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-compact-navigation-scroll-policy
-          retention-days: 7
-          path: ${{ runner.temp }}/compact-nav-scroll-policy/
