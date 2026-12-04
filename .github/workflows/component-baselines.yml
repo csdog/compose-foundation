@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   native-window-audits:
-    name: Verify macOS Calendar caption menus and Dialog window isolation
+    name: Verify macOS Calendar caption menus and PopoverTrigger click routing
     runs-on: macos-15
     timeout-minutes: 16
     steps:
@@ -19,17 +19,19 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin d977621c03db2f4ba6a4a858f3069a44863c40a2 f189df44dedd70519d5ca535a633b59af1e5abdd
           bash shadcn/iosApp/validation/verify_calendar_captions_macos.sh "$RUNNER_TEMP/calendar-captions"
-      - name: Verify the Dialog backdrop only ends editing in its own originating window
+      - name: Compare native second-click PopoverTrigger behavior
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         run: |
-          git fetch --no-tags --depth=1 origin a61f942786b9a229f422c8053ad4e8d4ba53ddab
-          bash shadcn/iosApp/validation/verify_dialog_window_origin_macos.sh "$RUNNER_TEMP/dialog-window-origin"
-      - name: Save Calendar caption and Dialog window evidence
+          before=e6a125c55e1cc9885a57cb9fa8c301d112bd4a42
+          fixed=dbbb92a8ef230c3e538742680dc19feacb1ed9cf
+          git fetch --no-tags --depth=1 origin "$before" "$fixed"
+          bash shadcn/iosApp/validation/verify_popover_trigger_macos.sh "$RUNNER_TEMP/popover-trigger-macos" "$fixed"
+      - name: Save Calendar and Popover AppKit evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-calendar-dialog-macos-windows
+          name: swiftui-calendar-popover-native-clicks
           retention-days: 7
           path: |
             ${{ runner.temp }}/calendar-captions/
-            ${{ runner.temp }}/dialog-window-origin/
+            ${{ runner.temp }}/popover-trigger-macos/
