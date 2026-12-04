@@ -55,8 +55,12 @@ public struct Accordion<Value: Hashable, Panel: View>: View {
 
         return VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                if #available(iOS 16, macOS 13, *) {
                     expansion.wrappedValue.toggle()
+                } else {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        expansion.wrappedValue.toggle()
+                    }
                 }
             } label: {
                 HStack(alignment: .top, spacing: 12) {
@@ -80,14 +84,31 @@ public struct Accordion<Value: Hashable, Panel: View>: View {
             .accessibilityAddTraits(.isHeader)
             .accessibilityValue(isOpen ? Text("Expanded") : Text("Collapsed"))
 
-            if isOpen {
-                panel(choice.value)
-                    .padding(.horizontal, 1)
-                    .padding(.bottom, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .transition(.opacity)
+            if #available(iOS 16, macOS 13, *) {
+                ZStack(alignment: .topLeading) {
+                    if isOpen {
+                        novaPanelContent(choice.value)
+                            .transition(reduceMotion ? .identity : .modifier(
+                                active: NovaAccordionReveal(progress: 0), identity: NovaAccordionReveal(progress: 1)
+                            ))
+                    }
+                }
+                .disabled(!isOpen)
+                .allowsHitTesting(isOpen)
+                .accessibilityHidden(!isOpen)
+                .animation(reduceMotion ? nil : .timingCurve(0, 0, 0.58, 1, duration: 0.2), value: isOpen)
+            } else if isOpen {
+                novaPanelContent(choice.value)
+                    .transition(reduceMotion ? .identity : .opacity)
             }
         }
+    }
+
+    private func novaPanelContent(_ value: Value) -> some View {
+        panel(value)
+            .padding(.horizontal, 1)
+            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func expansion(for value: Value) -> Binding<Bool> {
@@ -103,5 +124,36 @@ public struct Accordion<Value: Hashable, Panel: View>: View {
                 expanded = next
             }
         )
+    }
+}
+
+@available(iOS 16, macOS 13, *)
+private struct NovaAccordionReveal: ViewModifier, Animatable {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        NovaAccordionPanelLayout(progress: progress) { content }
+            .clipped()
+            .contentShape(Rectangle())
+    }
+}
+
+@available(iOS 16, macOS 13, *)
+private struct NovaAccordionPanelLayout: Layout {
+    var progress: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let panel = subviews.first else { return .zero }
+        let size = panel.sizeThatFits(proposal)
+        return CGSize(width: size.width, height: size.height * min(1, max(0, progress)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: proposal)
     }
 }

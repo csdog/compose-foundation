@@ -9,6 +9,7 @@ private final class AccordionResult: ObservableObject {
     private(set) var writes = 0
     var panelActions: [Int] = []
     var panelFont: Font?
+    var heights: [CGFloat] = []
 
     func update(_ values: Set<Int>) {
         writes += 1
@@ -52,6 +53,13 @@ private struct AccordionProbe: View {
         .font(Self.ancestorFont)
         .disabled(!result.isEnabled)
         .shadcnTheme(Theme(preset: .nova))
+        .background {
+            GeometryReader { geometry in
+                Color.clear
+                    .onAppear { result.heights.append(geometry.size.height) }
+                    .onChange(of: geometry.size.height) { result.heights.append($0) }
+            }
+        }
         .padding(20)
         .frame(width: 320, height: 280, alignment: .topLeading)
     }
@@ -109,10 +117,58 @@ enum MacAccordionInteractionAudit {
             await expect([2], writes: 6, after: 42)
             await expect([2], writes: 6, after: 124)
             require(result.panelActions == [2], "Disabling the whole Accordion should disable its panel controls")
+
+            if #available(macOS 13, *) {
+                await verifyMotion(result)
+            }
             print("PASS: Nova Accordion opens and closes independently, respects disabled states, and writes once per action")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyMotion(_ result: AccordionResult) async {
+        let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let requireReducedMotion = CommandLine.arguments.contains("--require-reduced-motion")
+        require(!requireReducedMotion || reducedMotion, "Enable system Reduce Motion to run this audit")
+        result.isEnabled = true
+        result.expanded = []
+        try? await Task.sleep(for: .milliseconds(300))
+        guard let closed = result.heights.last else { require(false, "Missing closed geometry"); return }
+        let motionStart = result.heights.count
+        result.expanded = [1]
+        try? await Task.sleep(for: .milliseconds(300))
+        let opened = result.heights.last ?? closed
+        require(abs(opened - closed - 40) < 1, "The 30-point test panel and its padding must fit at full height")
+
+        func hasIntermediateHeight(since index: Int) -> Bool {
+            result.heights.dropFirst(index).contains { $0 > closed + 1 && $0 < opened - 1 }
+        }
+
+        require(hasIntermediateHeight(since: motionStart) == !reducedMotion,
+                "Open layout samples disagree with Reduce Motion=\(reducedMotion): \(Array(result.heights.dropFirst(motionStart)))")
+        let closeStart = result.heights.count
+        result.expanded = []
+        try? await Task.sleep(for: .milliseconds(300))
+        require(hasIntermediateHeight(since: closeStart) == !reducedMotion,
+                "Close layout samples disagree with Reduce Motion=\(reducedMotion): \(Array(result.heights.dropFirst(closeStart)))")
+        require(abs((result.heights.last ?? opened) - closed) < 1, "Closing should restore the original height")
+
+        if !reducedMotion {
+            let reversalStart = result.heights.count
+            result.expanded = [1]
+            for _ in 0..<30 {
+                if hasIntermediateHeight(since: reversalStart) { break }
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            require(hasIntermediateHeight(since: reversalStart) && abs((result.heights.last ?? opened) - opened) > 1,
+                    "The reversal needs to begin while the opening height is still changing")
+            result.expanded = []
+            try? await Task.sleep(for: .milliseconds(300))
+            require(abs((result.heights.last ?? opened) - closed) < 1, "Reversing an opening should settle at closed height")
+        }
+        require(result.expanded.isEmpty && result.writes == 6, "Controlled motion must not write back to the binding")
+        print("TRACE: Accordion height, reversal when animated, and binding checks passed with Reduce Motion=\(reducedMotion)")
     }
 
     private static func require(_ condition: Bool, _ message: String) {
