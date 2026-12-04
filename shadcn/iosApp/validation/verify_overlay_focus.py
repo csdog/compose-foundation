@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from simulator_launch_diagnostics import capture_launch
+from simulator_launch_diagnostics import capture_debugger_reproduction, capture_launch
 
 
 def main():
@@ -130,13 +130,35 @@ def main():
         tap(close)
         expect(trigger, "System sheet close requests: 3", "System sheet dismissals: 2", absent=panel)
 
+    def launch_flags(role):
+        return (f"--sheet-launch-{role}", "-AppleLanguages", "(en)", "-AppleLocale", "en_US")
+
+    startup_markers = {
+        "uikit": "UIKit launch control ready",
+        "swiftui": "SwiftUI launch control ready",
+        "attachment": "Closed product Sheet attachment ready",
+    }
+
     def sheet_launch_control(role):
-        flags = (f"--sheet-launch-{role}", "-AppleLanguages", "(en)", "-AppleLocale", "en_US")
-        with capture_launch(args.device, args.bundle, flags, args.launch_diagnostics / role, checkpoint_role=role):
-            if role == "uikit":
-                expect("UIKit launch control ready")
+        with capture_launch(args.device, args.bundle, launch_flags(role), args.launch_diagnostics / role,
+                            checkpoint_role=role):
+            if role in startup_markers:
+                expect(startup_markers[role], absent=("Audit system SheetClose",))
             else:
                 verify_sheet_close_touch()
+
+    def diagnose_first_no_report_exit():
+        for role in ("swiftui", "stock", "attachment", "contents", "trigger", "slot"):
+            output = args.launch_diagnostics / role
+            process_path = output / "process.json"
+            if (output / "crash.json").exists() or not process_path.is_file():
+                continue
+            process = json.loads(process_path.read_text())
+            if process.get("launchPID") is not None and process.get("auditProcessAlive") is False:
+                print(f"DIAGNOSTIC: attempting one debugger relaunch of {role} after PID "
+                      f"{process['launchPID']} exited without an .ips report", flush=True)
+                capture_debugger_reproduction(args.device, args.bundle, launch_flags(role), output)
+                break
 
     def sheet_trigger():
         tap("Open sheet by touch")
@@ -174,7 +196,11 @@ def main():
     if args.sheet_launch_controls:
         cases.extend([
             ("Standalone UIKit app reaches an active window", partial(sheet_launch_control, "uikit")),
+            ("Neutral SwiftUI root reaches an active window", partial(sheet_launch_control, "swiftui")),
             ("Standalone SwiftUI .sheet opens, vetoes and closes", partial(sheet_launch_control, "stock")),
+            ("Constant-false product Sheet attachment renders a closed host", partial(sheet_launch_control, "attachment")),
+            ("Product Sheet with stock trigger and close opens, vetoes and closes", partial(sheet_launch_control, "contents")),
+            ("Product Sheet with public trigger and stock close opens, vetoes and closes", partial(sheet_launch_control, "trigger")),
             ("Standalone product Sheet and SheetClose open, veto and close", partial(sheet_launch_control, "slot")),
         ])
     failures = []
@@ -189,6 +215,8 @@ def main():
         else:
             print(f"PASS: {label}", flush=True)
     if failures:
+        if args.sheet_launch_controls:
+            diagnose_first_no_report_exit()
         raise SystemExit(1)
 
 

@@ -14,11 +14,11 @@ EXECUTABLE = "ComposeFoundationAudit"
 SIMCTL = ("xcrun", "simctl")
 
 
-def _tail(source, destination):
+def _tail(source, destination, limit=16_384):
     if source.is_file():
         with source.open("rb") as stream:
-            stream.seek(max(0, source.stat().st_size - 16_384))
-            destination.write_bytes(stream.read(16_384))
+            stream.seek(max(0, source.stat().st_size - limit))
+            destination.write_bytes(stream.read(limit))
 
 
 def _crash_summary(path, pid, bundle):
@@ -81,12 +81,16 @@ def _watch_process(pid, stopped, observations, started):
 def _verify_checkpoints(path, pid, role):
     required = {"main", "didFinishLaunching", "scene willConnect", "root assigned", "window made visible", "scene active"}
     if role != "uikit":
-        required.update(("fixture appeared", "sheet content appeared"))
+        required.add("fixture appeared")
+    if role in {"stock", "contents", "trigger", "slot"}:
+        required.add("sheet content appeared")
     recorded = set()
     if pid is not None and path.is_file():
         recorded.update(re.findall(rf"^\S+ pid={pid} (.+)$", path.read_text(), re.MULTILINE))
     if missing := required - recorded:
         raise AssertionError(f"Missing launch checkpoints for PID {pid}: {sorted(missing)}")
+    if role == "attachment" and "unexpected sheet content appeared" in recorded:
+        raise AssertionError(f"Constant-false Sheet unexpectedly appeared for PID {pid}")
 
 
 def _retain_bundle_lifecycle(device, bundle, scratch, output):
@@ -133,6 +137,40 @@ def _report_failure(device, bundle, pid, started, output):
         if time.monotonic() >= deadline:
             return
         time.sleep(0.25)
+
+
+def capture_debugger_reproduction(device, bundle, flags, output):
+    """Try an independent debugger launch after a recorded death lacks an .ips report."""
+    with tempfile.TemporaryDirectory(prefix="sheet-launch-lldb-") as scratch:
+        log = Path(scratch) / "lldb.log"
+        try:
+            launch = subprocess.run(
+                [*SIMCTL, "launch", "--wait-for-debugger", "--terminate-running-process", device, bundle, *flags],
+                capture_output=True, text=True, check=True, timeout=15,
+            )
+            with log.open("w") as stream:
+                stream.write(launch.stdout)
+                match = re.search(rf"^{re.escape(bundle)}: (\d+)$", launch.stdout, re.MULTILINE)
+                if match is None:
+                    raise ValueError("Debugger launch did not return a PID")
+                pid = int(match[1])
+                stream.flush()
+                subprocess.run(
+                    ["xcrun", "lldb", "--batch", "-o", f"process attach --pid {pid}", "-o", "continue",
+                     "-k", "thread backtrace -c 32", "-k", "thread list", "-k", f"image list -o -f {EXECUTABLE}"],
+                    stdout=stream, stderr=subprocess.STDOUT, check=True, timeout=20,
+                )
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            with log.open("a") as stream:
+                stream.write(f"\nDebugger reproduction could not finish: {error}\n")
+                if isinstance(error, subprocess.CalledProcessError) and error.stderr:
+                    stream.write(error.stderr)
+        finally:
+            try:
+                subprocess.run([*SIMCTL, "terminate", device, bundle], capture_output=True, timeout=5, check=True)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            _tail(log, output / log.name, limit=65_536)
 
 
 @contextmanager

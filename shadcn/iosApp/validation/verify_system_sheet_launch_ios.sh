@@ -22,7 +22,7 @@ cp "$validation/IOSAuditInfo.plist" "$app/Info.plist"
   "Set :UIApplicationSceneManifest:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName IOSSystemSheetLaunchSceneDelegate" \
   "$app/Info.plist"
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
-xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
+xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -g -parse-as-library -swift-version 6 \
   -target "$(uname -m)-apple-ios14.0-simulator" "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
   "$validation/IOSSystemSheetLaunchAudit.swift" -o "$app/ComposeFoundationAudit"
 installed=true
