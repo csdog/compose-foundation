@@ -18,7 +18,7 @@ Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生�
 
 | 条目 | 原生结果 | 待核对 |
 | --- | --- | --- |
-| accordion | macOS 实测连续开合、过程中反转及受控值。正常动效中，下方 AppKit 视图开合各有 12 个实测位置。减少动态效果时仅观察到两端。 [原始帧采样](https://github.com/csdog/compose-foundation/actions/runs/47282512556/artifacts/15816408674) | #107 当前截图和追加的原生位置断言。 |
+| accordion | macOS 实测连续开合、过程中反转及受控值。正常动效中，下方 AppKit 视图开合各有 12 个实测位置。减少动态效果时仅观察到两端。 [原始帧采样](https://github.com/csdog/compose-foundation/actions/runs/47282512556/artifacts/15816408674) | 当前基准 Review 和 iOS 原生触控。 |
 | collapsible | 同一产品源码在 macOS 验证原生触发器、自定义内容、受控改值、禁用以及收起后的点击隔离。 [原生用例](https://github.com/csdog/compose-foundation/actions/runs/47267863902/job/144822866088) | #107 当前 iOS 截图和原生触控。 |
 | alert | iPad 普通与破坏性变体的四张深浅色截图与复拍逐字节一致，各有固定 shadcn 对照及差异图。 [Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15817221509) | 当前产品的触控及 VoiceOver 行为。 |
 | card | iPhone 默认和小型卡片的四张深浅色截图与复拍逐字节一致，各有固定 shadcn 对照及差异图。 [Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15817221509) | 登录卡片的可编辑和可激活内容。 |
@@ -54,7 +54,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 
 | 条目 | SwiftUI 实现与差异 |
 | --- | --- |
-| accordion | 支持单开或多开、禁用项、绑定展开集合。Compose 另有横向布局和独立组装的触发器、面板。 |
+| accordion | 支持单开或多开、禁用项、绑定展开集合。Nova 在 iOS 16／macOS 13 起按内容高度连续开合；AppKit 已验收快速反转、下方视图连续位移和减少动态效果。Compose 另有横向布局和独立组装的触发器、面板。 [原生结果](https://github.com/csdog/compose-foundation/actions/runs/47283417790/artifacts/15818127349) |
 | alert | 标题、说明、图标、操作和 destructive 样式齐备。Compose 可用多个独立 slot 自定义排布。 |
 | alert-dialog | 原生确认框支持取消、确认和 destructive 操作。Compose 的自定义面板、媒体、页脚和叠层由系统确认框替代。 |
 | aspect-ratio | 固定宽高比、裁剪，非法比例回退到 1:1。窄容器和无界布局的精确测量规则需另行比较。 |
@@ -72,7 +72,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | checkbox | 支持未选中、已选中和部分选中。部分选中使用减号、独立无障碍值和点按转全选。保留原有 Bool ToggleStyle API，支持 SwiftUI 提供的混合状态。 |
 | chip | 可切换选中状态，支持内容标签和选中语义。缺少 Compose 的独立 chip 样式变体。 |
 | code-block | 支持横向滚动、语言标签和行号。缺少复制按钮、行状态、页脚和操作栏。 |
-| collapsible | 原生 DisclosureGroup 与展开绑定。Compose 的自定义 trigger slot、状态联动与展开动画参数未移植。 |
+| collapsible | 保留原生 DisclosureGroup 入口，另提供 `CollapsibleTrigger` 和 `CollapsibleContent`。原生按钮与展开绑定共享状态，关闭时移除内容。固定 Nova 默认例即时显示或隐藏面板。 [已合入 #107](https://github.com/csdog/compose-foundation/pull/107) |
 | combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。iOS 模拟器和 macOS 已验证方向键跨组、跳过禁用项、Return 选择、Escape 关闭、多选、移除 chips 和搜索隐藏空分组。早期 iOS 平铺模式另有软键盘提交与读屏观察，未保留原始语音证据。 当前分组候选通过 macOS 跨组选择、禁用项跳过及 Escape 保留选择。iPhone 另有真键打开、搜索焦点和跨组记录。日语组合输入与实际读屏待验。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47232903669) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47177672101) · [跨组真键](https://github.com/csdog/compose-foundation/actions/runs/47169300218) |
 | command | 支持分组过滤、空态、禁用项和回车选择首个可用结果。缺少对话框、加载状态、footer 和逐项快捷键。 |
 | context-menu | 使用系统右键或长按菜单。调用方可传入系统菜单视图，Compose 的位置、portal、子菜单和条目 DSL 有独立 API。 |
@@ -84,7 +84,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | field | 纵向显示标题、说明、错误及任意输入。缺少 FieldSet/Legend、横向/响应式排列及 Compose 的分组语义。 |
 | hover-card | 触发器和卡片有延迟打开、指针离开后延迟关闭，并支持触摸长按。Compose 另有共享 provider、位置和更完整的指针过渡控制。 |
 | icon | 支持 SF Symbols、动态字号和可选无障碍标签。Compose 可传入任意 ImageVector 并选择图标变体。 |
-| input | 原生单行输入，支持错误、禁用和编辑时的边框反馈。缺少密码/数字等内建类型和 Compose 样式变体。 |
+| input | 原生单行输入，支持错误、禁用和编辑时的边框反馈。八套预设控制绘制高度和横内距，随 Dynamic Type 调整。iOS 15 起能点按扩展区域并实测切换预设后原生编辑器继续接收输入。密码／数字类型仍待对齐。 [真实编辑](https://github.com/csdog/compose-foundation/actions/runs/47273083592/artifacts/15814732157) |
 | input-group | 横向 leading/content/trailing slots。Compose 还支持上下 addon、组合焦点及明确的 input/textarea/button slots。 |
 | input-otp | 数字规整、定长槽位、iOS 自动填码。缺少 Compose 的字母数字输入类型、分组分隔符和逐槽状态控制。 |
 | item | 支持媒体、标题、说明、操作。Compose 有尺寸、变体、群组和独立 header/footer。 |
@@ -97,7 +97,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。此前的iOS 26.2 模拟器已验证打开后通过方向键切换导航组和以 Return 执行操作。Compose 另有独立 viewport 和 indicator API。 当前 #102 的 macOS 两种键盘模式通过 LTR／RTL 和混排链接。紧凑 iPhone 两个方向停在首次按 Space 激活，真键路由复验待执行。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47231477082) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47230182028) |
 | pagination | 前后按钮、页码窗口、省略和当前页绑定。Compose 另有专门的首末按钮和内容 slots。 |
 | popover | iOS 和 macOS 使用锚定的无箭头圆角面板，默认居中显示在触发器下方，间距 4 pt，并根据可用空间翻转或调整位置。`arrowEdge` 指定首选方向，`onDismiss` 在窗口关闭后调用。iOS 模拟器已验证面板内键盘焦点、Return、Escape、触控关闭和跨窗口还原触发器焦点。 命名候选已通过 iPhone 触控关闭与复开。实际 VoiceOver 待验。 [iPhone 触控证据](https://github.com/csdog/compose-foundation/actions/runs/47215286262/job/144643083056) #104 的原生 PopoverTrigger 已通过 iPhone 触控开关并核对 Collapsed，macOS 通过 Escape 后第一次 Space 复开。iPhone 完全键盘控制已通过打开、Escape、直接 Space 复开；macOS 的二次点击只关闭一次且能直接键盘复开，拖出取消仍待复验。 [PR #104](https://github.com/csdog/compose-foundation/pull/104) |
-| progress | 支持范围归一化、动画、减少动态效果与百分比无障碍语义。Compose 可插入 label、value、track 和 indicator。 |
+| progress | 支持范围归一化、动画、减少动态效果与百分比无障碍语义。保留原有纯轨道构造，新增标题与自定义显示值。iOS 默认、标签和 RTL 深浅色已发布。Compose 另有可替换的轨道和指示器 slot。 [已发布基准](https://github.com/csdog/compose-foundation-baselines/tree/6b3aa8c19838f5c91630e788dfe275cb5debe441/mobile/swiftui/progress) |
 | questionnaire | 单选、多选、文本题、验证、回退、跳过及提交可用。缺少 Compose 的快捷键、题定义 slots、重置与部分进度状态 API。 |
 | radio-group | 纵向单选与禁用状态。Compose 另有横向布局和独立 RadioButton。 |
 | resizable | 支持双窗格纵向/横向比例、拖动限制、RTL 和无障碍增减。拖动读取全局坐标，避免手柄移动改变手势参考点。Compose 另有专门的状态与面板 slots。 |
@@ -117,7 +117,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | tabs | 支持选择绑定、禁用、横向 tabs 与内容切换。iOS 17 / macOS 14 起提供左右键、Home / End、禁用项跳过，以及自动或手动激活。iOS 26.2 模拟器已验证 LTR、RTL、跨组 Tab、长列表滚动、自动激活及手动模式的独立焦点与提交。macOS 15.6.1 已验证自动模式跳过禁用项、跨组 Tab 和手动激活。Compose 另有纵向、list variant 和独立焦点移动 API。 实际 VoiceOver 的选中、禁用及遍历顺序另待真机验收。 [验收计划](swiftui-parity-plan.md#iphone-真机-voiceover-验收) |
 | text | 支持标题、headline、正文、caption 和 muted 文本。Compose 有更多主题字体角色及自定义内容和样式参数。 |
 | textarea | 原生 TextEditor，多行绑定与错误边框齐备。Compose 的变体、placeholder/尺寸参数及自定义焦点样式未对齐。 |
-| theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、卡片和 Popover 间距、部分字体和动效提供默认值。Compose 的配色集合、图表色及各组件状态样式仍有差别。 当前命名候选的 iPhone 复验覆盖预设编辑保留，macOS 原生验证八预设深浅色切换、状态与自定义颜色角色。 [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47215286262) · [macOS](https://github.com/csdog/compose-foundation/actions/runs/47136703746) |
+| theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、卡片和 Popover 间距、部分字体和动效提供默认值。Compose 的配色集合、图表色及各组件状态样式仍有差别。 主线已有 iPhone 真实编辑中的预设切换与焦点保留，macOS 原生验证八预设深浅色切换、状态与自定义颜色角色。 [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47215286262) · [macOS](https://github.com/csdog/compose-foundation/actions/runs/47136703746) |
 | toast | 支持原有单条通知和 `ToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。基础样式为纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 当前 Nova 候选的队列、关闭补位、Undo 与计时在 macOS 通过。iPhone 居中 Toast 进出无可见位移，堆叠中间卡片标记在视口内消失，另外两张保留。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47225080733) · [居中动效](https://github.com/csdog/compose-foundation/actions/runs/47231040611) · [堆叠动效](https://github.com/csdog/compose-foundation/actions/runs/47237155072/artifacts/15790987099) |
 | toggle | 可绑定选中、禁用及 slot 内容。Compose 还提供多种样式、尺寸和图标位置。 |
 | toggle-group | 支持单选、多选、是否允许空选择、禁用。Compose 另有方向、附加状态与样式变体。 |
