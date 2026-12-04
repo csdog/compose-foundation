@@ -4,24 +4,30 @@ permissions:
   contents: read
 jobs:
   native:
-    name: Compare frozen and wrapped SwiftUI Sheet startup via XCTest
+    name: Verify the exact SwiftUI Sheet product on iPhone
     runs-on: macos-15
-    timeout-minutes: 38
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: 899c3f7f3c3d767ac9771d73f69be01b4ffd1fe0
+          path: sheet-product
           persist-credentials: false
       - name: Select Xcode 26.2
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
       - name: Install XcodeGen if needed
         run: command -v xcodegen || brew install xcodegen
-      - name: Run cold-start controls in the same simulator
+      - name: Run startup, controlled close and reopening via XCTest
         id: audit
-        timeout-minutes: 29
+        timeout-minutes: 21
         run: |
           set -euo pipefail
-          output="$RUNNER_TEMP/sheet-xctest-witness-ab"
+          output="$RUNNER_TEMP/sheet-product-xctest"
+          export SHEET_PRODUCT_SWIFTUI="$GITHUB_WORKSPACE/sheet-product/shadcn/iosApp"
           model=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro
           runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-2
           swiftui=shadcn/iosApp
@@ -51,6 +57,6 @@ jobs:
         if: ${{ !cancelled() && steps.audit.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-sheet-xctest-witness-ab
+          name: swiftui-sheet-product-xctest
           retention-days: 7
-          path: ${{ runner.temp }}/sheet-xctest-witness-ab/
+          path: ${{ runner.temp }}/sheet-product-xctest/

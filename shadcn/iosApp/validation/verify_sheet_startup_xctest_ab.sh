@@ -6,7 +6,7 @@ output=${2:?Pass a new directory for the A/B artifacts}
 mkdir -p "$output"
 output=$(cd "$output" && pwd)
 validation=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-swiftui=$(dirname "$validation")
+swiftui=${SHEET_PRODUCT_SWIFTUI:-$(dirname "$validation")}
 work=$(mktemp -d)
 token=$(uuidgen | tr -d '-' | tr '[:upper:]' '[:lower:]')
 bundle_prefix="com.toutiaoyan.compose.foundation.audit.sheetstartup.r$token"
@@ -98,7 +98,7 @@ PYTHON
     bounded 20 "$artifacts/test-results.json" xcrun xcresulttool get test-results tests --path "$result" || status=1
   fi
   bounded 15 "$artifacts/container.log" xcrun simctl get_app_container "$device" "$bundle" data || true
-  if [[ -s "$artifacts/container.log" && -f "$artifacts/symbols/uuids.log" ]]; then
+  if [[ "$lane" != product && -s "$artifacts/container.log" && -f "$artifacts/symbols/uuids.log" ]]; then
     python3 "$validation/retain_sheet_xctest_evidence.py" "$bundle" "$artifacts" || status=1
   fi
   bounded 15 "$artifacts/uninstall-app.log" xcrun simctl uninstall "$device" "$bundle" || true
@@ -107,6 +107,20 @@ PYTHON
 }
 
 git -C "$validation" rev-parse HEAD > "$output/revision.txt"
+if [[ -n "${SHEET_PRODUCT_SWIFTUI:-}" ]]; then
+  git -C "$swiftui" rev-parse HEAD > "$output/product-revision.txt"
+  run_lane product
+  python3 - "$output/product/summary.json" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+summary = json.loads(Path(sys.argv[1]).read_text())
+if (summary["passedTests"], summary["failedTests"], summary["totalTestCount"]) != (4, 0, 4):
+    raise SystemExit("Expected all four native product tests to run and pass")
+PYTHON
+  exit 0
+fi
 control=0
 candidate=0
 run_lane control || control=$?

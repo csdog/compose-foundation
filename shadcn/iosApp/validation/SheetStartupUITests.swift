@@ -37,6 +37,29 @@ final class SheetStartupUITests: XCTestCase {
     }
 
     @MainActor
+    func testDProductSheetVetoDismissalAndReopen() {
+        let app = launch("slot")
+        let open = app.buttons["Open system sheet"]
+        let close = app.buttons["Close from content"]
+        XCTAssertTrue(open.waitForExistence(timeout: 8))
+        open.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        close.tap()
+        XCTAssertTrue(app.staticTexts["Sheet content close requests: 1"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Sheet content dismissals: 0"].exists)
+        XCTAssertTrue(close.isHittable)
+        close.tap()
+        XCTAssertTrue(app.staticTexts["System sheet close requests: 2"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["System sheet dismissals: 1"].waitForExistence(timeout: 8))
+        XCTAssertFalse(close.exists)
+        XCTAssertTrue(open.isHittable)
+        open.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Sheet content close requests: 2"].exists)
+        XCTAssertTrue(app.staticTexts["Sheet content dismissals: 1"].exists)
+    }
+
+    @MainActor
     private func launch(_ role: String) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
