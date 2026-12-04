@@ -103,6 +103,18 @@ static BOOL sendFrame(id client, dispatch_queue_t queue, void *message) {
     return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_MSEC)) == 0 && accepted;
 }
 
+static void releaseContacts(id client, dispatch_queue_t queue, NSArray<NSDictionary *> *contacts,
+                            MakeHand hand, MakeFinger finger, AppendFinger append, WrapHID wrap) {
+    if (!contacts.count) return;
+    NSMutableArray *releases = [NSMutableArray arrayWithCapacity:contacts.count];
+    for (NSDictionary *contact in contacts) {
+        NSMutableDictionary *release = [contact mutableCopy];
+        release[@"phase"] = @"up";
+        [releases addObject:release];
+    }
+    sendFrame(client, queue, messageForFrame(releases, hand, finger, append, wrap));
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         if (argc != 4) return fail(@"Expected developer directory, simulator UDID and timeline JSON");
@@ -134,6 +146,8 @@ int main(int argc, const char *argv[]) {
             if (!client) return fail(@"The requested booted simulator did not expose its Indigo HID client");
             fprintf(stderr, "TRACE: dispatching %lu scheduled frames\n", (unsigned long)[frames count]);
             dispatch_queue_t queue = dispatch_queue_create("composefoundation.carousel.contacts.ack", DISPATCH_QUEUE_SERIAL);
+            dispatch_group_t acknowledgements = dispatch_group_create();
+            __block NSUInteger rejected = 0;
             mach_timebase_info_data_t clock;
             mach_timebase_info(&clock);
             const double ticksPerMs = 1000000.0 * clock.denom / clock.numer;
@@ -155,23 +169,31 @@ int main(int argc, const char *argv[]) {
                 mach_wait_until(deadline);
                 double actual = (mach_absolute_time() - start) / ticksPerMs;
                 printf("scheduled=%.2fms sent=%.2fms children=%lu\n", at, actual, (unsigned long)contacts.count);
-                if (actual - at <= 30) {
-                    lastContacts = contacts;
-                    if (sendFrame(client, queue, messageForFrame(contacts, hand, finger, append, wrap))) {
-                        if (at == 0) fprintf(stderr, "TRACE: Indigo acknowledged the first frame\n");
-                        continue;
-                    }
+                if (actual - at > 30) {
+                    releaseContacts(client, queue, lastContacts, hand, finger, append, wrap);
+                    return fail(@"The simulator sender missed a digitizer frame deadline");
                 }
-                if (lastContacts.count) {
-                    NSMutableArray *releases = [NSMutableArray array];
-                    for (NSDictionary *contact in lastContacts) {
-                        NSMutableDictionary *release = [contact mutableCopy];
-                        release[@"phase"] = @"up";
-                        [releases addObject:release];
-                    }
-                    sendFrame(client, queue, messageForFrame(releases, hand, finger, append, wrap));
+                void *message = messageForFrame(contacts, hand, finger, append, wrap);
+                if (!message) {
+                    releaseContacts(client, queue, lastContacts, hand, finger, append, wrap);
+                    return fail(@"The simulator sender could not construct a digitizer frame");
                 }
-                return fail(@"Indigo did not acknowledge a scheduled digitizer frame in time");
+                lastContacts = contacts;
+                dispatch_group_enter(acknowledgements);
+                // A late completion must not shift the timestamps of later input frames.
+                [client sendWithMessage:message freeWhenDone:YES completionQueue:queue completion:^(NSError *error) {
+                    if (error) rejected += 1;
+                    if (at == 0 && !error) fprintf(stderr, "TRACE: Indigo acknowledged the first frame\n");
+                    dispatch_group_leave(acknowledgements);
+                }];
+            }
+            if (dispatch_group_wait(acknowledgements, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_MSEC)) != 0) {
+                releaseContacts(client, queue, lastContacts, hand, finger, append, wrap);
+                return fail(@"Indigo did not acknowledge the complete digitizer schedule");
+            }
+            if (rejected != 0) {
+                releaseContacts(client, queue, lastContacts, hand, finger, append, wrap);
+                return fail(@"Indigo rejected one or more digitizer frames");
             }
         } @catch (NSException *error) {
             return fail([NSString stringWithFormat:@"The private simulator ABI rejected input (%@)", error.name]);
