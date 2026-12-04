@@ -17,6 +17,12 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 按现有优先级完成 Tabs、Menubar、Navigation Menu 与弹层焦点，再验收 Combobox、Select、Calendar、Toast、Carousel 和 Theme，之后继续覆盖其余 registry 条目。各阶段按实际证据更新进度，待测项保留到对应状态验证完成。 [组件验收 SOP](shadcn-component-sop.md)
 
+## Theme 与 Input 预设验收
+
+Input 的绘制高度走每套固定 shadcn 样式的尺寸角色，并随 Dynamic Type 调整。独立验收最小 44 pt 触控范围、错误与编辑状态、切换预设后的文本及保存计数。中心点击继续由原生编辑器处理，并验证公开调用方的 `.focused` 可以在已编辑状态请求或清除焦点。iOS 15 起额外验收未绘制区域收到的触摸。保留 iOS 14 与 macOS 11 的现有安装目标。 [固定上游样式](https://github.com/shadcn-ui/ui/tree/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles)
+
+实时切换另行验证。在同一个原生编辑器内键入，保持调用方的 `.focused` 为 true，切换默认主题 → Mira → 默认主题，每次切换后继续键入。核对同一编辑器的标识、完整文本和开始／结束编辑的次数，最后显式清除焦点。先在原生 SwiftUI TextField 上确认模拟器能稳定接收带大小写的硬件键，再执行组件用例。记录 iPhone 实测、旧系统及实际辅助技术操作各自的验收结果。 [本次原生验收入口](https://github.com/csdog/compose-foundation/blob/84e16cd42f1598758b2f62ddadd6aaec85563fdb/.github/workflows/component-baselines.yml#L95-L159)
+
 ## SwiftUI 动画对齐
 
 逐项核对同一固定版本的 shadcn Base UI / Nova，记录触发条件、起止状态、持续时间、延迟、缓动或弹簧、位移方向、缩放和透明度。先验证上游定义和运行结果，再复用 SwiftUI 的共享动效规则。有明确上游动效的状态按其语义实现。上游无动效的状态保持即时更新。记录原生手势和渲染差异及其原因，避免为逐帧像素匹配写死偏移、透明度或时长。
