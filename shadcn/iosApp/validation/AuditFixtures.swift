@@ -236,7 +236,7 @@ struct MenuGroupsInteractionFixture: View {
                 Text("Viewport: \(Int(frame.minX)) \(Int(frame.maxX))")
             }
         }
-        .frame(width: 290, height: 68)
+        .frame(width: 250, height: 68)
     }
 
     private var menubar: some View {
