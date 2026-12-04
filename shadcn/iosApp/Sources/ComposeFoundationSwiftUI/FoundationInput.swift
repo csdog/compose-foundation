@@ -24,7 +24,7 @@ public struct Input: View {
             return max(height, scaledFieldHeight * height / 32)
         }
         #if os(iOS)
-        if #available(iOS 15, *), let fieldHeight {
+        if #available(iOS 15, *) {
             InputExpandedTouch(paintedHeight: fieldHeight) { focus in
                 styledField(field.focused(focus), height: fieldHeight)
             }
@@ -75,14 +75,15 @@ public struct Input: View {
 private struct InputExpandedTouch<Field: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     @FocusState private var editorFocused: Bool
-    let paintedHeight: CGFloat
+    let paintedHeight: CGFloat?
     @ViewBuilder let field: (FocusState<Bool>.Binding) -> Field
 
     var body: some View {
         field($editorFocused)
             .overlay {
                 GeometryReader { geometry in
-                    let edgeHeight = max(0, (geometry.size.height - paintedHeight) / 2)
+                    // Keep the native editor mounted when the caller changes theme.
+                    let edgeHeight = paintedHeight.map { max(0, (geometry.size.height - $0) / 2) } ?? 0
                     VStack(spacing: 0) {
                         focusPadding(height: edgeHeight)
                         Spacer(minLength: 0).allowsHitTesting(false)
