@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from statistics import median
 import subprocess
+import sys
 
 from PIL import Image
 
@@ -12,6 +13,7 @@ from PIL import Image
 WIDTH, HEIGHT, SCALE = 1206, 2622, 3
 HOST_BOX = (90, 330, 122, 362)
 MAX_TRANSITION_FRAME_GAP_MS = 50
+INCONCLUSIVE_FRAME_SAMPLING = 75
 UPSTREAM = {
     "revision": "0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4",
     "primitive": "Base UI",
@@ -24,6 +26,10 @@ UPSTREAM = {
     "closing_to_y_css_px": 0,
     "panel_fades": True,
 }
+
+
+class InconclusiveFrameSampling(RuntimeError):
+    """The video could not sample a required transition."""
 
 
 def frame_times(video):
@@ -88,10 +94,12 @@ def require_transition_frames(pts, trigger, name):
     start = max(0, trigger - 1)
     finish = next((i for i, time in enumerate(pts[trigger:], trigger) if time >= pts[trigger] + UPSTREAM["duration_ms"]), None)
     if start == trigger or finish is None:
-        raise RuntimeError(f"Inconclusive {name} recording: missing frames at the transition boundary")
+        raise InconclusiveFrameSampling(f"Inconclusive {name} recording: missing frames at the transition boundary")
     gap = max(pts[i] - pts[i - 1] for i in range(start + 1, finish + 1))
     if gap > MAX_TRANSITION_FRAME_GAP_MS:
-        raise RuntimeError(f"Inconclusive {name} recording: {gap:.1f} ms display gap (limit {MAX_TRANSITION_FRAME_GAP_MS} ms)")
+        raise InconclusiveFrameSampling(
+            f"Inconclusive {name} recording: {gap:.1f} ms display gap (limit {MAX_TRANSITION_FRAME_GAP_MS} ms)"
+        )
 
 
 def extract_frame(video, index, output):
@@ -212,8 +220,13 @@ def measure(directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    measure(parser.parse_args().directory)
+    try:
+        measure(parser.parse_args().directory)
+    except InconclusiveFrameSampling as error:
+        print(error, file=sys.stderr)
+        return INCONCLUSIVE_FRAME_SAMPLING
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

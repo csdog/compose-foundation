@@ -62,7 +62,7 @@ PYTHON
 }
 
 record_cycle() (
-  local scenario="$1" destination="$output/$1" attempt
+  local scenario="$1" destination="$output/$2" attempt
   trap stop_recording EXIT
   mkdir "$destination" || exit 1
   rm -f "$documents"/{open-popover,close-popover,popover-open-ready,popover-trace.json} || exit 1
@@ -119,7 +119,24 @@ PYTHON
   fi
 )
 
+record_normal_cycle() {
+  local destination status
+  for destination in normal normal-2 normal-3; do
+    if record_cycle normal "$destination"; then
+      return 0
+    else
+      status=$?
+    fi
+    # The report reserves 75 for incomplete frame sampling. Native assertion failures exit 1.
+    if [[ "$status" != 75 ]]; then
+      return "$status"
+    fi
+    echo "Inconclusive frame sampling in $destination"
+  done
+  return "$status"
+}
+
 failed=0
-record_cycle normal || failed=1
-record_cycle reversal || failed=1
+record_normal_cycle || failed=1
+record_cycle reversal reversal || failed=1
 exit "$failed"
