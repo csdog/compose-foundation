@@ -13,7 +13,25 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
     @Binding private var isPresented: Bool
     #if os(macOS)
     @State private var pendingDismissal: Task<Void, Never>?
-    @State private var pendingBackdropClose: UUID?
+    @State private var pendingBackdropClose: BackdropClose?
+
+    private struct BackdropClose {
+        let id: UUID
+        weak var window: NSWindow?
+        weak var editor: NSTextView?
+        weak var editorDelegate: AnyObject?
+        var didRequestDismissal = false
+    }
+
+    private struct BackdropObservation: Equatable {
+        let isPresented: Bool
+        let request: UUID?
+    }
+
+    private var backdropObservation: BackdropObservation {
+        let request = pendingBackdropClose.flatMap { $0.didRequestDismissal ? $0.id : nil }
+        return BackdropObservation(isPresented: isPresented, request: request)
+    }
     #endif
 
     private let transitionDuration: TimeInterval = 0.20
@@ -117,10 +135,7 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
                 })
                 .animation(reduceMotion ? nil : .easeInOut(duration: transitionDuration), value: isPresented)
                 #if os(macOS)
-                .onChange(of: isPresented) { presented in
-                    pendingBackdropClose = nil
-                    if presented { pendingDismissal?.cancel() }
-                }
+                .onChange(of: backdropObservation, perform: observeBackdropDismissal)
                 .onDisappear {
                     pendingBackdropClose = nil
                     pendingDismissal?.cancel()
@@ -260,23 +275,44 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         #if os(macOS)
         guard pendingBackdropClose == nil else { return }
         let request = UUID()
-        pendingBackdropClose = request
         let clickWindow = NSApplication.shared.currentEvent.flatMap { event -> NSWindow? in
             guard event.type == .leftMouseDown || event.type == .leftMouseUp else { return nil }
             return event.window
         }
-        // Let AppKit finish routing the click. Only the originating window may end editing.
-        DispatchQueue.main.async { [weak clickWindow] in
-            guard pendingBackdropClose == request else { return }
-            pendingBackdropClose = nil
-            guard isPresented else { return }
-            foundationEndEditingBeforeBackdropDismissal(in: clickWindow)
-            close()
+        pendingBackdropClose = BackdropClose(id: request, window: clickWindow)
+        // Let AppKit finish routing the click before sending the binding request.
+        DispatchQueue.main.async {
+            guard var pending = pendingBackdropClose, pending.id == request else { return }
+            guard isPresented else {
+                pendingBackdropClose = nil
+                return
+            }
+            pending.editor = pending.window?.firstResponder as? NSTextView
+            pending.editorDelegate = pending.editor?.delegate
+            pending.didRequestDismissal = true
+            pendingBackdropClose = pending
+            isPresented = false
         }
         #else
         close()
         #endif
     }
+
+    #if os(macOS)
+    private func observeBackdropDismissal(_ observation: BackdropObservation) {
+        // SwiftUI's next update settles the request even when the caller keeps the sheet open.
+        if let pending = pendingBackdropClose, observation.request == pending.id {
+            pendingBackdropClose = nil
+            if !observation.isPresented, let window = pending.window, let editor = pending.editor,
+               window.firstResponder === editor, editor.delegate === pending.editorDelegate {
+                foundationEndEditingBeforeBackdropDismissal(in: window)
+            }
+        } else if !observation.isPresented {
+            pendingBackdropClose = nil
+        }
+        if observation.isPresented { pendingDismissal?.cancel() }
+    }
+    #endif
 
     private func notifyAfterDismissal() {
         guard !isPresented else { return }

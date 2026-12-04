@@ -288,6 +288,8 @@ macOS 实际窗口中点击 RTL Sheet 的 `FoundationInput`，从 `Pedro` 末尾
 
 随后在 macOS 26 实际 AppKit 窗口做双窗对照。窗口 A 的 Sheet 遮罩接到鼠标事件后，窗口 B 在回调前取得键盘焦点并开始编辑。旧实现结束了窗口 B 的字段编辑，按鼠标来源窗口限定编辑清理的候选保留了窗口 B 的编辑和后续键入。同一构建的两组单窗 RTL 均通过编辑后遮罩关闭、按 D 复开、面板获焦后按 Escape 及最终焦点归还。此运行使用命名版候选，#46 的旧公开命名分支沿用同一窗口范围修复，仍需在该提交复验。 [原生 A/B 日志](https://github.com/csdog/compose-foundation/actions/runs/47112687656/job/144275332448)
 
+在 #46 的 `eb6a99cb` 源码上，尾侧和 RTL Sheet 在普通、减少动态效果及调用方禁用动画时均通过真实鼠标关闭、面板卸载后单次回调和键盘复开。独立 RTL 用例确认，绑定拒绝第一次关闭时面板仍打开且没有回调，但 AppKit 把原字段编辑器换成了宿主视图。修复候选等 SwiftUI 渲染确认关闭后才释放同一窗口的原字段编辑器。候选待复跑这七条用例。[原生验收记录](https://github.com/csdog/compose-foundation/actions/runs/47301441498/artifacts/15826101190)
+
 ### Calendar Nova 单月、当天和月份年份标题
 
 对照 shadcn Base UI / Nova 的 `calendar-demo.tsx`、`calendar-basic.tsx` 和 `calendar-caption.tsx`。截图固定为参考中的 2026 年 11 月 27 日。Nova 使用日历边框、英文短星期名、选中日填色和当天标记，显示首尾周的相邻月份日期。邻月补位只用于提示当前网格的日期排列。现有选区绑定、月份年份原生菜单和翻页边界继续使用原有逻辑。
