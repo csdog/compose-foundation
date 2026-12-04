@@ -60,7 +60,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | dropdown-menu | 自定义外部触发器外观，菜单内容走 SwiftUI Menu。Compose 可控制菜单锚点、portal、焦点和自定义条目状态。 |
 | emoji-text | Apple 系统彩色 emoji，可保留 ZWJ 等 Unicode 序列。Compose 使用自己的 emoji 图形与替换逻辑。 |
 | empty | 支持符号、标题、说明和操作 slot。缺少 Compose 的默认/虚线框变体和说明换行策略。 |
-| field | 纵向显示标题、说明、错误及任意输入。缺少 FieldSet/Legend、横向/响应式排列及 Compose 的分组语义。 |
+| field | 支持 `FieldSet`、`FieldLegend`、`FieldGroup`、纵向说明位置，以及横向和响应式的逻辑起止控件。iOS 16 和 macOS 13 起响应式布局随容器宽度切换，较早支持的系统始终纵向堆叠。macOS 已验证固定宽度控件的 LTR／RTL 位置、堆叠顺序及控件状态。可伸缩 `Input` 的专项和当前候选的 iOS 复拍待验。 [固定宽度对照](https://github.com/csdog/compose-foundation/actions/runs/47223860987/job/144672873232) · [前次 iOS Review](https://github.com/csdog/compose-foundation/actions/runs/47237668877/job/144722182714) |
 | hover-card | 触发器和卡片有延迟打开、指针离开后延迟关闭，并支持触摸长按。Compose 另有共享 provider、位置和更完整的指针过渡控制。 |
 | icon | 支持 SF Symbols、动态字号和可选无障碍标签。Compose 可传入任意 ImageVector 并选择图标变体。 |
 | input | 原生单行输入，支持错误、禁用和编辑时的边框反馈。缺少密码/数字等内建类型和 Compose 样式变体。 |
@@ -141,6 +141,8 @@ xcrun swiftc -parse-as-library -target arm64-apple-macos11.0 -swift-version 6 \
 iOS 审计应用以 iOS 14.0 为部署目标。用 iOS 26.2 SDK 构建后，二进制记录的最低版本为 14.0。在 iPhone 17 Pro（iOS 26.2）上，该构建成功写出全部 69 个条目的 138 张深浅色截图及 `result.txt`。
 
 菜单、popover 和系统对话框的 fixture 使用收起状态。源码差异来自组件实现核对。截图用于查看 SwiftUI 样例。Compose 像素匹配以及手势、键盘和 VoiceOver 需要独立的交互回归测试。
+
+在 macOS 图形会话中运行 `bash shadcn/iosApp/validation/verify_field_layout_macos.sh <输出目录> <候选提交完整 SHA>`。脚本用同一原生夹具对照 `ab53a81e` 和候选，分别测量横向与响应式布局的真实 `Input`，记录 LTR／RTL 的宽度和控件位置，再复跑候选的固定宽度用例。Xcode 同时检查 iOS 14 模拟器和 macOS 11 部署目标。iOS 深浅色截图通过 `field,label` 的 SwiftUI Review 复拍。
 
 启动 iOS 审计应用时传入 `--combobox-interaction` 可打开单选和多选测试页。macOS 可构建同一测试页。
 
