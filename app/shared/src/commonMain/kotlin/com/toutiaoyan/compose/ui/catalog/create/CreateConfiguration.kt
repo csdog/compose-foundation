@@ -146,8 +146,7 @@ internal data class CreateConfiguration(
             field: CreateShuffleField,
             current: T,
             options: List<T>,
-        ): T =
-            if (field in locks) current else options.randomOrNull(random) ?: current
+        ): T = if (field in locks) current else options.randomOrNull(random) ?: current
 
         // Keep the displayed choice when another field changes its available options.
         val styles =
