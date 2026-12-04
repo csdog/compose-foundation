@@ -142,28 +142,35 @@ internal data class CreateConfiguration(
         locks: Set<CreateShuffleField>,
         random: Random = Random.Default,
     ): CreateConfiguration {
-        fun <T> pick(field: CreateShuffleField, current: T, options: List<T>): T =
+        fun <T> pick(
+            field: CreateShuffleField,
+            current: T,
+            options: List<T>,
+        ): T =
             if (field in locks) current else options.randomOrNull(random) ?: current
 
         // Keep the displayed choice when another field changes its available options.
-        val styles = StylePreset.entries.filter { candidate ->
-            if (CreateShuffleField.Radius !in locks) {
-                true
-            } else {
-                val design = copy(style = candidate)
-                design.effectiveRadius == effectiveRadius &&
-                    (design.isRadiusFixed || design.canChooseRadius(design.effectiveRadius))
+        val styles =
+            StylePreset.entries.filter { candidate ->
+                if (CreateShuffleField.Radius !in locks) {
+                    true
+                } else {
+                    val design = copy(style = candidate)
+                    design.effectiveRadius == effectiveRadius &&
+                        (design.isRadiusFixed || design.canChooseRadius(design.effectiveRadius))
+                }
             }
-        }
-        val baseColors = BaseColor.entries.filter { candidate ->
-            val keepsTheme = CreateShuffleField.Accent !in locks || accent != Accent.Base || candidate == baseColor
-            val keepsChart = CreateShuffleField.ChartColor !in locks || chartColor in chartColors(candidate)
-            keepsTheme && keepsChart
-        }
-        val menuColors = MENU_COLORS.filter { candidate ->
-            CreateShuffleField.MenuAccent !in locks ||
-                copy(menuColor = candidate).effectiveMenuAccent == effectiveMenuAccent
-        }
+        val baseColors =
+            BaseColor.entries.filter { candidate ->
+                val keepsTheme = CreateShuffleField.Accent !in locks || accent != Accent.Base || candidate == baseColor
+                val keepsChart = CreateShuffleField.ChartColor !in locks || chartColor in chartColors(candidate)
+                keepsTheme && keepsChart
+            }
+        val menuColors =
+            MENU_COLORS.filter { candidate ->
+                CreateShuffleField.MenuAccent !in locks ||
+                    copy(menuColor = candidate).effectiveMenuAccent == effectiveMenuAccent
+            }
 
         val design =
             copy(
