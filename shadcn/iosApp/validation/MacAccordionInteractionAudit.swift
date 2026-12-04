@@ -78,6 +78,58 @@ private struct AccordionProbe: View {
     }
 }
 
+@MainActor
+private final class AccordionProposalResult: ObservableObject {
+    @Published var containerHeight: CGFloat = 230
+    @Published var usesGeometryReader = false
+    @Published var expanded: Set<Int> = [1]
+    var componentHeight: CGFloat?
+    var referenceHeight: CGFloat?
+}
+
+private struct AccordionProposalProbe: View {
+    @ObservedObject var result: AccordionProposalResult
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 20) {
+            Accordion([Choice("Panel", value: 1)], expanded: $result.expanded) { _ in
+                panel { result.componentHeight = $0 }
+            }
+            .frame(width: 140)
+
+            // This is the pre-transition vertical stack, under the same parent proposal.
+            VStack(alignment: .leading, spacing: 0) {
+                Color.clear.frame(height: 44)
+                panel { result.referenceHeight = $0 }
+                    .padding(.horizontal, 1)
+                    .padding(.bottom, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(width: 140)
+        }
+        .frame(height: result.containerHeight, alignment: .top)
+        .frame(width: 320, height: 280, alignment: .top)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+
+    private func panel(record: @escaping (CGFloat) -> Void) -> some View {
+        Group {
+            if result.usesGeometryReader {
+                GeometryReader { _ in Color.clear }
+            } else {
+                ScrollView { Color.clear.frame(height: 440) }
+            }
+        }
+        .background {
+            GeometryReader { geometry in
+                Color.clear
+                    .onAppear { record(geometry.size.height) }
+                    .onChange(of: geometry.size.height, perform: record)
+            }
+        }
+    }
+}
+
 @main @MainActor
 enum MacAccordionInteractionAudit {
     static func main() {
@@ -133,11 +185,55 @@ enum MacAccordionInteractionAudit {
 
             if #available(macOS 13, *) {
                 await verifyMotion(result)
+                if CommandLine.arguments.contains("--check-closed-input-and-proposals") {
+                    await verifyClosedInputAndProposals(result, window: window)
+                }
             }
             print("PASS: Nova Accordion opens and closes independently, respects disabled states, and writes once per action")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyClosedInputAndProposals(_ result: AccordionResult, window: NSWindow) async {
+        let actions = result.panelActions
+        let writes = result.writes
+        result.expanded = [1]
+        try? await Task.sleep(for: .milliseconds(300))
+        await click(topOffset: 76, window: window)
+        require(result.panelActions == actions + [1], "The open panel must receive this AppKit click")
+
+        result.expanded = []
+        try? await Task.sleep(for: .milliseconds(300))
+        await click(topOffset: 76, window: window)
+        require(result.panelActions == actions + [1] && result.writes == writes && result.expanded.isEmpty,
+                "The same coordinate must not click the closed panel or change the binding")
+
+        let proposals = AccordionProposalResult()
+        window.contentView = NSHostingView(rootView: AccordionProposalProbe(result: proposals))
+        let tall = await verifyProposal(proposals, label: "bounded ScrollView")
+        proposals.containerHeight = 170
+        let short = await verifyProposal(proposals, label: "resized ScrollView")
+        require(tall - short > 40, "The ScrollView should track the shorter parent proposal")
+        proposals.expanded = []
+        try? await Task.sleep(for: .milliseconds(300))
+        proposals.componentHeight = nil
+        proposals.referenceHeight = nil
+        proposals.usesGeometryReader = true
+        proposals.expanded = [1]
+        _ = await verifyProposal(proposals, label: "reopened bounded GeometryReader")
+        print("TRACE: closed pointer input and finite layout proposals passed")
+    }
+
+    private static func verifyProposal(_ proposals: AccordionProposalResult, label: String) async -> CGFloat {
+        try? await Task.sleep(for: .milliseconds(300))
+        guard let component = proposals.componentHeight, let reference = proposals.referenceHeight else {
+            require(false, "\(label): missing component or reference height")
+            return 0
+        }
+        require(reference > 60 && abs(component - reference) <= 1,
+                "\(label): expected equivalent proposal heights, got component=\(component), reference=\(reference)")
+        return component
     }
 
     private static func verifyMotion(_ result: AccordionResult) async {
