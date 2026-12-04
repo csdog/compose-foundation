@@ -409,7 +409,8 @@ struct MenuGroupsInteractionFixture: View {
                 .init(id: "overview", title: "Overview") { result = "Overview" },
                 .init(id: "settings", title: "Settings") { result = "Settings" },
             ])),
-            .link(id: "restricted", title: "Restricted link", destination: docsURL.appendingPathComponent("restricted"), isEnabled: false),
+            .link(id: "restricted", title: restrictedNavigationLabel,
+                  destination: docsURL.appendingPathComponent("restricted"), isEnabled: false),
             .link(id: "docs", title: "Docs", destination: docsURL),
             .group(.init(id: "resources", title: "Resources", actions: [
                 .init(id: "guide", title: "User guide") { result = "User guide" },
@@ -425,6 +426,16 @@ struct MenuGroupsInteractionFixture: View {
         } else {
             menu
         }
+    }
+
+    private var restrictedNavigationLabel: String {
+        #if os(iOS) && MENU_COMPACT_TRACE
+        if CompactMenuKeyTrace.isEnabled, scope == .navigation, horizontalSizeClass == .compact,
+           ProcessInfo.processInfo.arguments.contains("--menus-navigation-fit") {
+            return "Locked"
+        }
+        #endif
+        return "Restricted link"
     }
 }
 

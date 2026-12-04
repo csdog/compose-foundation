@@ -23,6 +23,9 @@ private final class ChoiceKeyAuditWindow: UIWindow {
 #if MENU_COMPACT_TRACE
 private final class CompactMenuAuditWindow: UIWindow {
     private static let menuUsages: Set<Int> = [40, 41, 43, 44, 79, 80, 81, 82]
+    private let capturesNavigationScroll = ProcessInfo.processInfo.arguments.contains("--menus-navigation-scroll-geometry")
+        && ProcessInfo.processInfo.arguments.contains("--menus-navigation-only")
+    private var lastScrollTrace: String?
 
     func observeFocus() {
         let center = NotificationCenter.default
@@ -30,6 +33,49 @@ private final class CompactMenuAuditWindow: UIWindow {
                            name: UIFocusSystem.didUpdateNotification, object: nil)
         center.addObserver(self, selector: #selector(focusUpdated(_:)),
                            name: UIFocusSystem.movementDidFailNotification, object: nil)
+        if capturesNavigationScroll {
+            Task { @MainActor [weak self] in
+                // The hosting view can measure its scroll content after the window first becomes visible.
+                for _ in 0..<20 {
+                    self?.recordNavigationScroll()
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+            }
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        recordNavigationScroll()
+    }
+
+    private func recordNavigationScroll() {
+        guard capturesNavigationScroll, let root = rootViewController?.viewIfLoaded else { return }
+        var pending = [root]
+        var records: [[String: Any]] = []
+        while let view = pending.popLast() {
+            guard view.window === self, !view.isHidden, view.alpha > 0 else { continue }
+            pending.append(contentsOf: view.subviews.reversed())
+            guard let scroll = view as? UIScrollView, !scroll.bounds.isEmpty else { continue }
+            let bounds = scroll.bounds
+            let frame = scroll.convert(bounds, to: self)
+            let size = scroll.contentSize
+            let inset = scroll.adjustedContentInset
+            records.append([
+                "identity": String(describing: ObjectIdentifier(scroll)),
+                "class": String(describing: type(of: scroll)),
+                "bounds": [bounds.minX, bounds.minY, bounds.width, bounds.height].map { Double($0) },
+                "windowFrame": [frame.minX, frame.minY, frame.width, frame.height].map { Double($0) },
+                "contentSize": [size.width, size.height].map { Double($0) },
+                "contentOffset": [scroll.contentOffset.x, scroll.contentOffset.y].map { Double($0) },
+                "adjustedInsets": [inset.top, inset.left, inset.bottom, inset.right].map { Double($0) },
+                "isScrollEnabled": scroll.isScrollEnabled,
+            ])
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: records, options: .sortedKeys),
+              let record = String(data: data, encoding: .utf8), record != lastScrollTrace else { return }
+        lastScrollTrace = record
+        CompactMenuKeyTrace.record("navigation scroll geometry \(record)")
     }
 
     override func sendEvent(_ event: UIEvent) {
@@ -41,6 +87,7 @@ private final class CompactMenuAuditWindow: UIWindow {
             }
         }
         super.sendEvent(event)
+        recordNavigationScroll()
     }
 
     @objc private func focusUpdated(_ notification: Notification) {
@@ -50,6 +97,9 @@ private final class CompactMenuAuditWindow: UIWindow {
         let failed = notification.name == UIFocusSystem.movementDidFailNotification
         CompactMenuKeyTrace.record("UIKit focus failed=\(failed) heading=\(context.focusHeading.rawValue) "
             + "previous=\(describe(context.previouslyFocusedItem)) next=\(describe(context.nextFocusedItem))")
+        if capturesNavigationScroll {
+            DispatchQueue.main.async { [weak self] in self?.recordNavigationScroll() }
+        }
     }
 
     private func describe(_ item: (any UIFocusItem)?) -> String {

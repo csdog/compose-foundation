@@ -38,6 +38,22 @@ def calibrate_ingress(initial, tab, target, neighbors):
             raise IngressCalibrationError(phase, saw_item)
 
 
+def navigation_scroll_geometry(routing):
+    marker = " navigation scroll geometry "
+    snapshot = next((json.loads(line.split(marker, 1)[1])
+                     for line in reversed(routing.splitlines()) if marker in line), None)
+    if snapshot is None or len(snapshot) != 1:
+        return None
+    row = snapshot[0]
+    width, height = row["bounds"][2:]
+    content_width, content_height = row["contentSize"]
+    _, left, _, right = row["adjustedInsets"]
+    if min(width, height, content_width, content_height) <= 0:
+        return None
+    overflow = content_width + left + right - width
+    return {**row, "horizontalOverflow": overflow, "fits": overflow <= 1}
+
+
 def has_native_focus_outline(image, screen, frame):
     """Require both item-specific side rails so a ScrollView outline cannot count as item focus."""
     x_scale = image.width / screen["width"]
@@ -84,6 +100,8 @@ def main():
                         help="Compare stock Menubar-shaped buttons and native sheet key routing.")
     parser.add_argument("--compact-ingress", action="store_true",
                         help="Compare calibrated native entry on product and diagnostic trigger rows only.")
+    parser.add_argument("--compact-navigation-fit", action="store_true",
+                        help="Compare measurable fit and overflow while retaining the same horizontal scroller.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
@@ -97,6 +115,8 @@ def main():
     if args.compact_ingress and (not args.compact_routing_trace
                                  or args.compact_navigation_comparison or args.compact_stock_menubar):
         parser.error("--compact-ingress needs --compact-routing-trace and runs separately from the other comparisons")
+    if args.compact_navigation_fit and not args.compact_ingress:
+        parser.error("--compact-navigation-fit requires --compact-ingress")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -192,7 +212,8 @@ def main():
         outside_args = ["--menus-outside-input"] if outside_input else []
         variant_args = [f"--menus-navigation-{navigation_variant}"] if navigation_variant else []
         native_args = ["--menus-compact-native-triggers"] if native_trigger else []
-        launch_menu_fixture(direction, mode, *outside_args, *variant_args, *native_args)
+        geometry_args = ["--menus-navigation-scroll-geometry"] if args.compact_navigation_fit else []
+        launch_menu_fixture(direction, mode, *outside_args, *variant_args, *native_args, *geometry_args)
         layouts = (args.size_class,) if args.size_class else ("compact", "regular")
         return wait_for_launch(trigger, "Result: No action", layouts=layouts)
 
@@ -367,12 +388,14 @@ def main():
             ("navigation", "Project", ("Docs", "Resources"), "Restricted link", ("Overview", "Settings"), ("User guide",)),
         )
 
-        def run(direction, case, native_trigger, navigation_variant=None):
+        def run(direction, case, native_trigger, navigation_variant=None, expected_fit=None):
             nonlocal trace_folder, trace_step
             component, target, neighbors, disabled, opened, other_panel = case
             variant = "native-trigger" if native_trigger else "product"
             if navigation_variant:
                 variant = f"{variant}-{navigation_variant}"
+            elif expected_fit is False:
+                variant = f"{variant}-overflow"
             label = f"{direction.lower()}-fka-{component}-{variant}"
             trace_folder = trace_root / label
             trace_folder.mkdir(parents=True, exist_ok=True)
@@ -381,6 +404,7 @@ def main():
             panel_rows = opened + other_panel
             saw_item = None
             verified = []
+            geometry = None
 
             def expect_closed():
                 elements = expect(*controls, disabled, "Result: No action", "Layout: compact", absent=panel_rows)
@@ -398,6 +422,21 @@ def main():
                 expect_closed()
                 routing = (trace_folder / "routing.log").read_text(encoding="utf-8")
                 assert ("compact native trigger row" in routing) == native_trigger, "Unexpected trigger comparison variant"
+                if expected_fit is not None:
+                    deadline = time.monotonic() + 6
+                    while time.monotonic() < deadline:
+                        geometry = navigation_scroll_geometry(routing)
+                        if geometry is not None:
+                            break
+                        time.sleep(0.2)
+                        routing = (trace_folder / "routing.log").read_text(encoding="utf-8")
+                    assert geometry is not None, "Could not identify one laid-out native scroll view"
+                    print(f"GEOMETRY: {label} {geometry!r}", flush=True)
+                    assert geometry["fits"] == expected_fit, (
+                        f"Expected measured {'fit' if expected_fit else 'overflow'}, "
+                        f"got {geometry['horizontalOverflow']:.2f} pt horizontal overflow"
+                    )
+                    verified.append("measured-scroll-geometry")
 
                 def tab(phase, attempt):
                     outlined = focus_outlines(press(43), controls, role="AXButton")
@@ -440,11 +479,20 @@ def main():
                     status, detail = "PASS", f"Space opened {target}, Escape changed no result, and direct Space reopened it"
             if status != "PASS":
                 trace("failure")
-            outcomes.append({"case": label, "status": status, "detail": detail, "verified": verified})
+            outcome = {"case": label, "status": status, "detail": detail, "verified": verified}
+            if expected_fit is not None:
+                outcome["scrollGeometry"] = geometry
+            outcomes.append(outcome)
             print(f"{status}: {label}: {detail}", flush=True)
             return saw_item
 
         for direction in ("LTR", "RTL"):
+            if args.compact_navigation_fit:
+                navigation = cases[1]
+                run(direction, navigation, native_trigger=False, expected_fit=False)
+                fit = (*navigation[:3], "Locked", *navigation[4:])
+                run(direction, fit, native_trigger=False, navigation_variant="fit", expected_fit=True)
+                continue
             for case in cases:
                 product_saw_item = run(direction, case, native_trigger=False)
                 native_saw_item = run(direction, case, native_trigger=True)
