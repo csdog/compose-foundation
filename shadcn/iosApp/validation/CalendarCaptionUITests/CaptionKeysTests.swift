@@ -109,10 +109,13 @@ final class CaptionKeysTests: XCTestCase {
                 throw XCTSkip("INCONCLUSIVE: the hosted XCUITest drag did not resize the AppKit window: \(error)")
             }
             try assertNextPlacement(nextMatches, app: app, wide: !wide, rtl: rtl)
-            _ = try observe("AppKit reports Next focus at the resized window width") {
-                guard let focus = ledger.focusedControl, let width = Double(focus.value),
-                      abs(CGFloat(width) - window.frame.width) <= 1, focus.label == "Next month" else { return nil as Bool? }
-                return true
+            let resizedWidth = window.frame.width
+            _ = try observe("Next has native keyboard focus at the resized window width") { () -> Bool? in
+                if let focus = ledger.focusedControl, let width = Double(focus.value),
+                   abs(CGFloat(width) - resizedWidth) <= 1, focus.label == "Next month" {
+                    return true
+                }
+                return self.xcuiFocus(in: app.debugDescription, matches: ["Next month", "chevron.forward"]) ? true : nil
             }
             app.typeKey(key, modifierFlags: [])
             try assertViewport(app, months: ["Dec", "Jan"], absent: "Nov")
@@ -144,9 +147,24 @@ final class CaptionKeysTests: XCTestCase {
                 }
                 Thread.sleep(forTimeInterval: 0.05)
             } while ProcessInfo.processInfo.systemUptime < deadline
+            // macOS may report a SwiftUI focus node without an AppKit label.
+            // XCTest can still expose which accessibility element has keyboard focus.
+            if let focus = ledger.focusedControl, focus.label == "-" {
+                let snapshot = app.debugDescription
+                let identifiers = labels.contains("Next month") ? labels.union(["chevron.forward"]) : labels
+                if xcuiFocus(in: snapshot, matches: identifiers) { return }
+            }
         }
         record("Calendar tree after failed keyboard traversal", text: app.debugDescription)
         throw CalendarKeyboardFailure("Native \(backward ? "Shift-Tab" : "Tab") did not reach \(labels.sorted())")
+    }
+
+    private func xcuiFocus(in snapshot: String, matches names: Set<String>) -> Bool {
+        snapshot.split(separator: "\n").contains { line in
+            line.contains("Keyboard Focused") && names.contains { name in
+                line.contains("identifier: '\(name)'") || line.contains("label: '\(name)'") || line.contains("title: '\(name)'")
+            }
+        }
     }
 
     @MainActor

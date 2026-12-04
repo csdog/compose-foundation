@@ -168,7 +168,11 @@ try:
 except (OSError, ValueError, KeyError, TypeError, AttributeError):
     inconclusive("had unreadable XCTest checkpoint records")
 
-for title, suffix in [("Calendar AppKit menu events", "appkit-events"), ("XCTest startup control tree", "startup-tree")]:
+for title, suffix in [
+    ("Calendar AppKit menu events", "appkit-events"),
+    ("XCTest startup control tree", "startup-tree"),
+    ("Calendar tree after failed keyboard traversal", "keyboard-tree"),
+]:
     payloads = [payload for activity_title, payload in activities if activity_title == title]
     if len(payloads) == 1:
         destination = Path(summary_path).with_name(f"{mode}-{suffix}.txt")
