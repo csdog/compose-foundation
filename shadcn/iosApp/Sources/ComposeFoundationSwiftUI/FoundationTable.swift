@@ -52,26 +52,31 @@ public extension Shadcn {
 
         public var body: some View {
             let palette = theme.palette(for: colorScheme)
-            let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
+            let nova = theme.preset == .nova
+            let shape = RoundedRectangle(cornerRadius: nova ? 0 : theme.cornerRadius)
+            let sortedRows = orderedRows
+            let lastRowID = sortedRows.last?.id
+            let headerFont: Font = nova ? .subheadline.weight(.medium) : .caption.weight(.semibold)
 
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
                         ForEach(columns) { column in
-                            columnCell(header(column).font(.caption.weight(.semibold)), column: column)
+                            columnCell(header(column).font(headerFont), column: column)
                         }
                     }
-                    .frame(minHeight: 38)
-                    .background(palette.secondary)
+                    .frame(minHeight: nova ? 40 : 38)
+                    .background(nova ? Color.clear : palette.secondary)
+                    if nova && !columns.isEmpty { divider(palette) }
                     if rows.isEmpty || columns.isEmpty {
                         SwiftUI.Text("No rows").font(.subheadline)
                             .padding(12)
                             .foregroundColor(palette.mutedForeground)
                     } else {
                         LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(orderedRows) { row in
+                            ForEach(sortedRows) { row in
                                 rowCells(row, font: .subheadline)
-                                divider(palette)
+                                if !nova || row.id != lastRowID || footer != nil { divider(palette) }
                             }
                         }
                     }
@@ -96,9 +101,9 @@ public extension Shadcn {
                 .frame(width: columnContentWidth, alignment: .leading)
             }
             .foregroundColor(palette.foreground)
-            .background(shape.fill(palette.card))
+            .background(shape.fill(nova ? Color.clear : palette.card))
             .clipShape(shape)
-            .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
+            .overlay(shape.strokeBorder(nova ? Color.clear : palette.border).allowsHitTesting(false))
         }
 
         private var columnContentWidth: CGFloat? {
