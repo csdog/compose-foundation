@@ -1,47 +1,58 @@
 name: Component baselines
-on:
-  workflow_dispatch:
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  native:
-    name: macOS Drawer exit keys and standalone iOS registry
-    runs-on: macos-15
-    timeout-minutes: 27
+  alternate-host:
+    name: Verify the SwiftUI registry and Carousel contacts on macOS 26
+    runs-on: macos-26
+    timeout-minutes: 42
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/checkout@v5
         with:
-          ref: faebdf4a159979f935fd3b4824316e0f45e66748
-          path: drawer-native
           persist-credentials: false
-      - name: Select Xcode 26.2
+      - name: Select the same Xcode 26.2 and operating system runtime
+        id: xcode
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          sw_vers
           xcodebuild -version
-      - name: Exercise Drawer exit keys in a native NSWindow
-        id: drawer
-        timeout-minutes: 8
-        working-directory: drawer-native
-        run: bash shadcn/iosApp/validation/verify_drawer_exit_keys_macos.sh "$RUNNER_TEMP/drawer-product-exit"
-      - name: Upload Drawer native evidence
-        if: ${{ !cancelled() && steps.drawer.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: drawer-product-exit
-          path: ${{ runner.temp }}/drawer-product-exit
-          retention-days: 7
-          if-no-files-found: error
       - name: Verify all standalone SwiftUI registry pages
         id: registry
-        if: ${{ !cancelled() && steps.drawer.outcome != 'skipped' }}
         timeout-minutes: 14
         run: bash shadcn/iosApp/validation/run_registry_only_capture_macos.sh "$RUNNER_TEMP/swiftui-standalone"
       - name: Upload standalone registry evidence
         if: ${{ !cancelled() && steps.registry.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: swiftui-standalone
-          path: ${{ runner.temp }}/swiftui-standalone
+          name: swiftui-standalone-macos26
+          path: ${{ runner.temp }}/swiftui-standalone/
           retention-days: 7
           if-no-files-found: error
+      - name: Check out the exact native Carousel readiness retry
+        id: carousel
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: 5a26c68b8105792f205bc196001d7c95c08d4d03
+          path: carousel-native
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        id: node
+        if: ${{ !cancelled() && steps.carousel.outcome == 'success' }}
+        with:
+          node-version: '24'
+      - name: Deliver independent UIKit contacts and verify Carousel settling
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        timeout-minutes: 21
+        working-directory: carousel-native
+        run: |
+          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
+          python3 shadcn/iosApp/validation/run_carousel_contacts.py "$RUNNER_TEMP/carousel-contacts"
+      - name: Save Carousel contact journal and measured frames
+        if: ${{ !cancelled() && steps.node.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-carousel-independent-contacts-macos26
+          retention-days: 7
+          path: ${{ runner.temp }}/carousel-contacts/
