@@ -17,6 +17,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.layoutDirection) private var nativeAuditDirection
     @State private var nativeAuditBlurred = false
     @State private var coverAuditCompletions = SheetCoverAuditCompletions()
+    @State private var stableCoverAudit = SheetStableCoverAuditState()
     #endif
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
@@ -116,6 +117,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
         if #available(iOS 17, *), edge == .trailing, showsCloseButton,
            nativeAuditWidth == .regular, UIDevice.current.userInterfaceIdiom == .pad {
+            if theme.preset == .nova, ProcessInfo.processInfo.arguments.contains("--sheet-stable-cover") {
+                return AnyView(stableCoverAuditSheet(content: content))
+            }
             if ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover") {
                 return AnyView(swiftUICoverAuditSheet(content: content))
             }
@@ -196,6 +200,97 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     private func recordSwiftUICoverBinding(_ event: String) {
         FileHandle.standardError.write(Data("SHEET COVER BINDING \(ProcessInfo.processInfo.systemUptime) \(event)\n".utf8))
+    }
+
+    @available(iOS 17, *)
+    private func stableCoverAuditSheet(content: Content) -> some View {
+        let palette = theme.palette(for: colorScheme)
+        let hostPresentation = Binding(get: { stableCoverAudit.hostPresented }, set: { requested, transaction in
+            let forward = !requested && stableCoverAudit.hostPresented && isPresented
+            recordSwiftUICoverBinding("stable proxy requested=\(requested) host=\(stableCoverAudit.hostPresented) caller=\(isPresented) forward=\(forward)")
+            guard forward else { return }
+            $isPresented.transaction(transaction).wrappedValue = false
+            if !isPresented { updateStableCover(desired: false) }
+        })
+        return content
+            .compositingGroup()
+            .blur(radius: stableCoverAudit.hostPresented && !reduceTransparency ? 4 : 0)
+            .background(GeometryReader { geometry in
+                Color.clear.fullScreenCover(isPresented: hostPresentation, onDismiss: {
+                    recordSwiftUICoverAudit("dismissed")
+                    guard stableCoverAudit.nativeDismissed() else {
+                        recordSwiftUICoverBinding("stable unexpected native dismissal")
+                        return
+                    }
+                    if isPresented { updateStableCover(desired: true) }
+                    else { onDismiss() }
+                }) {
+                    ZStack {
+                        backdrop
+                            .opacity(stableCoverAudit.panelVisible ? 1 : 0)
+                            .animation(novaBackdropAnimation, value: stableCoverAudit.panelVisible)
+                            .zIndex(1)
+                        positionedPanel(panelSurface(edge: .trailing, size: geometry.size, palette: palette), edge: .trailing)
+                            .modifier(SheetStableCoverAuditMotion(
+                                progress: stableCoverAudit.panelVisible ? 1 : 0,
+                                offset: reduceMotion ? 0 : novaPanelDistance * (nativeAuditDirection == .rightToLeft ? -1 : 1),
+                                exit: stableCoverAudit.visualExit,
+                                frameObserved: observeStableCoverExitFrame
+                            ))
+                            .zIndex(2)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .presentationBackground(.clear)
+                    .interactiveDismissDisabled()
+                    .background {
+                        SheetCoverAuditLifecycle(onArrival: { _, _ in }, onExit: { _ in
+                            recordSwiftUICoverBinding("stable native exit began")
+                        }, onExitFinished: { _ in })
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                    .onAppear {
+                        recordSwiftUICoverAudit("presented")
+                        withAnimation(edgeAnimation) { stableCoverAudit.hostAppeared() }
+                    }
+                }
+            })
+            .onAppear { updateStableCover(desired: isPresented) }
+            .onChange(of: isPresented) { _, desired in updateStableCover(desired: desired) }
+    }
+
+    @available(iOS 17, *)
+    private func updateStableCover(desired: Bool) {
+        if desired {
+            if stableCoverAudit.visualExit != nil {
+                recordSwiftUICoverBinding("stable visual exit reversed")
+                withAnimation(edgeAnimation) { stableCoverAudit.open() }
+            } else {
+                withTransaction(stableCoverHostTransaction) { stableCoverAudit.open() }
+            }
+        } else if stableCoverAudit.canStartExit {
+            let token = UUID()
+            recordSwiftUICoverBinding("stable visual exit began \(token)")
+            withAnimation(edgeAnimation, completionCriteria: .removed, {
+                stableCoverAudit.beginExit(token)
+            }, completion: {
+                guard stableCoverAudit.visualExit == token, !isPresented else { return }
+                recordSwiftUICoverBinding("stable visual exit committed \(token)")
+                withTransaction(stableCoverHostTransaction) { stableCoverAudit.commitExit(token) }
+            })
+        }
+    }
+
+    private var stableCoverHostTransaction: Transaction {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        return transaction
+    }
+
+    private func observeStableCoverExitFrame(_ token: UUID, _ progress: CGFloat) {
+        guard stableCoverAudit.recordExitFrame(token) else { return }
+        recordSwiftUICoverBinding("stable visual exit frame \(token) progress=\(progress)")
+        NotificationCenter.default.post(name: .sheetStableCoverVisualExitFrame, object: nil)
     }
 
     @available(iOS 17, *)
@@ -300,6 +395,10 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         reduceMotion ? nil : .easeInOut(duration: transitionDuration)
     }
 
+    private var novaBackdropAnimation: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.15) }
+    // shadcn's 2.5rem offset uses a 16 CSS px root, mapped to logical points.
+    private var novaPanelDistance: CGFloat { 2.5 * 16 }
+
     private func beginEdgePresentation() {
         let presentation = UUID()
         edgePresentation = presentation
@@ -391,7 +490,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     .accessibilityHidden(true)
                 if isPresented {
                     backdrop
-                        .transition(reduceMotion ? .identity : .opacity.animation(.easeInOut(duration: 0.15)))
+                        .transition(reduceMotion ? .identity : .opacity.animation(novaBackdropAnimation))
                         .zIndex(1)
                 }
                 if isPresented {
@@ -425,8 +524,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     private func novaPanelTransition(_ edge: Edge) -> AnyTransition {
         guard !reduceMotion else { return .identity }
-        // shadcn's 2.5rem offset uses a 16 CSS px root, mapped to logical points.
-        let distance: CGFloat = 2.5 * 16
+        let distance = novaPanelDistance
         // SwiftUI mirrors horizontal transitions for the layout direction.
         let offset: CGSize
         switch edge {
@@ -622,6 +720,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     private func close() {
         #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
+        if ProcessInfo.processInfo.arguments.contains("--sheet-stable-cover"), !isPresented { return }
         if ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover") {
             recordSwiftUICoverBinding("panel close requested=false current=\(isPresented)")
         }
@@ -634,6 +733,80 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 }
 
 #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
+extension Notification.Name {
+    static let sheetStableCoverVisualExitFrame = Self("ComposeFoundationSheetStableCoverVisualExitFrame")
+}
+
+private struct SheetStableCoverAuditState {
+    private enum Phase: Equatable {
+        case idle, mounting, visible, exiting(UUID), closing
+    }
+
+    private var phase = Phase.idle
+    private var observedFrame: UUID?
+
+    var hostPresented: Bool { phase != .idle && phase != .closing }
+    var panelVisible: Bool { phase == .visible }
+    var canStartExit: Bool { phase == .mounting || phase == .visible }
+
+    var visualExit: UUID? {
+        if case .exiting(let token) = phase { return token }
+        return nil
+    }
+
+    mutating func open() {
+        if phase == .idle { phase = .mounting }
+        else if visualExit != nil { phase = .visible }
+    }
+
+    mutating func hostAppeared() {
+        if phase == .mounting { phase = .visible }
+    }
+
+    mutating func beginExit(_ token: UUID) {
+        guard canStartExit else { return }
+        observedFrame = nil
+        phase = .exiting(token)
+    }
+
+    mutating func recordExitFrame(_ token: UUID) -> Bool {
+        guard visualExit == token, observedFrame != token else { return false }
+        observedFrame = token
+        return true
+    }
+
+    mutating func commitExit(_ token: UUID) {
+        if visualExit == token { phase = .closing }
+    }
+
+    mutating func nativeDismissed() -> Bool {
+        guard phase == .closing else { return false }
+        phase = .idle
+        return true
+    }
+}
+
+private struct SheetStableCoverAuditMotion: AnimatableModifier {
+    nonisolated var progress: CGFloat
+    let offset: CGFloat
+    nonisolated let exit: UUID?
+    nonisolated let frameObserved: @MainActor @Sendable (UUID, CGFloat) -> Void
+
+    nonisolated var animatableData: CGFloat {
+        get { progress }
+        set {
+            progress = newValue
+            guard let exit, 0.2 < newValue, newValue < 0.8 else { return }
+            let frameObserved = frameObserved
+            Task { @MainActor in frameObserved(exit, newValue) }
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(progress).offset(x: offset * (1 - progress))
+    }
+}
+
 private struct SheetCoverAuditCompletions {
     private var active: UUID?
     private var exiting: Set<UUID> = []

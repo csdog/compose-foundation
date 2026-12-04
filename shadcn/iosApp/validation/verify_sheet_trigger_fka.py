@@ -91,6 +91,8 @@ def main():
                         help="Add stock DismissAction and generation-aware completion controls.")
     parser.add_argument("--verify-swiftui-cover-epoch", action="store_true",
                         help="Run the calibrated stock D shortcut and both reversal controls only.")
+    parser.add_argument("--verify-swiftui-stable-cover", action="store_true",
+                        help="Test native dismiss and visual reversal in the independently mounted cover.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
@@ -110,6 +112,8 @@ def main():
         parser.error("--verify-swiftui-cover-generation requires --verify-swiftui-cover-programmatic")
     if args.verify_swiftui_cover_epoch and not args.edge_sheet:
         parser.error("--verify-swiftui-cover-epoch requires --edge-sheet")
+    if args.verify_swiftui_stable_cover and not args.edge_sheet:
+        parser.error("--verify-swiftui-stable-cover requires --edge-sheet")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     settings_bundle = "com.apple.Preferences"
@@ -324,10 +328,14 @@ def main():
         raise AssertionError(f"Full Keyboard Access switch did not turn On: {toggle}")
 
     programmatic_prefix = "swiftui-edge-cover-programmatic-"
+    stable_prefix = "swiftui-edge-cover-stable-"
 
     def launch(mode, *labels):
         veto = mode == "uikit-edge-veto"
         programmatic = mode.removeprefix(programmatic_prefix) if mode.startswith(programmatic_prefix) else None
+        stable_cover = mode.startswith(stable_prefix)
+        if stable_cover:
+            programmatic = mode.removeprefix(stable_prefix)
         generation_guard = programmatic == "reversal-generation"
         stock_system = mode.startswith("stock-system-dismiss-")
         guarded_cover = mode == "swiftui-edge-cover-guarded" or programmatic is not None
@@ -350,6 +358,8 @@ def main():
             mode_args.append("--sheet-trigger-swiftui-cover")
         if guarded_cover:
             mode_args.append("--sheet-cover-filter-accepted-writeback")
+        if stable_cover:
+            mode_args.append("--sheet-stable-cover")
         if programmatic:
             mode_args.append(f"--sheet-cover-programmatic={programmatic.removesuffix('-generation')}")
         if generation_guard:
@@ -631,8 +641,9 @@ def main():
         print("PASS: subsequent hardware Escape closed twice with one callback each, and direct Space reopened",
               flush=True)
 
-    def cover_programmatic_probe(scenario, label, *, generation_guard=False):
-        name = f"{programmatic_prefix}{scenario}{'-generation' if generation_guard else ''}"
+    def cover_programmatic_probe(scenario, label, *, generation_guard=False, stable=False):
+        prefix = stable_prefix if stable else programmatic_prefix
+        name = f"{prefix}{scenario}{'-generation' if generation_guard else ''}"
         trace_path = output / f"{name}-app-stderr.log"
         panel = ("Sheet focus audit", "Close", "Sheet audit content", "Panel layout: regular",
                  "Panel motion: enabled", "Cover environment: caller", label)
@@ -656,6 +667,22 @@ def main():
             snapshot(f"{name}-after-action-{number}")
             assert f"programmatic {scenario} action={number}" in trace_path.read_text(), (
                 f"Expected simulator touch to invoke {label!r} exactly at step {number}"
+            )
+
+        def require_stable_exit_count(count):
+            trace = trace_path.read_text().splitlines()
+            stage = [line.split()[4:] for line in trace if line.startswith("SHEET COVER BINDING ")]
+            visual_commits = [line[-1] for line in stage if line[:4] == ["stable", "visual", "exit", "committed"]]
+            native_exits = [index for index, line in enumerate(trace) if " stable native exit began" in line]
+            assert len(visual_commits) == len(native_exits) == count, f"Expected {count} visual/native exits: {stage}"
+            for token, native in zip(visual_commits, native_exits):
+                frame = next((i for i, line in enumerate(trace) if f" stable visual exit frame {token} " in line), None)
+                commit = next((i for i, line in enumerate(trace) if line.endswith(f"stable visual exit committed {token}")), None)
+                assert frame is not None and commit is not None and frame < commit < native, (
+                    f"Native exit {token} did not follow a rendered visual frame and commit"
+                )
+            assert not any("stable unexpected native dismissal" in line for line in trace), (
+                "Native dismissal bypassed the held presentation binding"
             )
 
         launch(name, "Host close requests: 0", "Sheet dismissals: 0")
@@ -682,6 +709,11 @@ def main():
             verify_open(1, 0, 1)
             require_owner_trace(name, [presented])
             assert "caller veto" in trace_path.read_text()
+            if stable:
+                require_stable_exit_count(0)
+                trace = trace_path.read_text()
+                assert "stable proxy requested=false host=true caller=true forward=true" in trace
+                assert "stable visual exit began" not in trace, "Veto unexpectedly started visual dismissal"
             activate_probe(2)
             verify_closed(2, 1)
             require_owner_trace(name, [presented, dismissed])
@@ -690,7 +722,27 @@ def main():
             key(41, f"{name}-escape-cleanup")
             verify_closed(3, 2)
             require_owner_trace(name, [presented, dismissed] * 2)
+            if stable:
+                require_stable_exit_count(2)
+                assert trace_path.read_text().count("stable proxy requested=false host=true caller=true forward=true") == 2
             print("PASS: native dismiss() respected the veto, accepted the second request, and restored direct Space",
+                  flush=True)
+        elif scenario == "visual-reversal":
+            snapshot(f"{name}-settled")
+            verify_open(0, 0, 1)
+            require_owner_trace(name, [presented])
+            require_stable_exit_count(0)
+            trace = trace_path.read_text()
+            ordered = ("stable visual exit began", "stable visual exit frame",
+                       "inside visual exit caller=caller sameObject=true native=true requests=0 callbacks=0",
+                       "caller reopened at visual exit frame", "stable visual exit reversed")
+            positions = [trace.find(marker) for marker in ordered]
+            assert all(position >= 0 for position in positions) and positions == sorted(positions), trace
+            activate_probe(2)
+            verify_closed(0, 1)
+            require_owner_trace(name, [presented, dismissed])
+            require_stable_exit_count(1)
+            print("PASS: reversed animated panel with the same modal host and caller environment, then closed once",
                   flush=True)
         else:
             deadline = time.monotonic() + 5
@@ -819,6 +871,15 @@ def main():
               "the same public SheetTrigger with Space and no Tab", flush=True)
 
     def compare_sheet_hosts():
+        if args.verify_swiftui_stable_cover:
+            verify_sheet_hosts((
+                ("stock system Sheet DismissAction touch and direct Space", lambda: stock_system_dismiss(by_key=False)),
+                ("stable SwiftUI host native DismissAction veto and direct Space", lambda: cover_programmatic_probe(
+                    "native-dismiss", "Run native dismiss", stable=True)),
+                ("stable SwiftUI host app-owned visual reversal", lambda: cover_programmatic_probe(
+                    "visual-reversal", "Reverse during visual exit", stable=True)),
+            ))
+            return
         if args.verify_swiftui_cover_epoch:
             verify_sheet_hosts((
                 ("stock system Sheet calibrated DismissAction by hardware D",
@@ -928,7 +989,8 @@ def main():
     if args.combobox:
         combobox_trigger()
     elif (args.compare_system_sheet or args.compare_edge_without_trigger_focus
-          or args.verify_uikit_edge_binding_veto or args.verify_swiftui_cover or args.verify_swiftui_cover_epoch):
+          or args.verify_uikit_edge_binding_veto or args.verify_swiftui_cover or args.verify_swiftui_cover_epoch
+          or args.verify_swiftui_stable_cover):
         compare_sheet_hosts()
     elif args.edge_sheet:
         edge_sheet_trigger()

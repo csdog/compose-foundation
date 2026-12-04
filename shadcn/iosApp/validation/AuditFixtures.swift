@@ -801,34 +801,51 @@ struct SheetTriggerFKAFixture: View {
     enum CoverProgrammaticCase: String {
         case external, reversal
         case nativeDismiss = "native-dismiss"
+        case visualReversal = "visual-reversal"
 
         var action: String {
             switch self {
             case .external: return "Close from caller"
             case .reversal: return "Reverse after native exit starts"
             case .nativeDismiss: return "Run native dismiss"
+            case .visualReversal: return "Reverse during visual exit"
             }
         }
     }
 
     private struct CoverProgrammaticProbe: View {
         @Environment(\.dismiss) private var dismiss
+        @Environment(\.isPresented) private var nativePresented
+        @Environment(\.sheetCoverAuditToken) private var callerToken
+        @EnvironmentObject private var callerAudit: DismissalAudit
         @ObservedObject var audit: DismissalAudit
         let scenario: CoverProgrammaticCase
         let record: @MainActor (String) -> Void
         let closeFromCaller: @MainActor () -> Void
+        let reverseVisualExit: @MainActor () -> Void
 
         var body: some View {
-            Button(scenario.action) {
-                audit.programActions += 1
-                record("programmatic \(scenario.rawValue) action=\(audit.programActions)")
-                if scenario == .nativeDismiss {
-                    dismiss()
-                } else {
-                    closeFromCaller()
+            let controls = Group {
+                Button(scenario.action) {
+                    audit.programActions += 1
+                    record("programmatic \(scenario.rawValue) action=\(audit.programActions)")
+                    if scenario == .nativeDismiss {
+                        dismiss()
+                    } else {
+                        closeFromCaller()
+                    }
                 }
+                Text("Cover programmatic actions: \(audit.programActions)")
             }
-            Text("Cover programmatic actions: \(audit.programActions)")
+            #if SHEET_NATIVE_OWNER_AUDIT
+            controls.onReceive(NotificationCenter.default.publisher(for: .sheetStableCoverVisualExitFrame)) { _ in
+                guard scenario == .visualReversal, audit.programActions == 1 else { return }
+                record("inside visual exit caller=\(callerToken) sameObject=\(callerAudit === audit) native=\(nativePresented) requests=\(callerAudit.requests) callbacks=\(callerAudit.completions)")
+                reverseVisualExit()
+            }
+            #else
+            controls
+            #endif
         }
     }
 
@@ -927,11 +944,17 @@ struct SheetTriggerFKAFixture: View {
                     if auditsSwiftUICover { CoverEnvironmentProbe() }
                     if let coverProgrammaticCase {
                         CoverProgrammaticProbe(audit: dismissalAudit, scenario: coverProgrammaticCase,
-                                               record: traceDismissalAudit) {
-                            waitsToReverseCoverExit = coverProgrammaticCase == .reversal && dismissalAudit.programActions == 1
+                                               record: traceDismissalAudit, closeFromCaller: {
+                            waitsToReverseCoverExit = (coverProgrammaticCase == .reversal || coverProgrammaticCase == .visualReversal)
+                                && dismissalAudit.programActions == 1
                             traceDismissalAudit("caller direct close")
                             presented = false
-                        }
+                        }, reverseVisualExit: {
+                            guard waitsToReverseCoverExit, !presented else { return }
+                            waitsToReverseCoverExit = false
+                            traceDismissalAudit("caller reopened at visual exit frame")
+                            presented = true
+                        })
                         .background {
                             if coverProgrammaticCase == .reversal {
                                 CoverExitObserver(exitStarted: reverseCoverExit)
