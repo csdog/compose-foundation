@@ -463,7 +463,7 @@ struct MenuGroupsInteractionFixture: View {
                 CompactMenuKeyTrace.record("navigation resize applied sequence=\(request.sequence)")
                 navigationWidth = request.width.map { CGFloat($0) }
             }
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await Task.sleep(nanoseconds: 100_000_000)
         }
     }
     #endif
