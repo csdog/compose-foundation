@@ -176,7 +176,11 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
             focused = nil
         }
         let element = focused as? NSAccessibilityProtocol
-        let values = [element?.accessibilityLabel(), element?.accessibilityTitle(), element?.accessibilityIdentifier()]
+        let values = [
+            element?.accessibilityLabel() ?? focused.flatMap { accessibilityValue("AXLabel", of: $0) as? String },
+            element?.accessibilityTitle() ?? focused.flatMap { accessibilityValue("AXTitle", of: $0) as? String },
+            element?.accessibilityIdentifier() ?? focused.flatMap { accessibilityValue("AXIdentifier", of: $0) as? String },
+        ]
         let control = values.compactMap { $0 }.first { !$0.isEmpty } ?? "-"
         let focusType = focused.map { String(describing: type(of: $0)) } ?? "-"
         let width = String(Double(window.frame.width))

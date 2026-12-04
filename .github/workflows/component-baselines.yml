@@ -5,14 +5,14 @@ permissions:
 jobs:
   calendar:
     runs-on: macos-15-intel
-    timeout-minutes: 26
+    timeout-minutes: 35
     env:
       CALENDAR_XCUITEST_AFTER_REVISION: 432c024bfa9fc26010ae4e78203119e84117d4d2
     steps:
       - uses: actions/checkout@v5
         with:
           # Include the fixed product revision beneath the diagnostic commits.
-          fetch-depth: 5
+          fetch-depth: 7
           persist-credentials: false
       - name: Prepare the same Xcode and XCTest environment
         id: prepare
@@ -39,6 +39,15 @@ jobs:
           CALENDAR_XCUITEST_MODE: resize
           CALENDAR_XCUITEST_RESIZE_RTL: '1'
         run: bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/resize-rtl"
+      - name: Sample the prior macOS Calendar focus with the same AppKit witness
+        if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          CALENDAR_XCUITEST_MODE: resize
+          CALENDAR_XCUITEST_AFTER_REVISION: 28dc1485b5d97bee7870fd451860df1abfdd0aea
+          CALENDAR_XCUITEST_RESIZE_RTL: '0'
+        run: bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/resize-prior-ltr"
       - name: Restore the runner keyboard setting
         if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
         run: |
