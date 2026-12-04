@@ -59,11 +59,13 @@ final class CaptionKeysTests: XCTestCase {
         let environment = ProcessInfo.processInfo.environment
         let rtl = environment["CALENDAR_XCUITEST_RESIZE_RTL"] == "1"
         let key: XCUIKeyboardKey = environment["CALENDAR_XCUITEST_RESIZE_KEY"] == "return" ? .return : .space
+        let directEntry = environment["CALENDAR_XCUITEST_RESIZE_ENTRY"] == "appkit"
         let log = FileManager.default.temporaryDirectory.appendingPathComponent("calendar-caption-\(UUID().uuidString).log")
         let ledger = CalendarMenuLedger(url: log)
         app.launchEnvironment["CALENDAR_XCUITEST_LOG"] = log.path
         app.launchEnvironment["CALENDAR_XCUITEST_RESIZE"] = "1"
         app.launchEnvironment["CALENDAR_XCUITEST_RESIZE_RTL"] = rtl ? "1" : "0"
+        app.launchEnvironment["CALENDAR_XCUITEST_RESIZE_ENTRY"] = directEntry ? "appkit" : "keyboard"
         app.launch()
         defer {
             record("Calendar AppKit menu events", text: (try? String(contentsOf: log, encoding: .utf8)) ?? "No AppKit events")
@@ -101,32 +103,49 @@ final class CaptionKeysTests: XCTestCase {
         record("Calendar stock focus after resize", text: "key activated retained stock focus: \(retainedStockFocus)\n\(stockTree)")
         try resize(window, narrower: false)
 
-        let swiftUIStockLabel = "SwiftUI stock advance"
-        let swiftUIStock = app.buttons[swiftUIStockLabel]
-        try require(swiftUIStock.exists && swiftUIStock.isHittable, "The SwiftUI stock button in the Calendar host is unavailable")
-        for narrower in [true, false] {
-            try tabTo([swiftUIStockLabel], backward: true, app: app, ledger: ledger)
-            let priorSwiftUIClicks = ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count
-            app.typeKey(key, modifierFlags: [])
-            _ = try observe("stock SwiftUI button activating exactly once before resizing") {
-                ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count == priorSwiftUIClicks + 1 ? true : nil
+        if !directEntry {
+            let swiftUIStockLabel = "SwiftUI stock advance"
+            let swiftUIStock = app.buttons[swiftUIStockLabel]
+            try require(swiftUIStock.exists && swiftUIStock.isHittable, "The SwiftUI stock button in the Calendar host is unavailable")
+            for narrower in [true, false] {
+                try tabTo([swiftUIStockLabel], backward: true, app: app, ledger: ledger)
+                let priorSwiftUIClicks = ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count
+                app.typeKey(key, modifierFlags: [])
+                _ = try observe("stock SwiftUI button activating exactly once before resizing") {
+                    ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count == priorSwiftUIClicks + 1 ? true : nil
+                }
+                try resize(window, narrower: narrower)
+                let swiftUIStockTree = app.debugDescription
+                app.typeKey(key, modifierFlags: [])
+                _ = try? observe("stock SwiftUI button responding after resizing") {
+                    ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count == priorSwiftUIClicks + 2 ? true : nil
+                }
+                let activations = ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count - priorSwiftUIClicks - 1
+                let direction = narrower ? "narrow" : "wide"
+                record("Calendar SwiftUI stock focus after \(direction) resize", text: "activation count after resize: \(activations)\n\(swiftUIStockTree)")
             }
-            try resize(window, narrower: narrower)
-            let swiftUIStockTree = app.debugDescription
-            app.typeKey(key, modifierFlags: [])
-            _ = try? observe("stock SwiftUI button responding after resizing") {
-                ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count == priorSwiftUIClicks + 2 ? true : nil
-            }
-            let activations = ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count - priorSwiftUIClicks - 1
-            let direction = narrower ? "narrow" : "wide"
-            record("Calendar SwiftUI stock focus after \(direction) resize", text: "activation count after resize: \(activations)\n\(swiftUIStockTree)")
         }
         for wide in [true, false] {
             try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
             try assertNextPlacement(nextMatches, app: app, wide: wide, rtl: rtl)
-            // The shared Next button follows both month grids in the window's focus order.
-            try tabTo(["Next month"], backward: true, app: app, ledger: ledger)
-            record("Calendar Next keyboard focus ready", text: "The single heading button has native focus before resizing from \(window.frame.width) pt")
+            let nativeIdentity: String?
+            if directEntry {
+                let focusButton = app.buttons["calendar-focus-next-diagnostic"]
+                try require(focusButton.exists && focusButton.isHittable, "The AppKit diagnostic entry is unavailable")
+                let offset = ledger.events.count
+                focusButton.click()
+                let entry = try observe("the AppKit diagnostic entry trying to focus Calendar Next") {
+                    ledger.events.dropFirst(offset).last { $0.kind == "calendar-next-appkit-entry" }
+                }
+                try require(entry.value == "focused", "Diagnostic AppKit focus entry \(entry.value)")
+                nativeIdentity = entry.identity
+            } else {
+                // The shared Next button follows both month grids in the window's focus order.
+                try tabTo(["Next month"], backward: true, app: app, ledger: ledger)
+                nativeIdentity = nil
+            }
+            let entrance = directEntry ? "AppKit diagnostic" : "keyboard traversal"
+            record("Calendar Next keyboard focus ready", text: "\(entrance) focused Next before resizing from \(window.frame.width) pt")
 
             try resize(window, narrower: wide)
             do {
@@ -138,6 +157,12 @@ final class CaptionKeysTests: XCTestCase {
             let resizedWidth = window.frame.width
             do {
                 _ = try observe("Next has native keyboard focus at the resized window width") { () -> Bool? in
+                    if let nativeIdentity {
+                        guard let witness = ledger.events.last(where: { $0.kind == "calendar-next-appkit-responder" }),
+                              let width = Double(witness.value), abs(CGFloat(width) - resizedWidth) <= 1,
+                              witness.identity == nativeIdentity, witness.label == "focused" else { return nil }
+                        return true
+                    }
                     if let focus = ledger.focusedControl, let width = Double(focus.value),
                        abs(CGFloat(width) - resizedWidth) <= 1, focus.label == "Next month" {
                         return true

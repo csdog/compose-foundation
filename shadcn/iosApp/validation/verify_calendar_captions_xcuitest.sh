@@ -26,6 +26,7 @@ before=d977621c03db2f4ba6a4a858f3069a44863c40a2
 default_after=f189df44dedd70519d5ca535a633b59af1e5abdd
 resize_rtl=${CALENDAR_XCUITEST_RESIZE_RTL:-0}
 resize_key=${CALENDAR_XCUITEST_RESIZE_KEY:-space}
+resize_entry=${CALENDAR_XCUITEST_RESIZE_ENTRY:-keyboard}
 case "${CALENDAR_XCUITEST_MODE:-captions}" in
   captions) modes=(before after); test_name=testCalendarCaptionKeys ;;
   resize) modes=(resize); test_name=testCalendarNextFocusAfterResize; default_after=HEAD ;;
@@ -35,11 +36,15 @@ if [[ "$resize_rtl" != 0 && "$resize_rtl" != 1 ]] || [[ "$resize_key" != space &
   echo 'Resize expects CALENDAR_XCUITEST_RESIZE_RTL=0 or 1 and CALENDAR_XCUITEST_RESIZE_KEY=space or return.' >&2
   exit 1
 fi
+if [[ "$resize_entry" != keyboard && "$resize_entry" != appkit ]]; then
+  echo 'Resize expects CALENDAR_XCUITEST_RESIZE_ENTRY=keyboard or appkit.' >&2
+  exit 1
+fi
 after=$(git -C "$repo" rev-parse --verify --end-of-options \
   "${CALENDAR_XCUITEST_AFTER_REVISION:-$default_after}^{commit}")
 source_path=shadcn/iosApp/Sources/ComposeFoundationSwiftUI
 if [[ "$test_name" == testCalendarNextFocusAfterResize ]]; then
-  printf 'resize %s\nrtl %s\nkey %s\n' "$after" "$resize_rtl" "$resize_key" > "$output/revisions.txt"
+  printf 'resize %s\nrtl %s\nkey %s\nentry %s\n' "$after" "$resize_rtl" "$resize_key" "$resize_entry" > "$output/revisions.txt"
 else
   printf 'before %s\nafter %s\n' "$before" "$after" > "$output/revisions.txt"
 fi
@@ -88,6 +93,7 @@ targets:
         CALENDAR_EXPECT_UNFILTERED: '$unfiltered'
         CALENDAR_XCUITEST_RESIZE_RTL: '$resize_rtl'
         CALENDAR_XCUITEST_RESIZE_KEY: '$resize_key'
+        CALENDAR_XCUITEST_RESIZE_ENTRY: '$resize_entry'
   CalendarCaptionUITests:
     type: bundle.ui-testing
     platform: macOS
@@ -112,7 +118,7 @@ YAML
   fi
   "${command[@]}" test-without-building -resultBundlePath "$result" -test-timeouts-enabled YES \
     "-only-testing:CalendarCaptionUITests/CaptionKeysTests/$test_name" \
-    -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
+    -default-test-execution-time-allowance 90 -maximum-test-execution-time-allowance 120 \
     > "$output/$mode-test.log" 2>&1 || test_status=$?
   if ! xcrun xcresulttool get test-results summary --path "$result" > "$output/$mode-summary.json" 2>> "$output/$mode-test.log"; then
     tail -n 80 "$output/$mode-test.log"

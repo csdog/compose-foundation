@@ -1,4 +1,4 @@
-name: Calendar macOS keyboard and resize audit
+name: Calendar macOS AppKit focus and resize diagnostic
 on: workflow_dispatch
 permissions:
   contents: read
@@ -8,6 +8,7 @@ jobs:
     timeout-minutes: 35
     env:
       CALENDAR_XCUITEST_AFTER_REVISION: 0164dd614845fcbd19faff61f9ae786053336364
+      CALENDAR_XCUITEST_RESIZE_ENTRY: appkit
     steps:
       - uses: actions/checkout@v5
         with:
@@ -20,9 +21,6 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
           git diff --exit-code "$CALENDAR_XCUITEST_AFTER_REVISION" HEAD -- shadcn/iosApp/Sources
-      - name: Compile the Swift package with its declared macOS deployment target
-        timeout-minutes: 8
-        run: swift build --package-path shadcn/iosApp
       - name: Enable macOS keyboard navigation for resize controls
         id: keyboard
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}

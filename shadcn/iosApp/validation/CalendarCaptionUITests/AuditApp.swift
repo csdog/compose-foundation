@@ -36,6 +36,7 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
     private var lastHighlight: String?
     private var timer: Timer?
     private var lastFocusSample: String?
+    private weak var diagnosticNextButton: NSButton?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let environment = ProcessInfo.processInfo.environment
@@ -69,6 +70,12 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
             stockAdvance.setAccessibilityIdentifier("calendar-stock-advance")
             stockAdvance.frame = NSRect(x: 16, y: height - 76, width: 140, height: 26)
             body.addSubview(stockAdvance)
+            if environment["CALENDAR_XCUITEST_RESIZE_ENTRY"] == "appkit" {
+                let witness = NSButton(title: "Focus Calendar Next for audit", target: self, action: #selector(focusCalendarNextForAudit))
+                witness.setAccessibilityIdentifier("calendar-focus-next-diagnostic")
+                witness.frame = NSRect(x: 164, y: height - 76, width: 220, height: 26)
+                body.addSubview(witness)
+            }
         }
 
         let calendar = NSHostingView(rootView: Shadcn.Calendar(selection: Binding<Date?>(
@@ -175,6 +182,25 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
         record("stock-advance", "-", "stock", "one activation")
     }
 
+    private func calendarNextButton(in view: NSView) -> NSButton? {
+        if let button = view as? NSButton, button.accessibilityIdentifier() == "chevron.forward" { return button }
+        for child in view.subviews {
+            if let button = calendarNextButton(in: child) { return button }
+        }
+        return nil
+    }
+
+    @objc private func focusCalendarNextForAudit() {
+        guard let window, let content = window.contentView, let button = calendarNextButton(in: content) else {
+            record("calendar-next-appkit-entry", "-", "Next month", "missing")
+            return
+        }
+        diagnosticNextButton = button
+        let accepted = window.makeFirstResponder(button) && window.firstResponder === button
+        record("calendar-next-appkit-entry", String(describing: ObjectIdentifier(button)), "Next month", accepted ? "focused" : "rejected")
+        sampleFocus()
+    }
+
     @objc private func sampleFocus() {
         guard let window else { return }
         let selector = NSSelectorFromString("accessibilityFocusedUIElement")
@@ -198,10 +224,15 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
         let control = values.compactMap { $0 }.first { !$0.isEmpty } ?? "-"
         let focusType = focused.map { String(describing: type(of: $0)) } ?? "-"
         let width = String(Double(window.frame.width))
-        let sample = "\(control)\t\(focusType)\t\(width)"
+        let nativeNextFocused = diagnosticNextButton.map { window.firstResponder === $0 }
+        let sample = "\(control)\t\(focusType)\t\(width)\t\(String(describing: nativeNextFocused))"
         guard sample != lastFocusSample else { return }
         lastFocusSample = sample
         record("keyboard-focus", focusType, control, width)
+        if let button = diagnosticNextButton {
+            record("calendar-next-appkit-responder", String(describing: ObjectIdentifier(button)),
+                   nativeNextFocused == true ? "focused" : "not focused", width)
+        }
     }
 
     private func recordAccessibilityTree() {
