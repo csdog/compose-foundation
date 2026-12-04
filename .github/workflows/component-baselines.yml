@@ -1,77 +1,62 @@
 name: Component baselines
-on:
-  workflow_dispatch:
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  swiftui-iphone-audits:
-    name: Verify Theme input geometry and Japanese Combobox input
+  native-theme-input:
+    name: Compare native SwiftUI Input focus and padding taps
     runs-on: macos-15
-    timeout-minutes: 38
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v5
         with:
+          fetch-depth: 3
           persist-credentials: false
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Measure the Input at standard and accessibility text sizes
-        timeout-minutes: 13
-        shell: bash
+      - name: Compare public caller focus and preset input geometry
+        timeout-minutes: 21
         env:
           SIMULATOR_HID_PILLOW: '1'
         run: |
           swiftui=shadcn/iosApp
           validation="$swiftui/validation"
-          output="$RUNNER_TEMP/theme-geometry"
-          app="$RUNNER_TEMP/ThemeGeometryAudit.app"
-          bundle=com.toutiaoyan.compose.foundation.audit
-          mkdir -p "$app" "$output"
+          source="$swiftui/Sources/ComposeFoundationSwiftUI"
+          output="$RUNNER_TEMP/theme-input-native"
+          mkdir -p "$output"
           exec > >(tee -a "$output/runner.log") 2>&1
-          cp "$validation/IOSAuditInfo.plist" "$app/Info.plist"
+          baseline=b27f25a08bb9188f55606ce2c6c8a34328dca040
+          printf 'baseline %s\ncandidate %s\n' "$baseline" "$GITHUB_SHA" > "$output/revisions.txt"
           sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
-          xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
-            -target "$(uname -m)-apple-ios14.0-simulator" \
-            "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
-            "$validation"/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
-          device="$(xcrun simctl create 'Theme Input geometry' \
+          common_sources=()
+          for path in "$source"/*.swift; do
+            if [[ "${path##*/}" != FoundationInput.swift ]]; then common_sources+=("$path"); fi
+          done
+          mkdir -p "$RUNNER_TEMP/baseline-source"
+          git show "$baseline:$source/FoundationInput.swift" > "$RUNNER_TEMP/baseline-source/FoundationInput.swift"
+          for lane in baseline candidate; do
+            app="$RUNNER_TEMP/Theme-$lane.app"
+            mkdir -p "$app"
+            cp "$validation/IOSAuditInfo.plist" "$app/Info.plist"
+            plutil -replace CFBundleIdentifier -string "com.toutiaoyan.compose.foundation.audit.theme.$lane" "$app/Info.plist"
+            input="$source/FoundationInput.swift"
+            if [[ "$lane" == baseline ]]; then input="$RUNNER_TEMP/baseline-source/FoundationInput.swift"; fi
+            xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
+              -target "$(uname -m)-apple-ios14.0-simulator" "${common_sources[@]}" "$input" \
+              "$validation"/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
+          done
+          device="$(xcrun simctl create 'Theme native focus comparison' \
             com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
           trap 'xcrun simctl delete "$device" || true' EXIT
-          xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" "$app"
-          xcrun simctl launch "$device" "$bundle" --theme-presets --theme-input-geometry
-          bash "$validation/with_simulator_hid.sh" "$device" "$output/standard" \
-            "$validation/verify_theme_presets.py" - --input-geometry "$output/measurements"
-          xcrun simctl launch --terminate-running-process "$device" "$bundle" \
-            --theme-presets --theme-input-geometry --theme-input-large-text
-          bash "$validation/with_simulator_hid.sh" "$device" "$output/large-text" \
-            "$validation/verify_theme_presets.py" - --input-geometry "$output/measurements" --input-large-text
-      - name: Save Theme evidence before the independent Japanese input stage
+          for lane in baseline candidate; do xcrun simctl install "$device" "$RUNNER_TEMP/Theme-$lane.app"; done
+          bash "$validation/with_simulator_hid.sh" "$device" "$output/hid" "$validation/compare_theme_input_native.py" - \
+            --output "$output" --baseline-bundle com.toutiaoyan.compose.foundation.audit.theme.baseline \
+            --candidate-bundle com.toutiaoyan.compose.foundation.audit.theme.candidate
+      - name: Save both native Input observations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-iphone-theme-geometry
+          name: swiftui-theme-native-input-focus-comparison
           retention-days: 7
-          path: ${{ runner.temp }}/theme-geometry/
-      - name: Check out the Japanese input diagnostic
-        id: choice-source
-        if: ${{ !cancelled() }}
-        uses: actions/checkout@v5
-        with:
-          ref: 4644a59e0c9aa61c8e7eb9101ce7da85970e7c6c
-          path: choice-ime
-          persist-credentials: false
-      - name: Calibrate Japanese input and check both Return presses
-        timeout-minutes: 18
-        if: ${{ !cancelled() && steps.choice-source.outcome == 'success' }}
-        working-directory: choice-ime
-        env:
-          CHOICE_IME_AUDIT: '1'
-        run: python3 shadcn/iosApp/validation/run_choice_ime_native.py "$RUNNER_TEMP/choice-ime"
-      - name: Save native evidence
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-iphone-japanese-choice
-          retention-days: 7
-          path: ${{ runner.temp }}/choice-ime/
+          path: ${{ runner.temp }}/theme-input-native/
