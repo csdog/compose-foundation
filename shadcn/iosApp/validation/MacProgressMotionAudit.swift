@@ -151,12 +151,8 @@ enum MacProgressMotionAudit {
                     state.value = 0.25
                     let reversal = await sampleWidths(since: reversingAt)
                     print("Progress reversal \(direction) at width \(before) after \(interruption.elapsed): \(reversal)")
-                    let reversalWidths = reversal.map { $0.width }
-                    guard let first = reversalWidths.first, abs(first - before) < 30,
-                          reversalWidths.dropFirst().contains(where: { $0 > 54 && $0 < first - 4 }),
-                          zip(reversalWidths.dropFirst(), reversalWidths.dropFirst(2)).allSatisfy({ $1 <= $0 + 3 }),
-                          let end = reversalWidths.last, abs(end - 50) < 4 else {
-                        fail("Progress must reverse from the presented width in \(direction): \(before) → \(reversal)")
+                    if let problem = reversalFailure(reversal, from: before) {
+                        fail("Progress reversal in \(direction): \(problem)")
                     }
                 }
             }
@@ -164,6 +160,54 @@ enum MacProgressMotionAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func reversalFailure(
+        _ samples: [(elapsed: Duration, width: CGFloat)], from before: CGFloat
+    ) -> String? {
+        let target: CGFloat = 50
+        let abandonedTarget: CGFloat = 150
+        let endpointTolerance: CGFloat = 4
+        let directionTolerance: CGFloat = 3
+        guard let first = samples.first, let last = samples.last, first.elapsed > .zero,
+              zip(samples, samples.dropFirst()).allSatisfy({ $0.elapsed < $1.elapsed }),
+              samples.allSatisfy({ $0.width.isFinite && $0.width >= target - endpointTolerance
+                  && $0.width < abandonedTarget - endpointTolerance }) else {
+            return "invalid samples or widths outside the reversal range"
+        }
+        guard abs(first.width - before) < 30 else {
+            return "the first frame jumped from the presented width \(before) to \(first.width)"
+        }
+
+        // SwiftUI's stock curve can keep moving briefly toward the old target after the binding changes.
+        var peak = before
+        guard let turn = samples.firstIndex(where: { sample in
+            if sample.width < peak - directionTolerance { return true }
+            peak = max(peak, sample.width)
+            return false
+        }), samples[turn].elapsed <= .milliseconds(80) else {
+            return "the presented width did not start falling within 80 ms"
+        }
+        var lowest = peak
+        for sample in samples[turn...] {
+            guard sample.width <= lowest + directionTolerance else {
+                return "the presented width rebounded after the turn"
+            }
+            lowest = min(lowest, sample.width)
+        }
+        guard samples[turn...].contains(where: {
+            $0.width > target + endpointTolerance && $0.width < peak - endpointTolerance
+        }) else {
+            return "no intermediate falling width was observed"
+        }
+
+        guard let lastUnsettled = samples.lastIndex(where: { abs($0.width - target) >= endpointTolerance }),
+              lastUnsettled + 1 < samples.endIndex,
+              samples[lastUnsettled + 1].elapsed <= .milliseconds(200),
+              last.elapsed >= .milliseconds(230) else {
+            return "the width did not settle within 200 ms and stay there through the observation tail"
+        }
+        return nil
     }
 
     private static func sampleWidths(
