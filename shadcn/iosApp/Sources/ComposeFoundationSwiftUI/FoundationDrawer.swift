@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 private let novaDrawerDefaultExitDuration = 0.40
 
@@ -15,6 +18,9 @@ public struct Drawer<Panel: View>: ViewModifier {
     @State private var novaExitDuration = novaDrawerDefaultExitDuration
     @State private var novaPanelMounted = false
     @State private var novaPresentation = UUID()
+    #if os(macOS)
+    @StateObject private var novaExitKeys = NovaDrawerExitKeys()
+    #endif
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
 
@@ -79,7 +85,23 @@ public struct Drawer<Panel: View>: ViewModifier {
 
     private func drawerBody(content: Content) -> some View {
         drawer(content)
+            #if os(macOS)
+            .background(Group {
+                if styled != nil && theme.preset == .nova, #available(macOS 14, *) {
+                    NovaDrawerWindowAnchor(exitKeys: novaExitKeys)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            })
+            .onChange(of: reduceMotion) { reduced in
+                if reduced { novaExitKeys.end() }
+            }
+            .onDisappear { novaExitKeys.end() }
+            #endif
             .onChange(of: theme.preset) { preset in
+                #if os(macOS)
+                if preset != .nova { novaExitKeys.end() }
+                #endif
                 // Replacing the visible Nova branch leaves the presentation open in the new style.
                 guard styled != nil, preset != .nova, isPresented else { return }
                 novaPresentation = UUID()
@@ -94,10 +116,20 @@ public struct Drawer<Panel: View>: ViewModifier {
     private func drawer(_ content: Content) -> some View {
         let isNova = theme.preset == .nova
         let blocksPointer = isPresented || (styled != nil && isNova && novaExitRetainsInput)
+        #if os(macOS)
+        let (disablesBackground, hidesBackground) = if #available(macOS 14, *) {
+            // Keep the focusable background registered once its native window is shielded.
+            (isPresented || (blocksPointer && !novaExitKeys.shields(novaPresentation)), blocksPointer)
+        } else {
+            (isPresented, isPresented)
+        }
+        #else
+        let (disablesBackground, hidesBackground) = (isPresented, isPresented)
+        #endif
         let background = content
-            .disabled(isPresented)
+            .disabled(disablesBackground)
             .allowsHitTesting(!blocksPointer)
-            .accessibilityHidden(isPresented)
+            .accessibilityHidden(hidesBackground)
         let palette = theme.palette(for: colorScheme)
 
         if let styled {
@@ -190,12 +222,18 @@ public struct Drawer<Panel: View>: ViewModifier {
                                     novaDrag = 0
                                     novaPanelMounted = false
                                     if reduceMotion {
+                                        #if os(macOS)
+                                        novaExitKeys.end(generation: presentation)
+                                        #endif
                                         onDismiss()
                                         return
                                     }
                                     // Re-enable the trigger before the caller restores focus.
                                     DispatchQueue.main.async {
                                         guard !isPresented, novaPresentation == presentation else { return }
+                                        #if os(macOS)
+                                        novaExitKeys.end(generation: presentation)
+                                        #endif
                                         onDismiss()
                                     }
                                 }
@@ -220,6 +258,14 @@ public struct Drawer<Panel: View>: ViewModifier {
             }
         }
         .onChange(of: isPresented) { presented in
+            #if os(macOS)
+            if presented {
+                novaExitKeys.end()
+            } else if novaExitRetainsInput {
+                // An external binding write does not pass through close().
+                novaExitKeys.begin(generation: presentation)
+            }
+            #endif
             guard presented else { return }
             novaPresentation = UUID()
             novaExitDuration = novaDrawerDefaultExitDuration
@@ -431,17 +477,142 @@ public struct Drawer<Panel: View>: ViewModifier {
     }
 
     private func close(novaDuration: Double) {
-        if styled != nil, theme.preset == .nova {
+        let isStyledNova = styled != nil && theme.preset == .nova
+        if isStyledNova {
             guard isPresented else { return }
             novaExitDuration = novaDuration
         }
         isPresented = false
+        #if os(macOS)
+        if isStyledNova, novaExitRetainsInput {
+            novaExitKeys.begin(generation: novaPresentation)
+        }
+        #endif
         if novaDuration != novaDrawerDefaultExitDuration, isPresented {
             // A caller-controlled binding can decline the close.
             novaExitDuration = novaDrawerDefaultExitDuration
         }
     }
 }
+
+#if os(macOS)
+@MainActor
+private final class NovaDrawerExitKeys: ObservableObject {
+    @Published private var enabledGeneration: UUID?
+    private weak var anchor: NSView?
+    private weak var monitoredWindow: NSWindow?
+    private var monitor: Any?
+    private var interceptedDowns: Set<UInt16> = []
+
+    func shields(_ generation: UUID) -> Bool {
+        guard enabledGeneration == generation, monitor != nil, let monitoredWindow else { return false }
+        return anchor?.window === monitoredWindow
+    }
+
+    func begin(generation: UUID) {
+        guard !shields(generation) else { return }
+        end()
+        guard let window = anchor?.window else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak window] event in
+            guard let self, let window, shields(generation), NSApp.keyWindow === window,
+                  event.window === window, event.windowNumber == window.windowNumber else { return event }
+            return filter(event)
+        }
+        guard monitor != nil else { return }
+        monitoredWindow = window
+        enabledGeneration = generation
+    }
+
+    func end(generation: UUID? = nil) {
+        guard generation == nil || enabledGeneration == generation else { return }
+        removeMonitor()
+        enabledGeneration = nil
+    }
+
+    func attach(_ anchor: NSView) {
+        self.anchor = anchor
+        endIfWindowChanged()
+    }
+
+    func detach(_ anchor: NSView) {
+        guard self.anchor === anchor else { return }
+        self.anchor = nil
+        endIfWindowChanged()
+    }
+
+    private func endIfWindowChanged() {
+        guard monitor != nil, anchor?.window !== monitoredWindow else { return }
+        removeMonitor()
+        // AppKit can detach the anchor while SwiftUI is updating its view tree.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, monitor == nil else { return }
+            enabledGeneration = nil
+        }
+    }
+
+    private func removeMonitor() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        monitoredWindow = nil
+        interceptedDowns.removeAll()
+    }
+
+    private func filter(_ event: NSEvent) -> NSEvent? {
+        let unmodified = event.modifierFlags.intersection([.command, .control, .option, .shift, .help]).isEmpty
+        if event.type == .keyUp {
+            let matchingDown = interceptedDowns.remove(event.keyCode) != nil
+            return unmodified && matchingDown ? nil : event
+        }
+        guard event.type == .keyDown else { return event }
+        if !event.isARepeat { interceptedDowns.remove(event.keyCode) }
+        guard unmodified, Self.isDrawerKey(event) else { return event }
+        if !event.isARepeat { interceptedDowns.insert(event.keyCode) }
+        return nil
+    }
+
+    private static func isDrawerKey(_ event: NSEvent) -> Bool {
+        if let key = event.specialKey {
+            switch key {
+            case .upArrow, .downArrow, .leftArrow, .rightArrow, .home, .end, .pageUp, .pageDown,
+                 .tab, .backTab, .enter, .carriageReturn, .newline, .backspace, .delete, .deleteForward:
+                return true
+            default:
+                return false
+            }
+        }
+        // Ordinary text keys, Space, and Escape. Leave unrecognized function keys to AppKit.
+        return !event.modifierFlags.contains(.function) && event.charactersIgnoringModifiers?.isEmpty == false
+    }
+}
+
+private struct NovaDrawerWindowAnchor: NSViewRepresentable {
+    let exitKeys: NovaDrawerExitKeys
+
+    func makeNSView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.exitKeys = exitKeys
+        return view
+    }
+
+    func updateNSView(_ view: Anchor, context: Context) {}
+
+    static func dismantleNSView(_ view: Anchor, coordinator: ()) {
+        view.exitKeys?.detach(view)
+        view.exitKeys = nil
+    }
+
+    final class Anchor: NSView {
+        var exitKeys: NovaDrawerExitKeys?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            exitKeys?.attach(self)
+        }
+    }
+}
+#endif
 
 /// A native button that toggles the binding passed to a `Drawer`.
 /// A caller can restore trigger focus in the drawer's `onDismiss` callback.
