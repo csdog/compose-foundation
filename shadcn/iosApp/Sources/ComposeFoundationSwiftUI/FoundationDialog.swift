@@ -3,11 +3,11 @@ import SwiftUI
 import AppKit
 #endif
 
-public struct Dialog<DialogContent: View>: ViewModifier {
-    public enum Presentation: Sendable {
-        case sheet, centered
-    }
+public enum DialogPresentation: Sendable {
+    case sheet, centered
+}
 
+public struct Dialog<DialogContent: View>: ViewModifier {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,7 +22,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
 
     private let title: String
     private let description: String?
-    private let presentation: Presentation
+    private let presentation: DialogPresentation
     private let onDismiss: () -> Void
     private let footer: AnyView?
     private let dialogContent: () -> DialogContent
@@ -53,7 +53,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         isPresented: Binding<Bool>,
         title: String,
         description: String? = nil,
-        presentation: Presentation,
+        presentation: DialogPresentation,
         onDismiss: @escaping () -> Void = {},
         @ViewBuilder content: @escaping () -> DialogContent
     ) {
@@ -66,7 +66,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         isPresented: Binding<Bool>,
         title: String,
         description: String? = nil,
-        presentation: Presentation,
+        presentation: DialogPresentation,
         onDismiss: @escaping () -> Void = {},
         @ViewBuilder footer: () -> Footer,
         @ViewBuilder content: @escaping () -> DialogContent
@@ -76,7 +76,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     }
 
     private init(
-        isPresented: Binding<Bool>, title: String, description: String?, presentation: Presentation,
+        isPresented: Binding<Bool>, title: String, description: String?, presentation: DialogPresentation,
         onDismiss: @escaping () -> Void, footer: AnyView?, @ViewBuilder content: @escaping () -> DialogContent
     ) {
         self._isPresented = isPresented
