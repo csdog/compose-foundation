@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   input-live-theme:
-    name: Verify macOS presentation focus and iOS live Theme editing
+    name: Verify native Popover, Calendar, Radio Group, Card and iPhone Theme editing
     runs-on: macos-15
-    timeout-minutes: 43
+    timeout-minutes: 56
     steps:
       - uses: actions/checkout@v5
         with:
@@ -14,48 +14,140 @@ jobs:
       - name: Select Xcode
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Check out the exact Popover fixture repair
+      - name: Check out Popover activation handoff
         id: popover
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: c48c39c29affc94592d0463153f436f97f83784a
+          ref: 03e6f2fdd7ce6963dc7a5689a886df2c0392dc30
           path: popover-native
           persist-credentials: false
-      - name: Exercise real Popover interrupted presses and passive focus
+      - name: Verify genuine competing app activation
         if: ${{ !cancelled() && steps.popover.outcome == 'success' }}
-        timeout-minutes: 6
+        timeout-minutes: 7
         working-directory: popover-native
+        env:
+          CAPTURE_POPOVER_DEACTIVATION_ONLY: '1'
         run: |
-          git fetch --no-tags --depth=1 origin e6a125c55e1cc9885a57cb9fa8c301d112bd4a42 0370b23e7857ff8dd83ca216dd92690e957077bf
-          bash shadcn/iosApp/validation/verify_popover_trigger_macos.sh "$RUNNER_TEMP/popover-trigger-macos" "$(git rev-parse HEAD)"
-      - name: Save native Popover evidence
+          git fetch --no-tags --depth=1 origin c48c39c29affc94592d0463153f436f97f83784a
+          bash shadcn/iosApp/validation/verify_popover_trigger_macos.sh "$RUNNER_TEMP/popover-activation" c48c39c29affc94592d0463153f436f97f83784a
+      - name: Save swiftui-popover-activation evidence
         if: ${{ !cancelled() && steps.popover.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-popover-native-focus
+          name: swiftui-popover-activation
           retention-days: 7
-          path: ${{ runner.temp }}/popover-trigger-macos/
-      - name: Check out Drawer key pairing and lifecycle candidate
-        id: drawer
+          path: ${{ runner.temp }}/popover-activation/
+      - name: Check out Calendar WindowServer key witness
+        id: calendar
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: ea79d4992cc3c87d4382f5c35427a465bcf012d1
-          path: drawer-native
+          ref: 523c569c1b24ba46ecc4c1727f38b8ebc7b6e1a8
+          path: calendar-native
           persist-credentials: false
-      - name: Release native Drawer keys before and after reversal
-        if: ${{ !cancelled() && steps.drawer.outcome == 'success' }}
-        timeout-minutes: 8
-        working-directory: drawer-native
-        run: bash shadcn/iosApp/validation/verify_drawer_exit_keys_macos.sh "$RUNNER_TEMP/drawer-key-pairing"
-      - name: Save native Drawer evidence
-        if: ${{ !cancelled() && steps.drawer.outcome == 'success' }}
+      - name: Observe native Calendar menu keyboard actions
+        if: ${{ !cancelled() && steps.calendar.outcome == 'success' }}
+        timeout-minutes: 7
+        working-directory: calendar-native
+        env:
+          CALENDAR_CAPTION_WINDOW_SERVER_KEYS: '1'
+        run: |
+          git fetch --no-tags --depth=1 origin d977621c03db2f4ba6a4a858f3069a44863c40a2 f189df44dedd70519d5ca535a633b59af1e5abdd
+          bash shadcn/iosApp/validation/verify_calendar_captions_macos.sh "$RUNNER_TEMP/calendar-window-server"
+      - name: Save swiftui-calendar-window-server evidence
+        if: ${{ !cancelled() && steps.calendar.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-drawer-native-key-pairing
+          name: swiftui-calendar-window-server
           retention-days: 7
-          path: ${{ runner.temp }}/drawer-key-pairing/
+          path: ${{ runner.temp }}/calendar-window-server/
+      - name: Check out direct Radio Group fixture
+        id: radio
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: 426299158284c8967d14f2afa9adca941251938e
+          path: radio-native
+          persist-credentials: false
+      - name: Verify Radio Group selection and directional focus
+        if: ${{ !cancelled() && steps.radio.outcome == 'success' }}
+        timeout-minutes: 7
+        working-directory: radio-native
+        run: |
+          set -eo pipefail
+          output="$RUNNER_TEMP/radio-group"
+          mkdir -p "$output"
+          app="$RUNNER_TEMP/MacRadioGroupKeyboardAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string MacRadioGroupKeyboardAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.radio-group-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$sources/FoundationTheme.swift" "$sources/FoundationRadioGroup.swift" "$sources/FoundationTabsNavigation.swift" "$swiftui/validation/MacRadioGroupKeyboardAudit.swift" -o "$app/Contents/MacOS/MacRadioGroupKeyboardAudit" \
+            2>&1 | tee "$output/build.log"
+          result=0
+          for direction in ltr rtl; do
+            log="$output/radio-$direction.log"
+            : > "$log"
+            if ! open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$direction"; then result=1; fi
+            cat "$log"
+            if grep -q '^FAIL:' "$log" || ! grep -q '^PASS:' "$log"; then result=1; fi
+          done
+          exit "$result"
+      - name: Save swiftui-radio-group-native evidence
+        if: ${{ !cancelled() && steps.radio.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-radio-group-native
+          retention-days: 7
+          path: ${{ runner.temp }}/radio-group/
+      - name: Check out direct Card fixture
+        id: card
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: de674847b745e51d05b9f2f783245eef23c355f7
+          path: card-native
+          persist-credentials: false
+      - name: Verify custom Card muted surface and footer actions
+        if: ${{ !cancelled() && steps.card.outcome == 'success' }}
+        timeout-minutes: 7
+        working-directory: card-native
+        run: |
+          set -eo pipefail
+          output="$RUNNER_TEMP/card-audit"
+          mkdir -p "$output"
+          app="$RUNNER_TEMP/MacCardInteractionAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string MacCardInteractionAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.card-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$sources/FoundationTheme.swift" "$sources/FoundationCard.swift" "$swiftui/validation/MacCardInteractionAudit.swift" -o "$app/Contents/MacOS/MacCardInteractionAudit" \
+            2>&1 | tee "$output/build.log"
+          log="$output/card.log"
+          : > "$log"
+          result=0
+          if ! open -n -W --stdout "$log" --stderr "$log" "$app"; then result=1; fi
+          cat "$log"
+          if grep -q '^FAIL:' "$log" || ! grep -Fxq 'PASS: Nova Card footer styling and independent body and footer controls' "$log"; then result=1; fi
+          exit "$result"
+      - name: Save swiftui-card-native evidence
+        if: ${{ !cancelled() && steps.card.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-card-native
+          retention-days: 7
+          path: ${{ runner.temp }}/card-audit/
       - name: Type through default, Mira and default using one focused editor
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         timeout-minutes: 14
