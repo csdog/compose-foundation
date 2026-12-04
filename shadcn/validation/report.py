@@ -74,6 +74,8 @@ def browser_failures(output, component, theme, passes):
 
 def screenshot_cases(plan, platform):
     for component, config in plan["components"].items():
+        if platform not in config.get("platforms", [platform]):
+            continue
         cases = config.get("platformCases", {}).get(platform)
         if cases is None:
             cases = [{
@@ -384,7 +386,10 @@ def run_capture(args, plan):
         command.append("--update-baselines")
     command.extend(plan["components"])
     with (destination / "capture.log").open("w") as log:
-        capture = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT)
+        capture = subprocess.run(
+            command, stdout=log, stderr=subprocess.STDOUT,
+            env={**os.environ, "COMPONENT_AUDIT_PYTHON": sys.executable},
+        )
     compared = capture_results(args, plan)
     plan["platforms"] = {args.platform: plan["platforms"][args.platform]}
     reported = summarize(args, plan)
@@ -427,6 +432,13 @@ def main():
         plan["components"] = {component: plan["components"][component] for component in args.component}
     if (args.run or args.try_candidate) and not args.platform:
         parser.error("--run and --try-candidate require --platform")
+    if args.platform in plan["platforms"]:
+        selected = {slug: config for slug, config in plan["components"].items()
+                    if args.platform in config.get("platforms", [args.platform])}
+        unsupported = plan["components"].keys() - selected.keys() if args.component else set()
+        if unsupported:
+            parser.error(f"components unavailable on {args.platform}: {', '.join(sorted(unsupported))}")
+        plan["components"] = selected
     if args.run and args.report_only:
         parser.error("--run and --report-only cannot be combined")
     if args.report_only:
