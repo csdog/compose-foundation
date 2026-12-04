@@ -20,6 +20,8 @@ final class MenuInputAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             fixture = AnyView(CommandInteractionFixture())
         } else if arguments.contains("--command-states-interaction") {
             fixture = AnyView(CommandStatesInteractionFixture())
+        } else if arguments.contains("--textarea-touch-interaction") {
+            fixture = AnyView(TextareaTouchFixture(rightToLeft: arguments.contains("--textarea-touch-rtl")))
         } else {
             return
         }
@@ -159,5 +161,49 @@ private struct CommandStatesInteractionFixture: View {
     private func record(_ action: String) {
         result = action
         actionCount += 1
+    }
+}
+
+private struct TextareaTouchFixture: View {
+    let rightToLeft: Bool
+
+    @State private var message = ""
+    @State private var other = ""
+    @State private var invalid = false
+    @State private var disabled = false
+
+    var body: some View {
+        var light = Palette.neutralLight
+        // Distinct tokens are a rendering witness, independent of the screenshot baseline palette.
+        light.foreground = Color(red: 0.07, green: 0.20, blue: 0.75)
+        light.ring = .red
+        light.input = Color(red: 0.40, green: 0.55, blue: 0.38)
+        let theme = Theme(preset: .nova, light: light)
+
+        return VStack(spacing: 12) {
+            Text(rightToLeft ? "Textarea RTL" : "Textarea LTR")
+            Textarea("Message", text: $message,
+                     placeholder: rightToLeft ? "اكتب رسالة" : "Enter a message", invalid: invalid)
+                .disabled(disabled)
+                .frame(width: 280, height: 100)
+                .accessibilityIdentifier("textarea-editor")
+            TextField("Other editor", text: $other)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 240, height: 44)
+                .accessibilityIdentifier("textarea-other")
+            HStack(spacing: 16) {
+                Button("Toggle invalid") { invalid.toggle() }
+                Button("Disable editor") { disabled = true }
+            }
+            Text("Bound text: " + message.replacingOccurrences(of: "\n", with: "|"))
+                .accessibilityIdentifier("textarea-result")
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.white)
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+        .environment(\.colorScheme, .light)
+        .shadcnTheme(theme)
     }
 }
