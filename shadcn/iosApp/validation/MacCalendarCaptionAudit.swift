@@ -28,12 +28,18 @@ private final class CaptionProbe: NSObject {
     private var terminalReceived = false
     private var lastHighlight: String?
     private var armed = false
+    private var windowServerRequests: [CaptionWindowServerKey] = []
+    private var menuEndedAt: TimeInterval?
+    private var actionAt: TimeInterval?
+    private var mouseUpAtMenuEnd: TimeInterval?
     let balancePointer: Bool
+    let windowServerKeys: Bool
     private(set) var finished = false
     var windowNumber = 0
 
-    init(balancePointer: Bool) {
+    init(balancePointer: Bool, windowServerKeys: Bool) {
         self.balancePointer = balancePointer
+        self.windowServerKeys = windowServerKeys
         super.init()
     }
 
@@ -53,6 +59,10 @@ private final class CaptionProbe: NSObject {
         terminalKey = nil
         terminalReceived = false
         lastHighlight = nil
+        windowServerRequests = []
+        menuEndedAt = nil
+        actionAt = nil
+        mouseUpAtMenuEnd = nil
         finished = false
         armed = true
         deadline = ProcessInfo.processInfo.systemUptime + 4
@@ -115,18 +125,23 @@ private final class CaptionProbe: NSObject {
         if let mode = RunLoop.main.currentMode, mode != .eventTracking, mode != .common, let driver {
             RunLoop.main.add(driver, forMode: mode)
         }
+        // Launch the first external key from the exact menu's begin notification, even if
+        // AppKit's nested tracking loop does not service application timers.
+        if windowServerKeys { advanceMenu(menu) }
     }
 
     @objc func ended(_ notification: Notification) {
         guard armed, let endedMenu = notification.object as? NSMenu else { return }
         trace("end", endedMenu)
         guard endedMenu === menu else { return }
+        menuEndedAt = ProcessInfo.processInfo.systemUptime
+        if let event = NSApp.currentEvent, event.type == .leftMouseUp { mouseUpAtMenuEnd = event.timestamp }
         if let event = NSApp.currentEvent { observeKeyboard(event) }
         driver?.invalidate()
         driver = nil
         if terminalKey == nil {
             failure = failure ?? "Native caption menu closed before its requested keyboard action"
-        } else if balancePointer, NSApp.currentEvent?.type == .leftMouseUp {
+        } else if !windowServerKeys, balancePointer, NSApp.currentEvent?.type == .leftMouseUp {
             failure = failure ?? "Native caption menu ended during pointer release"
         }
         releasePointer()
@@ -138,21 +153,45 @@ private final class CaptionProbe: NSObject {
               let item = notification.userInfo?["MenuItem"] as? NSMenuItem else { return }
         if let event = NSApp.currentEvent { observeKeyboard(event, fromMenuAction: true) }
         actions.append(item.title)
+        actionAt = ProcessInfo.processInfo.systemUptime
         trace("action \(item.title.debugDescription)", actionMenu)
     }
 
-    func confirm() {
+    func confirm() async {
         armed = false
+        var lastObservedDown: TimeInterval?
+        for request in windowServerRequests { lastObservedDown = await request.observedKeyDown() }
         if let failure { fail(failure) }
         demand(finished && terminalKey != nil, "Caption menu did not finish the native keyboard route")
-        demand(!balancePointer || terminalReceived, "AppKit did not witness the queued terminal key")
+        if windowServerKeys {
+            guard let lastObservedDown, let terminalKey, let menuEndedAt, lastObservedDown >= terminalKey.time,
+                  lastObservedDown <= menuEndedAt else {
+                fail("The WindowServer terminal key was not observed before this exact menu ended")
+            }
+            if let mouseUpAtMenuEnd, mouseUpAtMenuEnd >= lastObservedDown {
+                fail("Native caption menu ended during a mouse-up after the terminal key")
+            }
+            if target != nil {
+                demand((actionAt ?? 0) >= lastObservedDown, "Native menu action must follow the witnessed Return")
+            }
+        } else {
+            demand(!balancePointer || terminalReceived, "AppKit did not witness the queued terminal key")
+        }
         let expectedActions = target.map { [$0] } ?? []
         demand(actions == expectedActions,
                "Native caption action mismatch; expected \(target as Any), dispatched \(actions)")
+        if windowServerKeys {
+            if let target {
+                print("TRACE: WindowServer Return ended target menu \(captionLabel) with exactly one action for \(target)")
+            } else {
+                print("TRACE: WindowServer Escape ended target menu \(captionLabel) with zero actions")
+            }
+            fflush(nil)
+        }
     }
 
     func observeKeyboard(_ event: NSEvent, fromMenuAction: Bool = false) {
-        guard balancePointer, armed, !finished || fromMenuAction, let terminalKey, !terminalReceived,
+        guard !windowServerKeys, balancePointer, armed, !finished || fromMenuAction, let terminalKey, !terminalReceived,
               event.type == .keyDown || event.type == .keyUp,
               event.keyCode == terminalKey.code, event.timestamp >= terminalKey.time else { return }
         terminalReceived = true
@@ -191,6 +230,7 @@ private final class CaptionProbe: NSObject {
     }
 
     @objc private func advance(_ timer: Timer) {
+        checkWindowServerTransport()
         if ProcessInfo.processInfo.systemUptime >= deadline {
             if let menu { trace("deadline", menu) }
             failure = failure ?? ("Native caption menu timed out; expected \(expectedChoices), "
@@ -198,11 +238,22 @@ private final class CaptionProbe: NSObject {
             driver?.invalidate()
             driver = nil
             releasePointer()
-            menu?.cancelTracking()
+            if !windowServerKeys { menu?.cancelTracking() }
             finished = true
             return
         }
         guard failure == nil, let menu else { return }
+        advanceMenu(menu)
+    }
+
+    func checkWindowServerTransport() {
+        if windowServerRequests.contains(where: \.failed) {
+            captionInputInconclusive("WindowServer key transport failed while tracking \(captionLabel)")
+        }
+    }
+
+    private func advanceMenu(_ menu: NSMenu) {
+        guard windowServerRequests.last?.isRunning != true else { return }
         let items = captionItems(in: menu)
         let enabled = items.filter(\.isEnabled)
         let choices = enabled.map(\.title)
@@ -212,13 +263,14 @@ private final class CaptionProbe: NSObject {
             if let problem = validateChoices(items) {
                 failure = problem
                 releasePointer()
-                menu.cancelTracking()
+                if !windowServerKeys { menu.cancelTracking() }
                 return
             }
         }
         let highlightedItem = menu.highlightedItem
         let highlighted = highlightedItem?.title
         guard !sentKey || highlighted != lastHighlight else { return }
+        if windowServerKeys { trace("native highlight \(highlighted as Any)", menu) }
         sentKey = true
         lastHighlight = highlighted
         guard let target else {
@@ -227,7 +279,7 @@ private final class CaptionProbe: NSObject {
         }
         guard let targetIndex = choices.firstIndex(of: target) else {
             failure = "No enabled row named \(target)"
-            menu.cancelTracking()
+            if !windowServerKeys { menu.cancelTracking() }
             return
         }
         if highlighted == target {
@@ -243,6 +295,12 @@ private final class CaptionProbe: NSObject {
     private func post(_ code: UInt16, _ key: String, terminal: Bool = false) {
         let time = ProcessInfo.processInfo.systemUptime
         if terminal { terminalKey = (code, time) }
+        if windowServerKeys {
+            print("TRACE: requesting WindowServer key code=\(code) for \(captionLabel) time=\(time)")
+            fflush(nil)
+            windowServerRequests.append(CaptionWindowServerKey(code: code))
+            return
+        }
         print("TRACE: queued keyboard code=\(code) time=\(time)")
         fflush(nil)
         let modifiers: NSEvent.ModifierFlags = (code == 125 || code == 126) ? [.function, .numericPad] : []
@@ -363,14 +421,19 @@ private enum MacCalendarCaptionAudit {
             FileHandle.standardError.write(Data("INCONCLUSIVE: Calendar audit exceeded its 30-second process deadline\n".utf8))
             _exit(2)
         }
+        if CommandLine.arguments.dropFirst().first == "--send-window-server-key" {
+            CaptionWindowServerKey.sendFromHelper(CommandLine.arguments)
+        }
         let unfiltered = CommandLine.arguments.contains("--expect-unfiltered")
-        let balancePointer = CommandLine.arguments.contains("--balanced-pointer")
+        let windowServerKeys = CommandLine.arguments.contains("--window-server-keys")
+        let balancePointer = windowServerKeys || CommandLine.arguments.contains("--balanced-pointer")
         let entriesOnly = CommandLine.arguments.drop(while: { $0 != "--entries-only" }).dropFirst().first
         demand(entriesOnly == nil || entriesOnly == "month" || entriesOnly == "year", "Expected month or year entries")
+        demand(!windowServerKeys || entriesOnly == nil, "Choose either WindowServer keys or entries-only evidence")
         let evidencePrefix = CommandLine.arguments.drop(while: { $0 != "--evidence-prefix" }).dropFirst().first
         let app = NSApplication.shared
         let selection = CaptionSelection(startingMonth: entriesOnly == "year" ? 12 : 11)
-        let probe = CaptionProbe(balancePointer: balancePointer)
+        let probe = CaptionProbe(balancePointer: balancePointer, windowServerKeys: windowServerKeys)
         let host = NSHostingView(rootView: Shadcn.Calendar(
             selection: selection.binding,
             in: CaptionSelection.date(2025, 11, 19)...CaptionSelection.date(2026, 1, 14),
@@ -402,7 +465,7 @@ private enum MacCalendarCaptionAudit {
             }
             return event
         }
-        let keyboardMonitor = if balancePointer {
+        let keyboardMonitor = if balancePointer && !windowServerKeys {
             NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
                 probe.observeKeyboard(event)
                 return event
@@ -418,8 +481,15 @@ private enum MacCalendarCaptionAudit {
             @MainActor func record(_ stage: String, bitmap: Bool = false) {
                 saveEvidence(stage, window: window, host: host, prefix: evidencePrefix, bitmap: bitmap)
             }
-            await wait("Audit window did not become active", onTimeout: { record("window-failure", bitmap: true) }) {
+            await wait("Audit window did not become active", onTimeout: {
+                record("window-failure", bitmap: true)
+                if windowServerKeys { captionInputInconclusive("an active GUI audit window was unavailable") }
+            }) {
                 app.isRunning && app.isActive && window.isKeyWindow
+            }
+            if windowServerKeys {
+                await calibrateWindowServerKeys(in: window)
+                window.contentView = host
             }
             host.layoutSubtreeIfNeeded()
             record("startup")
@@ -469,6 +539,7 @@ private enum MacCalendarCaptionAudit {
                 }
                 let popupCell = popupCells.count == 1 ? popupCells[0] : nil
                 let nativeMenu = popupCell?.menu
+                if windowServerKeys { demand(nativeMenu != nil, "WindowServer case needs the exact native menu for \(label)") }
                 let entry = balancePointer ? "balanced pointer" : "held pointer"
                 print("TRACE: opening caption \(label) at \(point) via \(resolved.resolver.rawValue), entry=\(entry), "
                     + "expectedMenu=\(nativeMenu.map { ObjectIdentifier($0) } as Any)")
@@ -477,10 +548,13 @@ private enum MacCalendarCaptionAudit {
                           nativeMenu: nativeMenu, entriesOnly: entriesOnly)
                 probe.mouseDown(at: point)
                 await wait("Native menu did not finish after opening \(label)",
-                           onTimeout: { record("menu-failure", bitmap: true) }) { probe.finished }
+                           onTimeout: {
+                               record("menu-failure", bitmap: true)
+                               probe.checkWindowServerTransport()
+                           }) { probe.finished }
                 // The target action may follow didEndTracking. Wait for it and the Picker render before checking captions.
                 try? await Task.sleep(for: .milliseconds(200))
-                probe.confirm()
+                await probe.confirm()
             }
 
             if entriesOnly == "year" {
@@ -509,6 +583,33 @@ private enum MacCalendarCaptionAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func calibrateWindowServerKeys(in window: NSWindow) async {
+        CaptionWindowServerKey.preflight(target: ProcessInfo.processInfo.processIdentifier)
+        let content = NSView(frame: window.contentView?.bounds ?? .zero)
+        let field = NSTextField(frame: NSRect(x: 24, y: 24, width: 220, height: 24))
+        field.isEditable = true
+        content.addSubview(field)
+        window.contentView = content
+        guard window.isKeyWindow, window.makeFirstResponder(field) else {
+            captionInputInconclusive("ordinary AppKit text field did not receive focus for key calibration")
+        }
+        field.selectText(nil)
+        guard field.currentEditor() != nil else {
+            captionInputInconclusive("ordinary AppKit text field did not receive focus for key calibration")
+        }
+        let request = CaptionWindowServerKey(code: 0)
+        _ = await request.observedKeyDown()
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.5
+        while field.currentEditor()?.string.isEmpty == true && ProcessInfo.processInfo.systemUptime < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        guard window.isKeyWindow, field.currentEditor()?.string == "a" else {
+            captionInputInconclusive("witnessed key did not type exactly one 'a' in the AppKit calibration field")
+        }
+        print("TRACE: WindowServer witnessed the calibration key and ordinary AppKit text input received it once")
+        fflush(nil)
     }
 
     private static func accessibilityTree(window: NSWindow) -> [CaptionAXRow] {

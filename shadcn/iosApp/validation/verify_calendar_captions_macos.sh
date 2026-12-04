@@ -2,6 +2,10 @@
 set -euo pipefail
 
 output=${1:?Pass a directory for the Calendar caption audit logs}
+if [[ "${CALENDAR_CAPTION_ENTRIES_ONLY:-0}" == 1 && "${CALENDAR_CAPTION_WINDOW_SERVER_KEYS:-0}" == 1 ]]; then
+  echo 'INCONCLUSIVE: WindowServer keyboard and entries-only checks need separate invocations' >&2
+  exit 2
+fi
 mkdir -p "$output"
 output=$(cd "$output" && pwd)
 validation=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -30,7 +34,7 @@ build() {
   done
   if ! xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
     "$parent"/Foundation{Theme,Calendar,CalendarNavigation,CalendarSelection}.swift \
-    "$validation/MacCalendarCaptionAudit.swift" -o "$app/Contents/MacOS/CalendarCaptionAudit" \
+    "$validation"/MacCalendarCaption{Audit,WindowServer}.swift -o "$app/Contents/MacOS/CalendarCaptionAudit" \
     > "$compile_log" 2>&1; then
     cat "$compile_log"
     return 1
@@ -73,7 +77,11 @@ for mode in before after; do
         --entries-only "$caption" ${args[@]+"${args[@]}"} || failed=1
     done
   else
-    if [[ "${CALENDAR_CAPTION_BALANCED_POINTER:-0}" == 1 ]]; then args+=(--balanced-pointer); fi
+    if [[ "${CALENDAR_CAPTION_WINDOW_SERVER_KEYS:-0}" == 1 ]]; then
+      args+=(--window-server-keys)
+    elif [[ "${CALENDAR_CAPTION_BALANCED_POINTER:-0}" == 1 ]]; then
+      args+=(--balanced-pointer)
+    fi
     audit "$mode" "$mode" "$expected" ${args[@]+"${args[@]}"} || failed=1
   fi
 done
