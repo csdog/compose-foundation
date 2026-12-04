@@ -23,7 +23,7 @@
 | --- | --- |
 | 六组件与工作流作用域 | #100 `f88aedd4` 无冲突且当前检查通过。#95 `1a9b358a` 补写原生审查证据和当前 Shimmer 双向页签返回复算，SwiftUI 产品与全绿的 `6ff191d3` 一致，等待现行文档提交检查及复审。 [#95](https://github.com/csdog/compose-foundation/pull/95) · [#100](https://github.com/csdog/compose-foundation/pull/100) |
 | 菜单及 Calendar | #102 `30d51f9f`、#110 `8f7eed3c` 当前正式检查通过，暂保留草稿。紧凑 iPhone 空组的 Space 路由和 macOS Calendar 缩窄后的键盘焦点需各自取得原生结果。 [菜单专项](https://github.com/csdog/compose-foundation/actions/runs/47371972634) · [Calendar 专项](https://github.com/csdog/compose-foundation/actions/runs/47388538735) |
-| Create Web | Sites 第 4 版已发布。#111 `f76f5463` 的标准 CI、SwiftUI iOS 动效和组件截图通过，仍等 CMP iOS 动效重跑与 macOS 检查。 [Create](https://compose-foundation.r8smtvbm6v.chatgpt.site/create) · [#111](https://github.com/csdog/compose-foundation/pull/111) |
+| Create Web | Sites 第 4 版已发布。#111 `f76f5463` 的标准 CI、SwiftUI iOS 动效和组件截图、macOS 检查均通过，仍等 CMP iOS 动效重跑。 [Create](https://compose-foundation.r8smtvbm6v.chatgpt.site/create) · [#111](https://github.com/csdog/compose-foundation/pull/111) |
 
 ## 逐项记录
 
@@ -1218,3 +1218,4 @@
 | #111 当前 SwiftUI iOS 组件截图回归通过 | `f76f5463` 与 main `e9dd260a` 的 GitHub 测试合并树 `e7c626f` 在 iPhone 模拟器完成采集。固定公开基准 `8169aec8`，34 张已发布图逐像素通过，24 个截图为待基准，失败为 0。 [正式截图日志](https://github.com/csdog/compose-foundation/actions/runs/47371155706/job/145174254150) | macOS 检查及同一提交的 CMP iOS 动效定向重跑仍在排队。 |
 | Create 第 4 版逐帧交付包完整性核对 | 九组交互共 5,308 个时间点，逐组确认实际输入事件位于时间零点，采样单调递增，引用的 147 张 PNG 和九份对照页面全部存在。全部图面为 1440 × 1000，最长采样间隔 153.7 ms。 | 逐帧结论以实采时间点和可见变化为界。此 Web 证据为画面采样，SwiftUI 真机 VoiceOver 另按计划验收。 [生产 Create](https://compose-foundation.r8smtvbm6v.chatgpt.site/create) |
 | #116 Node 24 六端正式动效通过 | `c14f8682` 的 CMP iOS 采集与严格比较通过，下载同一候选并对固定公开基准 `8169aec8` 离线复跑，7 个关键帧一致，224 ms 稳定。SwiftUI iOS 和其余四端均通过，六端汇总成功。 [全部动效](https://github.com/csdog/compose-foundation/actions/runs/47390793214) · [CMP iOS 候选](https://github.com/csdog/compose-foundation/actions/runs/47390793214/artifacts/15875953398) | 同一提交的标准 CI 已通过，组件截图工作流的 Apple 作业另行等待。 |
+| #111 当前 macOS 与组件验收汇总通过 | GitHub 测试合并树 `e7c626f` 通过 macOS Swift Package 构建、Tabs 入焦／双向／禁用和受控选择、Button／Tabs 字体回归。AppKit 实测 Nova Progress 的宽度、LTR／RTL 锚定、正常和减少动态效果均通过。六端组件验收与汇总成功。 [macOS 日志](https://github.com/csdog/compose-foundation/actions/runs/47371155706/job/145174253965) · [组件汇总](https://github.com/csdog/compose-foundation/actions/runs/47371155706) | 本 PR 剩余 CMP iOS 动效定向重试，独立于已通过的组件截图和 SwiftUI 动效。 |
