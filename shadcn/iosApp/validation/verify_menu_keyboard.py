@@ -4,6 +4,7 @@ import argparse
 from itertools import product
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -91,17 +92,26 @@ def navigation_adaptive_geometry(routing, expected_fit):
     return {**measurement, "nativeScroll": native_scroll}
 
 
+def navigation_fixture_viewport(routing):
+    marker = " navigation fixture viewport width="
+    return next((float(line.split(marker, 1)[1]) for line in reversed(routing.splitlines()) if marker in line), None)
+
+
+def navigation_resize_trace(routing, sequence):
+    marker = f" navigation resize applied sequence={sequence}\n"
+    _, marker_found, updated = routing.rpartition(marker)
+    return updated if marker_found else ""
+
+
 def navigation_resize_measurement(routing, sequence, viewport, row, fits):
-    marker = f" navigation resize applied sequence={sequence}"
-    lines = routing.splitlines()
-    updated = next((index for index, line in reversed(list(enumerate(lines))) if line.endswith(marker)), None)
-    if updated is None:
-        return None
-    measurement = navigation_adaptive_measurement("\n".join(lines[updated + 1:]))
-    if (measurement is None or measurement["fits"] != fits or abs(measurement["viewport"] - viewport) > 1
+    updated = navigation_resize_trace(routing, sequence)
+    fixture_viewport = navigation_fixture_viewport(updated)
+    measurement = navigation_adaptive_measurement(updated)
+    if (fixture_viewport is None or abs(fixture_viewport - viewport) > 1
+            or measurement is None or measurement["fits"] != fits or abs(measurement["viewport"] - viewport) > 1
             or abs(measurement["row"] - row) > 1):
         return None
-    return measurement
+    return {**measurement, "fixtureViewport": fixture_viewport}
 
 
 def stock_overflow_geometry(routing):
@@ -151,6 +161,35 @@ def has_native_focus_outline(image, screen, frame):
         )
 
     return has_rail(x) and has_rail(x + frame["width"])
+
+
+def stock_visual_focus(image, screen, geometry):
+    """UIKit puts a ring around the scroll view and a distinct backing tint inside the focused UIButton."""
+    x_scale, y_scale = image.width / screen["width"], image.height / screen["height"]
+    viewport = dict(zip(("x", "y", "width", "height"), geometry["viewport"]))
+    if not has_native_focus_outline(image, screen, viewport):
+        return False, ()
+
+    items = []
+    for name, (x, y, width, height) in geometry["children"].items():
+        if stock_overflow_visible_width(geometry, name) < width - 1:
+            continue
+        x, y = x - screen["x"], y - screen["y"]
+        region = image.crop((round((x + width * 0.12) * x_scale), round((y + height * 0.20) * y_scale),
+                             round((x + width * 0.88) * x_scale), round((y + height * 0.80) * y_scale)))
+        # Ignore ordinary blue label text and white backing; require the light system tint across the button interior.
+        tinted = sum(185 <= red <= 238 and green >= red + 9 and blue >= green + 9
+                     for red, green, blue in region.getdata())
+        if tinted > region.width * region.height * 0.55:
+            items.append(name)
+    return True, tuple(items)
+
+
+def stock_native_focused_button(routing):
+    line = next((line for line in reversed(routing.splitlines()) if " UIKit focus failed=" in line), "")
+    next_item = line.partition(" next=")[2]
+    match = re.match(r'UIButton@ObjectIdentifier\(0x[0-9a-fA-F]+\) label=Optional\("([^"\n]+)"\)', next_item)
+    return match.group(1) if match else None
 
 
 def main():
@@ -258,13 +297,13 @@ def main():
             print(f"Could not record accessibility tree: {error}", flush=True)
         return image
 
-    def tap(label):
+    def tap(label, *, trace_name=None):
         frame = expect(label)[label]["frame"]
         x = round(frame["x"] + frame["width"] / 2)
         y = round(frame["y"] + frame["height"] / 2)
         subprocess.run([*client, "ui", "tap", str(x), str(y)], check=True, timeout=10)
         time.sleep(0.45)
-        trace(f"tap-{label.lower()}")
+        return trace(trace_name or f"tap-{label.lower()}")
 
     def press(key):
         subprocess.run([*client, "ui", "key", str(key), "--duration", "0.14"], check=True, timeout=10)
@@ -531,14 +570,34 @@ def main():
             def visible(geometry, name):
                 return stock_overflow_visible_width(geometry, name) >= geometry["children"][name][2] - 1
 
+            def stock_focus_snapshot(shot):
+                from PIL import Image
+
+                tree_path = shot.with_suffix(".json")
+                if not shot.exists() or not tree_path.exists():
+                    raise NavigationScrollPolicyError("Missing stock focus screenshot or accessibility sample")
+                rows = json.loads(tree_path.read_text(encoding="utf-8"))
+                screen = next((row.get("frame") for row in rows if row.get("type") == "Application"), None)
+                text = routing.read_text(encoding="utf-8")
+                geometry = stock_overflow_geometry(text)
+                if screen is None or geometry is None:
+                    raise NavigationScrollPolicyError("Missing stock focus screen or UIFocus geometry")
+                with Image.open(shot) as image:
+                    outlined_row, tinted_items = stock_visual_focus(image.convert("RGB"), screen, geometry)
+                native_button = stock_native_focused_button(text)
+                enabled_labels = [row.get("AXLabel") for row in rows
+                                  if row.get("role") == "AXButton" and row.get("enabled") and row.get("frame")]
+                return {"rowOutline": outlined_row, "tintedItems": tinted_items, "nativeButton": native_button,
+                        "accessibleButton": native_button if enabled_labels.count(native_button) == 1 else None}
+
             def tab_to(target):
                 attempts = outlined[target] = []
                 for _ in range(5):
-                    current = focus_outlines(press(43), titles, role="AXButton")
+                    current = stock_focus_snapshot(press(43))
                     attempts.append(current)
-                    if current == (target,):
+                    if current["tintedItems"] == (target,) and current["accessibleButton"] == target:
                         return
-                raise IngressCalibrationError(f"{target} on the stock scroll row", any(attempts))
+                raise IngressCalibrationError(f"{target} on the stock scroll row", any(a["tintedItems"] for a in attempts))
 
             try:
                 flags = ["--menus-stock-navigation-overflow"]
@@ -550,6 +609,14 @@ def main():
                 initial = wait_geometry("initial", lambda g: g["width"] > g["viewport"][2] + 40
                                         and visible(g, near) and stock_overflow_visible_width(g, far) == 0)
                 start = initial["contentOffset"]
+                # Consume the touch-mode handoff outside the scroller, equally in both stock lanes.
+                neutral_shot = tap("Stock selections: 0/0/0/0", trace_name="stock-neutral-touch")
+                neutral = outlined["neutral"] = stock_focus_snapshot(neutral_shot)
+                if neutral["rowOutline"] or neutral["tintedItems"]:
+                    raise NavigationScrollPolicyError("Neutral touch did not clear visible keyboard focus on the stock row")
+                wait_geometry("neutral", lambda g: abs(g["contentOffset"] - start) <= 2 and visible(g, near)
+                              and stock_overflow_visible_width(g, far) == 0)
+                expect("Stock selections: 0/0/0/0")
                 swipe(toward_far=True)
                 wait_geometry("touch-far", lambda g: abs(g["contentOffset"] - start) > 40 and visible(g, far))
                 swipe(toward_far=False)
@@ -769,14 +836,19 @@ def main():
                 viewport = initial["viewport"] if width is None else width
                 fits = width is None
                 deadline = time.monotonic() + 6
+                measured = None
+                applied = ""
                 while time.monotonic() < deadline:
                     text = routing.read_text(encoding="utf-8")
+                    applied = navigation_resize_trace(text, sequence)
                     measured = navigation_resize_measurement(text, sequence, viewport, initial["row"], fits)
-                    if measured is not None and (sheet or navigation_adaptive_geometry(text, fits) is not None):
+                    if measured is not None and (sheet or navigation_adaptive_geometry(applied, fits) is not None):
                         observed[name] = measured
                         return trace(name)
                     time.sleep(0.2)
-                raise NavigationScrollPolicyError(f"No measured width change for {name} (sequence {sequence})")
+                observed[name] = {"requestedViewport": viewport, "fixtureViewport": navigation_fixture_viewport(applied),
+                                  "adaptive": navigation_adaptive_measurement(applied), "acceptedMeasurement": measured}
+                raise NavigationScrollPolicyError(f"No measured width change for {name} (sequence {sequence}): {observed[name]}")
 
             try:
                 command.unlink(missing_ok=True)
@@ -785,11 +857,16 @@ def main():
                 initial = None
                 deadline = time.monotonic() + 6
                 while time.monotonic() < deadline and initial is None:
-                    initial = navigation_adaptive_geometry(routing.read_text(encoding="utf-8"), True)
+                    text = routing.read_text(encoding="utf-8")
+                    candidate = navigation_adaptive_geometry(text, True)
+                    fixture_viewport = navigation_fixture_viewport(text)
+                    if candidate is not None and fixture_viewport is not None and abs(candidate["viewport"] - fixture_viewport) <= 1:
+                        initial = {**candidate, "fixtureViewport": fixture_viewport}
                     if initial is None:
                         time.sleep(0.2)
                 if initial is None or initial["row"] <= 330:
                     raise NavigationScrollPolicyError("The resize fixture did not begin with a measured fitting row")
+                observed["initial"] = initial
                 qualify_target()
                 press(44)
                 opened()

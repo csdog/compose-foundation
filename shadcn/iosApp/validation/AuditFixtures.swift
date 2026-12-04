@@ -441,7 +441,13 @@ struct MenuGroupsInteractionFixture: View {
         let row = Group {
             if #available(iOS 17, *), CompactMenuKeyTrace.isEnabled, scope == .navigation,
                ProcessInfo.processInfo.arguments.contains("--menus-navigation-resize") {
-                menu.frame(width: navigationWidth, alignment: .leading)
+                // Measure the fixture's exact enclosing viewport independently of the menu's intrinsic row.
+                menu.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    .frame(width: navigationWidth, alignment: .leading)
+                    .clipped()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                        CompactMenuKeyTrace.record("navigation fixture viewport width=\(width)")
+                    }
                     .task { await readNavigationWidths() }
             } else {
                 menu
