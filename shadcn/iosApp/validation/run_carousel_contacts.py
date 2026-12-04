@@ -4,6 +4,8 @@ Requires Xcode 26.2, Node 24.15+, npm 10+, and ffmpeg/ffprobe for the
 visual gate. The Appium project is temporary and all automation listeners
 are bound to IPv4 loopback. No repository or global package settings change.
 The optional --host-hid stock diagnostic requires neither Node nor WebDriverAgent.
+Add --isolated-stock-app to build only the same UIKit window and contact journal.
+The isolated mode keeps the existing simulator, transport and touch acceptance.
 """
 
 import argparse
@@ -20,6 +22,7 @@ import signal
 import socket
 import subprocess
 import tempfile
+from textwrap import dedent, indent
 import time
 from uuid import UUID, uuid4
 import xml.etree.ElementTree as ET
@@ -217,18 +220,64 @@ def verify_video(samples, viewport):
     return {"heldExposureRange": [min(widths), max(widths)], "releasedExposure": released[-1]}
 
 
-def build_app(scratch, output, bundle, *, sdk_timeout=15):
+def stock_app_source(audit_source):
+    window_start = "private final class CarouselContactAuditWindow: UIWindow {"
+    scene_start = "@objc(IOSAuditSceneDelegate)"
+    stock_start = "        if stockContactCalibration, let contactWindow = window as? CarouselContactAuditWindow {\n"
+    stock_end = "            return\n        }"
+    if any(audit_source.count(marker) != 1 for marker in (window_start, scene_start, stock_start)):
+        raise ValueError("Cannot locate the existing stock UIKit audit declarations")
+    start = audit_source.index(window_start)
+    window = audit_source[start:audit_source.index(scene_start, start)].rstrip()
+    start = audit_source.index(stock_start) + len(stock_start)
+    setup = indent(dedent(audit_source[start:audit_source.index(stock_end, start)]), "        ")
+
+    return f"""import UIKit
+import QuartzCore
+
+@main
+final class CarouselStockAuditApp: NSObject, UIApplicationDelegate {{}}
+
+{window}
+
+@objc(IOSAuditSceneDelegate)
+final class CarouselStockAuditSceneDelegate: NSObject, UIWindowSceneDelegate {{
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {{
+        guard let windowScene = scene as? UIWindowScene,
+              ProcessInfo.processInfo.arguments.contains("--carousel-stock-contacts") else {{ return }}
+        let contactWindow = CarouselContactAuditWindow(windowScene: windowScene)
+        let window: UIWindow = contactWindow
+        self.window = window
+{setup.rstrip()}
+    }}
+}}
+"""
+
+
+def build_app(scratch, output, bundle, *, sdk_timeout=15, isolated_stock=False):
     validation = Path(__file__).resolve().parent
-    app = scratch / "ComposeFoundationAudit.app"
+    executable = "CarouselStockContacts" if isolated_stock else "ComposeFoundationAudit"
+    app = scratch / f"{executable}.app"
     app.mkdir()
     info = plistlib.loads((validation / "IOSAuditInfo.plist").read_bytes())
     info["CFBundleIdentifier"] = bundle
-    (app / "Info.plist").write_bytes(plistlib.dumps(info))
     sdk = run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], output / "sdk.log", sdk_timeout)
-    sources = sorted((validation.parent / "Sources" / "ComposeFoundationSwiftUI").glob("*.swift"))
+    if isolated_stock:
+        info["CFBundleName"] = "Carousel Stock Contacts"
+        info["CFBundleExecutable"] = executable
+        source = output / "stock-app-source.swift"
+        source.write_text(stock_app_source((validation / "IOSAuditApp.swift").read_text(encoding="utf-8")),
+                          encoding="utf-8")
+        sources = [source]
+    else:
+        sources = sorted((validation.parent / "Sources" / "ComposeFoundationSwiftUI").glob("*.swift"))
+        sources.extend([validation / "AuditFixtures.swift", validation / "IOSAuditApp.swift"])
+    (app / "Info.plist").write_bytes(plistlib.dumps(info))
     run(["xcrun", "--sdk", "iphonesimulator", "swiftc", "-sdk", sdk, "-parse-as-library", "-swift-version", "6",
-         "-target", f"{platform.machine()}-apple-ios14.0-simulator", *sources, validation / "AuditFixtures.swift",
-         validation / "IOSAuditApp.swift", "-o", app / "ComposeFoundationAudit"], output / "build.log", 300)
+         "-target", f"{platform.machine()}-apple-ios14.0-simulator", *sources, "-o", app / executable],
+        output / "build.log", 300)
     return app
 
 
@@ -558,20 +607,30 @@ console.log(JSON.stringify({driver: require(driver).version, agent: require(agen
     return derived
 
 
-def audit(scratch, output, transport_only, result, *, allow_unrecorded_transport=False, host_mode=None):
+def audit(scratch, output, transport_only, result, *,
+          allow_unrecorded_transport=False, host_mode=None, isolated_stock_app=False):
     env = dict(os.environ, NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
     env.pop("APPIUM_HOME", None)
     run(["xcodebuild", "-version"], output / "xcode.log", 15)
     token = uuid4()
     name = f"Carousel contacts {token}"
-    bundle = f"{BUNDLE}.carousel-{token.hex}"
+    bundle_role = "carousel-stock" if isolated_stock_app else "carousel"
+    bundle = f"{BUNDLE}.{bundle_role}-{token.hex}"
     host = None
     app = None
+    if isolated_stock_app:
+        result["isolatedStockApp"] = {"bundleId": bundle, "build": "unverified", "install": "unverified"}
     if host_mode:
         result["stockCalibration"] = "unverified"
         # Compile before CoreSimulator boots so SDK discovery does not contend with migration.
         host = HostContacts.build(scratch, output, run)
-        app = build_app(scratch, output, bundle, sdk_timeout=45)
+        if isolated_stock_app:
+            result["isolatedStockApp"]["build"] = "started"
+        app = build_app(scratch, output, bundle, sdk_timeout=45, isolated_stock=isolated_stock_app)
+        if isolated_stock_app:
+            result["isolatedStockApp"].update(
+                build="passed", executableBytes=(app / "CarouselStockContacts").stat().st_size,
+            )
     device = provisioned_device(output)
     owned = device is None
     installed_bundle = None
@@ -586,7 +645,11 @@ def audit(scratch, output, transport_only, result, *, allow_unrecorded_transport
             install_appium(scratch, output, env)
             app = build_app(scratch, output, bundle)
         installed_bundle = bundle
+        if isolated_stock_app:
+            result["isolatedStockApp"]["install"] = "requested"
         run([*SIMCTL, "install", device, app], output / "install.log", 60)
+        if isolated_stock_app:
+            result["isolatedStockApp"]["install"] = "passed"
         container = Path(run([*SIMCTL, "get_app_container", device, bundle, "data"], output / "container.log", 12))
         if not container.is_absolute() or not container.is_dir():
             raise RuntimeError("The installed Carousel audit app has no data container; see container.log")
@@ -659,7 +722,11 @@ def main():
                       help="If recording cannot start, verify native transport and report visual proof as inconclusive")
     parser.add_argument("--host-hid", choices=("stock", "carousel"),
                         help="Calibrate the experimental macOS host digitizer on stock UIKit, then optionally verify Carousel")
+    parser.add_argument("--isolated-stock-app", action="store_true",
+                        help="Build the same UIKit contact observer without the SwiftUI catalog; requires --host-hid stock")
     args = parser.parse_args()
+    if args.isolated_stock_app and args.host_hid != "stock":
+        parser.error("--isolated-stock-app requires --host-hid stock")
     if platform.system() != "Darwin":
         parser.error("This runner requires an Apple host")
     output = args.output.resolve()
@@ -675,7 +742,8 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="carousel-contacts-") as temp:
             audit(Path(temp), output, args.transport_only, result,
-                  allow_unrecorded_transport=args.allow_unrecorded_transport, host_mode=args.host_hid)
+                  allow_unrecorded_transport=args.allow_unrecorded_transport, host_mode=args.host_hid,
+                  isolated_stock_app=args.isolated_stock_app)
     except (AssertionError, IndexError, KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
         print(f"FAIL: {error}", flush=True)
