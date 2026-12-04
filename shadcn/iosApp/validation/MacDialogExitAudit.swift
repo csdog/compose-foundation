@@ -44,6 +44,7 @@ private final class DialogJournal: ObservableObject {
     private(set) var closes: [Close] = []
     private(set) var callbacks: [Int] = []
     private(set) var callbacksWithMountedPanel: [Int] = []
+    private(set) var callbacksWithStaleState: [Int] = []
     private(set) var rendered: [Int: [Bool]] = [:]
     private(set) var deliveries: [Int: Delivery] = [:]
     private(set) var escapeDownTimes: [Int: TimeInterval] = [:]
@@ -66,6 +67,7 @@ private final class DialogJournal: ObservableObject {
         callbacks.append(observedEpisode)
         let mounted = panelMounted(observedEpisode)
         if mounted { callbacksWithMountedPanel.append(observedEpisode) }
+        if observedEpisode != episode || presented { callbacksWithStaleState.append(observedEpisode) }
         print("CALLBACK episode=\(observedEpisode) current=\(episode) presented=\(presented) "
               + "mounted=\(mounted) time=\(ProcessInfo.processInfo.systemUptime)")
     }
@@ -289,7 +291,8 @@ private struct MacDialogExitAudit {
             try await wait("The closed Dialog did not complete") {
                 journal.callbacks.count > previousCallbacks && !journal.panelMounted(episode)
             }
-            guard journal.callbacks == Array(1...episode) else {
+            guard journal.callbacks == Array(1...episode), journal.callbacksWithStaleState.isEmpty,
+                  journal.callbacksWithMountedPanel.isEmpty else {
                 throw AuditFailure.regression("Expected exactly one callback for each closed episode: \(journal.callbacks)")
             }
             if witnessed {
@@ -318,7 +321,7 @@ private struct MacDialogExitAudit {
         try await wait("The settled panel did not close and complete after native Escape") { !journal.callbacks.isEmpty }
         try await Task.sleep(for: .milliseconds(200))
         guard journal.callbacks == [1], journal.closes.map(\.episode) == [1], !journal.presented, !journal.panelMounted(1),
-              journal.callbacksWithMountedPanel.isEmpty else {
+              journal.callbacksWithMountedPanel.isEmpty, journal.callbacksWithStaleState.isEmpty else {
             throw AuditFailure.regression("Settled native Escape did not close exactly once after removal")
         }
         print("PASS: stable native Escape closed the same centered Dialog fixture exactly once")
@@ -383,8 +386,8 @@ private struct MacDialogExitAudit {
         guard journal.callbacks == [2] else {
             throw AuditFailure.regression("Expected only the final episode to call onDismiss: \(journal.callbacks)")
         }
-        guard journal.callbacksWithMountedPanel.isEmpty else {
-            throw AuditFailure.regression("The final callback arrived while its outgoing panel was still mounted")
+        guard journal.callbacksWithMountedPanel.isEmpty, journal.callbacksWithStaleState.isEmpty else {
+            throw AuditFailure.regression("The final callback arrived while its episode was stale, open, or still mounted")
         }
         print("PASS: native backdrop / F6 / Escape rendered close-open-close; only episode 2 delivered onDismiss")
     }
