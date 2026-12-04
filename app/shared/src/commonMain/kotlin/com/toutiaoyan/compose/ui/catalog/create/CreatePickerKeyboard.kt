@@ -148,7 +148,8 @@ internal class CreatePickerKeyboard {
         if (!character.isLetterOrDigit()) return null
         if (lastType.elapsedNow().inWholeMilliseconds > TYPEAHEAD_MILLIS) search = ""
         lastType = TimeSource.Monotonic.markNow()
-        search += character
+        // Keep one extra character to represent a search longer than every label.
+        search = (search + character).take(options.maxOf(String::length) + 1)
         val prefix = if (search.all { it.equals(character, ignoreCase = true) }) character.toString() else search
         return (options.drop(index + 1) + options.take(index + 1))
             .firstOrNull { it.startsWith(prefix, ignoreCase = true) }

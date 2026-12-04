@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -867,61 +868,72 @@ internal fun <T> PresetSelectorRow(
                         .heightIn(max = twSpacing.scale96)
                         .selectableGroup(),
             ) {
-                optionGroups.entries.forEachIndexed { index, (group, members) ->
-                    if (index > 0) FieldSeparator()
-                    if (group != null) {
-                        Text(
-                            modifier =
-                                Modifier
-                                    .padding(horizontal = twSpacing.sm, vertical = twSpacing.xs)
-                                    .semantics { heading() },
-                            variant = TextVariant.LabelSmall,
-                            textStyle = TextColors.Muted,
-                        ) { group }
-                    }
-                    members.forEach { option ->
-                        val itemLabel = optionLabel(option)
-                        val isSelected = itemLabel == value
-                        val itemEnabled = optionEnabled(option)
-                        val itemInteractionSource = remember { MutableInteractionSource() }
-                        val itemFocus = keyboard.optionModifier(itemLabel, itemEnabled, popupOpen, itemInteractionSource)
-                        val itemStyleState = remember { MutableStyleState(itemInteractionSource) }
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .then(itemFocus)
-                                    .selectable(
-                                        selected = isSelected,
-                                        enabled = popupOpen && itemEnabled,
-                                        interactionSource = itemInteractionSource,
-                                        indication = null,
-                                        role = Role.RadioButton,
-                                    ) {
-                                        onValueChange(option)
-                                        close(false)
-                                    }
-                                    .styleable(itemStyleState, rememberSelectItemStyle(), itemFocusStyle),
-                            horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (optionSwatch != null) {
-                                optionSwatch(option)
-                            }
-                            Text(
-                                modifier = Modifier.weight(1f),
-                                variant = TextVariant.BodySmall,
-                            ) { optionLabel(option) }
-                            Box(modifier = Modifier.size(currentTheme.icons.smallSize)) {
-                                if (isSelected) {
-                                    DocIcon(Lucide.Check)
+                CreatePickerOptionGroups(optionGroups) { option ->
+                    val itemLabel = optionLabel(option)
+                    val isSelected = itemLabel == value
+                    val itemEnabled = optionEnabled(option)
+                    val itemInteractionSource = remember { MutableInteractionSource() }
+                    val itemFocus =
+                        keyboard.optionModifier(itemLabel, itemEnabled, popupOpen, itemInteractionSource)
+                    val itemStyleState = remember { MutableStyleState(itemInteractionSource) }
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .then(itemFocus)
+                                .selectable(
+                                    selected = isSelected,
+                                    enabled = popupOpen && itemEnabled,
+                                    interactionSource = itemInteractionSource,
+                                    indication = null,
+                                    role = Role.RadioButton,
+                                ) {
+                                    onValueChange(option)
+                                    close(false)
                                 }
-                            }
-                        }
+                                .styleable(itemStyleState, rememberSelectItemStyle(), itemFocusStyle),
+                        horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CreatePickerOptionContent(itemLabel, isSelected) { optionSwatch?.invoke(option) }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun <T> CreatePickerOptionGroups(
+    groups: Map<String?, List<T>>,
+    option: @Composable (T) -> Unit,
+) {
+    groups.entries.forEachIndexed { index, (group, members) ->
+        if (index > 0) FieldSeparator()
+        if (group != null) {
+            Text(
+                modifier =
+                    Modifier
+                        .padding(horizontal = twSpacing.sm, vertical = twSpacing.xs)
+                        .semantics { heading() },
+                variant = TextVariant.LabelSmall,
+                textStyle = TextColors.Muted,
+            ) { group }
+        }
+        members.forEach { option(it) }
+    }
+}
+
+@Composable
+private fun RowScope.CreatePickerOptionContent(
+    label: String,
+    selected: Boolean,
+    swatch: @Composable () -> Unit,
+) {
+    swatch()
+    Text(modifier = Modifier.weight(1f), variant = TextVariant.BodySmall) { label }
+    Box(modifier = Modifier.size(currentTheme.icons.smallSize)) {
+        if (selected) DocIcon(Lucide.Check)
     }
 }
 
