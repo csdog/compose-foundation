@@ -1,0 +1,41 @@
+name: ComposeFoundationSheetStartup
+options:
+  deploymentTarget:
+    iOS: "14.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+targets:
+  ComposeFoundationAudit:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - IOSSystemSheetLaunchAudit.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(SHEET_AUDIT_BUNDLE)
+        INFOPLIST_FILE: IOSAuditInfo.plist
+  SheetStartupUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - SheetStartupUITests.swift
+    dependencies:
+      - target: ComposeFoundationAudit
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(SHEET_AUDIT_BUNDLE).tests
+        TEST_TARGET_NAME: ComposeFoundationAudit
+schemes:
+  SheetStartupAudit:
+    build:
+      targets:
+        ComposeFoundationAudit: all
+        SheetStartupUITests: [test]
+    test:
+      targets:
+        - SheetStartupUITests
