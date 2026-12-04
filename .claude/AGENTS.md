@@ -31,6 +31,8 @@ The Gradle project paths `:shadcn:core` and `:app:androidApp` point to the reloc
 
 ## Screenshot review and baseline publication
 
+Render parity screenshots with the component's production preset and token resolution. Use the upstream example's content, state, and viewport. Keep any sampled web-to-native color difference visible in Review. An explicitly custom-theme example should use the documented public override for that example. When porting an existing audit fixture, review its palette setup as well as component code.
+
 `shadcn/validation/plan.json` defines the capture cases, platform paths, and upstream source revision. [compose-foundation-baselines](https://github.com/csdog/compose-foundation-baselines) stores the platform PNGs and pins [shadcn-baselines](https://github.com/csdog/shadcn-baselines) as its `shadcn/` submodule. Initialize that submodule when reviewing against upstream shadcn reference images. Match upstream references by component, variant, state, and light or dark theme. A component with a `platforms` array is captured only on those platforms. Omit the array for a component supported by all automated platforms. Each Actions run resolves one baseline commit for all platforms. Use `baseline.revision` to pin a specific commit, or leave it unset to resolve the baseline repository's `main`.
 
 Use the **Component baselines** workflow in `compose-foundation` (`.github/workflows/component-baselines.yml`).
