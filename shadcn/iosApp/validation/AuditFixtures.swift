@@ -903,7 +903,10 @@ struct SheetTriggerFKAFixture: View {
                 VStack {
                     Text("Stock system Sheet")
                     PanelLayoutProbe()
-                    StockSystemDismissAction { stockSystemDismissActions += 1 }
+                    StockSystemDismissAction {
+                        stockSystemDismissActions += 1
+                        traceDismissalAudit("stock system dismiss action=\(stockSystemDismissActions)")
+                    }
                 }
             }
         } else if usesSheetTrigger && usesEdgeSheet {

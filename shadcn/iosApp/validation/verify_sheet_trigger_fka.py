@@ -53,6 +53,17 @@ def indicated_control(image, screen, elements):
     return candidates[0] if len(candidates) == 1 else None
 
 
+def hardware_press_interval(trace, usage):
+    observed = []
+    for row in trace:
+        fields = row.split()
+        if len(fields) >= 7 and fields[0] == "SHEET_KEY_ROUTE" and fields[3:6] == ["window", "press", f"usage={usage}"]:
+            observed.append((fields[6], float(fields[1])))
+    if [phase for phase, _ in observed] != ["phase=0", "phase=3"]:
+        return None
+    return observed[1][1] - observed[0][1]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", required=True)
@@ -78,6 +89,8 @@ def main():
                         help="Also audit caller state, animated reversal, and SwiftUI dismiss().")
     parser.add_argument("--verify-swiftui-cover-generation", action="store_true",
                         help="Add stock DismissAction and generation-aware completion controls.")
+    parser.add_argument("--verify-swiftui-cover-epoch", action="store_true",
+                        help="Run the calibrated stock D shortcut and both reversal controls only.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
@@ -95,6 +108,8 @@ def main():
         parser.error("--verify-swiftui-cover-programmatic requires --verify-swiftui-cover")
     if args.verify_swiftui_cover_generation and not args.verify_swiftui_cover_programmatic:
         parser.error("--verify-swiftui-cover-generation requires --verify-swiftui-cover-programmatic")
+    if args.verify_swiftui_cover_epoch and not args.edge_sheet:
+        parser.error("--verify-swiftui-cover-epoch requires --edge-sheet")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     settings_bundle = "com.apple.Preferences"
@@ -376,10 +391,10 @@ def main():
             raise
         return snapshot(f"{mode}-launch")
 
-    def key(code, name):
+    def key(code, name, *, duration=0.14):
         if args.edge_sheet:
-            print(f"SENDING HID: epoch={time.time():.3f} usage={code} stage={name}", flush=True)
-        subprocess.run([*client, "key", str(code), "--duration", "0.14"], check=True, timeout=10)
+            print(f"SENDING HID: epoch={time.time():.3f} usage={code} stage={name} duration={duration:.2f}", flush=True)
+        subprocess.run([*client, "key", str(code), "--duration", str(duration)], check=True, timeout=10)
         time.sleep(0.45)
         return snapshot(name)
 
@@ -699,22 +714,30 @@ def main():
             verify_closed(0, 1)
             require_owner_trace(name, [*expected, dismissed])
             if generation_guard:
-                events = [line.split()[5:] for line in trace_path.read_text().splitlines()
+                final_trace = trace_path.read_text().splitlines()
+                events = [line.split()[5:] for line in final_trace
                           if line.startswith("SHEET COVER BINDING ") and " generation " in line]
                 assert len(events) == 6, f"Expected two complete physical lifecycles, found {events}"
                 old, new = events[0][1], events[3][1]
                 assert old != new and events == [
                     ["appeared", old], ["exiting", old], ["completion", old, "suppressed"],
                     ["appeared", new], ["exiting", new], ["completion", new, "delivered"],
-                ], f"Expected independent old and new generations, found {events}"
+                ], f"Expected independent old and new appearance epochs, found {events}"
+                controllers = [line.split()[5:] for line in final_trace
+                               if line.startswith("SHEET COVER BINDING ") and " controller appeared " in line]
+                assert (len(controllers) == 2 and all(len(row) == 4 and row[0] == "appeared" and row[2] == "epoch"
+                                                      for row in controllers)
+                        and [row[3] for row in controllers] == [old, new]), f"Invalid controller trace: {controllers}"
+                print(f"COVER CONTROLLER: physical observer reused={controllers[0][1] == controllers[1][1]}", flush=True)
                 print("PASS: native cover physically exited and reopened, old callback suppressed, new callback delivered once",
                       flush=True)
             else:
                 print("PASS: caller reopen reversed the observed animated exit with no stale write-back or dismissal",
                       flush=True)
 
-    def stock_system_dismiss(*, by_key):
+    def stock_system_dismiss(*, by_key, calibrate=False):
         name = "stock-system-dismiss-key" if by_key else "stock-system-dismiss-touch"
+        trace_path = output / f"{name}-app-stderr.log"
         label = "Run stock native dismiss"
         panel = ("Stock system Sheet", label)
         host = ("Target", "Neighbor", "Layout: regular", "Neighbor actions: 0")
@@ -723,7 +746,21 @@ def main():
         key(44, f"{name}-open-space")
         for count in (1, 2):
             wait_for(*panel, absent=(*host, f"Sheet dismissals: {count - 1}"))
-            if by_key:
+            if calibrate:
+                before = len(trace_path.read_text().splitlines())
+                key(7, f"{name}-close-{count}-hardware-d", duration=0.05)
+                trace = trace_path.read_text().splitlines()[before:]
+                interval = hardware_press_interval(trace, 7)
+                calibrated = interval is not None and 0 < interval <= 0.25
+                observed = f"{interval:.3f}s" if interval is not None else "no single app-observed down/up pair"
+                print(f"STOCK SYSTEM DISMISS: requested 0.05s hardware D, observed {observed}", flush=True)
+                actions = [line for line in trace if " stock system dismiss action=" in line]
+                for action in actions:
+                    print(action, flush=True)
+                if not calibrated:
+                    print("INCONCLUSIVE: hardware D was not calibrated as a short down/up before the action check",
+                          flush=True)
+            elif by_key:
                 key(7, f"{name}-close-{count}-hardware-d")
             else:
                 _, entries = snapshot(f"{name}-before-touch-{count}")
@@ -731,6 +768,11 @@ def main():
                 assert frame, "Stock DismissAction did not expose a native touch frame"
                 tap(frame)
             wait_for(*host, f"Sheet dismissals: {count}", f"Stock dismiss actions: {count}", absent=panel)
+            if calibrate:
+                assert len(actions) == 1 and actions[0].endswith(f"action={count}"), (
+                    f"Expected one stock DismissAction at logical close {count}, got {actions}"
+                )
+                assert calibrated, f"Short hardware D calibration was inconclusive: {observed}"
             closed = snapshot(f"{name}-closed-{count}")
             print(f"STOCK SYSTEM DISMISS: {name} closed {count}, pre-Space focus "
                   f"{focus_in(closed) or 'not visible'}", flush=True)
@@ -777,7 +819,16 @@ def main():
               "the same public SheetTrigger with Space and no Tab", flush=True)
 
     def compare_sheet_hosts():
-        failures = []
+        if args.verify_swiftui_cover_epoch:
+            verify_sheet_hosts((
+                ("stock system Sheet calibrated DismissAction by hardware D",
+                 lambda: stock_system_dismiss(by_key=True, calibrate=True)),
+                ("SwiftUI cover reversal without epoch guard",
+                 lambda: cover_programmatic_probe("reversal", "Reverse after native exit starts")),
+                ("SwiftUI cover reversal with appearance epochs", lambda: cover_programmatic_probe(
+                    "reversal", "Reverse after native exit starts", generation_guard=True)),
+            ))
+            return
         hosts = []
         if args.compare_system_sheet or args.compare_edge_without_trigger_focus:
             hosts.append(("edge Sheet", edge_sheet_trigger))
@@ -807,6 +858,10 @@ def main():
                 ("SwiftUI cover generation completion", lambda: cover_programmatic_probe(
                     "reversal", "Reverse after native exit starts", generation_guard=True)),
             ))
+        verify_sheet_hosts(hosts)
+
+    def verify_sheet_hosts(hosts):
+        failures = []
         for name, verify in hosts:
             try:
                 verify()
@@ -873,7 +928,7 @@ def main():
     if args.combobox:
         combobox_trigger()
     elif (args.compare_system_sheet or args.compare_edge_without_trigger_focus
-          or args.verify_uikit_edge_binding_veto or args.verify_swiftui_cover):
+          or args.verify_uikit_edge_binding_veto or args.verify_swiftui_cover or args.verify_swiftui_cover_epoch):
         compare_sheet_hosts()
     elif args.edge_sheet:
         edge_sheet_trigger()

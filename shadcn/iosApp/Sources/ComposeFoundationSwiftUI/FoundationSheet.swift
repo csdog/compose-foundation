@@ -145,7 +145,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             .background(GeometryReader { geometry in
                 Color.clear.fullScreenCover(isPresented: coverPresentation, onDismiss: {
                     recordSwiftUICoverAudit("dismissed")
-                    // The audit variant delivers from the departing controller, which owns its generation.
+                    // The audit variant delivers from the departing controller's appearance epoch.
                     if !tracksCoverGeneration { onDismiss() }
                 }) {
                     ZStack {
@@ -159,9 +159,16 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     .interactiveDismissDisabled()
                     .background {
                         if tracksCoverGeneration {
-                            SheetCoverAuditLifecycle(onAppear: { generation in
-                                coverAuditCompletions.appear(generation)
-                                recordSwiftUICoverBinding("generation appeared \(generation)")
+                            SheetCoverAuditLifecycle(onArrival: { controller, arrival in
+                                switch arrival {
+                                case .opened(let generation):
+                                    recordSwiftUICoverBinding("controller appeared \(controller) epoch \(generation)")
+                                    recordSwiftUICoverBinding("generation appeared \(generation)")
+                                    coverAuditCompletions.appear(generation)
+                                case .resumed(let generation):
+                                    recordSwiftUICoverBinding("generation exit cancelled \(generation)")
+                                    coverAuditCompletions.cancelExit(generation)
+                                }
                             }, onExit: { generation in
                                 if coverAuditCompletions.beginExit(generation) {
                                     recordSwiftUICoverBinding("generation exiting \(generation)")
@@ -640,6 +647,10 @@ private struct SheetCoverAuditCompletions {
         return exiting.insert(generation).inserted
     }
 
+    mutating func cancelExit(_ generation: UUID) {
+        exiting.remove(generation)
+    }
+
     mutating func complete(_ generation: UUID, wantsPresentation: Bool) -> Bool? {
         guard exiting.remove(generation) != nil else { return nil }
         guard active == generation else { return false }
@@ -648,39 +659,77 @@ private struct SheetCoverAuditCompletions {
     }
 }
 
+private enum SheetCoverAuditAppearance {
+    enum Arrival {
+        case opened(UUID)
+        case resumed(UUID)
+    }
+
+    case inactive
+    case visible(UUID)
+    case exiting(UUID)
+
+    mutating func arrive() -> Arrival? {
+        switch self {
+        case .inactive:
+            let epoch = UUID()
+            self = .visible(epoch)
+            return .opened(epoch)
+        case .exiting(let epoch):
+            self = .visible(epoch)
+            return .resumed(epoch)
+        case .visible:
+            return nil
+        }
+    }
+
+    mutating func beginExit() -> UUID? {
+        guard case .visible(let epoch) = self else { return nil }
+        self = .exiting(epoch)
+        return epoch
+    }
+
+    mutating func finishExit() -> UUID? {
+        guard case .exiting(let epoch) = self else { return nil }
+        self = .inactive
+        return epoch
+    }
+}
+
 @available(iOS 17, *)
 private struct SheetCoverAuditLifecycle: UIViewControllerRepresentable {
-    let onAppear: @MainActor (UUID) -> Void
+    let onArrival: @MainActor (UUID, SheetCoverAuditAppearance.Arrival) -> Void
     let onExit: @MainActor (UUID) -> Void
     let onExitFinished: @MainActor (UUID) -> Void
 
     func makeUIViewController(context: Context) -> Observer { Observer() }
 
     func updateUIViewController(_ controller: Observer, context: Context) {
-        controller.onAppear = onAppear
+        controller.onArrival = onArrival
         controller.onExit = onExit
         controller.onExitFinished = onExitFinished
     }
 
     final class Observer: UIViewController {
-        private let generation = UUID()
-        var onAppear: (@MainActor (UUID) -> Void)?
+        private let controllerID = UUID()
+        private var appearance = SheetCoverAuditAppearance.inactive
+        var onArrival: (@MainActor (UUID, SheetCoverAuditAppearance.Arrival) -> Void)?
         var onExit: (@MainActor (UUID) -> Void)?
         var onExitFinished: (@MainActor (UUID) -> Void)?
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            onAppear?(generation)
+            if let arrival = appearance.arrive() { onArrival?(controllerID, arrival) }
         }
 
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
-            onExit?(generation)
+            if let epoch = appearance.beginExit() { onExit?(epoch) }
         }
 
         override func viewDidDisappear(_ animated: Bool) {
             super.viewDidDisappear(animated)
-            onExitFinished?(generation)
+            if let epoch = appearance.finishExit() { onExitFinished?(epoch) }
         }
     }
 }
