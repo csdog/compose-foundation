@@ -44,19 +44,19 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | bubble | 支持 incoming、outgoing、muted 内容气泡。缺少气泡组及定位在气泡边缘的 reactions。 |
 | button | 六种颜色变体、文字和仅图标 `Size`、禁用、按压反馈和内容 slot。Compose 另有图标位置、焦点环和多种按压动画。 |
 | button-group | 支持纵向和横向布局。Compose 会合并邻接圆角、协调子项焦点层级，并提供分隔符与文本项。 |
-| calendar | 支持本地化单月和连续多月，窄布局纵向排列，宽布局并排。支持日期单选、区间、多选、月份和年份菜单。日期上下限约束菜单和翻页，区间跨月时保留中间日期的选中样式。Compose 另有独立网格 slots。 |
+| calendar | 支持本地化单月和连续多月，窄布局纵向排列，宽布局并排。支持日期单选、区间、多选、月份和年份菜单。日期上下限约束菜单和翻页，区间跨月时保留中间日期的选中样式。Compose 另有独立网格 slots。 当前候选的 iPhone 触控覆盖多月区间和月年选择，macOS 22 组通过跨月键盘、相邻日期与禁用项。iOS 硬件键盘与实际朗读另待验。 [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47215286262) · [macOS](https://github.com/csdog/compose-foundation/actions/runs/47231040611) |
 | card | 支持主题背景、边框和内容。Compose 的 header/footer/image/action slots、尺寸与卡片变体需由 SwiftUI 调用方组装。 |
-| carousel | 当前页和相邻页随横向拖动连续移动，松手后吸附到当前或相邻页。支持 RTL、前后按钮、页码无障碍调节和减少动态效果。视口高度由当前页决定。Compose 另有纵向模式、部分页宽及 dots API。 |
+| carousel | 当前页和相邻页随横向拖动连续移动，松手后吸附到当前或相邻页。支持 RTL、前后按钮、页码无障碍调节和减少动态效果。视口高度由当前页决定。Compose 另有纵向模式、部分页宽及 dots API。 当前候选的 macOS 原生 LTR／RTL 连续拖动通过，命名版另有 iPhone 拖动实测。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47225080733) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47215286262) |
 | chart | 支持柱形、折线、面积、多序列和选点摘要。Compose 的独立图例、工具提示、序列主题配置和 indicator 选项未移植。 |
 | checkbox | 支持未选中、已选中和部分选中。部分选中使用减号、独立无障碍值和点按转全选。保留原有 Bool ToggleStyle API，支持 SwiftUI 提供的混合状态。 |
 | chip | 可切换选中状态，支持内容标签和选中语义。缺少 Compose 的独立 chip 样式变体。 |
 | code-block | 支持横向滚动、语言标签和行号。缺少复制按钮、行状态、页脚和操作栏。 |
 | collapsible | 原生 DisclosureGroup 与展开绑定。Compose 的自定义 trigger slot、状态联动与展开动画参数未移植。 |
-| combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。iOS 模拟器和 macOS 已验证方向键跨组、跳过禁用项、Return 选择、Escape 关闭、多选、移除 chips 和搜索隐藏空分组。iOS 平铺模式此前还验证了软键盘提交和 VoiceOver 朗读。 |
+| combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。iOS 模拟器和 macOS 已验证方向键跨组、跳过禁用项、Return 选择、Escape 关闭、多选、移除 chips 和搜索隐藏空分组。早期 iOS 平铺模式另有软键盘提交与读屏观察，未保留原始语音证据。 当前分组候选通过 macOS 跨组选择、禁用项跳过及 Escape 保留选择。iPhone 另有真键打开、搜索焦点和跨组记录。日语组合输入与实际读屏待验。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47232903669) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47177672101) · [跨组真键](https://github.com/csdog/compose-foundation/actions/runs/47169300218) |
 | command | 支持分组过滤、空态、禁用项和回车选择首个可用结果。缺少对话框、加载状态、footer 和逐项快捷键。 |
 | context-menu | 使用系统右键或长按菜单。调用方可传入系统菜单视图，Compose 的位置、portal、子菜单和条目 DSL 有独立 API。 |
-| dialog | 原生 sheet 显示标题、说明、内容和关闭按钮。iOS 模拟器与 macOS 已验证 Return、Escape 和关闭后的触发器焦点。Compose 另有遮罩、portal、尺寸与页脚控制。 |
-| drawer | 支持底部面板、遮罩点击、拖动关闭、减少动态效果和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和键盘关闭后归还焦点。macOS 已验证向下拖动关闭和向上拖动边界。Compose 另有多方向、吸附点和背景缩进。 |
+| dialog | 原生 sheet 显示标题、说明、内容和关闭按钮。iOS 模拟器与 macOS 已验证 Return、Escape 和关闭后的触发器焦点。Compose 另有遮罩、portal、尺寸与页脚控制。 命名候选的系统及居中样式已分别通过 iPhone 触控否决与关闭，实际 VoiceOver 待验。 [系统 Dialog](https://github.com/csdog/compose-foundation/actions/runs/47220583662) · [居中 Dialog](https://github.com/csdog/compose-foundation/actions/runs/47215286262/job/144643083056) |
+| drawer | 支持底部面板、遮罩点击、拖动关闭、减少动态效果和 `onDismiss`。此前的iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和键盘关闭后归还焦点。macOS 已验证向下拖动关闭和向上拖动边界。Compose 另有多方向、吸附点和背景缩进。 当前 #98 的 iPhone 触控通过打开、否决、恰一次关闭及复开。Nova macOS 退场门控已屏蔽背景键盘输入，普通和反转结束的真键复开仍失败，减少动态效果通过。 [触控](https://github.com/csdog/compose-foundation/actions/runs/47220051861) · [退场复验](https://github.com/csdog/compose-foundation/actions/runs/47236715837) |
 | dropdown-menu | 自定义外部触发器外观，菜单内容走 SwiftUI Menu。Compose 可控制菜单锚点、portal、焦点和自定义条目状态。 |
 | emoji-text | Apple 系统彩色 emoji，可保留 ZWJ 等 Unicode 序列。Compose 使用自己的 emoji 图形与替换逻辑。 |
 | empty | 支持符号、标题、说明和操作 slot。缺少 Compose 的默认/虚线框变体和说明换行策略。 |
@@ -70,21 +70,21 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | kbd | 显示单个键符及 themed 键帽。Compose 另有组合键分组 slot。 |
 | label | 主题文本，支持禁用降权。Compose 的可点击、自定义内容和关联输入行为需要用原生可访问性 API 或外部容器提供。 |
 | marker | plain、separator、border 三种文本标记。缺少 Compose 的独立图标和内容 slots。 |
-| menubar | 分组入口支持共享打开状态、键盘移动、跳过禁用项、Return 执行和 Escape 关闭。iOS 26.2 模拟器已验证打开后的项目导航及跨菜单切换。Compose 另有子菜单和独立 radio/checkbox 条目。 |
+| menubar | 分组入口支持共享打开状态、键盘移动、跳过禁用项、Return 执行和 Escape 关闭。此前的iOS 26.2 模拟器已验证打开后的项目导航及跨菜单切换。Compose 另有子菜单和独立 radio/checkbox 条目。 当前 #102 的 macOS 默认与完整键盘模式均通过。紧凑 iPhone LTR 可打开、直接复开并跳过禁用项选中 Save，但右键停在 File。RTL 停在首次激活。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47231477082) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47230182028) |
 | message | 收发对齐、作者、时间和内容。没有 Compose 的头像、消息组、独立 header/footer slots。 |
 | message-scroller | 保留末尾跳转、顶部回调和绑定接口。iPhone 实际滑动和 macOS AppKit 滚轮均验证离开末尾时暂停、追加时保留阅读位置以及回到末尾后继续跟随。iPhone 同时验证跳转按钮路径。Base Rhea 状态示例的深浅色截图在同一模拟器复拍一致。上游状态覆盖层、任意锚点及可见 ID 尚未对齐。 [macOS A/B](https://github.com/csdog/compose-foundation/actions/runs/46847493922/job/143343410313) · [iPhone 截图与触控](https://github.com/csdog/compose-foundation/actions/runs/46849373921) |
-| navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。iOS 26.2 模拟器已验证打开后通过方向键切换导航组和以 Return 执行操作。Compose 另有独立 viewport 和 indicator API。 |
+| navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。此前的iOS 26.2 模拟器已验证打开后通过方向键切换导航组和以 Return 执行操作。Compose 另有独立 viewport 和 indicator API。 当前 #102 的 macOS 两种键盘模式通过 LTR／RTL 和混排链接。紧凑 iPhone 两个方向停在首次按 Space 激活，真键路由复验待执行。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47231477082) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47230182028) |
 | pagination | 前后按钮、页码窗口、省略和当前页绑定。Compose 另有专门的首末按钮和内容 slots。 |
-| popover | iOS 和 macOS 使用锚定的无箭头圆角面板，默认居中显示在触发器下方，间距 4 pt，并根据可用空间翻转或调整位置。`arrowEdge` 指定首选方向，`onDismiss` 在窗口关闭后调用。iOS 模拟器已验证面板内键盘焦点、Return、Escape、触控关闭和跨窗口还原触发器焦点。 |
+| popover | iOS 和 macOS 使用锚定的无箭头圆角面板，默认居中显示在触发器下方，间距 4 pt，并根据可用空间翻转或调整位置。`arrowEdge` 指定首选方向，`onDismiss` 在窗口关闭后调用。iOS 模拟器已验证面板内键盘焦点、Return、Escape、触控关闭和跨窗口还原触发器焦点。 命名候选已通过 iPhone 触控关闭与复开。实际 VoiceOver 待验。 [iPhone 触控证据](https://github.com/csdog/compose-foundation/actions/runs/47215286262/job/144643083056) |
 | progress | 支持范围归一化、动画、减少动态效果与百分比无障碍语义。Compose 可插入 label、value、track 和 indicator。 |
 | questionnaire | 单选、多选、文本题、验证、回退、跳过及提交可用。缺少 Compose 的快捷键、题定义 slots、重置与部分进度状态 API。 |
 | radio-group | 纵向单选与禁用状态。Compose 另有横向布局和独立 RadioButton。 |
 | resizable | 支持双窗格纵向/横向比例、拖动限制、RTL 和无障碍增减。拖动读取全局坐标，避免手柄移动改变手势参考点。Compose 另有专门的状态与面板 slots。 |
 | scroll-area | 使用原生 ScrollView，支持滚动轴和指示器。缺少 Compose 的独立滚动条、显隐策略、lazy API 和拖动 thumb 配置。 |
 | scroll-fade | 按所选边缘和固定距离加渐变遮罩。和 Compose 的静态 overload 对应，缺少按可滚动方向和偏移量驱动的 overload。 |
-| select | 原生 Menu 支持单选、占位、选中图标、禁用项和原生分区标题。iOS 模拟器及 macOS 已验证分区、禁用状态、指针选择及无障碍值。Compose 另有尺寸、变体及不同面板位置。 |
+| select | 原生 Menu 支持单选、占位、选中图标、禁用项和原生分区标题。iOS 模拟器及 macOS 已验证分区、禁用状态、指针选择及无障碍值。Compose 另有尺寸、变体及不同面板位置。 当前分组候选通过 macOS 绑定值、长值单行、回退和禁用外观。iPhone 真键通过禁用项跳过、Return 提交和 Space 直接复开。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47232903669) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47220583662) |
 | separator | 横纵向装饰性分隔线可用。边缘颜色和屏幕像素由 SwiftUI/theme 决定。 |
-| sheet | 原生 sheet 支持标题、内容、Done、Escape 和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和关闭后的触发器焦点。Compose 具备 top/end/bottom/start 方位与独立 header/footer/close slots。 |
+| sheet | 原生 sheet 支持标题、内容、Done、Escape 和 `onDismiss`。此前的iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和关闭后的触发器焦点。Compose 具备 top/end/bottom/start 方位与独立 header/footer/close slots。 macOS 专项覆盖自定义关闭控件的键盘关闭与直接复开。iPad UIKit Nova 实验通过 Escape 否决与直接 Space 复开，UIKit 标准开场和 SwiftUI 透明 cover 仍待复验。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47146836467) · [iPad](https://github.com/csdog/compose-foundation/actions/runs/47233609558) |
 | shimmer | 支持开关、穿过内容的光带、减少动态效果。Compose 另有文本遮罩及可调颜色、宽度、方向、时序。 |
 | sidebar | 可开关侧栏，宽容器并排、窄容器遮罩。Compose 另有侧栏方位、collapsible/rail 策略、菜单 slots 和键盘快捷键。 |
 | skeleton | 支持静态主题占位圆角。Compose 默认包含 pulse 动画。 |
@@ -93,11 +93,11 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | stepper | 支持当前、已完成状态和点击回调。Compose 的横向排列、连接线与描述 slots 未移植。 |
 | switch | 原生 SwiftUI 开关，使用主题 tint；尺寸和交互由平台决定。Compose 提供专有 size 和轨道样式。 |
 | table | 支持标题、数据行、列宽、排序与水平滚动。Compose 有任意内容单元格、caption/footer 和独立表结构 slots。 |
-| tabs | 支持选择绑定、禁用、横向 tabs 与内容切换。iOS 17 / macOS 14 起提供左右键、Home / End、禁用项跳过，以及自动或手动激活。iOS 26.2 模拟器已验证 LTR、RTL、跨组 Tab、长列表滚动、自动激活及手动模式的独立焦点与提交。macOS 15.6.1 已验证自动模式跳过禁用项、跨组 Tab 和手动激活。Compose 另有纵向、list variant 和独立焦点移动 API。 |
+| tabs | 支持选择绑定、禁用、横向 tabs 与内容切换。iOS 17 / macOS 14 起提供左右键、Home / End、禁用项跳过，以及自动或手动激活。iOS 26.2 模拟器已验证 LTR、RTL、跨组 Tab、长列表滚动、自动激活及手动模式的独立焦点与提交。macOS 15.6.1 已验证自动模式跳过禁用项、跨组 Tab 和手动激活。Compose 另有纵向、list variant 和独立焦点移动 API。 实际 VoiceOver 的选中、禁用及遍历顺序另待真机验收。 [验收计划](swiftui-parity-plan.md#iphone-真机-voiceover-验收) |
 | text | 支持标题、headline、正文、caption 和 muted 文本。Compose 有更多主题字体角色及自定义内容和样式参数。 |
 | textarea | 原生 TextEditor，多行绑定与错误边框齐备。Compose 的变体、placeholder/尺寸参数及自定义焦点样式未对齐。 |
-| theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、卡片和 Popover 间距、部分字体和动效提供默认值。Compose 的配色集合、图表色及各组件状态样式仍有差别。 |
-| toast | 支持原有单条通知和 `ToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。面板目前纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 |
+| theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、卡片和 Popover 间距、部分字体和动效提供默认值。Compose 的配色集合、图表色及各组件状态样式仍有差别。 当前命名候选的 iPhone 复验覆盖预设编辑保留，macOS 原生验证八预设深浅色切换、状态与自定义颜色角色。 [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47215286262) · [macOS](https://github.com/csdog/compose-foundation/actions/runs/47136703746) |
+| toast | 支持原有单条通知和 `ToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。基础样式为纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 当前 Nova 候选的队列、关闭补位、Undo 与计时在 macOS 通过。iPhone 居中 Toast 进出无可见位移，中间卡片退场仍待更精确取证。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47225080733) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47231040611) |
 | toggle | 可绑定选中、禁用及 slot 内容。Compose 还提供多种样式、尺寸和图标位置。 |
 | toggle-group | 支持单选、多选、是否允许空选择、禁用。Compose 另有方向、附加状态与样式变体。 |
 | tooltip | macOS 使用系统 help，iOS 使用长按提示和无障碍 hint。Compose 支持 provider、延迟、位置与更广的触发策略。 |
