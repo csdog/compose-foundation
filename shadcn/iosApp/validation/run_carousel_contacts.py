@@ -5,7 +5,9 @@ visual gate. The Appium project is temporary and all automation listeners
 are bound to IPv4 loopback. No repository or global package settings change.
 The optional --host-hid stock diagnostic requires neither Node nor WebDriverAgent.
 Add --isolated-stock-app to build only the same UIKit window and contact journal.
-The isolated mode keeps the existing simulator, transport and touch acceptance.
+The isolated mode keeps the existing transport and touch acceptance.
+Use --fresh-stock-simulator with the isolated app to create a separate simulator
+and record install failure evidence before cleaning up that simulator.
 """
 
 import argparse
@@ -607,8 +609,47 @@ console.log(JSON.stringify({driver: require(driver).version, agent: require(agen
     return derived
 
 
+@contextmanager
+def observe_simulator_stage(trace, name):
+    if trace is None:
+        yield
+        return
+    started = time.monotonic_ns()
+    stage = trace[name] = {"status": "started"}
+    try:
+        yield
+    except BaseException as error:
+        stage.update(status="failed", exception=type(error).__name__, error=str(error))
+        raise
+    else:
+        stage["status"] = "passed"
+    finally:
+        stage["elapsedMilliseconds"] = round((time.monotonic_ns() - started) / 1_000_000, 2)
+
+
+def capture_failed_install(device, bundle, output, trace):
+    # An interrupted install can still register the app. Observe and retain that distinction
+    # without attempting a second installation or dispatching contacts.
+    probes = (
+        ("containerAfterFailure", [*SIMCTL, "get_app_container", device, bundle, "data"],
+         "install-failure-container.log"),
+        ("installerLogs", [*SIMCTL, "spawn", device, "log", "show", "--last", "2m", "--style", "compact",
+                          "--predicate", f'process == "installd" OR eventMessage CONTAINS "{bundle}"'],
+         "install-failure-simulator.log"),
+    )
+    for name, command, filename in probes:
+        try:
+            with observe_simulator_stage(trace, name):
+                detail = run(command, output / filename, 8)
+                if name == "containerAfterFailure":
+                    trace[name]["readableContainer"] = bool(detail and Path(detail).is_absolute()
+                                                            and Path(detail).is_dir())
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f"Install failure probe {name}: {error}", flush=True)
+
+
 def audit(scratch, output, transport_only, result, *,
-          allow_unrecorded_transport=False, host_mode=None, isolated_stock_app=False):
+          allow_unrecorded_transport=False, host_mode=None, isolated_stock_app=False, fresh_stock_simulator=False):
     env = dict(os.environ, NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
     env.pop("APPIUM_HOME", None)
     run(["xcodebuild", "-version"], output / "xcode.log", 15)
@@ -631,15 +672,21 @@ def audit(scratch, output, transport_only, result, *,
             result["isolatedStockApp"].update(
                 build="passed", executableBytes=(app / "CarouselStockContacts").stat().st_size,
             )
-    device = provisioned_device(output)
+    trace = None
+    if fresh_stock_simulator:
+        trace = result["simulatorTrace"] = {}
+        result["simulator"] = {"requested": "fresh", "ownership": "created"}
+    device = None if fresh_stock_simulator else provisioned_device(output)
     owned = device is None
     installed_bundle = None
     try:
         if owned:
-            device = create_device(name, output)
-        result["simulator"] = {"udid": device, "ownership": "created" if owned else "provisioned"}
+            with observe_simulator_stage(trace, "create"):
+                device = create_device(name, output)
+        result.setdefault("simulator", {}).update(udid=device, ownership="created" if owned else "provisioned")
         print(f"Simulator {device} ({result['simulator']['ownership']})", flush=True)
-        run([*SIMCTL, "bootstatus", device, "-b"], output / "boot-ready.log", 180)
+        with observe_simulator_stage(trace, "boot"):
+            run([*SIMCTL, "bootstatus", device, "-b"], output / "boot-ready.log", 180)
         result["simulator"]["bootStatus"] = "ready"
         if app is None:
             install_appium(scratch, output, env)
@@ -647,12 +694,19 @@ def audit(scratch, output, transport_only, result, *,
         installed_bundle = bundle
         if isolated_stock_app:
             result["isolatedStockApp"]["install"] = "requested"
-        run([*SIMCTL, "install", device, app], output / "install.log", 60)
+        try:
+            with observe_simulator_stage(trace, "install"):
+                run([*SIMCTL, "install", device, app], output / "install.log", 60)
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            if fresh_stock_simulator:
+                capture_failed_install(device, bundle, output, trace)
+            raise
         if isolated_stock_app:
             result["isolatedStockApp"]["install"] = "passed"
-        container = Path(run([*SIMCTL, "get_app_container", device, bundle, "data"], output / "container.log", 12))
-        if not container.is_absolute() or not container.is_dir():
-            raise RuntimeError("The installed Carousel audit app has no data container; see container.log")
+        with observe_simulator_stage(trace, "verifyContainer"):
+            container = Path(run([*SIMCTL, "get_app_container", device, bundle, "data"], output / "container.log", 12))
+            if not container.is_absolute() or not container.is_dir():
+                raise RuntimeError("The installed Carousel audit app has no data container; see container.log")
         result["auditApp"] = {"bundleId": bundle, "containerVerified": True}
         if host is not None:
             handoff, termination_failure = calibrate_host_contacts(host, device, bundle, container, output)
@@ -724,7 +778,11 @@ def main():
                         help="Calibrate the experimental macOS host digitizer on stock UIKit, then optionally verify Carousel")
     parser.add_argument("--isolated-stock-app", action="store_true",
                         help="Build the same UIKit contact observer without the SwiftUI catalog; requires --host-hid stock")
+    parser.add_argument("--fresh-stock-simulator", action="store_true",
+                        help="Use a newly created iPhone simulator; requires --isolated-stock-app")
     args = parser.parse_args()
+    if args.fresh_stock_simulator and not args.isolated_stock_app:
+        parser.error("--fresh-stock-simulator requires --isolated-stock-app")
     if args.isolated_stock_app and args.host_hid != "stock":
         parser.error("--isolated-stock-app requires --host-hid stock")
     if platform.system() != "Darwin":
@@ -743,7 +801,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="carousel-contacts-") as temp:
             audit(Path(temp), output, args.transport_only, result,
                   allow_unrecorded_transport=args.allow_unrecorded_transport, host_mode=args.host_hid,
-                  isolated_stock_app=args.isolated_stock_app)
+                  isolated_stock_app=args.isolated_stock_app, fresh_stock_simulator=args.fresh_stock_simulator)
     except (AssertionError, IndexError, KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
         print(f"FAIL: {error}", flush=True)
