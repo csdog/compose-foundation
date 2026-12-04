@@ -937,7 +937,7 @@ private struct DrawerScreenshotFixture: View {
                     .frame(width: 16, height: 16)
                     .accessibilityHidden(true)
             }
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .foregroundColor(palette.foreground)
             .background(shape.fill(selected ? palette.secondary : palette.card))
