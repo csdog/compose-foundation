@@ -32,6 +32,16 @@ class NavigationScrollPolicyError(AssertionError):
     pass
 
 
+class MenuPanelInputNotObserved(AssertionError):
+    pass
+
+
+def fallback_received_key(log, usage, group):
+    character = json.dumps({40: "\r", 44: " "}[usage])
+    event = f"panel key=KeyEquivalent(character: {character}) phase=.down group={group} action=nil "
+    return any(event in line for line in log.splitlines())
+
+
 def calibrate_ingress(initial, tab, target, neighbors):
     """Prove one real focus handoff away from and back to the same opening control."""
     saw_item = len(initial) == 1
@@ -1045,9 +1055,22 @@ def main():
             assert not elements["Locked action"]["enabled"], "The action must remain disabled"
         return elements
 
+    def press_fallback(key, group):
+        routing_log = trace_folder / "routing.log"
+        offset = routing_log.stat().st_size if args.compact_routing_trace else 0
+        screenshot = press(key)
+        if args.compact_routing_trace:
+            for _ in range(12):
+                events = routing_log.read_bytes()[offset:].decode(errors="replace")
+                if fallback_received_key(events, key, group):
+                    return screenshot
+                time.sleep(0.15)
+            raise MenuPanelInputNotObserved(f"HID {key} did not reach the {group} fallback in the trace")
+        return screenshot
+
     def check_empty_panels(forward, backward, entry_key):
         for key in (40, 44):  # Return and Space on the fallback must not select anything.
-            press(key)
+            press_fallback(key, "empty")
             expect_fallback("Empty menu", absent=("Locked action", "Copy"))
         press(41)  # Escape must restore the empty group's opener, without another Tab.
         expect("Empty", "Result: No action", absent=("Empty menu", "Locked menu", "Copy"))
@@ -1057,7 +1080,7 @@ def main():
         press(forward)  # Skip the disabled trigger and enter the all-disabled group.
         expect_fallback("Locked menu", absent=("Empty menu", "Copy"))
         for key in (40, 44):
-            press(key)
+            press_fallback(key, "locked")
             expect_fallback("Locked menu")
         press(backward)
         expect_fallback("Empty menu", absent=("Locked menu", "Locked action"))
@@ -1069,8 +1092,8 @@ def main():
         expect("Edit", "Result: No action", absent=("Copy",))
         press(entry_key)
         expect("Copy")
-        press(41)
-        expect("Edit", "Result: No action", absent=("Copy",))
+        press(entry_key)
+        expect("Edit", "Result: Copy", absent=("Copy",))
 
     def exercise_empty_panels():
         nonlocal trace_folder, trace_step
@@ -1138,7 +1161,10 @@ def main():
                 expect_fallback("Empty menu")
                 status = "FAIL"
                 check_empty_panels(forward, backward, entry_key)
-                status, detail = "PASS", "Both fallback panels routed HID without selection and Escape restored focus"
+                status, detail = "PASS", "Fallbacks did not select, Escape restored focus, and Copy activated"
+            except MenuPanelInputNotObserved as error:
+                trace("delivery-unverified")
+                status, detail = "INCONCLUSIVE", str(error)
             except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
                 trace("failure")
                 detail = str(error)
@@ -1161,7 +1187,7 @@ def main():
                     result["status"] = "FAIL"
                     press(44)
                     expect_fallback("Locked menu", absent=("Empty menu", "Copy"))
-                    press(40)
+                    press_fallback(40, "locked")
                     expect_fallback("Locked menu")
                     closed = press(41)
                     expect("Locked", "Result: No action", absent=("Locked menu", "Locked action"))
@@ -1181,8 +1207,13 @@ def main():
                     if not result["openedEmpty"] and not (result["windowArrow"] or result["panelKey"]):
                         result.update(status="INCONCLUSIVE", detail="Direct open/Return/Escape/reopen verified; no backward arrow reached either observer")
                     else:
-                        expect("Empty menu", absent=("Locked menu", "Locked action"))
+                        expect_fallback("Empty menu", absent=("Locked menu", "Locked action"))
+                        press(41)
+                        expect("Empty", "Result: No action", absent=("Empty menu", "Locked menu", "Locked action"))
                         result.update(status="PASS", detail="Direct Locked route reached Empty without activating an action")
+                except MenuPanelInputNotObserved as error:
+                    trace("delivery-unverified")
+                    result.update(status="INCONCLUSIVE", detail=str(error))
                 except (AssertionError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                     trace("failure")
                     result["detail"] = str(error)
