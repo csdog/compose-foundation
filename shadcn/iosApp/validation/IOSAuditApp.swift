@@ -185,6 +185,10 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
         let outputDirectory = try prepareOutputDirectory()
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
+        let radioCases = try names.contains("radio-group") ? loadRadioCases() : []
+        if !popoverCases.isEmpty || !radioCases.isEmpty {
+            try registerComparisonFonts()
+        }
         var count = 0
         for name in names.sorted() {
             if name == "popover", !popoverCases.isEmpty {
@@ -198,20 +202,23 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 continue
             }
             guard let fixture = fixtures[name] else { continue }
-            for dark in [false, true] {
+            let captures: [(filename: String, viewport: [Int]?, comparison: (() -> AnyView)?)]
+            switch name {
+            case "radio-group" where !radioCases.isEmpty:
+                captures = radioCases.map { item in
+                    ("radio-group-\(item.example.rawValue)", item.viewport, { AnyView(RadioGroupScreenshotFixture(example: item.example)) })
+                }
+            case "tabs": captures = [(name, nil, { AnyView(TabsInitialScreenshotFixture()) })]
+            case "button": captures = [(name, nil, { AnyView(ButtonInitialScreenshotFixture()) })]
+            default: captures = [(name, nil, nil)]
+            }
+            for ((filename, viewport, comparison), dark) in captures.flatMap({ capture in [false, true].map { (capture, $0) } }) {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let palette = Theme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
-                let useComparisonViewport = name == "tabs" || name == "button"
-                let content: AnyView
-                switch name {
-                case "tabs": content = AnyView(TabsInitialScreenshotFixture())
-                case "button": content = AnyView(ButtonInitialScreenshotFixture())
-                default:
-                    content = AnyView(fixture().padding(16)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(palette.background))
-                }
+                let content = comparison?() ?? AnyView(fixture().padding(16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(palette.background))
                 let host = UIHostingController(rootView: content
                     .environment(\.colorScheme, scheme)
                     .environment(\.locale, Locale(identifier: "en_US")))
@@ -224,9 +231,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let format = UIGraphicsImageRendererFormat()
                 format.scale = 1
                 var bounds = root.view.bounds
-                if useComparisonViewport {
+                if comparison != nil {
                     // Compare the shared viewport at one pixel per layout point.
-                    bounds.size.height = min(bounds.height, 520)
+                    if let viewport {
+                        guard CGFloat(viewport[0]) <= bounds.width, CGFloat(viewport[1]) <= bounds.height else {
+                            throw CocoaError(.fileWriteUnknown, userInfo: [
+                                NSLocalizedDescriptionKey: "Viewport \(viewport) does not fit \(bounds.size) for \(filename)"
+                            ])
+                        }
+                        bounds.size = CGSize(width: viewport[0], height: viewport[1])
+                    } else {
+                        bounds.size.height = min(bounds.height, 520)
+                    }
                     format.preferredRange = .standard
                     format.opaque = true
                 }
@@ -238,7 +254,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
                 }
                 let appearance = dark ? "dark" : "light"
-                try data.write(to: outputDirectory.appendingPathComponent("\(name)-\(appearance).png"))
+                try data.write(to: outputDirectory.appendingPathComponent("\(filename)-\(appearance).png"))
                 host.willMove(toParent: nil)
                 host.view.removeFromSuperview()
                 host.removeFromParent()
@@ -249,15 +265,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         return count
     }
 
-    private func loadPopoverCases() throws -> [PopoverAuditCase] {
-        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else {
-            return []
-        }
+    private func registerComparisonFonts() throws {
         for name in ["geist_regular", "geist_medium"] {
             guard let font = Bundle.main.url(forResource: name, withExtension: "ttf"),
                   CTFontManagerRegisterFontsForURL(font as CFURL, .process, nil) else {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: name])
             }
+        }
+    }
+
+    private func loadPopoverCases() throws -> [PopoverAuditCase] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else {
+            return []
         }
         struct Components: Decodable {
             let popover: ScreenshotPlanComponent<PopoverAuditCase>?
@@ -267,6 +286,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileReadCorruptFile)
         }
         return cases
+    }
+
+    private func loadRadioCases() throws -> [RadioScreenshotCase] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        return try RadioScreenshotCase.load(from: Data(contentsOf: manifest))
     }
 
     private func capturePopover(
@@ -428,6 +452,83 @@ private struct ScreenshotPlanComponent<AuditCase: Decodable>: Decodable {
     }
 
     let platformCases: PlatformCases?
+}
+
+private struct RadioScreenshotCase {
+    enum Example: String, Hashable {
+        case initial = "default-initial"
+        case compactSelected = "default-compact"
+        case disabled = "disabled-initial"
+    }
+
+    let example: Example
+    let viewport: [Int]
+
+    static func load(from data: Data) throws -> [Self] {
+        struct ManifestCase: Decodable {
+            let variant: String
+            let status: String
+            let viewport: [Int]
+        }
+        struct Components: Decodable {
+            let radioGroup: ScreenshotPlanComponent<ManifestCase>?
+
+            enum CodingKeys: String, CodingKey {
+                case radioGroup = "radio-group"
+            }
+        }
+        let plan = try JSONDecoder().decode(ScreenshotPlan<Components>.self, from: data)
+        guard let cases = plan.components.radioGroup?.platformCases?.swiftUIiOS else { return [] }
+        var seen: Set<Example> = []
+        return try cases.map { item in
+            let name = "\(item.variant)-\(item.status)"
+            guard let example = Example(rawValue: name), seen.insert(example).inserted,
+                  item.viewport.count == 2, item.viewport.allSatisfy({ $0 > 0 }) else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "radio-group-\(name)"])
+            }
+            return Self(example: example, viewport: item.viewport)
+        }
+    }
+}
+
+private struct RadioGroupScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: String?
+    let example: RadioScreenshotCase.Example
+
+    init(example: RadioScreenshotCase.Example) {
+        self.example = example
+        switch example {
+        case .initial: _selection = State(initialValue: "comfortable")
+        case .compactSelected: _selection = State(initialValue: "compact")
+        case .disabled: _selection = State(initialValue: "option2")
+        }
+    }
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        light.primary = .black
+        let theme = Theme(preset: .nova, light: light)
+        let disabled = example == .disabled
+        let choices = disabled ? [
+            Choice("Disabled", value: "option1", isEnabled: false),
+            Choice("Option 2", value: "option2"),
+            Choice("Option 3", value: "option3"),
+        ] : [
+            Choice("Default", value: "default"),
+            Choice("Comfortable", value: "comfortable"),
+            Choice("Compact", value: "compact"),
+        ]
+        return RadioGroup(choices, selection: $selection)
+            .font(.custom(disabled ? "Geist-Regular" : "Geist-Medium", size: 14))
+            .shadcnTheme(theme)
+            .padding(.horizontal, 24)
+            .padding(.top, disabled ? 12 : 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
 }
 
 private struct PopoverAuditCase: Decodable {

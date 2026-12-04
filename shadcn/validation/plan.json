@@ -56,6 +56,25 @@
       "accessibility": "selected and disabled states, panel association and traversal order",
       "motion": "selection indicator or panel transitions where present"
     },
+    "radio-group": {
+      "title": "Radio Group",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPhone-17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "default", "status": "compact", "viewport": [402, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/radio-group-demo.tsx",
+      "visual": "compare all three radio rows and the selected indicator while retaining 44-point native touch targets",
+      "behavior": "select one enabled item and use arrow keys to wrap past disabled options",
+      "accessibility": "selected and disabled states, a single keyboard Tab stop, and a visible focus ring",
+      "motion": "static settled frames"
+    },
     "popover": {
       "title": "Popover",
       "variant": "default",
