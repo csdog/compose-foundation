@@ -774,7 +774,7 @@ internal fun <T> PresetSelectorRow(
     val optionGroups = options.groupBy(optionGroup)
     val orderedOptions = optionGroups.values.flatten()
     val optionsByLabel = orderedOptions.associateBy(optionLabel)
-    val close: (Boolean) -> Unit = { restore -> keyboard.close(restore) { open = false } }
+    val close: (CreatePickerKeyboard.Exit) -> Unit = { dismissal -> keyboard.close(dismissal) { open = false } }
     keyboard.Focus(popupOpen, orderedOptions.filter(optionEnabled).map(optionLabel))
     val interactionSource = remember { MutableInteractionSource() }
     val sideBySide = placement == PopupPlacement.Start || placement == PopupPlacement.End
@@ -849,7 +849,7 @@ internal fun <T> PresetSelectorRow(
 
         AnchoredPopup(
             open = popupOpen,
-            onDismissRequest = { close(false) },
+            onDismissRequest = { close(CreatePickerKeyboard.Exit.Pointer) },
             focusable = popupOpen,
             placement = placement,
             align = align,
@@ -862,7 +862,7 @@ internal fun <T> PresetSelectorRow(
                         .panelModifier(optionsByLabel.keys.toList(), close) { selected ->
                             optionsByLabel[selected]?.takeIf(optionEnabled)?.let {
                                 onValueChange(it)
-                                close(true)
+                                close(CreatePickerKeyboard.Exit.ReturnToTrigger)
                             }
                         }.then(panelWidth)
                         .heightIn(max = twSpacing.scale96)
@@ -889,7 +889,7 @@ internal fun <T> PresetSelectorRow(
                                     role = Role.RadioButton,
                                 ) {
                                     onValueChange(option)
-                                    close(false)
+                                    close(CreatePickerKeyboard.Exit.Pointer)
                                 }
                                 .styleable(itemStyleState, rememberSelectItemStyle(), itemFocusStyle),
                         horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),

@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
@@ -18,21 +19,30 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.platform.LocalFocusManager
 import kotlin.time.TimeSource
 
 internal class CreatePickerKeyboard {
     private enum class Entry { Pointer, First, Last }
+
+    enum class Exit(val traversal: FocusDirection? = null) {
+        Pointer,
+        ReturnToTrigger,
+        Next(FocusDirection.Next),
+        Previous(FocusDirection.Previous),
+    }
 
     private val trigger = FocusRequester()
     private val panel = FocusRequester()
     private val rows = mutableMapOf<String, FocusRequester>()
     private var entry = Entry.Pointer
     private var active: String? = null
-    private var restoreOnClose = false
+    private var exit = Exit.Pointer
     private var search = ""
     private var lastType = TimeSource.Monotonic.markNow()
 
@@ -66,7 +76,7 @@ internal class CreatePickerKeyboard {
     ) {
         this.entry = entry
         active = null
-        restoreOnClose = false
+        exit = Exit.Pointer
         search = ""
         onOpen()
     }
@@ -76,8 +86,9 @@ internal class CreatePickerKeyboard {
         open: Boolean,
         enabledOptions: List<String>,
     ) {
+        val focusManager = LocalFocusManager.current
         LaunchedEffect(open) {
-            if (!open && !restoreOnClose) return@LaunchedEffect
+            if (!open && exit == Exit.Pointer) return@LaunchedEffect
             withFrameNanos { }
             if (open) {
                 val item =
@@ -87,23 +98,30 @@ internal class CreatePickerKeyboard {
                         Entry.Pointer -> null
                     }
                 (rows[item] ?: panel).requestFocus()
-            } else if (restoreOnClose) {
-                restoreOnClose = false
-                trigger.requestFocus()
+            } else {
+                val dismissal = exit
+                exit = Exit.Pointer
+                if (trigger.requestFocus()) dismissal.traversal?.let(focusManager::moveFocus)
             }
         }
     }
 
     fun panelModifier(
         options: List<String>,
-        onDismiss: (Boolean) -> Unit,
+        onDismiss: (Exit) -> Unit,
         onActivate: (String) -> Unit,
     ): Modifier =
         Modifier.focusRequester(panel).focusTarget().onPreviewKeyEvent { event ->
             if (event.hasAccelerator()) return@onPreviewKeyEvent false
             when (event.key) {
                 Key.Escape -> {
-                    if (event.type == KeyEventType.KeyDown) onDismiss(true)
+                    if (event.type == KeyEventType.KeyDown) onDismiss(Exit.ReturnToTrigger)
+                    true
+                }
+                Key.Tab -> {
+                    if (event.type == KeyEventType.KeyDown) {
+                        onDismiss(if (event.isShiftPressed) Exit.Previous else Exit.Next)
+                    }
                     true
                 }
                 Key.Enter, Key.Spacebar -> {
@@ -115,10 +133,10 @@ internal class CreatePickerKeyboard {
         }
 
     fun close(
-        restore: Boolean,
+        dismissal: Exit,
         onClose: () -> Unit,
     ) {
-        restoreOnClose = restore
+        exit = dismissal
         onClose()
     }
 

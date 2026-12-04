@@ -1,7 +1,10 @@
 package com.toutiaoyan.compose.ui.catalog
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -33,19 +36,23 @@ class CreatePickerKeyboardTest {
             Theme(preset = preset, minTouchTarget = null) {
                 OverlayHost {
                     Box(Modifier.size(540.dp, 650.dp), contentAlignment = Alignment.Center) {
-                        PresetSelectorRow(
-                            label = "Color choice",
-                            value = selected,
-                            options = choices,
-                            onValueChange = {
-                                selected = it
-                                changes += it
-                            },
-                            optionLabel = { it },
-                            modifier = Modifier.size(180.dp, 66.dp),
-                            optionEnabled = { it in enabled },
-                            swatch = {},
-                        )
+                        Column {
+                            BasicText("Prior setting", Modifier.clickable {})
+                            PresetSelectorRow(
+                                label = "Color choice",
+                                value = selected,
+                                options = choices,
+                                onValueChange = {
+                                    selected = it
+                                    changes += it
+                                },
+                                optionLabel = { it },
+                                modifier = Modifier.size(180.dp, 66.dp),
+                                optionEnabled = { it in enabled },
+                                swatch = {},
+                            )
+                            BasicText("Next setting", Modifier.clickable {})
+                        }
                     }
                 }
             }
@@ -97,6 +104,29 @@ class CreatePickerKeyboardTest {
         rule.onNodeWithText("Aardvark").assertIsFocused().performKeyInput { pressKey(Key.Escape) }
         trigger.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
         rule.onNode(hasText("Amber") and !hasText("Color choice")).assertIsFocused()
+        rule.runOnIdle { assertEquals(emptyList(), changes) }
+    }
+
+    @Test
+    fun tabClosesAndTraversesSettingsWithoutSelecting() {
+        showPicker()
+        val trigger = rule.onNodeWithText("Color choice")
+        trigger.requestFocus().performKeyInput { pressKey(Key.DirectionDown) }
+        rule.onNode(hasText("Amber") and !hasText("Color choice")).assertIsFocused().performKeyInput {
+            pressKey(Key.DirectionDown)
+        }
+        rule.onNodeWithText("Cedar").assertIsNotEnabled().assertIsFocused().performKeyInput { pressKey(Key.Tab) }
+        rule.onNodeWithText("Zinc").assertDoesNotExist()
+        rule.onNodeWithText("Next setting").assertIsFocused()
+
+        trigger.requestFocus().performKeyInput { pressKey(Key.DirectionUp) }
+        rule.onNodeWithText("Indigo").assertIsFocused().performKeyInput {
+            keyDown(Key.ShiftLeft)
+            pressKey(Key.Tab)
+            keyUp(Key.ShiftLeft)
+        }
+        rule.onNodeWithText("Zinc").assertDoesNotExist()
+        rule.onNodeWithText("Prior setting").assertIsFocused()
         rule.runOnIdle { assertEquals(emptyList(), changes) }
     }
 }
