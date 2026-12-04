@@ -421,19 +421,20 @@ struct PopoverInteractionFixture: View {
 
 @available(iOS 17, macOS 14, *)
 struct PopoverFocusInteractionFixture: View {
+    enum Entry { case legacy, slot, stock }
+
     @FocusState private var triggerFocused: Bool
     @State private var expanded = false
     @State private var dismissals = 0
+    let entry: Entry
+
+    init(entry: Entry = .legacy) {
+        self.entry = entry
+    }
 
     var body: some View {
         VStack(spacing: 16) {
-            Button("Open popover") { expanded = true }
-                .focusable(interactions: .activate)
-                .focused($triggerFocused)
-                .onKeyPress(keys: ["p"], phases: .down) { _ in
-                    expanded = true
-                    return .handled
-                }
+            trigger
                 .padding(10)
                 .modifier(Popover(isPresented: $expanded, onDismiss: {
                     dismissals += 1
@@ -447,6 +448,25 @@ struct PopoverFocusInteractionFixture: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 50)
+    }
+
+    @ViewBuilder private var trigger: some View {
+        switch entry {
+        case .legacy:
+            Button("Open popover") { expanded = true }
+                .focusable(interactions: .activate)
+                .focused($triggerFocused)
+                .onKeyPress(keys: ["p"], phases: .down) { _ in
+                    expanded = true
+                    return .handled
+                }
+        case .slot:
+            PopoverTrigger("Open popover", isPresented: $expanded)
+                .focused($triggerFocused)
+        case .stock:
+            Button("Open popover") { expanded.toggle() }
+                .focused($triggerFocused)
+        }
     }
 
     private struct Panel: View {
