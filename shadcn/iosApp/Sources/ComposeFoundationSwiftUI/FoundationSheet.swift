@@ -30,6 +30,10 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
+        AnyView(systemSheetBody(content: content))
+    }
+
+    private func systemSheetBody(content: Content) -> some View {
         content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
             let palette = theme.palette(for: colorScheme)
 
