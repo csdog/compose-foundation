@@ -1,31 +1,45 @@
 name: Component baselines
-on: workflow_dispatch
+on:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  swiftui-review:
-    name: Verify centered Toast and adjacent Calendar dates
+  swiftui-iphone-audits:
+    name: Verify stacked Toast and Japanese Combobox input
     runs-on: macos-15
-    timeout-minutes: 24
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Verify adjacent Calendar dates and its existing keyboard scope
-        run: bash shadcn/iosApp/validation/verify_calendar_macos.sh "$RUNNER_TEMP/calendar-review"
-      - name: Verify centered Toast motion and record the middle-card exit
-        if: ${{ !cancelled() }}
+      - name: Check the middle Toast in the viewport
         run: |
           if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
-          bash shadcn/iosApp/validation/probe_toast_motion.sh "$RUNNER_TEMP/toast-center" review
-      - name: Save native Calendar and Toast evidence
+          bash shadcn/iosApp/validation/probe_toast_motion.sh "$RUNNER_TEMP/toast-middle" stack-middle
+      - name: Check out the Japanese input diagnostic
+        id: choice-source
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v5
+        with:
+          ref: 2f7761fa4aba377d9d3f82a67044986fbeb34297
+          path: choice-ime
+          persist-credentials: false
+      - name: Calibrate Japanese input and check both Return presses
+        if: ${{ !cancelled() && steps.choice-source.outcome == 'success' }}
+        working-directory: choice-ime
+        env:
+          CHOICE_IME_AUDIT: '1'
+        run: |
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          bash shadcn/iosApp/validation/probe_choice_groups_xctest.sh "$RUNNER_TEMP/choice-ime" --direct-hid
+      - name: Save native evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-calendar-toast-review-follow-up
+          name: swiftui-iphone-toast-middle-and-choice-ime
           retention-days: 7
           path: |
-            ${{ runner.temp }}/calendar-review/
-            ${{ runner.temp }}/toast-center/
+            ${{ runner.temp }}/toast-middle/
+            ${{ runner.temp }}/choice-ime/
