@@ -306,7 +306,8 @@ def main():
     def require_full_keyboard_access():
         preflight = Path(__file__).with_name("verify_sheet_trigger_fka.py")
         subprocess.run(
-            [sys.executable, str(preflight), "--native-control-only", "--device", args.device, "--bundle", args.bundle,
+            [sys.executable, str(preflight), "--native-control-only", "--recover-native-control",
+             "--device", args.device, "--bundle", args.bundle,
              "--idb", args.idb, "--companion", args.companion, "--output", str(trace_root / "fka-native-control")],
             check=True, timeout=360,
         )

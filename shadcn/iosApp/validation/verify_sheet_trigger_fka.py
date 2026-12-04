@@ -59,11 +59,15 @@ def main():
     scope.add_argument("--select", action="store_true")
     scope.add_argument("--native-control-only", action="store_true",
                        help="Verify the system switch and native Button before a separate interaction audit.")
+    parser.add_argument("--recover-native-control", action="store_true",
+                        help="After an inert stock Space, relaunch and verify a focus round trip before one Space.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
     if args.select and args.device_class != "iphone":
         parser.error("--select requires --device-class iphone")
+    if args.recover_native_control and (not args.native_control_only or args.device_class != "iphone"):
+        parser.error("--recover-native-control requires --native-control-only on iPhone")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     language = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -213,7 +217,7 @@ def main():
                     process = f"PID {pid} ({probe.stdout.strip() or 'process exited'})"
                 print(f"INCONCLUSIVE: edge Sheet did not mount ({process}); keyboard input was never sent", flush=True)
             raise
-        snapshot(f"{mode}-launch")
+        return snapshot(f"{mode}-launch")
 
     def key(code, name):
         subprocess.run([*client, "key", str(code), "--duration", "0.14"], check=True, timeout=10)
@@ -232,20 +236,54 @@ def main():
         with Image.open(screenshot) as image:
             return indicated_control(image.convert("RGB"), screen, controls)
 
-    def tab_to_target(mode, target="Target", neighbor="Neighbor"):
+    def tab_to_target(mode, target="Target", neighbor="Neighbor", *, expected_focus=None):
+        expected = target if expected_focus is None else expected_focus
         for count in range(1, 7):
             focused = focus_in(key(43, f"{mode}-tab-{count}"), target, neighbor)
             print(f"FOCUS: {mode} Tab {count}: {focused or 'no unique highlight'}", flush=True)
-            if focused == "Target":
+            if focused == expected:
                 return
-        raise AssertionError(f"Tab did not visibly select Target in {mode}")
+        raise AssertionError(f"Tab did not visibly select {expected} in {mode}")
+
+    def require_native_counts(capture, target_count):
+        _, entries = capture
+        counts = sorted(
+            label for row in entries
+            if (label := row.get("AXLabel")) and label.startswith(("Target actions:", "Neighbor actions:"))
+        )
+        expected = ["Neighbor actions: 0", f"Target actions: {target_count}"]
+        assert counts == expected, f"Expected the stock counters {expected}, found {counts}"
+
+    def recover_native_control():
+        initial = launch("native-recovery", "Target actions: 0")
+        require_native_counts(initial, 0)
+        if focus_in(initial) != "Target":
+            tab_to_target("native-recovery-entry")
+        tab_to_target("native-recovery-neighbor", expected_focus="Neighbor")
+        tab_to_target("native-recovery-return")
+        armed = snapshot("native-recovery-before-space")
+        require_native_counts(armed, 0)
+        assert focus_in(armed) == "Target", "Stock Target lost focus before Space"
+        key(44, "native-recovery-space")
+        wait_for("Target actions: 1", "Neighbor actions: 0")
+        require_native_counts(snapshot("native-recovery-activation-confirmed"), 1)
+        print("PASS: stock hardware focus moved to Neighbor and back to Target before one Space activation", flush=True)
 
     def native_control():
         launch("native", "Target actions: 0")
         tab_to_target("native")
         wait_for("Target actions: 0", "Neighbor actions: 0")
         key(44, "native-space")
-        wait_for("Target actions: 1", "Neighbor actions: 0")
+        try:
+            wait_for("Target actions: 1", "Neighbor actions: 0")
+        except AssertionError as error:
+            if not args.recover_native_control:
+                raise
+            failed = snapshot("native-first-attempt-failed")
+            require_native_counts(failed, 0)
+            print(f"CONTROL: first stock Space had no effect ({error}); relaunching for a fresh trial", flush=True)
+            recover_native_control()
+            return
         snapshot("native-activation-confirmed")
         print("PASS: hardware Tab and Space activated the plain SwiftUI Button exactly once", flush=True)
 
