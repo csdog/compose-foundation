@@ -12,7 +12,7 @@ jobs:
           persist-credentials: false
       - name: Select Xcode 26.2
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Build once and verify all ten native input cases
+      - name: Verify native input and compare stock SwiftUI menu controls
         shell: bash
         run: |
           output="$RUNNER_TEMP/inline-menu-input"
@@ -25,7 +25,7 @@ jobs:
           trap cleanup EXIT
           mkdir -p "$output"
           git rev-parse HEAD > "$output/revision.txt"
-          test "$(git rev-parse HEAD:shadcn/iosApp/Sources)" = a77e34d5f39ff45e06503f5ac76f5b4ca9d4b482
+          test "$(git rev-parse HEAD:shadcn/iosApp/Sources)" = fbb13b2ad724fbbf6b81f5edfd5769d61a0a582c
           test "$(git rev-parse HEAD:shadcn/registry)" = 795b9719a83de9e421e863f4ccff8b784eb4ac85
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
           validation=shadcn/iosApp/validation
@@ -44,7 +44,7 @@ jobs:
             xcrun xcresulttool export attachments --path "$work/menu-input.xcresult" --output-path "$output/attachments" || status=1
           fi
           if [[ "$status" != 0 ]]; then exit "$status"; fi
-          jq -e '.passedTests == 10 and .totalTestCount == 10 and .failedTests == 0 and .skippedTests == 0' "$output/summary.json"
+          jq -e '.passedTests == 12 and .totalTestCount == 12 and .failedTests == 0 and .skippedTests == 0' "$output/summary.json"
       - name: Save XCTest results and native screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

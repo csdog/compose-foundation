@@ -12,10 +12,11 @@ final class MenuInputAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
         let arguments = ProcessInfo.processInfo.arguments
         let fixture: AnyView
+        let stockMenu = arguments.contains("--stock-menu-control")
         if arguments.contains("--context-menu-interaction") {
-            fixture = AnyView(ContextMenuInteractionFixture())
+            fixture = AnyView(ContextMenuInteractionFixture(stock: stockMenu))
         } else if arguments.contains("--dropdown-menu-interaction") {
-            fixture = AnyView(DropdownMenuInteractionFixture())
+            fixture = AnyView(DropdownMenuInteractionFixture(stock: stockMenu))
         } else if arguments.contains("--command-interaction") {
             fixture = AnyView(CommandInteractionFixture())
         } else if arguments.contains("--command-states-interaction") {
@@ -35,22 +36,25 @@ final class MenuInputAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
 // Narrow ports of the native input fixtures. The static screenshot host stays independent.
 private struct ContextMenuInteractionFixture: View {
+    let stock: Bool
+
     @State private var result = "No action"
     @State private var actionCount = 0
 
     var body: some View {
         VStack {
-            Text("Long press here")
-                .modifier(Shadcn.ContextMenu(triggerStyle: .outline) {
-                    Button("Back") { record("Back selected") }
-                    Button("Forward") { record("Forward selected") }
-                        .disabled(true)
-                    Button("Reload") { record("Reload selected") }
-                    Menu("More Tools") {
-                        Button("Save Page") { record("Save Page selected") }
-                    }
-                })
-                .accessibilityIdentifier("context-menu-trigger")
+            Group {
+                if stock {
+                    Text("Long press here")
+                        .frame(width: 320, height: 180)
+                        .contentShape(Rectangle())
+                        .contextMenu { actions }
+                } else {
+                    Text("Long press here")
+                        .modifier(Shadcn.ContextMenu(triggerStyle: .outline) { actions })
+                }
+            }
+            .accessibilityIdentifier("context-menu-trigger")
             Spacer()
             Text(result)
                 .accessibilityIdentifier("context-menu-result")
@@ -61,6 +65,15 @@ private struct ContextMenuInteractionFixture: View {
         .shadcnTheme(Theme(preset: .nova))
     }
 
+    @ViewBuilder private var actions: some View {
+        Button("Back") { record("Back selected") }
+        Button("Forward") { record("Forward selected") }.disabled(true)
+        Button("Reload") { record("Reload selected") }
+        Menu("More Tools") {
+            Button("Save Page") { record("Save Page selected") }
+        }
+    }
+
     private func record(_ action: String) {
         result = action
         actionCount += 1
@@ -68,23 +81,25 @@ private struct ContextMenuInteractionFixture: View {
 }
 
 private struct DropdownMenuInteractionFixture: View {
+    let stock: Bool
+
     @State private var result = "No action"
     @State private var actionCount = 0
 
     var body: some View {
         VStack(spacing: 24) {
-            DropdownMenu {
-                Section(header: Text("My Account")) {
-                    Button("Profile") { record("Profile selected") }
-                    Button("API") { record("API selected") }
-                        .disabled(true)
-                    Button("Settings") { record("Settings selected") }
+            if stock {
+                Menu {
+                    actions
+                } label: {
+                    Text("Open actions")
                 }
-                Menu("Invite users") {
-                    Button("Email") { record("Email selected") }
+            } else {
+                DropdownMenu {
+                    actions
+                } trigger: {
+                    Text("Open actions")
                 }
-            } trigger: {
-                Text("Open actions")
             }
             Spacer()
             Text(result)
@@ -94,6 +109,17 @@ private struct DropdownMenuInteractionFixture: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .shadcnTheme(Theme(preset: .nova))
+    }
+
+    @ViewBuilder private var actions: some View {
+        Section(header: Text("My Account")) {
+            Button("Profile") { record("Profile selected") }
+            Button("API") { record("API selected") }.disabled(true)
+            Button("Settings") { record("Settings selected") }
+        }
+        Menu("Invite users") {
+            Button("Email") { record("Email selected") }
+        }
     }
 
     private func record(_ action: String) {

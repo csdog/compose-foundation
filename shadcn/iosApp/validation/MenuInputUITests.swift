@@ -41,7 +41,17 @@ final class ContextMenuUITests: XCTestCase {
 
     @MainActor
     func testSubmenuSelectionAndOutsideDismissal() {
-        let app = launchFixture()
+        verifySubmenuSelectionAndOutsideDismissal(stock: false)
+    }
+
+    @MainActor
+    func testStockContextMenuSubmenuSelectionAndOutsideDismissal() {
+        verifySubmenuSelectionAndOutsideDismissal(stock: true)
+    }
+
+    @MainActor
+    private func verifySubmenuSelectionAndOutsideDismissal(stock: Bool) {
+        let app = launchFixture(stock: stock)
         let trigger = app.descendants(matching: .any)["context-menu-trigger"].firstMatch
         let submenu = menuElement("More Tools", in: app)
         let save = menuElement("Save Page", in: app)
@@ -52,7 +62,7 @@ final class ContextMenuUITests: XCTestCase {
         XCTAssertTrue(submenu.waitForExistence(timeout: 5))
         submenu.tap()
         XCTAssertTrue(save.waitForExistence(timeout: 5))
-        attachMenu(named: "Context Menu submenu")
+        attachMenu(named: stock ? "Stock SwiftUI context menu submenu" : "Context Menu submenu")
         save.tap()
         XCTAssertTrue(submenu.waitForNonExistence(timeout: 5))
         XCTAssertEqual(result.label, "Save Page selected")
@@ -72,10 +82,11 @@ final class ContextMenuUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchFixture() -> XCUIApplication {
+    private func launchFixture(stock: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--context-menu-interaction", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if stock { app.launchArguments.append("--stock-menu-control") }
         app.launch()
         return app
     }
@@ -118,7 +129,17 @@ final class DropdownMenuUITests: XCTestCase {
 
     @MainActor
     func testSubmenuSelectionAndOutsideDismissal() {
-        let app = launchFixture()
+        verifySubmenuSelectionAndOutsideDismissal(stock: false)
+    }
+
+    @MainActor
+    func testStockSwiftUIMenuSubmenuSelectionAndOutsideDismissal() {
+        verifySubmenuSelectionAndOutsideDismissal(stock: true)
+    }
+
+    @MainActor
+    private func verifySubmenuSelectionAndOutsideDismissal(stock: Bool) {
+        let app = launchFixture(stock: stock)
         let trigger = app.buttons["Open actions"]
         let submenu = menuElement("Invite users", in: app)
         let action = menuElement("Email", in: app)
@@ -129,7 +150,7 @@ final class DropdownMenuUITests: XCTestCase {
         XCTAssertTrue(submenu.waitForExistence(timeout: 5))
         submenu.tap()
         XCTAssertTrue(action.waitForExistence(timeout: 5))
-        attachOpenMenu(named: "Dropdown Menu submenu")
+        attachOpenMenu(named: stock ? "Stock SwiftUI Menu submenu" : "Dropdown Menu submenu")
         action.tap()
         XCTAssertTrue(submenu.waitForNonExistence(timeout: 5))
         XCTAssertEqual(result.label, "Email selected")
@@ -149,10 +170,11 @@ final class DropdownMenuUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchFixture() -> XCUIApplication {
+    private func launchFixture(stock: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--dropdown-menu-interaction", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if stock { app.launchArguments.append("--stock-menu-control") }
         app.launch()
         return app
     }
