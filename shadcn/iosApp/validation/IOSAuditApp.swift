@@ -9,6 +9,7 @@ final class IOSAuditApp: NSObject, UIApplicationDelegate {}
 final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
     private var animationMarker: UIWindow?
+    private var comparisonFontsRegistered = false
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
@@ -213,6 +214,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 }
                 continue
             }
+            let formCases = try loadFormComparisonCases(name, explicit: requested.contains(name))
+            if !formCases.isEmpty {
+                if !comparisonFontsRegistered { try registerComparisonFonts() }
+                for item in formCases {
+                    for dark in [false, true] {
+                        try await captureFormComparison(item, dark: dark, root: root, window: window,
+                                                        outputDirectory: outputDirectory)
+                        count += 1
+                    }
+                }
+                continue
+            }
             guard let fixture = fixtures[name] else { continue }
             for dark in [false, true] {
                 let scheme: ColorScheme = dark ? .dark : .light
@@ -279,6 +292,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: name])
             }
         }
+        comparisonFontsRegistered = true
     }
 
     private func loadPopoverCases() throws -> [PopoverAuditCase] {
@@ -353,6 +367,58 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
         }
         try data.write(to: outputDirectory.appendingPathComponent(name + ".png"))
+    }
+    private func loadFormComparisonCases(_ name: String, explicit: Bool) throws -> [FormComparisonCase] {
+        guard let component = FormComparisonCase.Component(rawValue: name),
+              let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        if !explicit && ["geist_regular", "geist_medium"].contains(where: {
+            Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
+        }) {
+            return []
+        }
+        return try FormComparisonCase.load(component, from: Data(contentsOf: manifest))
+    }
+
+    private func captureFormComparison(
+        _ item: FormComparisonCase, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    ) async throws {
+        let appearance = dark ? "dark" : "light"
+        let name = "\(item.example.filename)-\(appearance)"
+        let scheme: ColorScheme = dark ? .dark : .light
+        window.overrideUserInterfaceStyle = dark ? .dark : .light
+        let host = UIHostingController(rootView: item.fixture
+            .environment(\.colorScheme, scheme)
+            .environment(\.layoutDirection, .leftToRight)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        root.addChild(host)
+        host.view.frame = root.view.bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        root.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 32_000_000)
+
+        var bounds = root.view.bounds
+        guard CGFloat(item.viewport[0]) == bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Unexpected viewport for \(name)"])
+        }
+        bounds.size.height = CGFloat(item.viewport[1])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        var captureSucceeded = false
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+        }
+        guard captureSucceeded, let data = image.pngData() else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
+        }
+        try data.write(to: outputDirectory.appendingPathComponent("\(name).png"))
     }
 }
 
@@ -816,6 +882,194 @@ private struct PopoverAuditTextField: UIViewRepresentable {
         init(value: Binding<String>) { self.value = value }
 
         @objc func changed(_ field: UITextField) { value.wrappedValue = field.text ?? "" }
+    }
+}
+
+private struct FormComparisonCase {
+    enum Component: String {
+        case input
+        case radioGroup = "radio-group"
+    }
+
+    enum InputVariant: String {
+        case basic, disabled, invalid
+
+        var placeholder: String {
+            switch self {
+            case .basic: return "Enter text"
+            case .disabled: return "Email"
+            case .invalid: return "Error"
+            }
+        }
+    }
+
+    enum RadioExample: String {
+        case initial = "default-initial"
+        case compactSelected = "default-compact"
+        case disabled = "disabled-initial"
+    }
+
+    enum Example {
+        case input(InputVariant)
+        case radioGroup(RadioExample)
+
+        var filename: String {
+            switch self {
+            case .input(let variant): return "input-\(variant.rawValue)-initial"
+            case .radioGroup(let example): return "radio-group-\(example.rawValue)"
+            }
+        }
+    }
+
+    private struct Plan<Components: Decodable>: Decodable {
+        let components: Components
+    }
+
+    private struct InputComponents: Decodable {
+        let input: Configuration?
+    }
+
+    private struct RadioComponents: Decodable {
+        let radioGroup: Configuration?
+        enum CodingKeys: String, CodingKey { case radioGroup = "radio-group" }
+    }
+
+    private struct Configuration: Decodable {
+        struct Platforms: Decodable {
+            let iOS: [ManifestCase]?
+            enum CodingKeys: String, CodingKey { case iOS = "swiftui-ios" }
+        }
+
+        struct ManifestCase: Decodable {
+            let variant: String
+            let status: String
+            let viewport: [Int]
+        }
+
+        let platformCases: Platforms?
+    }
+
+    let example: Example
+    let viewport: [Int]
+
+    static func load(_ component: Component, from data: Data) throws -> [Self] {
+        let configuration: Configuration?
+        switch component {
+        case .input:
+            configuration = try JSONDecoder().decode(Plan<InputComponents>.self, from: data).components.input
+        case .radioGroup:
+            configuration = try JSONDecoder().decode(Plan<RadioComponents>.self, from: data).components.radioGroup
+        }
+        var seen: Set<String> = []
+        return try (configuration?.platformCases?.iOS ?? []).map { item in
+            let key = "\(item.variant)-\(item.status)"
+            let example: Example?
+            switch component {
+            case .input:
+                example = item.status == "initial" ? InputVariant(rawValue: item.variant).map(Example.input) : nil
+            case .radioGroup:
+                example = RadioExample(rawValue: key).map(Example.radioGroup)
+            }
+            guard let example, seen.insert(key).inserted,
+                  item.viewport.count == 2, item.viewport.allSatisfy({ $0 > 0 }) else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(component.rawValue)-\(key)"])
+            }
+            return Self(example: example, viewport: item.viewport)
+        }
+    }
+}
+
+@MainActor
+private extension FormComparisonCase {
+    var fixture: AnyView {
+        switch example {
+        case .input(let variant): return AnyView(InputComparisonFixture(variant: variant))
+        case .radioGroup(let example): return AnyView(RadioGroupScreenshotFixture(example: example))
+        }
+    }
+}
+
+private struct InputComparisonFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var value = ""
+    let variant: FormComparisonCase.InputVariant
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        let disabled = variant == .disabled
+        let invalid = variant == .invalid
+        let title = invalid ? "Invalid Input" : variant.placeholder
+        return VStack(alignment: .leading, spacing: 0) {
+            if disabled {
+                Shadcn.Label(title)
+                    .font(.custom("Geist-Medium", size: 14))
+                    .disabled(true)
+                    .frame(height: 19)
+                    .accessibilityHidden(true)
+            } else if invalid {
+                Text(title)
+                    .font(.custom("Geist-Medium", size: 14))
+                    .foregroundColor(palette.destructive)
+                    .frame(height: 19)
+                    .accessibilityHidden(true)
+            }
+            Input(variant.placeholder, text: $value, invalid: invalid)
+                .accessibilityLabel(Text(title))
+                .disabled(disabled)
+                .padding(.top, variant == .basic ? 0 : 2)
+            if variant != .basic {
+                Text(disabled ? "This field is currently disabled." : "This field contains validation errors.")
+                    .foregroundColor(palette.mutedForeground)
+                    .frame(height: 20)
+                    .padding(.top, 3)
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .frame(width: 672, alignment: .leading)
+        .padding(.leading, 24)
+        .padding(.top, variant == .basic ? 18 : 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct RadioGroupScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: String?
+    let example: FormComparisonCase.RadioExample
+
+    init(example: FormComparisonCase.RadioExample) {
+        self.example = example
+        switch example {
+        case .initial: _selection = State(initialValue: "comfortable")
+        case .compactSelected: _selection = State(initialValue: "compact")
+        case .disabled: _selection = State(initialValue: "option2")
+        }
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let disabled = example == .disabled
+        let choices = disabled ? [
+            Choice("Disabled", value: "option1", isEnabled: false),
+            Choice("Option 2", value: "option2"),
+            Choice("Option 3", value: "option3"),
+        ] : [
+            Choice("Default", value: "default"),
+            Choice("Comfortable", value: "comfortable"),
+            Choice("Compact", value: "compact"),
+        ]
+        return RadioGroup(choices, selection: $selection)
+            .font(.custom(disabled ? "Geist-Regular" : "Geist-Medium", size: 14))
+            .shadcnTheme(theme)
+            .padding(.horizontal, 24)
+            .padding(.top, disabled ? 12 : 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
     }
 }
 
