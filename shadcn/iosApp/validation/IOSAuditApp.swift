@@ -120,6 +120,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--drawer-slots") {
+            window.rootViewController = UIHostingController(rootView: DrawerSlotsTouchFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--popover-focus") {
             window.rootViewController = UIHostingController(rootView: PopoverFocusInteractionFixture())
             window.makeKeyAndVisible()
@@ -1208,5 +1214,48 @@ private struct ButtonInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
+    }
+}
+
+private struct DrawerSlotsTouchFixture: View {
+    @State private var isOpen = false
+    @State private var closeRequests = 0
+    @State private var dismissals = 0
+
+    private var presentation: Binding<Bool> {
+        Binding(get: { isOpen }, set: { open in
+            if !open {
+                closeRequests += 1
+                if closeRequests == 1 { return }
+            }
+            isOpen = open
+        })
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            VStack {
+                DrawerTrigger("Open delivery drawer", isPresented: presentation, variant: .secondary)
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, 64)
+            .modifier(Drawer(
+                isPresented: presentation, title: "Pick a delivery time",
+                description: "Delivery options", closeTitle: "Close drawer",
+                onDismiss: { dismissals += 1 }, actions: {
+                    DrawerClose("Cancel delivery")
+                }
+            ) {
+                Text("As soon as possible")
+            })
+            VStack(alignment: .trailing) {
+                Text("Drawer requests: \(closeRequests)")
+                Text("Drawer dismissals: \(dismissals)")
+            }
+            .padding()
+            .allowsHitTesting(false)
+        }
+        .shadcnTheme(.init(preset: .nova))
     }
 }
