@@ -3,27 +3,41 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  menu-iphone-focus:
-    name: Calibrate compact iPhone menu hardware focus
-    runs-on: macos-26
-    timeout-minutes: 24
+  presentation-and-menu-input:
+    name: Verify Drawer close isolation and compact iPhone menu entry
+    runs-on: macos-15
+    timeout-minutes: 37
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Verify normal and Full Keyboard Access controls on one iPhone
+      - name: Select Xcode
+        id: xcode
+        run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Check out the AppKit Drawer close request audit
+        id: drawer
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: a0af6fa167a46fed869a989f35342c73f00d50d7
+          path: drawer-native
+          persist-credentials: false
+      - name: Verify native Drawer requests during exit and reversal
+        if: ${{ !cancelled() && steps.drawer.outcome == 'success' }}
+        working-directory: drawer-native
+        run: bash shadcn/iosApp/validation/compare-drawer-close-interlock.sh
+      - name: Compare compact iPhone menu triggers after actual focus transfers
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         env:
-          CAPTURE_ORDINARY_STOCK: '1'
-          CAPTURE_COMPACT_MENU_ROUTING: '1'
-          CAPTURE_COMPACT_NAVIGATION_COMPARISON: '1'
-          CAPTURE_COMPACT_STOCK_MENUBAR: '1'
-        run: |
-          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-menu-focus" full-keyboard-access
-      - name: Save compact iPhone keyboard evidence
+          CAPTURE_COMPACT_MENU_INGRESS: '1'
+        run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-menu-ingress" full-keyboard-access
+      - name: Save native Drawer and menu evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-compact-menu-focus
+          name: swiftui-drawer-and-compact-menu-ingress
           retention-days: 7
-          path: ${{ runner.temp }}/compact-menu-focus/
+          path: |
+            ${{ runner.temp }}/drawer-interlock-*.log
+            ${{ runner.temp }}/drawer-interlock-results.tsv
+            ${{ runner.temp }}/compact-menu-ingress/
