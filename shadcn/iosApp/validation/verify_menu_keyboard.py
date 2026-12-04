@@ -37,7 +37,14 @@ class MenuPanelInputNotObserved(AssertionError):
 
 
 def fallback_received_key(log, usage, group):
-    character = json.dumps({40: "\r", 44: " "}[usage])
+    navigation_keys = {41: r'"\u{1B}"', 79: r'"\u{F703}"', 80: r'"\u{F702}"'}
+    if usage in navigation_keys:
+        # These keys can be routed by UIKit before the SwiftUI fallback closure.
+        if f"window press usage={usage} phase=0 " in log:
+            return True
+        character = navigation_keys[usage]
+    else:
+        character = json.dumps({40: "\r", 44: " "}[usage])
     event = f"panel key=KeyEquivalent(character: {character}) phase=.down group={group} action=nil "
     return any(event in line for line in log.splitlines())
 
@@ -1069,24 +1076,39 @@ def main():
         return screenshot
 
     def check_empty_panels(forward, backward, entry_key):
-        for key in (40, 44):  # Return and Space on the fallback must not select anything.
-            press_fallback(key, "empty")
-            expect_fallback("Empty menu", absent=("Locked action", "Copy"))
-        press(41)  # Escape must restore the empty group's opener, without another Tab.
+        undelivered_space = []
+
+        def check_activation(group, label, absent=()):
+            press_fallback(40, group)
+            expect_fallback(label, absent=absent)
+            try:
+                press_fallback(44, group)
+            except MenuPanelInputNotObserved as error:
+                # Retain the pending verdict, but still verify the independent Escape and arrow paths.
+                undelivered_space.append(str(error))
+            expect_fallback(label, absent=absent)
+
+        def navigate(key, group):
+            try:
+                press_fallback(key, group)
+            except MenuPanelInputNotObserved as error:
+                raise MenuPanelInputNotObserved("; ".join([*undelivered_space, str(error)])) from error
+
+        check_activation("empty", "Empty menu", absent=("Locked action", "Copy"))
+        navigate(41, "empty")  # Escape must restore the opener without another Tab.
         expect("Empty", "Result: No action", absent=("Empty menu", "Locked menu", "Copy"))
         press(entry_key)
         expect_fallback("Empty menu")
+        print(f"TRACE: {trace_folder.name}: Empty Escape restored its opener and it reopened", flush=True)
 
-        press(forward)  # Skip the disabled trigger and enter the all-disabled group.
+        navigate(forward, "empty")  # Skip the disabled trigger and enter the all-disabled group.
         expect_fallback("Locked menu", absent=("Empty menu", "Copy"))
-        for key in (40, 44):
-            press_fallback(key, "locked")
-            expect_fallback("Locked menu")
-        press(backward)
+        check_activation("locked", "Locked menu")
+        navigate(backward, "locked")
         expect_fallback("Empty menu", absent=("Locked menu", "Locked action"))
-        press(forward)
+        navigate(forward, "empty")
         expect_fallback("Locked menu")
-        press(forward)  # The fallback can also hand off to a group with a real action.
+        navigate(forward, "locked")  # Hand off to a group with a real action.
         expect("Copy", absent=("Empty menu", "Locked menu", "Locked action"))
         press(41)
         expect("Edit", "Result: No action", absent=("Copy",))
@@ -1094,6 +1116,8 @@ def main():
         expect("Copy")
         press(entry_key)
         expect("Edit", "Result: Copy", absent=("Copy",))
+        if undelivered_space:
+            raise MenuPanelInputNotObserved("; ".join(undelivered_space))
 
     def exercise_empty_panels():
         nonlocal trace_folder, trace_step
