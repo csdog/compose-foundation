@@ -629,17 +629,9 @@ private final class SheetAnimationState: ObservableObject {
     @Published var presented = false
     private let markTrigger: () -> Void
     private var waiting = false
-    private var measuring = false
-    private var marked = false
 
     init(markTrigger: @escaping () -> Void) {
         self.markTrigger = markTrigger
-    }
-
-    func appeared() {
-        guard measuring, !marked else { return }
-        marked = true
-        markTrigger()
     }
 
     func waitForCapture() async {
@@ -661,7 +653,7 @@ private final class SheetAnimationState: ObservableObject {
                     try Data().write(to: ready, options: .atomic)
                 }
                 if FileManager.default.fileExists(atPath: capture.path) {
-                    measuring = true
+                    markTrigger()
                     presented = true
                     return
                 }
@@ -680,7 +672,7 @@ private struct SheetAnimationFixture: View {
         Button("Edit profile") { state.presented = true }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .modifier(Sheet(isPresented: $state.presented, title: "Profile") {
-                Text("Update your profile details.").onAppear(perform: state.appeared)
+                Text("Update your profile details.")
             })
             .onAppear { Task { await state.waitForCapture() } }
     }
