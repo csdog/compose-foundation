@@ -679,3 +679,85 @@ struct TabsInteractionFixture: View {
         )
     }
 }
+
+#if os(iOS)
+struct SidebarTouchAuditFixture: View {
+    @State private var isOpen = false
+    @State private var backgroundActions = 0
+
+    var body: some View {
+        Sidebar(title: "Touch sidebar", isOpen: $isOpen, width: 220) {
+            Text("Sidebar panel witness")
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Sidebar panel witness"))
+        } content: {
+            VStack(spacing: 12) {
+                HStack {
+                    SidebarTrigger(isOpen: $isOpen, shortcut: nil) {
+                        Text("Open touch sidebar")
+                    }
+                    .frame(minHeight: 44)
+                    Spacer()
+                }
+                HStack {
+                    Spacer()
+                    Button("Background action") { backgroundActions += 1 }
+                        .frame(minHeight: 44)
+                }
+                Text("Background actions: \(backgroundActions)")
+                Spacer()
+            }
+            .padding(20)
+        }
+        .shadcnTheme(.init(preset: .nova))
+    }
+}
+
+struct NestedResizableTouchAuditFixture: View {
+    let rightToLeft: Bool
+    @State private var outerFraction: CGFloat = 0.5
+    @State private var innerFraction: CGFloat = 0.25
+    @State private var outerWrites = 0
+    @State private var innerWrites = 0
+    @State private var actions = 0
+
+    var body: some View {
+        let outer = Binding(get: { outerFraction }, set: { fraction in
+            outerWrites += 1
+            outerFraction = fraction
+        })
+        let inner = Binding(get: { innerFraction }, set: { fraction in
+            innerWrites += 1
+            innerFraction = fraction
+        })
+        VStack(spacing: 12) {
+            Text("Nested resize \(rightToLeft ? "RTL" : "LTR")")
+            Text("Resize writes: \(outerWrites)/\(innerWrites)")
+            Text("Adjacent actions: \(actions)")
+            Text("Split fractions: \(Int((outerFraction * 100).rounded()))/\(Int((innerFraction * 100).rounded()))")
+            ResizablePanelGroup(fraction: outer) {
+                Text("Outer first")
+            } second: {
+                ResizablePanelGroup(.vertical, fraction: inner) {
+                    Button {
+                        actions += 1
+                    } label: {
+                        Text("Tap")
+                            .frame(width: 28, height: 30)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    .accessibilityLabel(Text("Adjacent action"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                } second: {
+                    Text("Inner second")
+                }
+            }
+            .frame(width: 320, height: 216)
+        }
+        .shadcnTheme(.init(preset: .nova))
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+    }
+}
+#endif

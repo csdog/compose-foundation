@@ -144,6 +144,20 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--layout-sidebar-touch") {
+            window.rootViewController = UIHostingController(rootView: SidebarTouchAuditFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+        if arguments.contains("--layout-resizable-touch") {
+            window.rootViewController = UIHostingController(rootView: NestedResizableTouchAuditFixture(
+                rightToLeft: arguments.contains("--layout-touch-rtl")
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
+
         let isManualTabsAudit = ProcessInfo.processInfo.arguments.contains("--tabs-manual-interaction")
         if isManualTabsAudit || ProcessInfo.processInfo.arguments.contains("--tabs-interaction") {
             window.rootViewController = UIHostingController(
