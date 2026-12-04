@@ -10,11 +10,42 @@ private final class PresentationResult: ObservableObject {
     var dismissalRequests = 0
     var acceptsDismissal = true
     var reduceMotion: Bool?
+    var tracesDrawerFocus = false
+    weak var auditWindow: NSWindow?
+    var triggerKeyActivations = 0
+
+    func traceFocus(_ event: String) {
+        guard tracesDrawerFocus else { return }
+        var chain: [String] = []
+        var responder = auditWindow?.firstResponder
+        while let current = responder, chain.count < 8 {
+            chain.append("\(type(of: current))@\(ObjectIdentifier(current))")
+            responder = current.nextResponder
+        }
+        let scene = "keyMatches=\(NSApp.keyWindow === auditWindow) mainMatches=\(NSApp.mainWindow === auditWindow)"
+        print("DRAWER_FOCUS \(ProcessInfo.processInfo.systemUptime) \(event) \(scene) chain=\(chain.joined(separator: " -> "))")
+    }
 }
 
 private enum PresentationKind: String {
     case drawer, dialog, sheet
     case novaDrawer = "drawer-nova"
+}
+
+@available(macOS 14, *)
+private struct TriggerAnchorTrace: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var anchor = UUID()
+    let state: PresentationResult
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { state.traceFocus("anchor appeared id=\(anchor) enabled=\(isEnabled)") }
+            .onDisappear { state.traceFocus("anchor disappeared id=\(anchor)") }
+            .onChange(of: isEnabled) { _, value in
+                state.traceFocus("anchor enabled id=\(anchor) enabled=\(value)")
+            }
+    }
 }
 
 @available(macOS 14, *)
@@ -55,11 +86,17 @@ private struct PresentationProbe: View {
             Button("Open \(kind.rawValue)") { state.presented = true }
                 .focusable(interactions: [.edit, .activate])
                 .focused($focused)
-                .onChange(of: focused) { _, value in state.triggerFocused = value }
+                .onChange(of: focused) { _, value in
+                    state.triggerFocused = value
+                    state.traceFocus("FocusState onChange=\(value)")
+                }
                 .onKeyPress(keys: ["d"], phases: .down) { _ in
+                    state.triggerKeyActivations += 1
+                    state.traceFocus("exact trigger handled D")
                     state.presented = true
                     return .handled
                 }
+                .modifier(TriggerAnchorTrace(state: state))
             Button("Background action") { state.backgroundActivations += 1 }
                 .keyboardShortcut("b", modifiers: [])
             Spacer()
@@ -83,7 +120,9 @@ private struct PresentationProbe: View {
 
     private func dismissed() {
         state.dismissals += 1
+        state.traceFocus("onDismiss #\(state.dismissals) before FocusState assignment=\(focused)")
         focused = true
+        state.traceFocus("onDismiss #\(state.dismissals) after FocusState assignment=\(focused)")
     }
 }
 
@@ -96,11 +135,13 @@ struct MacPresentationFocusAudit {
         app.setActivationPolicy(.regular)
         let state = PresentationResult()
         let kind = CommandLine.arguments.dropFirst().first.flatMap(PresentationKind.init(rawValue:)) ?? .drawer
+        state.tracesDrawerFocus = kind == .novaDrawer && CommandLine.arguments.contains("--trace-drawer-focus")
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
         window.title = "\(kind.rawValue.capitalized) Focus Audit"
+        state.auditWindow = window
         window.contentView = NSHostingView(rootView: PresentationProbe(state: state, kind: kind))
         window.center()
         app.activate()
@@ -151,6 +192,23 @@ struct MacPresentationFocusAudit {
             fail("SwiftUI did not receive the system Reduce Motion setting", state)
         }
         print("macOS Reduce Motion=\(reduceMotion)")
+        let skipReversal = state.tracesDrawerFocus && CommandLine.arguments.contains("--without-reversal")
+        var isolationFailures: [String] = []
+
+        func probeBackground(_ phase: String) async {
+            let before = state.backgroundActivations
+            state.traceFocus("before B during \(phase)")
+            press(11, "b", app: app)
+            try? await Task.sleep(for: .milliseconds(45))
+            guard state.backgroundActivations == before else {
+                let message = "The background shortcut fired during \(phase)"
+                if !state.tracesDrawerFocus { fail(message, state) }
+                isolationFailures.append(message)
+                state.traceFocus(message)
+                return
+            }
+            state.traceFocus("B blocked during \(phase)")
+        }
 
         press(11, "b", app: app)
         guard await waitUntil({ state.backgroundActivations == 1 }) else {
@@ -164,8 +222,7 @@ struct MacPresentationFocusAudit {
         guard await waitUntil({ state.dismissalRequests == 1 }), state.presented, state.dismissals == 0 else {
             fail("The controlled binding failed to veto dismissal", state)
         }
-        press(11, "b", app: app)
-        await verifyBackgroundBlocked(state, during: "vetoed dismissal")
+        await probeBackground("vetoed dismissal")
         state.acceptsDismissal = true
 
         press(53, "\u{1b}", app: app)
@@ -173,36 +230,45 @@ struct MacPresentationFocusAudit {
         if !reduceMotion {
             try? await Task.sleep(for: .milliseconds(80))
             guard state.dismissals == 0 else { fail("The transition ended before the keyboard probe", state) }
-            press(11, "b", app: app)
-            await verifyBackgroundBlocked(state, during: "animated dismissal")
+            await probeBackground("animated dismissal")
             guard state.dismissals == 0 else { fail("The keyboard probe missed the animated exit", state) }
 
-            state.presented = true
-            try? await Task.sleep(for: .milliseconds(550))
-            guard state.presented, state.dismissals == 0 else {
-                fail("Reopening did not cancel the interrupted dismissal", state)
+            if !skipReversal {
+                state.presented = true
+                try? await Task.sleep(for: .milliseconds(550))
+                guard state.presented, state.dismissals == 0 else {
+                    fail("Reopening did not cancel the interrupted dismissal", state)
+                }
+                await probeBackground("reversed dismissal")
+                press(53, "\u{1b}", app: app)
             }
-            press(11, "b", app: app)
-            await verifyBackgroundBlocked(state, during: "reversed dismissal")
-            press(53, "\u{1b}", app: app)
         }
 
-        guard await waitUntil({ !state.presented && state.dismissals == 1 && state.triggerFocused }) else {
+        let observedFocus = await waitUntil { !state.presented && state.dismissals == 1 && state.triggerFocused }
+        if !observedFocus, !state.tracesDrawerFocus {
             fail("Final dismissal did not restore focus exactly once", state)
         }
+        state.traceFocus("before post-dismiss B observedFocus=\(observedFocus) callbacks=\(state.dismissals)")
+        let beforeB = state.backgroundActivations
         press(11, "b", app: app)
-        guard await waitUntil({ state.backgroundActivations == 2 }) else {
+        let restoredBackground = await waitUntil { state.backgroundActivations == beforeB + 1 }
+        if state.tracesDrawerFocus {
+            let beforeD = state.triggerKeyActivations
+            var reopened = false
+            state.traceFocus("before post-dismiss D backgroundRestored=\(restoredBackground)")
+            if let auditWindow = state.auditWindow, app.keyWindow === auditWindow {
+                press(2, "d", app: app)
+                reopened = await waitUntil { state.triggerKeyActivations == beforeD + 1 && state.presented }
+            }
+            state.traceFocus("result observedFocus=\(observedFocus) nativeReopen=\(reopened) backgroundRestored=\(restoredBackground) BLeaks=\(isolationFailures.count) reversal=\(!skipReversal && !reduceMotion)")
+            guard isolationFailures.isEmpty, observedFocus, reopened else {
+                fail("Drawer focus and isolation trace recorded a failed assertion", state)
+            }
+        }
+        guard restoredBackground else {
             fail("The background shortcut failed after the dismissal", state)
         }
         print("PASS: Nova Drawer isolates background keyboard input and restores it after dismissal")
-    }
-
-    @MainActor
-    private static func verifyBackgroundBlocked(_ state: PresentationResult, during phase: String) async {
-        try? await Task.sleep(for: .milliseconds(45))
-        guard state.backgroundActivations == 1 else {
-            fail("The background shortcut fired during \(phase)", state)
-        }
     }
 
     @MainActor
