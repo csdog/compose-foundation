@@ -78,12 +78,22 @@ final class ResizableContactUITests: XCTestCase {
 
     @MainActor
     private func dividerFrames(in app: XCUIApplication) throws -> (outer: CGRect, inner: CGRect) {
-        let frames = app.sliders.matching(identifier: "Resize panels").allElementsBoundByIndex.map(\.frame)
+        // The SwiftUI adjustment surfaces appear as Other in XCTest, even when the legacy AX bridge calls them sliders.
+        let dividers = app.otherElements.matching(NSPredicate(format: "label == %@", "Resize panels")).allElementsBoundByIndex
+        let frames = dividers.map(\.frame)
+        let window = app.windows.firstMatch.frame
         let upright = frames.filter { $0.width > 0 && $0.height > 2 * $0.width }
         let flat = frames.filter { $0.height > 0 && $0.width > 2 * $0.height }
-        XCTAssertEqual(upright.count, 1)
-        XCTAssertEqual(flat.count, 1)
-        return (try XCTUnwrap(upright.first), try XCTUnwrap(flat.first))
+        guard frames.count == 2, frames.allSatisfy({ !$0.isInfinite && !$0.isEmpty && window.contains($0) }),
+              upright.count == 1, flat.count == 1 else {
+            let inventory = XCTAttachment(string: app.debugDescription)
+            inventory.name = "AX hierarchy without two distinct measured divider frames"
+            inventory.lifetime = .keepAlways
+            add(inventory)
+            return try XCTUnwrap(nil, "Expected one upright and one flat Resize panels element inside \(window); measured \(frames)")
+        }
+        print("RESIZABLE GEOMETRY outer=\(upright[0]) inner=\(flat[0])")
+        return (upright[0], flat[0])
     }
 
     private func roundedCenter(of rect: CGRect) -> CGPoint {
