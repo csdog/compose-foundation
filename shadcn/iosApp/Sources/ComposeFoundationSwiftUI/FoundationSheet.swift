@@ -34,7 +34,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     private func systemSheetBody(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
+        content.sheet(isPresented: nativePresentation, onDismiss: onDismiss) {
             let palette = theme.palette(for: colorScheme)
 
             VStack(alignment: .leading, spacing: 12) {
@@ -53,7 +53,21 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
     }
 
-    private func close() { isPresented = false }
+    private var nativePresentation: Binding<Bool> {
+        let presentation = $isPresented
+        return Binding(
+            get: { presentation.wrappedValue },
+            set: { requested, transaction in
+                // SwiftUI can write false again after the owner has already dismissed the sheet.
+                guard presentation.wrappedValue != requested else { return }
+                presentation.transaction(transaction).wrappedValue = requested
+            }
+        )
+    }
+
+    private func close() {
+        if isPresented { isPresented = false }
+    }
 }
 
 /// A button that toggles the same presentation binding used by a `Sheet`.
