@@ -17,6 +17,7 @@ jobs:
         timeout-minutes: 18
         env:
           CHOICE_IME_AUDIT: '1'
+          CHOICE_USE_RUNNER_SIMULATOR: '1'
         run: python3 shadcn/iosApp/validation/run_choice_ime_native.py "$RUNNER_TEMP/choice-ime"
       - name: Save native simulator and input evidence
         if: ${{ !cancelled() }}
