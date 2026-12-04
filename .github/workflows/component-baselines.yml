@@ -48,7 +48,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/checkout@v5
         with:
-          ref: 5873d26859a0abd1c7716751711284a0c1146f66
+          ref: 0849b74228de3104625a2ee3236a2977cac8304f
           path: choice-ime
           persist-credentials: false
       - name: Calibrate Japanese input and check both Return presses
