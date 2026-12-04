@@ -89,7 +89,11 @@ private struct DialogExitFixture: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let presentation = Binding(get: { journal.presented }, set: journal.setPresented)
+        // Explicit closures avoid reabstracting the isolated setter method reference on Swift 6.2.3.
+        let presentation = Binding(
+            get: { @MainActor in journal.presented },
+            set: { @MainActor value in journal.setPresented(value) }
+        )
         let episode = journal.episode
         VStack {
             HStack {
