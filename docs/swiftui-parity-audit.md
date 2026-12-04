@@ -12,6 +12,22 @@ Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生�
 
 在 Xcode 26.2 的 iPhone 17 Pro 模拟器上，独立应用只打包 SwiftUI registry。唯一应用容器的原生审计从 `6a428670` 产出 69 项、138 张全新的深浅色 PNG。下载后逐一验证条目与审计表的名称完全一致，每项两种主题、全部非空、实际尺寸与清单一致，SHA-256 对应。Button 和 Tabs 使用比较视口 402 × 520，其余使用 402 × 874。触控、硬件键盘、焦点、动画及实际 VoiceOver 依各组件专项记录单独验收。 [原生 PNG 和校验清单](https://github.com/csdog/compose-foundation/actions/runs/47269188659/artifacts/15812519704)
 
+## 当前候选的原生交互复核
+
+下列结果绑定到对应的候选或审计夹具与 Apple 运行记录。辅助功能中的可见焦点和控件树单独记录，VoiceOver 操作与朗读仍按对齐计划验收。
+
+| 条目 | 原生结果 | 待核对 |
+| --- | --- | --- |
+| accordion | macOS 实测连续开合、过程中反转及受控值。正常动效中，下方 AppKit 视图开合各有 12 个实测位置。减少动态效果时仅观察到两端。 [原始帧采样](https://github.com/csdog/compose-foundation/actions/runs/47282512556/artifacts/15816408674) | #107 当前截图和追加的原生位置断言。 |
+| collapsible | 同一产品源码在 macOS 验证原生触发器、自定义内容、受控改值、禁用以及收起后的点击隔离。 [原生用例](https://github.com/csdog/compose-foundation/actions/runs/47267863902/job/144822866088) | #107 当前 iOS 截图和原生触控。 |
+| alert | iPad 普通与破坏性变体的四张深浅色截图与复拍逐字节一致，各有固定 shadcn 对照及差异图。 [Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15817221509) | 当前产品的触控及 VoiceOver 行为。 |
+| card | iPhone 默认和小型卡片的四张深浅色截图与复拍逐字节一致，各有固定 shadcn 对照及差异图。 [Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15817221509) | 登录卡片的可编辑和可激活内容。 |
+| sheet | macOS 原生和自定义系统关闭按钮均验证否决与单次关闭、首次 Space 激活以及 Escape 归焦。 [原始结果](https://github.com/csdog/compose-foundation/actions/runs/47279798268/artifacts/15815856840) | #105 的 iPhone 系统关闭与动画采集。边缘 Sheet 在 iPad 上的关闭后首枚 Space 独立验收。 |
+| resizable | macOS 原生通过水平 LTR、水平 RTL、竖直三个键盘和分隔线拖动用例，含位置边界。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 当前源码的 iOS 真拖动。 |
+| sidebar | macOS 验证了逻辑起止边、宽窄窗口、LTR／RTL、受控开关与快捷键，共八组。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 紧凑弹层后台键盘隔离、归焦和 iOS 真触控。 |
+| breadcrumb | macOS 的祖先链接实际激活，路径分隔符和当前页保持不可操作。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | iOS 当前省略菜单的触控和截图。 |
+| carousel | iPhone 模拟器真实记录首拖与多触点。WDA 产生了额外触点，首拖松手后 518.63 ms 才收到主触点，要求为至多 100 ms。录像缺中间阶段，双触点结果待验。 [触点和录屏](https://github.com/csdog/compose-foundation/actions/runs/47279861366/artifacts/15816194529) | 同一 UIKit 原始记录先校准输入时序，再验收主触点保留及释放后的吸附。 |
+
 ## shadcn 视觉对齐范围
 
 SwiftUI registry 当前有 69 个条目。基准仓库为其中 63 个条目提供 shadcn 截图。chip、emoji-text、icon、stepper、text、theme 缺少直接参考截图，现有原生样例继续用各自功能验收。各条目的视觉审核按变体、状态和主题记录。[shadcn 基准索引](https://github.com/csdog/compose-foundation-baselines/blob/b19fcbf62f182422a5f26d7b8ce3dd8006695858/shadcn/Index.md)
