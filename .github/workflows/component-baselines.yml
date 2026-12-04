@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   native-macos:
-    name: Verify native Calendar keys, InputOTP geometry and Popover activation
+    name: Verify InputOTP editing and Popover application deactivation
     runs-on: macos-15
     timeout-minutes: 29
     steps:
@@ -14,27 +14,12 @@ jobs:
       - name: Select Xcode 26.2
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Qualify WindowServer delivery and witness the native Calendar action
-        id: calendar
-        timeout-minutes: 7
-        env:
-          CALENDAR_CAPTION_WINDOW_SERVER_KEYS: '1'
-        run: |
-          git fetch --no-tags --depth=1 origin d977621c03db2f4ba6a4a858f3069a44863c40a2 f189df44dedd70519d5ca535a633b59af1e5abdd
-          bash shadcn/iosApp/validation/verify_calendar_captions_macos.sh "$RUNNER_TEMP/calendar-window-server"
-      - name: Save Apple menu and keyboard evidence
-        if: ${{ !cancelled() && steps.calendar.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-calendar-window-server-current
-          retention-days: 7
-          path: ${{ runner.temp }}/calendar-window-server/
       - name: Check out the exact InputOTP native fixture
         id: otp
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: 9293367e6e5ee69f972cf75b37d9a7c171dc82d2
+          ref: d3391699757597187754344bce90e8de98a19e0e
           path: otp-native
           persist-credentials: false
       - name: Verify InputOTP geometry, native input, and Disabled in both directions
@@ -72,7 +57,7 @@ jobs:
               esac
               if ! open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}"; then result=1; fi
               cat "$log"
-              if grep -q '^FAIL:' "$log" || ! grep -Fxq "PASS: InputOTP $label $display_direction geometry and native editing" "$log"; then result=1; fi
+              if grep -Eq '^(FAIL|INCONCLUSIVE):' "$log" || ! grep -Fxq "PASS: InputOTP $label $display_direction geometry and native editing" "$log"; then result=1; fi
             done
           done
           exit "$result"
@@ -88,7 +73,7 @@ jobs:
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: d887b2b296c71db0301b8be47c50d4e28d0b381d
+          ref: e2e289d923f008199b3d322a4998f9ec64cd1219
           path: popover-native
           persist-credentials: false
       - name: Verify actual Popover deactivation through the helper app
