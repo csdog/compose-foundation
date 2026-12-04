@@ -47,7 +47,7 @@ defaults write "$preference" reduceMotion -bool false
 
 printf 'scenario\tstatus\n' > "$output/results.tsv"
 result=0
-for scenario in normal reversal external window-controls; do
+for scenario in normal reversal external window-controls held-keys; do
   log="$output/$scenario.log"
   case_result=0
   open -n -W --stdout "$log" --stderr "$log" "$app" --args "$scenario" || case_result=1
@@ -57,7 +57,12 @@ for scenario in normal reversal external window-controls; do
     grep -Fxq 'DRAWER_PRODUCT_WINDOW_CONTROL ownerP=false modifiedP=true foreignP=true' "$log" || case_result=1
   else
     grep -Fxq 'DRAWER_PRODUCT_SAMPLE phase=first eligible=true backgroundEnabled=true B=0 P=0 returnWrites=0 D=0' "$log" || case_result=1
-    grep -Fxq 'DRAWER_PRODUCT_RESULT focus=true reopenedByD=true backgroundB=true callbacks=1 immediateSafe=true exitSafe=true' "$log" || case_result=1
+    if [[ "$scenario" == held-keys ]]; then
+      grep -Fxq 'DRAWER_PRODUCT_HELD_REOPEN ingress=true repeat=false release=false fresh=true callbacks=0' "$log" || case_result=1
+      grep -Fxq 'DRAWER_PRODUCT_HELD_CLOSE ingress=true repeat=false release=false fresh=true focus=true callbacks=1' "$log" || case_result=1
+    else
+      grep -Fxq 'DRAWER_PRODUCT_RESULT focus=true reopenedByD=true backgroundB=true callbacks=1 immediateSafe=true exitSafe=true' "$log" || case_result=1
+    fi
   fi
   if [[ "$scenario" == reversal ]]; then
     grep -Fxq 'DRAWER_PRODUCT_RELEASES beforeRender=false afterRender=false fresh=true' "$log" || case_result=1

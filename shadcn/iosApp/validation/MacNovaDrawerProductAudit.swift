@@ -86,9 +86,40 @@ private struct BackgroundEnabledWitness: ViewModifier {
 @MainActor
 private final class DrawerAuditWindow: NSWindow {
     private(set) var keyReleases: [UInt16: Int] = [:]
+    private(set) var keyRepeats: [UInt16: Int] = [:]
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyUp { keyReleases[event.keyCode, default: 0] += 1 }
+        recordRepeat(event)
+        super.sendEvent(event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        recordRepeat(event)
+        return super.performKeyEquivalent(with: event)
+    }
+
+    private func recordRepeat(_ event: NSEvent) {
+        if event.type == .keyDown && event.isARepeat { keyRepeats[event.keyCode, default: 0] += 1 }
+    }
+}
+
+@MainActor
+private final class DrawerAuditApplication: NSApplication {
+    enum KeyPhase { case down, repeated, up }
+
+    weak var auditWindow: NSWindow?
+    private(set) var ingress: [UInt16: [KeyPhase]] = [:]
+
+    override func sendEvent(_ event: NSEvent) {
+        if let auditWindow, keyWindow === auditWindow, event.window === auditWindow,
+           event.windowNumber == auditWindow.windowNumber {
+            switch event.type {
+            case .keyDown: ingress[event.keyCode, default: []].append(event.isARepeat ? .repeated : .down)
+            case .keyUp: ingress[event.keyCode, default: []].append(.up)
+            default: break
+            }
+        }
         super.sendEvent(event)
     }
 }
@@ -111,20 +142,24 @@ private final class WindowControlInput: NSView {
 @main
 private struct MacNovaDrawerProductAudit {
     private enum Scenario: String {
-        case normal, reversal, external, windowControls = "window-controls"
+        case normal, reversal, external, windowControls = "window-controls", heldKeys = "held-keys"
     }
 
     @MainActor
     static func main() {
         guard let scenario = CommandLine.arguments.dropFirst().first.flatMap(Scenario.init(rawValue:)) else {
-            fail("Expected normal, reversal, external, or window-controls")
+            fail("Expected normal, reversal, external, window-controls, or held-keys")
         }
-        let app = NSApplication.shared
+        let app = scenario == .heldKeys ? DrawerAuditApplication.shared : NSApplication.shared
         app.setActivationPolicy(.regular)
         let state = DrawerAuditState()
         let owner = DrawerAuditWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 330),
                                       styleMask: [.titled, .closable], backing: .buffered, defer: false)
         owner.title = "Nova Drawer product audit"
+        if scenario == .heldKeys {
+            guard let tracedApp = app as? DrawerAuditApplication else { fail("No application key ingress witness") }
+            tracedApp.auditWindow = owner
+        }
         owner.contentView = NSHostingView(rootView: DrawerAuditFixture(state: state))
         owner.center()
         app.activate()
@@ -188,6 +223,13 @@ private struct MacNovaDrawerProductAudit {
             return
         }
         var exitSafe = await sampleExit("first", state: state, owner: owner, app: app)
+        if scenario == .heldKeys {
+            guard exitSafe, let tracedApp = app as? DrawerAuditApplication else {
+                fail("The first exit did not expose the original guarded input interval")
+            }
+            await auditHeldKeys(state, owner: owner, app: tracedApp)
+            return
+        }
         if scenario == .reversal {
             let panelReleases = owner.keyReleases[35, default: 0]
             let backgroundReleases = owner.keyReleases[11, default: 0]
@@ -235,6 +277,71 @@ private struct MacNovaDrawerProductAudit {
         guard restoredFocus, nativeReopen, restoredBackground, state.callbacks == 1, immediateSafe, exitSafe else {
             fail("Product Drawer did not isolate exit input and restore the exact opener")
         }
+    }
+
+    @MainActor
+    private static func auditHeldKeys(_ state: DrawerAuditState, owner: DrawerAuditWindow,
+                                      app: DrawerAuditApplication) async {
+        let initial = state.actions
+        let panelIngress = app.ingress[35, default: []].count
+        let panelReleases = owner.keyReleases[35, default: 0]
+        let panelRepeats = owner.keyRepeats[35, default: 0]
+        guard !state.presented, state.callbacks == 0 && state.backgroundEnabled == true else {
+            fail("Cannot hold P during a live exit")
+        }
+        sendKey(.keyDown, 35, "p", in: owner, app: app)
+        state.presented = true
+        guard await wait({ state.backgroundEnabled == false }) else { fail("Drawer reversal did not mount") }
+        try? await Task.sleep(for: .milliseconds(500))
+        guard state.presented, state.callbacks == 0, state.actions == initial else {
+            fail("Reversal did not preserve the original modal presentation")
+        }
+        sendKey(.keyDown, 35, "p", in: owner, app: app, isRepeat: true)
+        sendKey(.keyUp, 35, "p", in: owner, app: app)
+        guard Array(app.ingress[35, default: []].dropFirst(panelIngress)) == [.down, .repeated, .up] else {
+            fail("Reversal P pair did not enter the AppKit event pipeline")
+        }
+        guard owner.keyRepeats[35, default: 0] == panelRepeats,
+              owner.keyReleases[35, default: 0] == panelReleases, state.actions == initial else {
+            fail("Held P repeat or release leaked to the reopened Drawer")
+        }
+        press(35, "p", in: owner, app: app)
+        guard await wait({ state.actions.panel == initial.panel + 1 }),
+              Array(app.ingress[35, default: []].dropFirst(panelIngress)) == [.down, .repeated, .up, .down, .up],
+              owner.keyReleases[35, default: 0] == panelReleases + 1 else {
+            fail("The reopened Drawer did not deliver a fresh P pair after the old release")
+        }
+        print("DRAWER_PRODUCT_HELD_REOPEN ingress=true repeat=false release=false fresh=true callbacks=0")
+
+        await startClose(state, owner: owner, app: app)
+        guard !state.presented, state.callbacks == 0 else { fail("Cannot hold B before native dismissal") }
+        let beforeCompletion = state.actions
+        let backgroundIngress = app.ingress[11, default: []].count
+        let backgroundReleases = owner.keyReleases[11, default: 0]
+        let backgroundRepeats = owner.keyRepeats[11, default: 0]
+        sendKey(.keyDown, 11, "b", in: owner, app: app)
+        guard await wait({ !state.presented && state.callbacks == 1 && state.openerFocused &&
+                           state.backgroundEnabled == true && app.keyWindow === owner }),
+              state.actions == beforeCompletion else { fail("Drawer did not complete with the caller's trigger focused") }
+        sendKey(.keyDown, 11, "b", in: owner, app: app, isRepeat: true)
+        sendKey(.keyUp, 11, "b", in: owner, app: app)
+        guard Array(app.ingress[11, default: []].dropFirst(backgroundIngress)) == [.down, .repeated, .up] else {
+            fail("Completed-close B pair did not enter the AppKit event pipeline")
+        }
+        guard owner.keyRepeats[11, default: 0] == backgroundRepeats,
+              owner.keyReleases[11, default: 0] == backgroundReleases, state.actions == beforeCompletion else {
+            fail("Held B repeat or release leaked after the Drawer finished closing")
+        }
+        press(11, "b", in: owner, app: app)
+        guard await wait({ state.actions.background == beforeCompletion.background + 1 }),
+              Array(app.ingress[11, default: []].dropFirst(backgroundIngress)) == [.down, .repeated, .up, .down, .up],
+              owner.keyReleases[11, default: 0] == backgroundReleases + 1 else {
+            fail("The enabled background did not deliver a fresh B pair after the old release")
+        }
+        press(2, "d", in: owner, app: app)
+        guard await wait({ state.actions.opener == beforeCompletion.opener + 1 && state.presented }),
+              state.callbacks == 1 else { fail("The original trigger could not reopen directly after the callback") }
+        print("DRAWER_PRODUCT_HELD_CLOSE ingress=true repeat=false release=false fresh=true focus=true callbacks=1")
     }
 
     @MainActor
@@ -312,13 +419,14 @@ private struct MacNovaDrawerProductAudit {
 
     @MainActor
     private static func sendKey(_ phase: NSEvent.EventType, _ code: UInt16, _ text: String,
-                                in window: NSWindow, app: NSApplication, modifiers: NSEvent.ModifierFlags = []) {
+                                in window: NSWindow, app: NSApplication, modifiers: NSEvent.ModifierFlags = [],
+                                isRepeat: Bool = false) {
         guard app.keyWindow === window else { fail("Native event does not target the actual key window") }
         guard let event = NSEvent.keyEvent(with: phase, location: .zero, modifierFlags: modifiers,
                                           timestamp: ProcessInfo.processInfo.systemUptime,
                                           windowNumber: window.windowNumber, context: nil,
                                           characters: text, charactersIgnoringModifiers: text,
-                                          isARepeat: false, keyCode: code) else { fail("Could not build AppKit key event") }
+                                          isARepeat: isRepeat, keyCode: code) else { fail("Could not build AppKit key event") }
         app.sendEvent(event)
     }
 
