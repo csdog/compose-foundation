@@ -3,7 +3,13 @@ import SwiftUI
 
 @MainActor
 private final class KeyDelivery {
-    var received = false
+    var count = 0
+    var matchedEditor = true
+}
+
+private struct EditorIdentity: Equatable {
+    let editor: ObjectIdentifier
+    let owner: ObjectIdentifier
 }
 
 @MainActor
@@ -12,13 +18,19 @@ private final class OTPAuditState: ObservableObject {
     @Published private(set) var code = ""
     @Published var enabled = true
     private(set) var writes = 0
+    private(set) var effectiveValues: [String] = []
 
     init(_ name: String) { self.name = name }
 
     func set(_ value: String) {
-        print("WRITE \(name) #\(writes + 1) \(String(reflecting: code)) -> \(String(reflecting: value))")
+        let previous = code
+        print("WRITE \(name) #\(writes + 1) \(String(reflecting: previous)) -> \(String(reflecting: value))")
         code = value
         writes += 1
+        if previous != value {
+            effectiveValues.append(value)
+            print("CHANGE \(name) #\(effectiveValues.count) \(String(reflecting: previous)) -> \(String(reflecting: value))")
+        }
     }
 }
 
@@ -121,17 +133,23 @@ private struct MacInputOTPGeometryAudit {
             )
             await click(stockPoint, in: window)
             traceEditor("SwiftUI stock focus", in: window)
-            require(witness.currentEditor() == nil && fieldEditor(in: window) != nil,
-                    "The stock SwiftUI TextField must take AppKit focus", inconclusive: true)
-            await press("1", code: 18, in: window)
+            guard witness.currentEditor() == nil, let stockEditor = editorIdentity(in: window),
+                  fieldEditor(in: window)?.string == "", stock.code.isEmpty, stock.effectiveValues.isEmpty else {
+                fail("The empty stock SwiftUI TextField must take AppKit focus", inconclusive: true)
+            }
+            await press("1", code: 18, in: window, expectedEditor: stockEditor)
             traceEditor("SwiftUI stock digit", in: window)
-            require(stock.code == "1" && stock.writes == 1,
-                    "The stock SwiftUI TextField must receive one digit and one write", inconclusive: true)
+            require(editorIdentity(in: window) == stockEditor && fieldEditor(in: window)?.string == "1"
+                    && stock.code == "1" && stock.effectiveValues == ["1"],
+                    "The same native stock field must receive one digit and one effective value change", inconclusive: true)
             await selectCode(in: window, inconclusive: true)
-            await press("2", code: 19, in: window)
+            require(editorIdentity(in: window) == stockEditor && stock.effectiveValues == ["1"],
+                    "Selecting the stock digit must retain its editor and value", inconclusive: true)
+            await press("2", code: 19, in: window, expectedEditor: stockEditor)
             traceEditor("SwiftUI stock replacement", in: window)
-            require(stock.code == "2" && stock.writes == 2,
-                    "The stock SwiftUI TextField must replace the selected digit in one write", inconclusive: true)
+            require(editorIdentity(in: window) == stockEditor && fieldEditor(in: window)?.string == "2"
+                    && stock.code == "2" && stock.effectiveValues == ["1", "2"],
+                    "The same native stock field must replace the selected digit in one effective value change", inconclusive: true)
             print("PASS: same-window AppKit and SwiftUI stock text input")
 
             await click(points.leading, in: window)
@@ -140,7 +158,7 @@ private struct MacInputOTPGeometryAudit {
                     "The leading painted OTP region must focus its native editor")
             await press("1", code: 18, in: window)
             traceEditor("OTP leading digit", in: window)
-            require(stock.code == "2" && stock.writes == 2, "The digit must leave the stock editor unchanged")
+            require(stock.code == "2" && stock.effectiveValues == ["1", "2"], "The digit must leave the stock editor unchanged")
             require(state.code == "1" && state.writes == 1, "The enabled OTP must record the typed digit once")
 
             await click(witnessPoint, in: window)
@@ -256,6 +274,11 @@ private struct MacInputOTPGeometryAudit {
         return editor
     }
 
+    private static func editorIdentity(in window: NSWindow) -> EditorIdentity? {
+        guard let editor = fieldEditor(in: window), let owner = editor.delegate else { return nil }
+        return EditorIdentity(editor: ObjectIdentifier(editor), owner: ObjectIdentifier(owner as AnyObject))
+    }
+
     private static func traceEditor(_ step: String, in window: NSWindow) {
         guard let editor = fieldEditor(in: window) else {
             let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
@@ -289,7 +312,8 @@ private struct MacInputOTPGeometryAudit {
     }
 
     private static func press(
-        _ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [], in window: NSWindow
+        _ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [], in window: NSWindow,
+        expectedEditor: EditorIdentity? = nil
     ) async {
         require(NSApp.isActive && window.isKeyWindow, "The input window lost native focus", inconclusive: true)
         let timestamp = ProcessInfo.processInfo.systemUptime
@@ -298,7 +322,10 @@ private struct MacInputOTPGeometryAudit {
             if event.window === window, event.keyCode == code,
                event.modifierFlags.contains(.command) == modifiers.contains(.command),
                event.characters == characters, abs(event.timestamp - timestamp) < 0.000_001 {
-                delivery.received = true
+                delivery.count += 1
+                if let expectedEditor {
+                    delivery.matchedEditor = delivery.matchedEditor && editorIdentity(in: window) == expectedEditor
+                }
                 print("KEY delivered code=\(code) command=\(modifiers.contains(.command)) characters=\(String(reflecting: characters))")
             }
             return event
@@ -313,7 +340,11 @@ private struct MacInputOTPGeometryAudit {
             NSApp.postEvent(event, atStart: false)
         }
         await settle()
-        require(delivery.received, "The audit window did not receive the queued native key", inconclusive: true)
+        require(delivery.count > 0, "The audit window did not receive the queued native key", inconclusive: true)
+        if expectedEditor != nil {
+            require(delivery.count == 1 && delivery.matchedEditor,
+                    "The same native stock field must receive exactly one queued key-down", inconclusive: true)
+        }
     }
 
     private static func settle() async {
