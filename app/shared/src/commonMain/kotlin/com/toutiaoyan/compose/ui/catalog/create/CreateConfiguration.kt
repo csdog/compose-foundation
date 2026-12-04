@@ -33,7 +33,13 @@ internal val MENU_COLORS =
         "Inverted / Translucent",
     )
 internal val MENU_ACCENTS = listOf("Subtle", "Bold", "Primary", "Muted")
-private val componentBaseIds = mapOf("Base UI" to "base", "Radix" to "radix", "React Aria" to "aria", "UI SDK" to "ui-sdk")
+private val componentBaseIds =
+    mapOf(
+        "Base UI" to "base",
+        "Radix" to "radix",
+        "React Aria" to "aria",
+        "UI SDK" to "ui-sdk",
+    )
 internal val COMPONENT_BASES = componentBaseIds.keys.toList()
 private val iconLibraryIds = ICON_LIBRARIES.associateWith { it.lowercase().replace(" ", "") }
 private val menuColorIds =
@@ -177,10 +183,11 @@ internal data class CreateConfiguration(
 
 private fun CreateShadcnPreset.toConfiguration(componentBase: String): CreateConfiguration? {
     val base = BaseColor.entries.firstOrNull { it.name.equals(baseColor, ignoreCase = true) } ?: return null
+    val accent = if (theme == baseColor) Accent.Base else Accent.entries.first { it.name.equals(theme, ignoreCase = true) }
     return CreateConfiguration(
         style = StylePreset.entries.first { it.name.equals(style, ignoreCase = true) },
         baseColor = base,
-        accent = if (theme == baseColor) Accent.Base else Accent.entries.first { it.name.equals(theme, ignoreCase = true) },
+        accent = accent,
         chartColor = chartColors(base).first { it.equals(chartColor, ignoreCase = true) },
         headingFont = if (fontHeading == "inherit") INHERIT_HEADING_FONT else CREATE_FONT_IDS.labelFor(fontHeading),
         bodyFont = CREATE_FONT_IDS.labelFor(font),

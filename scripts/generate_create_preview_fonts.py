@@ -17,6 +17,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 ROOT = Path(__file__).resolve().parents[1]
 RESOURCES = Path("app/shared/src/commonMain/composeResources")
 WEIGHTS = {400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold"}
+MAX_INPUT_BYTES = 16 * 1024 * 1024
 # Standard Google Fonts Latin range, including the Latin-1 block and shared punctuation.
 LATIN = (
     "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,"
@@ -28,9 +29,12 @@ def source_data(local_sources, revision, path, expected):
     if local_sources is None:
         url = f"https://raw.githubusercontent.com/google/fonts/{revision}/{quote(path, safe='/')}"
         with urlopen(url, timeout=30) as response:
-            data = response.read()
+            data = response.read(MAX_INPUT_BYTES + 1)
     else:
-        data = (local_sources / path).read_bytes()
+        with (local_sources / path).open("rb") as source:
+            data = source.read(MAX_INPUT_BYTES + 1)
+    if len(data) > MAX_INPUT_BYTES:
+        raise ValueError(f"Source exceeds the size limit for {path}")
     if hashlib.sha256(data).hexdigest() != expected:
         raise ValueError(f"Source hash mismatch for {path}")
     return data

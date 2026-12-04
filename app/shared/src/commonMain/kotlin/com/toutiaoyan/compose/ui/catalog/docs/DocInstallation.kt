@@ -56,6 +56,7 @@ private fun registryAddCommand(
     directory: String,
     profile: List<String>,
     version: String,
-): String =
-    (listOf("npx shadcn@$version add") + (profile + items.map { "$baseUrl/$it.json" }).map { "  $it" } + "  --cwd $directory")
-        .joinToString(" \\\n")
+): String {
+    val paths = (profile + items.map { "$baseUrl/$it.json" }).map { "  $it" }
+    return (listOf("npx shadcn@$version add") + paths + "  --cwd $directory").joinToString(" \\\n")
+}

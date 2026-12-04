@@ -118,10 +118,20 @@ class CreateConfigurationTest {
     @Test
     fun webExportKeepsProjectFlagsSeparateFromTheDesignCode() {
         val design = requireNotNull(CreateConfiguration.fromPresetCode("b2D0wqNxT", currentBase = "UI SDK"))
-        val project = CreateWebProject(CreateWebTemplate.Vite, CreatePackageManager.Pnpm, monorepo = true, rtl = true, pointer = true)
+        val project =
+            CreateWebProject(
+                CreateWebTemplate.Vite,
+                CreatePackageManager.Pnpm,
+                monorepo = true,
+                rtl = true,
+                pointer = true,
+            )
         val command = "pnpm dlx shadcn@4.24.1 init --preset b2D0wqNxT --base ui-sdk --template "
         assertEquals(command + "vite --monorepo --rtl --pointer", project.command(design))
-        assertEquals(command + "laravel --rtl --pointer", project.copy(template = CreateWebTemplate.Laravel).command(design))
+        assertEquals(
+            command + "laravel --rtl --pointer",
+            project.copy(template = CreateWebTemplate.Laravel).command(design),
+        )
         assertFalse(project.changeTemplate(CreateWebTemplate.Laravel).changeTemplate(CreateWebTemplate.Vite).monorepo)
     }
 

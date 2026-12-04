@@ -32,7 +32,8 @@ internal data class CreateWebProject(
     val rtl: Boolean = false,
     val pointer: Boolean = false,
 ) {
-    fun changeTemplate(next: CreateWebTemplate): CreateWebProject = copy(template = next, monorepo = monorepo && next.supportsMonorepo)
+    fun changeTemplate(next: CreateWebTemplate): CreateWebProject =
+        copy(template = next, monorepo = monorepo && next.supportsMonorepo)
 
     fun command(configuration: CreateConfiguration): String? {
         val code = configuration.toOfficialPresetCode() ?: return null

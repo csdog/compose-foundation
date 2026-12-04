@@ -503,7 +503,11 @@ private fun CreateWebProjectExport(
             enabled = project.template.supportsMonorepo,
         )
         Checkbox(text = "Right to left", checked = project.rtl, onCheckedChange = { onChange(project.copy(rtl = it)) })
-        Checkbox(text = "Pointer cursor", checked = project.pointer, onCheckedChange = { onChange(project.copy(pointer = it)) })
+        Checkbox(
+            text = "Pointer cursor",
+            checked = project.pointer,
+            onCheckedChange = { onChange(project.copy(pointer = it)) },
+        )
         if (command == null) {
             Text(variant = TextVariant.BodySmall, textStyle = TextColors.Muted) {
                 "Select shadcn-compatible fonts, radius and menu accent to export a web preset."
