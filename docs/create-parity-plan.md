@@ -21,3 +21,7 @@
 - JVM 使用 `./gradlew :app:shared:jvmTest --tests '*Create*Test'`。逐项核对旧版与官方预设、菜单和圆角边界、导出参数与 Shuffle 锁定。
 - Create 预览使用 [Web 实时采集](web-motion-capture.md)。实际输入前保持相同风格、主题和窗口尺寸。用报告的原始采样时间检查是否足以观察中间帧。
 - 原生安装在 Get Code 里选 Native Registry。将 JSON 保存为 `compose-foundation-preset.json`，再运行复制的安装命令。CMP 和 Jetpack Compose 接入样式、主题色和圆角，SwiftUI 接入样式和圆角。字体、图表、菜单及 React 运行时选择保留各自的预览或 Web 导出语义。
+
+### Heading 实拍记录
+
+同一 Nova／浅色／1440×1000 起始条件下，`f0b2fcb6` 与 shadcn 官网 `?preset=b0` 的原生鼠标录制实测了打开 Heading。分别保留 212 和 122 次真实读屏。该版本的本地列表盖住设置栏并延伸到视口底部，上游在设置右侧打开，并限制滚动列表高度。首次看见列表的采样约为 1036 ms 和 267 ms，数值受当次浏览器及宿主影响。修改后需回归桌面锚点、窄屏方向、列表滚动、字体分组和键盘选择。
