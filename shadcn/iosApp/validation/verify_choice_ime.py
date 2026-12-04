@@ -5,7 +5,16 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import time
+
+from japanese_settings_confirmation import (
+    ADD_KEYBOARD,
+    confirmation_button,
+    romaji_installed,
+    selected_romaji_pane,
+    visual_confirmation,
+)
 
 
 JAPANESE_VALUES = {"にほん": "hiragana", "日本": "kanji"}
@@ -204,8 +213,57 @@ def main():
             time.sleep(0.1)
         raise AssertionError(f"{description}. Last trace: {read_trace()[-18:]!r}")
 
+    def confirm_romaji_layout():
+        entries = read_elements()
+        if romaji_installed(entries):
+            print("Settings applied Romaji directly and returned to the installed Keyboards list", flush=True)
+            return
+        pane = selected_romaji_pane(entries)
+        if pane is None:
+            raise AssertionError("Expected the Japanese Settings layout pane with only Romaji selected")
+        screen, navigation = pane
+
+        with tempfile.TemporaryDirectory(prefix="choice-ime-romaji-") as temporary:
+            output = Path(os.environ.get("CHOICE_IME_SETTINGS_OUTPUT", temporary))
+            output.mkdir(parents=True, exist_ok=True)
+            (output / "japanese-romaji-selected.json").write_text(json.dumps(entries, indent=2), encoding="utf-8")
+            target = confirmation_button(entries, navigation)
+            route = "AX Done/Add"
+            if target is None:
+                try:
+                    alternate = json.loads(subprocess.check_output(
+                        [*client, "describe-all", "--api", "ax", "--client-type", "xctest", "--format", "complete"],
+                        timeout=12,
+                    ))
+                except (ValueError, subprocess.SubprocessError) as error:
+                    print(f"Japanese Settings confirmation XCTest AX unavailable: {error}", flush=True)
+                else:
+                    (output / "japanese-confirmation-xctest.json").write_text(
+                        json.dumps(alternate, indent=2), encoding="utf-8",
+                    )
+                    target = confirmation_button(alternate, navigation)
+                    route = "XCTest AX Done/Add"
+            if target is None:
+                screenshot = output / "japanese-romaji-selected.png"
+                subprocess.run([*sim, "io", args.device, "screenshot", str(screenshot)], check=True, timeout=15)
+                target = visual_confirmation(screenshot, screen, navigation)
+                route = "visible blue checkmark in the Japanese navigation bar"
+            if selected_romaji_pane(read_elements()) != pane:
+                raise AssertionError("Japanese Settings selection or navigation frame changed before confirmation")
+            print(f"Settings confirmed selected Romaji via {route} at {target}", flush=True)
+            send("tap", *map(str, target))
+
+        for _ in range(4):
+            try:
+                if romaji_installed(read_elements(timeout=5)):
+                    print("Settings AX verified the installed Japanese Romaji keyboard", flush=True)
+                    return
+            except (ValueError, subprocess.SubprocessError):
+                pass
+            time.sleep(0.35)
+        raise AssertionError("The installed Keyboards list did not confirm Japanese Romaji")
+
     def install_japanese_input_mode():
-        add_keyboard = ("Add New Keyboard…", "Add New Keyboard...", "Add New Keyboard")
         launch("com.apple.Preferences")
         tap_labels("General", scroll=True, timeout=45, settings=True, startup_app="Settings")
         tap_labels("Keyboard", scroll=True, settings=True)
@@ -214,24 +272,17 @@ def main():
         # On iOS the Keyboard parent has a disclosure row, and its destination may label its header Keyboards.
         for horizontal in (0.8, 0.5):
             try:
-                visible_element(add_keyboard, timeout=2, settings=True)
+                visible_element(ADD_KEYBOARD, timeout=2, settings=True)
                 break
             except AssertionError:
                 tap_labels("Keyboards", scroll=True, settings=True, horizontal=horizontal)
-        visible_element(add_keyboard, scroll=True, settings=True, timeout=5)
+        visible_element(ADD_KEYBOARD, scroll=True, settings=True, timeout=5)
         record_settings("keyboards-list")
-        tap_labels(*add_keyboard, settings=True)
+        tap_labels(*ADD_KEYBOARD, settings=True)
         record_settings("add-keyboard")
         tap_labels("Japanese", "日本語", timeout=60, settings=True, keyboard_swipes=12)
         tap_labels("Romaji", "Rōmaji", "ローマ字", settings=True)
-        try:
-            tap_labels("Done", timeout=3, settings=True)
-        except AssertionError:
-            # Some keyboard settings apply the layout directly and return to the list.
-            pass
-        visible_element(add_keyboard, timeout=5, settings=True)
-        visible_element(("Japanese - Romaji", "Japanese (Romaji)", "Japanese – Romaji",
-                         "Japanese, Romaji", "日本語 - ローマ字", "Japanese", "日本語"), timeout=4, settings=True)
+        confirm_romaji_layout()
         record_settings("japanese-installed")
 
     def activate_japanese(role, start):
@@ -269,7 +320,7 @@ def main():
 
     try:
         install_japanese_input_mode()
-    except (AssertionError, subprocess.SubprocessError):
+    except (AssertionError, OSError, ValueError, subprocess.SubprocessError):
         record_settings("settings-failure", screenshot=True)
         raise
     try:
