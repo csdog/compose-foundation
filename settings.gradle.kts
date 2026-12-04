@@ -12,6 +12,8 @@ pluginManagement {
                     "org.jetbrains.compose" -> useModule("org.jetbrains.compose:compose-gradle-plugin:$version")
                     "org.jetbrains.kotlin.plugin.compose" ->
                         useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:$version")
+                    "org.jetbrains.compose.hot-reload" ->
+                        useModule("org.jetbrains.compose.hot-reload:hot-reload-gradle-plugin:$version")
                     else -> Unit
                 }
             }
