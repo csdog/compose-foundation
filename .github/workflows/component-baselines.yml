@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   carousel-native:
-    name: Verify independent native Carousel contacts with a prebuilt XCTest driver
+    name: Calibrate Carousel multitouch transport against stock UIKit
     runs-on: macos-26
-    timeout-minutes: 34
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v5
         with:
@@ -15,18 +15,13 @@ jobs:
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           xcodebuild -version
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-      - name: Prepare the native XCTest driver and verify Carousel touch and frames
-        timeout-minutes: 29
-        run: |
-          if ! command -v ffmpeg >/dev/null; then brew install ffmpeg; fi
-          python3 shadcn/iosApp/validation/run_carousel_contacts.py "$RUNNER_TEMP/carousel-contacts" --allow-unrecorded-transport
-      - name: Save native build, session, touch and frame evidence
+      - name: Calibrate the stock UIKit contact lifetimes
+        timeout-minutes: 14
+        run: python3 shadcn/iosApp/validation/run_carousel_contacts.py "$RUNNER_TEMP/carousel-contacts" --host-hid stock
+      - name: Save stock UIKit contact and timing evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-carousel-native-prebuilt-wda
+          name: swiftui-carousel-host-hid-stock
           retention-days: 7
           path: ${{ runner.temp }}/carousel-contacts/
