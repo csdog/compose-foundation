@@ -3,73 +3,44 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  native-theme-input:
-    name: Verify SwiftUI Input geometry and standalone iOS registry capture
+  input-live-theme:
+    name: Verify a native Input keeps its editor across live theme changes
     runs-on: macos-15
-    timeout-minutes: 36
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Verify candidate preset interaction, geometry, and accessibility text
-        timeout-minutes: 21
+      - name: Type through default, Mira and default using one focused editor
+        timeout-minutes: 14
         env:
-          SIMULATOR_HID_PILLOW: '1'
           PYTHONUNBUFFERED: '1'
         run: |
           swiftui=shadcn/iosApp
           validation="$swiftui/validation"
-          source="$swiftui/Sources/ComposeFoundationSwiftUI"
-          output="$RUNNER_TEMP/theme-input-native"
-          mkdir -p "$output"
+          output="$RUNNER_TEMP/input-live-theme"
+          app="$RUNNER_TEMP/ThemeLiveFocus.app"
+          bundle=com.toutiaoyan.compose.foundation.audit
+          mkdir -p "$output" "$app"
           exec > >(tee -a "$output/runner.log") 2>&1
-          printf 'candidate %s\n' "$GITHUB_SHA" > "$output/revisions.txt"
-          sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
-          common_sources=()
-          for path in "$source"/*.swift; do
-            if [[ "${path##*/}" != FoundationInput.swift ]]; then common_sources+=("$path"); fi
-          done
-          app="$RUNNER_TEMP/Theme-candidate.app"
-          bundle=com.toutiaoyan.compose.foundation.audit.theme.candidate
-          mkdir -p "$app"
           cp "$validation/IOSAuditInfo.plist" "$app/Info.plist"
-          plutil -replace CFBundleIdentifier -string "$bundle" "$app/Info.plist"
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
           xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
-            -target "$(uname -m)-apple-ios14.0-simulator" "${common_sources[@]}" "$source/FoundationInput.swift" \
+            -target "$(uname -m)-apple-ios14.0-simulator" "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
             "$validation"/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
-          device="$(xcrun simctl create 'Theme native Input geometry' \
-            com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
+          device=$(xcrun simctl create 'SwiftUI Input live theme focus' \
+            com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)
           trap 'xcrun simctl delete "$device" || true' EXIT
           xcrun simctl bootstatus "$device" -b
           xcrun simctl install "$device" "$app"
-          bash "$validation/with_simulator_hid.sh" "$device" "$output/hid" "$validation/compare_theme_input_native.py" - \
-            --output "$output" --candidate-only --candidate-bundle "$bundle"
-      - name: Save candidate native Input observations
+          bash "$validation/with_simulator_hid.sh" "$device" "$output/hid" "$validation/verify_theme_presets.py" \
+            "$bundle" --input-live-focus "$output/live-focus"
+      - name: Save real focus and editor lifecycle evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-theme-native-input-geometry
+          name: swiftui-input-live-theme-focus
           retention-days: 7
-          path: ${{ runner.temp }}/theme-input-native/
-      - name: Check out the exact SwiftUI standalone audit and screenshot verifier
-        id: standalone
-        if: ${{ !cancelled() }}
-        uses: actions/checkout@v5
-        with:
-          ref: c32e7d3f34e4abab0f1601bc8cd05bc13fd7b456
-          path: standalone-audit
-          persist-credentials: false
-      - name: Render the full registry with the documented standalone app resources
-        if: ${{ !cancelled() && steps.standalone.outcome == 'success' }}
-        working-directory: standalone-audit
-        timeout-minutes: 12
-        run: bash shadcn/iosApp/validation/run_registry_only_capture_macos.sh "$RUNNER_TEMP/swiftui-standalone"
-      - name: Save the standalone registry inventory
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-registry-only-capture
-          retention-days: 7
-          path: ${{ runner.temp }}/swiftui-standalone/
+          path: ${{ runner.temp }}/input-live-theme/
