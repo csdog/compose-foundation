@@ -264,7 +264,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 auditsDismissalVeto: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-uikit-binding-veto")
                     || ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover"),
                 auditsSwiftUICover: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover"),
-                coverProgrammaticCase: programmatic
+                coverProgrammaticCase: programmatic,
+                usesStockSystemDismiss: ProcessInfo.processInfo.arguments.contains("--sheet-stock-system-dismiss")
             ))
             window.makeKeyAndVisible()
             return

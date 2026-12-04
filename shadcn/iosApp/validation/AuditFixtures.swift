@@ -851,6 +851,19 @@ struct SheetTriggerFKAFixture: View {
         }
     }
 
+    private struct StockSystemDismissAction: View {
+        @Environment(\.dismiss) private var dismiss
+        let recordActivation: () -> Void
+
+        var body: some View {
+            Button("Run stock native dismiss") {
+                recordActivation()
+                dismiss()
+            }
+            .keyboardShortcut("d", modifiers: [])
+        }
+    }
+
     let usesSheetTrigger: Bool
     var usesEdgeSheet = false
     var usesStockNativeControls = false
@@ -858,6 +871,7 @@ struct SheetTriggerFKAFixture: View {
     var auditsDismissalVeto = false
     var auditsSwiftUICover = false
     var coverProgrammaticCase: CoverProgrammaticCase? = nil
+    var usesStockSystemDismiss = false
     @Environment(\.shadcnTheme) private var inheritedTheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var focused: Control?
@@ -867,10 +881,32 @@ struct SheetTriggerFKAFixture: View {
     @State private var dismissals = 0
     @State private var systemCancelActivations = 0
     @State private var waitsToReverseCoverExit = false
+    @State private var stockSystemDismissActions = 0
     @StateObject private var dismissalAudit = DismissalAudit()
 
     var body: some View {
-        if usesSheetTrigger && usesEdgeSheet {
+        if usesStockSystemDismiss {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(spacing: 16) {
+                    nativeButton("Target", control: .target) { presented = true }
+                    nativeButton("Neighbor", control: .neighbor) { neighborActions += 1 }
+                }
+                Text("Sheet dismissals: \(dismissals)")
+                Text("Stock dismiss actions: \(stockSystemDismissActions)")
+                Text("Neighbor actions: \(neighborActions)")
+                Text("Layout: \(layout)")
+                Spacer()
+            }
+            .padding()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .sheet(isPresented: $presented, onDismiss: { dismissals += 1 }) {
+                VStack {
+                    Text("Stock system Sheet")
+                    PanelLayoutProbe()
+                    StockSystemDismissAction { stockSystemDismissActions += 1 }
+                }
+            }
+        } else if usesSheetTrigger && usesEdgeSheet {
             controls
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(auditsSwiftUICover ? Color(red: 0.25, green: 0.45, blue: 0.65) : .clear)

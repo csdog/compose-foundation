@@ -16,6 +16,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.horizontalSizeClass) private var nativeAuditWidth
     @Environment(\.layoutDirection) private var nativeAuditDirection
     @State private var nativeAuditBlurred = false
+    @State private var coverAuditCompletions = SheetCoverAuditCompletions()
     #endif
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
@@ -131,6 +132,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     private func swiftUICoverAuditSheet(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
         let dropAcceptedWriteback = ProcessInfo.processInfo.arguments.contains("--sheet-cover-filter-accepted-writeback")
+        let tracksCoverGeneration = ProcessInfo.processInfo.arguments.contains("--sheet-cover-generation-completion")
         let coverPresentation = Binding(get: { isPresented }, set: { requested, transaction in
             let current = isPresented
             let forward = !dropAcceptedWriteback || requested || current
@@ -143,7 +145,8 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             .background(GeometryReader { geometry in
                 Color.clear.fullScreenCover(isPresented: coverPresentation, onDismiss: {
                     recordSwiftUICoverAudit("dismissed")
-                    onDismiss()
+                    // The audit variant delivers from the departing controller, which owns its generation.
+                    if !tracksCoverGeneration { onDismiss() }
                 }) {
                     ZStack {
                         backdrop.zIndex(1)
@@ -154,6 +157,27 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .presentationBackground(.clear)
                     .interactiveDismissDisabled()
+                    .background {
+                        if tracksCoverGeneration {
+                            SheetCoverAuditLifecycle(onAppear: { generation in
+                                coverAuditCompletions.appear(generation)
+                                recordSwiftUICoverBinding("generation appeared \(generation)")
+                            }, onExit: { generation in
+                                if coverAuditCompletions.beginExit(generation) {
+                                    recordSwiftUICoverBinding("generation exiting \(generation)")
+                                }
+                            }, onExitFinished: { generation in
+                                guard let delivers = coverAuditCompletions.complete(
+                                    generation, wantsPresentation: isPresented
+                                ) else { return }
+                                let outcome = delivers ? "delivered" : "suppressed"
+                                recordSwiftUICoverBinding("generation completion \(generation) \(outcome)")
+                                if delivers { onDismiss() }
+                            })
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                        }
+                    }
                     .onAppear { recordSwiftUICoverAudit("presented") }
                 }
             })
@@ -603,6 +627,64 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 }
 
 #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
+private struct SheetCoverAuditCompletions {
+    private var active: UUID?
+    private var exiting: Set<UUID> = []
+
+    mutating func appear(_ generation: UUID) {
+        active = generation
+    }
+
+    mutating func beginExit(_ generation: UUID) -> Bool {
+        guard active == generation else { return false }
+        return exiting.insert(generation).inserted
+    }
+
+    mutating func complete(_ generation: UUID, wantsPresentation: Bool) -> Bool? {
+        guard exiting.remove(generation) != nil else { return nil }
+        guard active == generation else { return false }
+        active = nil
+        return !wantsPresentation
+    }
+}
+
+@available(iOS 17, *)
+private struct SheetCoverAuditLifecycle: UIViewControllerRepresentable {
+    let onAppear: @MainActor (UUID) -> Void
+    let onExit: @MainActor (UUID) -> Void
+    let onExitFinished: @MainActor (UUID) -> Void
+
+    func makeUIViewController(context: Context) -> Observer { Observer() }
+
+    func updateUIViewController(_ controller: Observer, context: Context) {
+        controller.onAppear = onAppear
+        controller.onExit = onExit
+        controller.onExitFinished = onExitFinished
+    }
+
+    final class Observer: UIViewController {
+        private let generation = UUID()
+        var onAppear: (@MainActor (UUID) -> Void)?
+        var onExit: (@MainActor (UUID) -> Void)?
+        var onExitFinished: (@MainActor (UUID) -> Void)?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            onAppear?(generation)
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            onExit?(generation)
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            onExitFinished?(generation)
+        }
+    }
+}
+
 @available(iOS 17, *)
 private struct SheetNativeOwnerAudit<Panel: View>: UIViewControllerRepresentable {
     let isPresented: Binding<Bool>

@@ -76,6 +76,8 @@ def main():
                         help="Verify a transparent SwiftUI cover preserves caller environment and dismissal veto.")
     parser.add_argument("--verify-swiftui-cover-programmatic", action="store_true",
                         help="Also audit caller state, animated reversal, and SwiftUI dismiss().")
+    parser.add_argument("--verify-swiftui-cover-generation", action="store_true",
+                        help="Add stock DismissAction and generation-aware completion controls.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
@@ -91,6 +93,8 @@ def main():
         parser.error("--verify-swiftui-cover requires --edge-sheet")
     if args.verify_swiftui_cover_programmatic and not args.verify_swiftui_cover:
         parser.error("--verify-swiftui-cover-programmatic requires --verify-swiftui-cover")
+    if args.verify_swiftui_cover_generation and not args.verify_swiftui_cover_programmatic:
+        parser.error("--verify-swiftui-cover-generation requires --verify-swiftui-cover-programmatic")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     settings_bundle = "com.apple.Preferences"
@@ -309,13 +313,15 @@ def main():
     def launch(mode, *labels):
         veto = mode == "uikit-edge-veto"
         programmatic = mode.removeprefix(programmatic_prefix) if mode.startswith(programmatic_prefix) else None
+        generation_guard = programmatic == "reversal-generation"
+        stock_system = mode.startswith("stock-system-dismiss-")
         guarded_cover = mode == "swiftui-edge-cover-guarded" or programmatic is not None
         cover = mode == "swiftui-edge-cover" or guarded_cover
         uikit = mode == "uikit-edge-sheet" or veto
         bypass_focus = mode == "edge-without-trigger-focus"
         edge = uikit or cover or bypass_focus or (mode == "sheet-trigger" and args.edge_sheet)
         system = mode == "system-sheet"
-        captured = edge or system
+        captured = edge or system or stock_system
         mode_args = ["--sheet-trigger"] if mode == "sheet-trigger" or edge or system else []
         launch_args = [*sim, "launch", "--terminate-running-process"]
         if edge:
@@ -330,14 +336,18 @@ def main():
         if guarded_cover:
             mode_args.append("--sheet-cover-filter-accepted-writeback")
         if programmatic:
-            mode_args.append(f"--sheet-cover-programmatic={programmatic}")
+            mode_args.append(f"--sheet-cover-programmatic={programmatic.removesuffix('-generation')}")
+        if generation_guard:
+            mode_args.append("--sheet-cover-generation-completion")
+        if stock_system:
+            mode_args.extend(("--sheet-stock-system-dismiss", "--sheet-stock-native-control"))
         if bypass_focus:
             mode_args.append("--sheet-trigger-edge-without-focus-restoration")
         if system:
             mode_args.append("--sheet-trigger-system-control")
             print("LAUNCH: waiting for the system Sheet control before sending keyboard input", flush=True)
         if captured:
-            if veto or cover:
+            if veto or cover or stock_system:
                 prefix = mode
             elif uikit:
                 prefix = "uikit-edge"
@@ -606,8 +616,8 @@ def main():
         print("PASS: subsequent hardware Escape closed twice with one callback each, and direct Space reopened",
               flush=True)
 
-    def cover_programmatic_probe(scenario, label):
-        name = f"{programmatic_prefix}{scenario}"
+    def cover_programmatic_probe(scenario, label, *, generation_guard=False):
+        name = f"{programmatic_prefix}{scenario}{'-generation' if generation_guard else ''}"
         trace_path = output / f"{name}-app-stderr.log"
         panel = ("Sheet focus audit", "Close", "Sheet audit content", "Panel layout: regular",
                  "Panel motion: enabled", "Cover environment: caller", label)
@@ -682,13 +692,52 @@ def main():
             time.sleep(1)  # Wait beyond the completed cover's recorded ~530 ms exit interval.
             snapshot(f"{name}-settled")
             verify_open(0, 0, 1)
-            require_owner_trace(name, [presented])
+            expected = [presented, dismissed, presented] if generation_guard else [presented]
+            require_owner_trace(name, expected)
             # Cleanup through the panel, with one genuine accepted caller close after the attempted reversal.
             activate_probe(2)
             verify_closed(0, 1)
-            require_owner_trace(name, [presented, dismissed])
-            print("PASS: caller reopen reversed the observed animated exit with no stale write-back or dismissal",
-                  flush=True)
+            require_owner_trace(name, [*expected, dismissed])
+            if generation_guard:
+                events = [line.split()[5:] for line in trace_path.read_text().splitlines()
+                          if line.startswith("SHEET COVER BINDING ") and " generation " in line]
+                assert len(events) == 6, f"Expected two complete physical lifecycles, found {events}"
+                old, new = events[0][1], events[3][1]
+                assert old != new and events == [
+                    ["appeared", old], ["exiting", old], ["completion", old, "suppressed"],
+                    ["appeared", new], ["exiting", new], ["completion", new, "delivered"],
+                ], f"Expected independent old and new generations, found {events}"
+                print("PASS: native cover physically exited and reopened, old callback suppressed, new callback delivered once",
+                      flush=True)
+            else:
+                print("PASS: caller reopen reversed the observed animated exit with no stale write-back or dismissal",
+                      flush=True)
+
+    def stock_system_dismiss(*, by_key):
+        name = "stock-system-dismiss-key" if by_key else "stock-system-dismiss-touch"
+        label = "Run stock native dismiss"
+        panel = ("Stock system Sheet", label)
+        host = ("Target", "Neighbor", "Layout: regular", "Neighbor actions: 0")
+        launch(name, "Sheet dismissals: 0", "Stock dismiss actions: 0")
+        tab_to_target(name)
+        key(44, f"{name}-open-space")
+        for count in (1, 2):
+            wait_for(*panel, absent=(*host, f"Sheet dismissals: {count - 1}"))
+            if by_key:
+                key(7, f"{name}-close-{count}-hardware-d")
+            else:
+                _, entries = snapshot(f"{name}-before-touch-{count}")
+                frame = next((row.get("frame") for row in entries if row.get("AXLabel") == label), None)
+                assert frame, "Stock DismissAction did not expose a native touch frame"
+                tap(frame)
+            wait_for(*host, f"Sheet dismissals: {count}", f"Stock dismiss actions: {count}", absent=panel)
+            closed = snapshot(f"{name}-closed-{count}")
+            print(f"STOCK SYSTEM DISMISS: {name} closed {count}, pre-Space focus "
+                  f"{focus_in(closed) or 'not visible'}", flush=True)
+            if count == 1:
+                after = key(44, f"{name}-first-reopen-space-without-tab")
+                print(f"STOCK SYSTEM DISMISS: {name} post-Space focus {focus_in(after) or 'not visible'}", flush=True)
+        print(f"PASS: {name} genuine DismissAction closed twice and first direct Space reopened", flush=True)
 
     def system_sheet_trigger():
         panel = ("Sheet focus audit", "Sheet audit content", "Done", "Close")
@@ -751,6 +800,13 @@ def main():
             ):
                 hosts.append((f"SwiftUI guarded cover {scenario}",
                               lambda scenario=scenario, label=label: cover_programmatic_probe(scenario, label)))
+        if args.verify_swiftui_cover_generation:
+            hosts.extend((
+                ("stock system Sheet native DismissAction by touch", lambda: stock_system_dismiss(by_key=False)),
+                ("stock system Sheet native DismissAction by hardware D", lambda: stock_system_dismiss(by_key=True)),
+                ("SwiftUI cover generation completion", lambda: cover_programmatic_probe(
+                    "reversal", "Reverse after native exit starts", generation_guard=True)),
+            ))
         for name, verify in hosts:
             try:
                 verify()
