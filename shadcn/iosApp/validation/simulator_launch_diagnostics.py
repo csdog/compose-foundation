@@ -14,6 +14,26 @@ EXECUTABLE = "ComposeFoundationAudit"
 SIMCTL = ("xcrun", "simctl")
 
 
+def resolve_audit_container(device, bundle, output):
+    output.mkdir(parents=True, exist_ok=True)
+    command = [*SIMCTL, "get_app_container", device, bundle, "data"]
+    for attempt, timeout in enumerate((10, 30), start=1):
+        log = output / f"container-attempt-{attempt}.log"
+        try:
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+            log.write_bytes(result.stdout)
+            result.check_returncode()
+            container = Path(result.stdout.decode().strip())
+            if container.is_absolute() and container.is_dir():
+                return container
+        except subprocess.TimeoutExpired as error:
+            log.write_bytes(error.stdout or b"")
+            print(f"Read-only Sheet app container lookup attempt {attempt} timed out after {timeout}s", flush=True)
+        except (UnicodeError, subprocess.CalledProcessError) as error:
+            print(f"Read-only Sheet app container lookup attempt {attempt} failed: {error}", flush=True)
+    raise AssertionError("The installed standalone Sheet bundle did not expose a readable data container")
+
+
 def _tail(source, destination, limit=16_384):
     if source.is_file():
         with source.open("rb") as stream:
@@ -107,7 +127,7 @@ def _retain_bundle_lifecycle(device, bundle, scratch, output):
         _tail(log, output / log.name)
 
 
-def _report_failure(device, bundle, pid, started, output):
+def _report_failure(device, bundle, pid, started, output, container=None):
     screenshot = output / "failure.png"
     try:
         subprocess.run([*SIMCTL, "io", device, "screenshot", str(screenshot)], capture_output=True, timeout=6, check=True)
@@ -120,15 +140,17 @@ def _report_failure(device, bundle, pid, started, output):
         return
 
     directories = [Path.home() / "Library/Logs/DiagnosticReports"]
-    try:
-        container = Path(subprocess.check_output(
-            [*SIMCTL, "get_app_container", device, bundle, "data"], text=True, timeout=5,
-        ).strip())
+    if container is None:
+        try:
+            container = Path(subprocess.check_output(
+                [*SIMCTL, "get_app_container", device, bundle, "data"], text=True, timeout=5,
+            ).strip())
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if container is not None:
         containers = next((directory for directory in container.parents if directory.name == "Containers"), None)
         if containers is not None:
             directories.append(containers.parent / "Library/Logs/CrashReporter")
-    except (OSError, subprocess.SubprocessError):
-        pass
     deadline = time.monotonic() + 4
     while True:
         if summary := _matching_crash(directories, pid, bundle, started):
@@ -174,7 +196,7 @@ def capture_debugger_reproduction(device, bundle, flags, output):
 
 
 @contextmanager
-def capture_launch(device, bundle, flags, output, *, checkpoint_role=None):
+def capture_launch(device, bundle, flags, output, *, checkpoint_role=None, container=None):
     output.mkdir(parents=True, exist_ok=False)
     started = time.time()
     pid = None
@@ -183,9 +205,8 @@ def capture_launch(device, bundle, flags, output, *, checkpoint_role=None):
     monitor = None
     stopped = Event()
     if checkpoint_role is not None:
-        container = Path(subprocess.check_output(
-            [*SIMCTL, "get_app_container", device, bundle, "data"], text=True, timeout=5,
-        ).strip())
+        if container is None:
+            raise ValueError("A standalone role requires the exact installed app data container")
         checkpoints = container / "Documents" / f"sheet-launch-{checkpoint_role}.log"
         checkpoints.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(prefix="sheet-launch-") as scratch:
@@ -208,7 +229,7 @@ def capture_launch(device, bundle, flags, output, *, checkpoint_role=None):
                 _verify_checkpoints(checkpoints, pid, checkpoint_role)
         except (AssertionError, KeyError, OSError, subprocess.SubprocessError):
             try:
-                _report_failure(device, bundle, pid, started, output)
+                _report_failure(device, bundle, pid, started, output, container)
                 if checkpoints is not None:
                     _retain_bundle_lifecycle(device, bundle, scratch, output)
             except OSError as error:

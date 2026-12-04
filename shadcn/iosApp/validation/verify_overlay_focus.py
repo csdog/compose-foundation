@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from simulator_launch_diagnostics import capture_debugger_reproduction, capture_launch
+from simulator_launch_diagnostics import capture_debugger_reproduction, capture_launch, resolve_audit_container
 
 
 def main():
@@ -29,6 +29,8 @@ def main():
     ):
         parser.error("Standalone launch controls need --launch-diagnostics and their own audit bundle.")
     client = [args.idb, "--companion", args.companion]
+    container = (resolve_audit_container(args.device, args.bundle, args.launch_diagnostics)
+                 if args.sheet_launch_controls else None)
 
     def elements(timeout):
         rows = json.loads(
@@ -141,7 +143,7 @@ def main():
 
     def sheet_launch_control(role):
         with capture_launch(args.device, args.bundle, launch_flags(role), args.launch_diagnostics / role,
-                            checkpoint_role=role):
+                            checkpoint_role=role, container=container):
             if role in startup_markers:
                 expect(startup_markers[role], absent=("Audit system SheetClose",))
             else:

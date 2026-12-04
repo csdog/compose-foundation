@@ -167,15 +167,23 @@ private struct NativeSheetLaunchFixture: View {
     @State private var closeRequests = 0
     @State private var dismissals = 0
 
-    private var controlled: Binding<Bool> {
+    private var systemPresentation: Binding<Bool> {
         Binding(get: { presented }, set: { requested in
-            LaunchRole.stock.checkpoint("binding requested \(requested)")
-            if !requested {
-                closeRequests += 1
-                if closeRequests == 1 { return }
+            if !requested && !presented {
+                LaunchRole.stock.checkpoint("native .sheet echoed false after close")
+                return
             }
-            presented = requested
+            requestPresentation(requested)
         })
+    }
+
+    private func requestPresentation(_ requested: Bool) {
+        LaunchRole.stock.checkpoint("binding requested \(requested)")
+        if !requested {
+            closeRequests += 1
+            if closeRequests == 1 { return }
+        }
+        presented = requested
     }
 
     var body: some View {
@@ -185,14 +193,14 @@ private struct NativeSheetLaunchFixture: View {
             Text("System sheet dismissals: \(dismissals)")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .sheet(isPresented: controlled, onDismiss: { dismissals += 1 }) {
+        .sheet(isPresented: systemPresentation, onDismiss: { dismissals += 1 }) {
             VStack(spacing: 12) {
                 Text("Audit system SheetClose")
                 Text("Sheet content close requests: \(closeRequests)")
                 Text("Sheet content dismissals: \(dismissals)")
                 SwiftUI.Button("Close from content") {
                     LaunchRole.stock.checkpoint("stock content button tapped")
-                    controlled.wrappedValue = false
+                    requestPresentation(false)
                 }
             }
             .onAppear { LaunchRole.stock.checkpoint("sheet content appeared") }
