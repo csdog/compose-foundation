@@ -228,10 +228,11 @@ def save_middle_frames(video, directory, diagnosis):
             ], check=True, timeout=30)
 
 
-def fade_samples(frames, viewport, close):
+def fade_samples(frames, viewport, close, toward_top=False):
     settled_y, settled_chroma = frames[close - 1]["cyanCore"]
     empty_chroma = frames[-1]["cyanCore"][1]
     assert settled_chroma >= 180 and empty_chroma <= 30, "Invalid cyan marker calibration"
+    direction = -1 if toward_top else 1
     samples = []
     for index in range(close, len(frames)):
         frame = frames[index]
@@ -240,18 +241,53 @@ def fade_samples(frames, viewport, close):
             break
         y, chroma = frame["cyanCore"]
         relative_chroma = (chroma - empty_chroma) / (settled_chroma - empty_chroma)
-        if settled_y + 6 <= y <= viewport[1] - 8 and 0.25 <= relative_chroma <= 0.85:
+        if (direction * (y - settled_y) >= 6 and viewport[0] + 8 <= y <= viewport[1] - 8
+                and 0.25 <= relative_chroma <= 0.85):
             samples.append({"frame": index, "milliseconds": elapsed, "y": y, "relativeChroma": relative_chroma})
     for first in samples:
         for second in samples:
             if (8 <= second["milliseconds"] - first["milliseconds"] <= 140
-                    and second["y"] >= first["y"] + 3
+                    and direction * (second["y"] - first["y"]) >= 3
                     and second["relativeChroma"] <= first["relativeChroma"] - 0.06):
                 return [first, second]
     return []
 
 
-def validate_exit_fade(frames, viewport, native_ms, middle):
+def verify_discrete_stack(frames, opened, close):
+    settled = frames[close - 1]
+    compacted = frames[-1]
+    assert settled["cyanCore"][1] >= 180, "The visible cyan witness is missing"
+
+    def same_cards(actual, expected):
+        return len(actual) == len(expected) and all(
+            abs(a - b) <= 4 for span, reference in zip(actual, expected) for a, b in zip(span, reference)
+        )
+
+    states = []
+    for index, frame in enumerate(frames):
+        y, chroma = frame["cyanCore"]
+        if not frame["cards"] and chroma <= 30:
+            state = "empty"
+        elif (same_cards(frame["cards"], settled["cards"]) and abs(y - settled["cyanCore"][0]) <= 5
+                and chroma >= settled["cyanCore"][1] - 20):
+            state = "settled"
+        elif same_cards(frame["cards"], compacted["cards"]) and chroma <= 30:
+            state = "compacted"
+        else:
+            raise AssertionError(f"Reduced Motion still has an intermediate stack frame at {index}: {frame}")
+        if not states or states[-1][0] != state:
+            states.append((state, index))
+    assert [state for state, _ in states] == ["empty", "settled", "compacted"], states
+
+    for (_, index), marker in zip(states[1:], (opened, close)):
+        elapsed = frames[index]["time"] - frames[index - 1]["time"]
+        assert 0 < elapsed <= 90 and abs(frames[index]["time"] - frames[marker]["time"]) <= 90, (
+            f"Insufficient video evidence around marker {marker} for stack change {index} ({elapsed} ms)"
+        )
+    return dict(states[1:])
+
+
+def validate_exit_fade(frames, viewport, native_ms, middle, toward_top=False, reduced=False):
     assert viewport, "Could not find the Toast viewport"
     close = next(index for index, frame in enumerate(frames) if frame["marker"] == "close")
     opened = next(index for index, frame in enumerate(frames) if frame["marker"] == "open")
@@ -266,34 +302,50 @@ def validate_exit_fade(frames, viewport, native_ms, middle):
     assert after["cyanCore"][1] <= 30 and not after["middleTag"], "The target is still visible"
     if not middle:
         assert not after["cards"], "The single Toast did not fully disappear"
-        samples = fade_samples(frames, viewport, close)
+        samples = fade_samples(frames, viewport, close, toward_top)
         assert len(samples) == 2, "No two distinct, partially faded frames while moving toward the edge"
         return {"fadeSamples": samples}
 
-    # The middle tag can pass behind the bottom survivor, so its area and
-    # disappearance cannot distinguish fading from occlusion in this lane.
+    # The middle tag can pass behind the Toast at the aligned edge, so its
+    # disappearance alone cannot distinguish fading from occlusion.
     assert len(after["cards"]) == 2, "Both surviving Toasts must remain visible"
     upper, target, lower = before["cards"]
-    moved, anchored = after["cards"]
     offset = lower[0] - target[0]
-    assert all(abs(end - start) <= 4 for end, start in zip(anchored, lower)), "The bottom Toast moved"
-    assert all(abs(end - start - offset) <= 4 for end, start in zip(moved, upper)), "The upper Toast did not compact"
-    return {"initialCards": before["cards"], "compactedCards": after["cards"]}
+    if toward_top:
+        anchored, moved = after["cards"]
+        anchor, traveler, offset = upper, lower, -offset
+    else:
+        moved, anchored = after["cards"]
+        anchor, traveler = lower, upper
+    assert all(abs(end - start) <= 4 for end, start in zip(anchored, anchor)), "The aligned edge Toast moved"
+    assert all(abs(end - start - offset) <= 4 for end, start in zip(moved, traveler)), "The other Toast did not compact"
+    result = {"initialCards": before["cards"], "compactedCards": after["cards"]}
+    if reduced:
+        result["discreteStateFrames"] = verify_discrete_stack(frames, opened, close)
+    return result
 
 
 def main():
     directory, scenario = Path(sys.argv[1]), sys.argv[2]
     video = directory / "recording.mov"
-    exit_fade = scenario in ("stack-fade-single", "stack-fade-middle")
+    toward_top = scenario in ("stack-top-single", "stack-top-middle")
+    reduced = scenario == "stack-reduced-middle"
+    exit_fade = toward_top or reduced or scenario in ("stack-fade-single", "stack-fade-middle")
     frames, viewport = measured_frames(video, track_tag=exit_fade or scenario == "stack-middle", measure_fade=exit_fade)
     timing = directory / "native-marker-ms.txt"
     native_ms = float(timing.read_text()) if timing.is_file() else None
     evidence = {"viewport": viewport, "nativeMarkerIntervalMs": native_ms, "frames": frames}
+    motion = directory / "motion-setting.json"
+    if motion.is_file():
+        evidence["motionSetting"] = json.loads(motion.read_text())
     if scenario == "stack-middle":
         evidence["middleExit"] = diagnose_middle_exit(frames, viewport)
     (directory / "frames.json").write_text(json.dumps(evidence, indent=2))
     if exit_fade:
-        result = validate_exit_fade(frames, viewport, native_ms, middle=scenario == "stack-fade-middle")
+        if toward_top or reduced:
+            assert evidence.get("motionSetting") == {"swiftUI": reduced, "uiKit": reduced}, "Unverified system Reduce Motion"
+        result = validate_exit_fade(frames, viewport, native_ms, middle=scenario.endswith("-middle"),
+                                    toward_top=toward_top, reduced=reduced)
         (directory / "exit-fade.json").write_text(json.dumps(result, indent=2))
         print(f"PASS {scenario}: {result}", flush=True)
         return

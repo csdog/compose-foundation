@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../../.."
 
 output="$(mkdir -p "${1:?pass the artifact directory}" && cd "$1" && pwd)"
 mode="${2:-all}"
-case "$mode" in all|remaining|center|stack-middle|exit-fade|review) ;; *) echo 'Use all, remaining, center, stack-middle, exit-fade, or review' >&2; exit 2;; esac
+case "$mode" in all|remaining|center|stack-middle|exit-fade|exit-edges|review) ;; *) echo 'Use all, remaining, center, stack-middle, exit-fade, exit-edges, or review' >&2; exit 2;; esac
 scratch="$(mktemp -d)"
 device=
 recording=
@@ -114,6 +114,9 @@ record_cycle() (
         exit 1
     fi
     cp "$prefix-result" "$destination/fixture-result.txt" || exit 1
+    if [[ -s "$prefix-motion-setting" ]]; then
+        cp "$prefix-motion-setting" "$destination/motion-setting.json" || exit 1
+    fi
     if [[ -s "$prefix-native-ms" ]]; then
         cp "$prefix-native-ms" "$destination/native-marker-ms.txt" || exit 1
     fi
@@ -177,7 +180,8 @@ enable_reduce_motion() {
 }
 
 run_scenario() {
-    local scenario="$1" destination="$output/$1" status=0
+    local scenario="$1" destination="$output/$1" status=0 reduced=false
+    if [[ "$scenario" == reduced || "$scenario" == stack-reduced-middle ]]; then reduced=true; fi
     record_cycle "$scenario" "$destination" || status=$?
     if [[ ! -f "$destination/restart-recorder" ]]; then
         return "$status"
@@ -189,19 +193,30 @@ run_scenario() {
         return "$status"
     fi
 
-    if [[ "$scenario" == reduced ]]; then
+    if "$reduced"; then
         enable_reduce_motion >>"$output/reduce-motion-setting.log" 2>&1 || return 1
     fi
     destination="$destination-retry"
     status=0
     record_cycle "$scenario" "$destination" || status=$?
-    if [[ "$scenario" != reduced && -f "$destination/restart-recorder" ]]; then
+    if ! "$reduced" && [[ -f "$destination/restart-recorder" ]]; then
         restart_recorder "$destination" || return 1
     fi
     return "$status"
 }
 
 failed=0
+if [[ "$mode" == exit-edges ]]; then
+    run_scenario stack-top-single || failed=1
+    run_scenario stack-top-middle || failed=1
+    if enable_reduce_motion >"$output/reduce-motion-setting.log" 2>&1; then
+        run_scenario stack-reduced-middle || failed=1
+    else
+        cat "$output/reduce-motion-setting.log"
+        failed=1
+    fi
+    exit "$failed"
+fi
 if [[ "$mode" == exit-fade ]]; then
     run_scenario stack-fade-single || failed=1
     run_scenario stack-fade-middle || failed=1

@@ -37,18 +37,21 @@ final class IOSToastMotionAuditScene: NSObject, UIWindowSceneDelegate {
         self.markers = markers
 
         let arguments = CommandLine.arguments
+        let top = arguments.contains("--queue-top") || arguments.contains("--stack-top-single")
+            || arguments.contains("--stack-top-middle")
         let stackMiddle = arguments.contains("--stack-middle") || arguments.contains("--stack-fade-middle")
-        let tagSingle = arguments.contains("--stack-fade-single")
+            || arguments.contains("--stack-top-middle") || arguments.contains("--stack-reduced-middle")
+        let tagSingle = arguments.contains("--stack-fade-single") || arguments.contains("--stack-top-single")
         let queued = stackMiddle || tagSingle || arguments.contains("--queue") || arguments.contains("--queue-top")
             || arguments.contains("--queue-center")
         let alignment: Alignment = if arguments.contains("--queue-center") { .center }
-            else if arguments.contains("--queue-top") { .topTrailing }
+            else if top { .topTrailing }
             else { .bottomTrailing }
         let captureID = arguments.first { $0.hasPrefix("--capture-id=") }
             .map { String($0.dropFirst("--capture-id=".count)) } ?? "single"
         window.rootViewController = UIHostingController(rootView: ToastMotionFixture(
             queued: queued, stackMiddle: stackMiddle, tagSingle: tagSingle, alignment: alignment,
-            expectsReducedMotion: arguments.contains("--reduced"),
+            expectsReducedMotion: arguments.contains("--reduced") || arguments.contains("--stack-reduced-middle"),
             captureID: captureID, signal: signal
         ))
         window.makeKeyAndVisible()
@@ -119,8 +122,12 @@ private struct ToastMotionFixture: View {
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
             try Data("started\n".utf8).write(to: documents.appendingPathComponent("\(prefix)-started"), options: .atomic)
-            guard reduceMotion == expectsReducedMotion, UIAccessibility.isReduceMotionEnabled == expectsReducedMotion else {
-                try Data("Unexpected Reduce Motion: SwiftUI=\(reduceMotion), UIKit=\(UIAccessibility.isReduceMotionEnabled)".utf8)
+            let systemReduceMotion = UIAccessibility.isReduceMotionEnabled
+            let settings = ["swiftUI": reduceMotion, "uiKit": systemReduceMotion]
+            try JSONEncoder().encode(settings)
+                .write(to: documents.appendingPathComponent("\(prefix)-motion-setting"), options: .atomic)
+            guard reduceMotion == expectsReducedMotion, systemReduceMotion == expectsReducedMotion else {
+                try Data("Unexpected Reduce Motion: SwiftUI=\(reduceMotion), UIKit=\(systemReduceMotion)".utf8)
                     .write(to: result, options: .atomic)
                 return
             }
@@ -154,6 +161,10 @@ private struct ToastMotionFixture: View {
             try Data("\(elapsedMilliseconds)\n".utf8)
                 .write(to: documents.appendingPathComponent("\(prefix)-native-ms"), options: .atomic)
             try await Task.sleep(nanoseconds: 1_000_000_000)
+            guard UIAccessibility.isReduceMotionEnabled == expectsReducedMotion else {
+                try Data("System Reduce Motion changed during the recording\n".utf8).write(to: result, options: .atomic)
+                return
+            }
             try Data("complete\n".utf8).write(to: result, options: .atomic)
         } catch {
             FileHandle.standardError.write(Data("Toast motion audit: \(error)\n".utf8))
