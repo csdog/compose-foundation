@@ -746,8 +746,6 @@ private fun CreateCustomizerPickers(
 
 private data class PickerLock(val locked: Boolean, val toggle: () -> Unit)
 
-private val CreatePickerMaxHeight = 384.dp // The upstream picker uses the spacing-96 height cap.
-
 @Suppress("LongMethod", "LongParameterList")
 @Composable
 private fun <T> PresetSelectorRow(
@@ -769,6 +767,8 @@ private fun <T> PresetSelectorRow(
 ) {
     var open by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
+    val sideBySide = placement == PopupPlacement.Start || placement == PopupPlacement.End
+    val panelWidth = if (sideBySide) Modifier.width(twSpacing.scale52) else Modifier.widthIn(min = 140.dp, max = 280.dp)
     // picker.tsx PickerTrigger: rounded-lg + ring-foreground/10; lock absolute (style-picker.tsx)
     val triggerShape = RoundedCornerShape(10.dp)
 
@@ -829,9 +829,11 @@ private fun <T> PresetSelectorRow(
             onDismissRequest = { open = false },
             placement = placement,
             align = align,
+            offset = if (sideBySide) twSpacing.scale5 else twSpacing.scale1,
+            alignOffset = if (sideBySide) twSpacing.scale2 else 0.dp,
         ) {
             CreateSettingsPanel(
-                Modifier.widthIn(min = 140.dp, max = 280.dp).heightIn(max = CreatePickerMaxHeight).selectableGroup(),
+                panelWidth.heightIn(max = twSpacing.scale96).selectableGroup(),
             ) {
                 options.groupBy(optionGroup).entries.forEachIndexed { index, (group, members) ->
                     if (index > 0) FieldSeparator()
