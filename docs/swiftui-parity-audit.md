@@ -77,7 +77,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | chart | 支持柱形、折线、面积、多序列和选点摘要。Compose 的独立图例、工具提示、序列主题配置和 indicator 选项未移植。 |
 | checkbox | 支持未选中、已选中和部分选中。部分选中使用减号、独立无障碍值和点按转全选。保留原有 Bool ToggleStyle API，支持 SwiftUI 提供的混合状态。 |
 | chip | 可切换选中状态，支持内容标签和选中语义。缺少 Compose 的独立 chip 样式变体。 |
-| code-block | 支持横向滚动、语言标签和行号。缺少复制按钮、行状态、页脚和操作栏。 |
+| code-block | 主线支持横向滚动、语言标签和行号。草稿 #117 增加与 Compose 同名的 `CodeBlockCopyButton`，可放入调用者的操作区。iPhone 原生测试已验证 Unicode 和空白逐字节复制、禁用时保留剪贴板，以及内容替换后的反馈复位。macOS 复验仍在排队。行状态和独立页脚、操作栏 slot 继续跟踪。 [#117](https://github.com/csdog/compose-foundation/pull/117) · [iPhone 测试](https://github.com/csdog/compose-foundation/actions/runs/47442965300/artifacts/15898689307) |
 | collapsible | 原生 DisclosureGroup 与展开绑定。Compose 的自定义 trigger slot、状态联动与展开动画参数未移植。 |
 | combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。iOS 模拟器和 macOS 已验证方向键跨组、跳过禁用项、Return 选择、Escape 关闭、多选、移除 chips 和搜索隐藏空分组。iOS 平铺模式此前还验证了软键盘提交和 VoiceOver 朗读。 |
 | command | 支持分组过滤、空态、禁用项和回车选择首个可用结果。缺少对话框、加载状态、footer 和逐项快捷键。 |
@@ -100,7 +100,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | menubar | 分组入口支持共享打开状态、键盘移动、跳过禁用项、Return 执行和 Escape 关闭。iOS 26.2 模拟器已验证打开后的项目导航及跨菜单切换。Compose 另有子菜单和独立 radio/checkbox 条目。 |
 | message | 收发对齐、作者、时间和内容。没有 Compose 的头像、消息组、独立 header/footer slots。 |
 | message-scroller | 保留末尾跳转、顶部回调和绑定接口。iPhone 实际滑动和 macOS AppKit 滚轮均验证离开末尾时暂停、追加时保留阅读位置以及回到末尾后继续跟随。iPhone 同时验证跳转按钮路径。Base Rhea 状态示例的深浅色截图在同一模拟器复拍一致。上游状态覆盖层、任意锚点及可见 ID 尚未对齐。 [macOS A/B](https://github.com/csdog/compose-foundation/actions/runs/46847493922/job/143343410313) · [iPhone 截图与触控](https://github.com/csdog/compose-foundation/actions/runs/46849373921) |
-| navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。iOS 26.2 模拟器已验证打开后通过方向键切换导航组和以 Return 执行操作。Compose 另有独立 viewport 和 indicator API。 |
+| navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。Compose 另有独立 viewport 和 indicator API。#102 的 macOS 两种键盘模式通过 LTR／RTL 和混排链接。紧凑 iPhone 触控打开后，LTR／RTL 均通过真实硬件键从空分组切换到全禁用和可选分组，验证 Escape 归焦、直接复开及单次有效选择。290 pt 溢出诊断原型已实测 Edit 在关闭后滚回可见区域。正式源码的窄视口复验与冷启动纯键盘入焦继续跟踪。 [溢出原型](https://github.com/csdog/compose-foundation/actions/runs/47440891246/artifacts/15898084535) · [正式复验](https://github.com/csdog/compose-foundation/actions/runs/47444954263) [macOS](https://github.com/csdog/compose-foundation/actions/runs/47231477082) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47414763990/artifacts/15891877397) |
 | pagination | 前后按钮、页码窗口、省略和当前页绑定。Compose 另有专门的首末按钮和内容 slots。 |
 | popover | iOS 和 macOS 使用锚定的无箭头圆角面板，默认居中显示在触发器下方，间距 4 pt，并根据可用空间翻转或调整位置。`arrowEdge` 指定首选方向，`onDismiss` 在窗口关闭后调用。iOS 模拟器已验证面板内键盘焦点、Return、Escape、触控关闭和跨窗口还原触发器焦点。 |
 | progress | 支持范围归一化、动画、减少动态效果与百分比无障碍语义。可显示标题和自定义值，英文和阿拉伯语 RTL 与纯轨道共六张 iPhone 17 Pro Max 截图复拍通过。同次原生 AX 树确认三个进度控件分别只出现一次，英文和阿拉伯语值为 66%、56%、٥٦%。当前 iPhone 17 Pro 录屏中，LTR 和 RTL 从 50 pt 增至 150 pt 均耗时约 143 ms。反转两侧的可见宽度均为 95 pt，随后平滑回到 50 pt。macOS 呈现层专项验证了双向填充、中途反转和减少动态效果，当前提交 `71e4b403` 的原生动效回归通过。实际 VoiceOver 与自定义 Track、Indicator slot 待验收。 [iOS Review](https://github.com/csdog/compose-foundation/actions/runs/46807886954/artifacts/15575912996) · [AX 证据](https://github.com/csdog/compose-foundation/actions/runs/46807886954/artifacts/15575543644) · [iPhone 动效录屏](https://github.com/csdog/compose-foundation/actions/runs/47024890737/artifacts/15680854449) · [macOS 呈现层专项](https://github.com/csdog/compose-foundation/actions/runs/47051023172/job/144062696420) · [当前 macOS 复验](https://github.com/csdog/compose-foundation/actions/runs/47051681884/job/144064991090) |
