@@ -17,7 +17,7 @@ final class CarouselStockUITests: XCTestCase {
         let receipt = documents.appendingPathComponent("stock-carousel-foreground.json")
         let started = Date().timeIntervalSince1970
         try JSONEncoder().encode(["started": started]).write(to: receipt, options: .atomic)
-        try await Task.sleep(for: .seconds(45))
+        try await Task.sleep(nanoseconds: 45_000_000_000)
         XCTAssertEqual(app.state, .runningForeground, "The stock UIKit app left the foreground during calibration")
         let evidence = ["started": started, "ended": Date().timeIntervalSince1970]
         try JSONEncoder().encode(evidence).write(to: receipt, options: .atomic)
