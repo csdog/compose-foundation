@@ -88,7 +88,9 @@ private struct ShimmerMotionPage: View {
             return
         }
         let command = documents.appendingPathComponent("start-shimmer")
-        for _ in 0..<600 {
+        // Allow the host to qualify the first foreground AX tree and start recording.
+        let deadline = CACurrentMediaTime() + 90
+        while CACurrentMediaTime() < deadline {
             if FileManager.default.fileExists(atPath: command.path) {
                 do { try FileManager.default.removeItem(at: command) }
                 catch { return }

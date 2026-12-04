@@ -19,9 +19,9 @@ MAX_FRAME_GAP_MS = 100
 SAMPLE_WINDOW_MS = 2100
 FIRST_AX_READ_TIMEOUT = 18
 FIRST_SIMULATOR_LAUNCH_TIMEOUT = 75
-# The fixture polls for the activation command for about 30 s after appearing.
-FIRST_COMMAND_DEADLINE = 25
-FIRST_RECORDING_RESERVE = 6
+# Leave headroom inside the fixture's 90-second window for the command to be consumed.
+FIRST_COMMAND_DEADLINE = 75
+FIRST_RECORDING_RESERVE = 12
 FIRST_IDB_READY_HOLD = 2.5
 
 
@@ -485,8 +485,10 @@ def main():
                 (case / "ax-ready.json").write_text(json.dumps(ready, indent=2) + "\n")
 
                 def activate():
-                    if time.monotonic() >= deadline:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
                         raise CaptureUnavailable("The recording did not start within the original Shimmer command window")
+                    print(f"Starting Shimmer with {remaining:.1f}s left in the original command window", flush=True)
                     command.touch(exist_ok=False)
 
                 record_case(case, activate, settings=settings)

@@ -53,7 +53,8 @@ jobs:
           swiftui=shadcn/iosApp
           sources="$swiftui/Sources/ComposeFoundationSwiftUI"
           xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-            "$sources/FoundationTheme.swift" "$sources/FoundationSwitchStyle.swift" "$swiftui/validation/MacSwitchInteractionAudit.swift" \
+            "$sources/FoundationTheme.swift" "$sources/FoundationSwitchStyle.swift" \
+            "$GITHUB_WORKSPACE/$swiftui/validation/MacSwitchInteractionAudit.swift" \
             -o "$app/Contents/MacOS/SwitchAudit" 2>&1 | tee "$output/build.log"
           helper="../keyboard-native/shadcn/iosApp/validation/with_macos_keyboard_navigation.sh"
           for mode in stock-keyboard switch-keyboard; do
