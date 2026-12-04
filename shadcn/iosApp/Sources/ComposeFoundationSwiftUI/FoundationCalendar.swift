@@ -167,7 +167,8 @@ public extension Shadcn {
                 monthView(month, offset: 0, showsNext: true, visibleMonths: months,
                           selection: selection, palette: palette, decorate: decorate)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 264), spacing: 16)], alignment: .leading, spacing: 16) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 264), spacing: 16, alignment: isNova ? .top : nil)],
+                          alignment: .leading, spacing: 16) {
                     ForEach(months.indices, id: \.self) { index in
                         monthView(months[index], offset: index, showsNext: !isNova && index == months.count - 1,
                                   visibleMonths: months, selection: selection, palette: palette, decorate: decorate)
@@ -184,9 +185,11 @@ public extension Shadcn {
                             })
                             let slot = CalendarMonthLayout.trailingFirstRowOffset(in: frames)
                                 .flatMap { anchors[.nextSlot($0)] }.map { geometry[$0] }
+                            let x = slot.map { layoutDirection == .rightToLeft ? geometry.size.width - $0.midX : $0.midX }
                             // Move one button between the reserved slots without changing its focus identity.
+                            // The anchor is physical, while SwiftUI mirrors the position in RTL.
                             monthButton("chevron.forward", label: "Next month", offset: 1)
-                                .position(x: slot?.midX ?? 0, y: slot?.midY ?? 0)
+                                .position(x: x ?? 0, y: slot?.midY ?? 0)
                                 .opacity(slot == nil ? 0 : 1)
                                 .allowsHitTesting(slot != nil)
                                 .accessibilityHidden(slot == nil)
