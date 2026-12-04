@@ -380,10 +380,22 @@ def main():
             controls = (target, *neighbors)
             panel_rows = opened + other_panel
             saw_item = None
+            verified = []
+
+            def expect_closed():
+                elements = expect(*controls, disabled, "Result: No action", "Layout: compact", absent=panel_rows)
+                assert not elements[disabled]["enabled"], f"{disabled} must remain disabled"
+
+            def expect_opened():
+                items = expect(*opened, absent=(*other_panel, *controls, disabled, "Result: No action", "Layout: compact"))
+                assert not any(label.startswith("Result: ") for label in items), "Modal AX exposed a background result"
+                for label in opened:
+                    assert items[label]["type"] == "Button", f"{label} must be a modal action button"
+                    assert items[label]["enabled"] == (label != "Locked file"), f"Unexpected enabled state for {label}"
+
             try:
                 launch(target, direction, navigation_variant=navigation_variant, native_trigger=native_trigger)
-                elements = expect(*controls, disabled, "Result: No action", absent=panel_rows)
-                assert not elements[disabled]["enabled"], f"{disabled} must remain disabled"
+                expect_closed()
                 routing = (trace_folder / "routing.log").read_text(encoding="utf-8")
                 assert ("compact native trigger row" in routing) == native_trigger, "Unexpected trigger comparison variant"
 
@@ -395,7 +407,7 @@ def main():
                 initial = focus_outlines(trace_folder / "01-launch.png", controls, role="AXButton")
                 print(f"FOCUS: {label} launch: {initial!r}", flush=True)
                 calibrate_ingress(initial, tab, target, neighbors)
-                expect(target, "Result: No action", absent=panel_rows)
+                expect_closed()
                 assert focus_outlines(trace("before-space"), controls, role="AXButton") == (target,), (
                     f"{target} lost its unique outline before Space"
                 )
@@ -404,27 +416,41 @@ def main():
                     saw_item = error.saw_item
                 status, detail = "INCONCLUSIVE", str(error)
             else:
+                phase = "Space after a verified round trip"
                 try:
                     press(44)
-                    items = expect(*opened, "Result: No action", absent=other_panel)
-                    if component == "menubar":
-                        assert not items["Locked file"]["enabled"], "Locked file must remain disabled"
+                    expect_opened()
+                    verified.append("opened-isolated-panel")
+                    print(f"PASS PHASE: {label}: Space opened the isolated panel {opened!r}", flush=True)
+
+                    phase = "Escape with unchanged result and restored controls"
+                    escape_shot = press(41)
+                    expect_closed()
+                    verified.append("escape-no-action")
+                    restored = focus_outlines(escape_shot, controls, role="AXButton")
+                    print(f"FOCUS: {label} after Escape: {restored!r}", flush=True)
+
+                    phase = "First Space after Escape, with no Tab or touch"
+                    press(44)
+                    expect_opened()
+                    verified.append("direct-space-reopen")
                 except (AssertionError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-                    status, detail = "FAIL", f"Space after a verified round trip: {error}"
+                    status, detail = "FAIL", f"{phase}: {error}"
                 else:
-                    status, detail = "PASS", f"One Space on the reselected {target} opened {opened!r}"
+                    status, detail = "PASS", f"Space opened {target}, Escape changed no result, and direct Space reopened it"
             if status != "PASS":
                 trace("failure")
-            outcomes.append({"case": label, "status": status, "detail": detail})
+            outcomes.append({"case": label, "status": status, "detail": detail, "verified": verified})
             print(f"{status}: {label}: {detail}", flush=True)
             return saw_item
 
         for direction in ("LTR", "RTL"):
             for case in cases:
-                run(direction, case, native_trigger=False)
-                saw_item = run(direction, case, native_trigger=True)
-                if case[0] == "navigation" and saw_item is False:
-                    # Save a separately named result; the matched structural lane remains inconclusive.
+                product_saw_item = run(direction, case, native_trigger=False)
+                native_saw_item = run(direction, case, native_trigger=True)
+                if case[0] == "navigation" and (product_saw_item is False or native_saw_item is False):
+                    # Keep both trigger styles as controls without replacing either scrolling result.
+                    run(direction, case, native_trigger=False, navigation_variant="no-scroll")
                     run(direction, case, native_trigger=True, navigation_variant="no-scroll")
         (trace_root / "ingress-results.json").write_text(json.dumps(outcomes, indent=2) + "\n", encoding="utf-8")
         unresolved = [row for row in outcomes if row["status"] != "PASS"]
