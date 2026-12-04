@@ -37,6 +37,7 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
     private var timer: Timer?
     private var lastFocusSample: String?
     private weak var diagnosticNextButton: NSButton?
+    private var returnKeyMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let environment = ProcessInfo.processInfo.environment
@@ -124,9 +125,25 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
             let focusTimer = Timer(timeInterval: 0.05, target: self, selector: #selector(sampleFocus), userInfo: nil, repeats: true)
             RunLoop.main.add(focusTimer, forMode: .common)
         }
+        if resize && environment["CALENDAR_XCUITEST_RESIZE_KEY"] == "return" {
+            returnKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                if event.charactersIgnoringModifiers == "\r" { self?.recordReturnResponder() }
+                return event
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
             self?.recordAccessibilityTree()
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if let returnKeyMonitor { NSEvent.removeMonitor(returnKeyMonitor) }
+    }
+
+    private func recordReturnResponder() {
+        guard let window, window.isKeyWindow, let responder = window.firstResponder else { return }
+        let label = responder === diagnosticNextButton ? "Next month" : String(describing: type(of: responder))
+        record("calendar-return-key", String(describing: ObjectIdentifier(responder)), label, String(Double(window.frame.width)))
     }
 
     @objc private func began(_ notification: Notification) {

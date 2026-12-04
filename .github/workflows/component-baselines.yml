@@ -1,4 +1,4 @@
-name: Calendar macOS keyboard entry and resize diagnostic
+name: Calendar macOS Return across resize diagnostic
 on: workflow_dispatch
 permissions:
   contents: read
@@ -9,6 +9,7 @@ jobs:
     env:
       CALENDAR_XCUITEST_AFTER_REVISION: f147396bb21c6ca4ea2785f769640962eac6b0ca
       CALENDAR_XCUITEST_RESIZE_ENTRY: keyboard
+      CALENDAR_XCUITEST_RESIZE_KEY: return
     steps:
       - uses: actions/checkout@v5
         with:

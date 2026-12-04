@@ -66,6 +66,7 @@ final class CaptionKeysTests: XCTestCase {
         app.launchEnvironment["CALENDAR_XCUITEST_RESIZE"] = "1"
         app.launchEnvironment["CALENDAR_XCUITEST_RESIZE_RTL"] = rtl ? "1" : "0"
         app.launchEnvironment["CALENDAR_XCUITEST_RESIZE_ENTRY"] = directEntry ? "appkit" : "keyboard"
+        app.launchEnvironment["CALENDAR_XCUITEST_RESIZE_KEY"] = key == .return ? "return" : "space"
         app.launch()
         defer {
             record("Calendar AppKit menu events", text: (try? String(contentsOf: log, encoding: .utf8)) ?? "No AppKit events")
@@ -78,15 +79,15 @@ final class CaptionKeysTests: XCTestCase {
             try calibrate(app, ledger: ledger)
             try require(stock.exists && stock.isHittable, "The stock keyboard button is unavailable")
             try tabTo(["calendar-stock-advance", "Stock advance"], app: app, ledger: ledger)
-            app.typeKey(key, modifierFlags: [])
-            _ = try observe("stock NSButton activating once with the chosen key") {
+            app.typeKey(.space, modifierFlags: [])
+            _ = try observe("stock NSButton activating once with Space") {
                 ledger.events.filter { $0.kind == "stock-advance" }.count == 1 ? true : nil
             }
         } catch {
             attachStartupTree(app)
             throw XCTSkip("INCONCLUSIVE: window, stock AppKit focus or native key could not qualify: \(error)")
         }
-        record("Calendar stock keyboard qualified", text: "Stock NSTextField, NSPopUpButton, and NSButton qualified for \(key)")
+        record("Calendar stock keyboard qualified", text: "Stock NSTextField and NSPopUpButton qualified. Stock NSButton accepted Space.")
 
         let nextMatches = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "Next month", "Next month"))
         let window = app.windows["Calendar Caption Keyboard Audit"]
@@ -96,8 +97,8 @@ final class CaptionKeysTests: XCTestCase {
         try resize(window, narrower: true)
         let priorClicks = ledger.events.filter { $0.kind == "stock-advance" }.count
         let stockTree = app.debugDescription
-        app.typeKey(key, modifierFlags: [])
-        let retainedStockFocus = (try? observe("stock NSButton receiving the same key after resizing") {
+        app.typeKey(.space, modifierFlags: [])
+        let retainedStockFocus = (try? observe("stock NSButton receiving Space after resizing") {
             ledger.events.filter { $0.kind == "stock-advance" }.count == priorClicks + 1 ? true : nil
         }) == true
         record("Calendar stock focus after resize", text: "key activated retained stock focus: \(retainedStockFocus)\n\(stockTree)")
@@ -172,7 +173,15 @@ final class CaptionKeysTests: XCTestCase {
                 record("Calendar key after resize focus failure", text: "key advanced Calendar: \(advanced)")
                 throw error
             }
+            let keyOffset = ledger.events.count
             app.typeKey(key, modifierFlags: [])
+            if key == .return {
+                let witness = try observe("AppKit received Return with the Calendar Next button as first responder") {
+                    ledger.events.dropFirst(keyOffset).last { $0.kind == "calendar-return-key" }
+                }
+                try require(witness.label == "Next month", "Return reached \(witness.label)")
+                if let nativeIdentity { try require(witness.identity == nativeIdentity, "Return reached a different responder") }
+            }
             try assertViewport(app, months: ["Dec", "Jan"], absent: "Nov")
             try require(popup(app, name: "Feb") == nil, "One key must advance exactly one month")
             try require(!ledger.events.contains { $0.kind == "day-selection" }, "Navigation wrote the bound selected day")
