@@ -16,6 +16,10 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           sw_vers
           xcodebuild -version
+      - name: Install XcodeGen if needed
+        run: |
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          xcodegen --version
       - name: Calibrate the stock UIKit contact lifetimes
         timeout-minutes: 14
         run: >-
