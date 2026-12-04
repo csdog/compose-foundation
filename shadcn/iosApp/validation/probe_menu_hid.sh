@@ -8,6 +8,11 @@ case "${1:-}" in
 esac
 output="${2:?Pass an artifact directory}"
 mkdir -p "$output"
+probe_args=(--size-class "$size_class")
+if [[ "${3:-}" == overflow ]]; then
+    [[ "$size_class" == compact ]] || { echo "The overflow probe requires an iPhone." >&2; exit 2; }
+    probe_args+=(--compact-overflow-only)
+fi
 
 work="$(mktemp -d)"
 device=''
@@ -58,5 +63,5 @@ nc -z 127.0.0.1 "$port"
     printf 'Simulator %s, runtime %s, ordinary hardware-keyboard mode\n' "$model" "$runtime"
     "$work/venv/bin/python" "$swiftui/validation/verify_menu_keyboard.py" \
         --idb "$work/venv/bin/idb" --companion "127.0.0.1:$port" --bundle "$bundle" --device "$device" \
-        --size-class "$size_class" --trace-output "$output"
+        --trace-output "$output" "${probe_args[@]}"
 } 2>&1 | tee "$output/verification.log"

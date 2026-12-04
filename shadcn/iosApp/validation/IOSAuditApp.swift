@@ -99,7 +99,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             }
             window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture(
                 rightToLeft: arguments.contains("--menus-rtl"), scope: scope,
-                includesOutsideInput: arguments.contains("--menus-outside-input")
+                includesOutsideInput: arguments.contains("--menus-outside-input"),
+                showsOverflowNavigation: arguments.contains("--menus-navigation-overflow")
             ))
             window.makeKeyAndVisible()
             return

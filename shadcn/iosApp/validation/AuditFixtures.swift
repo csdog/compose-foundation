@@ -187,13 +187,16 @@ struct MenuGroupsInteractionFixture: View {
     var rightToLeft = false
     var scope: Scope = .both
     var includesOutsideInput = false
+    var showsOverflowNavigation = false
 
     private let docsURL = URL(string: "https://ui.shadcn.com/docs")!
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             if scope != .navigation { menubar }
-            if scope != .menubar { navigationMenu }
+            if scope != .menubar {
+                if showsOverflowNavigation { overflowNavigationMenu } else { navigationMenu }
+            }
             if #available(iOS 15, macOS 12, *), includesOutsideInput {
                 MenuOutsideInputFixture()
             }
@@ -209,6 +212,31 @@ struct MenuGroupsInteractionFixture: View {
         }
         .padding()
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+    }
+
+    private var overflowNavigationMenu: some View {
+        GeometryReader { viewport in
+            VStack(alignment: .leading) {
+                NavigationMenu(groups: [
+                    .init(id: "file", title: "File", actions: [
+                        .init(id: "new", title: "New file") { result = "New file" },
+                    ]),
+                    .init(id: "skip", title: "Restricted", isEnabled: false, actions: []),
+                    .init(id: "locked", title: "Locked", actions: [
+                        .init(id: "blocked", title: "Locked action", isEnabled: false) { result = "Locked action" },
+                        .init(id: "inspect", title: "Inspect") { result = "Inspect" },
+                    ]),
+                    .init(id: "edit", title: "Edit", actions: [
+                        .init(id: "copy", title: "Copy") { result = "Copy" },
+                    ]),
+                ])
+                .frame(width: viewport.size.width)
+                .clipped()
+                let frame = viewport.frame(in: .global)
+                Text("Viewport: \(Int(frame.minX)) \(Int(frame.maxX))")
+            }
+        }
+        .frame(width: 290, height: 68)
     }
 
     private var menubar: some View {

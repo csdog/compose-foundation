@@ -15,7 +15,10 @@ def main():
     parser.add_argument("--idb", default="idb")
     parser.add_argument("--size-class", choices=("compact", "regular"))
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
+    parser.add_argument("--compact-overflow-only", action="store_true")
     args = parser.parse_args()
+    if args.compact_overflow_only and args.size_class == "regular":
+        parser.error("--compact-overflow-only requires a compact size class")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -70,17 +73,20 @@ def main():
         trace(f"hid-{key}")
 
     def launch(trigger, direction, outside_input=False):
-        mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
+        mode = "--menus-menubar-only" if trigger == "File" and not args.compact_overflow_only else "--menus-navigation-only"
         direction_args = ["--menus-rtl"] if direction == "RTL" else []
         outside_args = ["--menus-outside-input"] if outside_input else []
+        overflow_args = ["--menus-navigation-overflow"] if args.compact_overflow_only else []
         subprocess.run(
             ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
-             "--menus-interaction", mode, *direction_args, *outside_args,
+             "--menus-interaction", mode, *direction_args, *outside_args, *overflow_args,
              "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
             check=True,
             timeout=60,
         )
-        layouts = (args.size_class,) if args.size_class else ("compact", "regular")
+        layouts = ("compact",) if args.compact_overflow_only else (
+            (args.size_class,) if args.size_class else ("compact", "regular")
+        )
         deadline = time.monotonic() + 60
         readiness = "accessibility service unavailable"
         while time.monotonic() < deadline:
@@ -213,6 +219,42 @@ def main():
         expect("Outside focus: active", "Outside value: 12", "Result: No action", absent=("New file", "Copy"))
         return route
 
+    def check_navigation_overflow(_layout, forward):
+        initial = expect("File", "Result: No action")
+        viewport = next((label for label in initial if label.startswith("Viewport: ")), None)
+        assert viewport, "The overflow fixture must export its viewport coordinates"
+        left, right = map(int, viewport.removeprefix("Viewport: ").split())
+        assert 289 <= right - left <= 291, viewport
+
+        def visible(elements, label):
+            if label not in elements:
+                return False
+            frame = elements[label]["frame"]
+            return frame["width"] > 0 and left <= frame["x"] + frame["width"] / 2 <= right
+
+        assert visible(initial, "File"), "The first trigger must be visible for touch entry"
+        assert not visible(initial, "Edit"), "Edit must start outside the compact viewport"
+        tap("File")
+        expect("New file")
+        press(forward)
+        locked = expect("Inspect", "Locked action", absent=("New file", "Copy"))
+        assert not locked["Locked action"]["enabled"], "Locked action must remain disabled"
+        press(forward)
+        expect("Copy", absent=("Inspect", "New file"))
+        press(41)  # Escape must return to Edit and reveal it after the sheet dismisses.
+        for _ in range(12):
+            elements = read_elements()
+            if "Result: No action" in elements and "Copy" not in elements and visible(elements, "Edit"):
+                break
+            time.sleep(0.2)
+        else:
+            raise AssertionError("Escape did not reveal the focused Edit trigger in the compact viewport")
+        trace("edit-revealed")
+        press(40)
+        expect("Copy", absent=("Inspect", "New file"))
+        press(40)
+        expect("Edit", "Result: Copy", absent=("Copy",))
+
     failures = []
     for direction, forward, backward in (("LTR", 79, 80), ("RTL", 80, 79)):
         cases = (
@@ -225,6 +267,8 @@ def main():
         )
         if args.size_class == "regular":
             cases += (("menubar-outside-input", "File", check_outside_input, (forward,)),)
+        if args.compact_overflow_only:
+            cases = (("navigation-compact-overflow", "File", check_navigation_overflow, (forward,)),)
         for label, trigger, check, keys in cases:
             name = f"{direction.lower()}-{label}"
             trace_folder = trace_root / name
