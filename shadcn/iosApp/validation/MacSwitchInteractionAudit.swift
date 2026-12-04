@@ -21,6 +21,7 @@ private final class SwitchAuditState: ObservableObject {
     @Published private(set) var isOn = false
     @Published var isEnabled = true
     var focus: SwitchAuditFocus?
+    var beforeActivations = 0
     var afterActivations = 0
     var deliveredKeyDown: NSEvent?
     private(set) var writes = 0
@@ -33,7 +34,6 @@ private final class SwitchAuditState: ObservableObject {
 
 private struct SwitchAuditFixture: View {
     @ObservedObject var state: SwitchAuditState
-    @FocusState private var beforeFocused: Bool
     @FocusedValue(\.switchAuditFocus) private var focus
     let stock: Bool
     let keyboard: Bool
@@ -41,8 +41,7 @@ private struct SwitchAuditFixture: View {
     var body: some View {
         VStack(spacing: 0) {
             if keyboard {
-                Button("Before switch") {}
-                    .focused($beforeFocused)
+                Button("Before switch") { state.beforeActivations += 1 }
                     .focusedValue(\.switchAuditFocus, .before)
                     .frame(height: 44)
             } else {
@@ -68,7 +67,6 @@ private struct SwitchAuditFixture: View {
             }
         }
         .frame(width: 240, height: keyboard ? 132 : 88)
-        .defaultFocus($beforeFocused, true)
         .onChange(of: focus, initial: true) { _, focused in state.focus = focused }
         .shadcnTheme(Theme(preset: .nova))
     }
@@ -149,7 +147,22 @@ private struct MacSwitchInteractionAudit {
         let tab: (UInt16, String) = (48, "\t")
         let backTab: (UInt16, String) = (48, "\u{19}")
         let space: (UInt16, String) = (49, " ")
-        require(state.focus == .before, "Keyboard audit starts on the preceding native button", inconclusive: true)
+        let keyboardNavigation = NSApp.isFullKeyboardAccessEnabled
+        print("APPKIT Keyboard navigation=\(keyboardNavigation) initialFocus=\(state.focus?.rawValue ?? "none")")
+        require(keyboardNavigation, "AppKit must observe Keyboard navigation enabled", inconclusive: true)
+        for attempt in 1...5 where state.focus != .before {
+            await press(tab, state: state, in: window)
+            print("STARTUP Tab \(attempt) focus=\(state.focus?.rawValue ?? "none")")
+        }
+        require(state.focus == .before, "Native Tab did not reach the preceding button", inconclusive: true)
+        require(!state.isOn && state.writes == 0 && state.beforeActivations == 0 && state.afterActivations == 0,
+                "Startup Tab must not activate any button", inconclusive: true)
+        await press(space, state: state, in: window)
+        require(state.focus == .before && state.beforeActivations == 1 && state.afterActivations == 0
+                && !state.isOn && state.writes == 0,
+                "Native Space must activate only the preceding button once", inconclusive: true)
+        print("CALIBRATED: Native Space activated the preceding button once")
+
         await press(tab, state: state, in: window)
         expectFocus(.target, "One native Tab reaches the enabled target")
         require(!state.isOn && state.writes == 0, "Tab itself must not activate the target", inconclusive: stock)
