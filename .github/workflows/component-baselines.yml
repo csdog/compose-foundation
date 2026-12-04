@@ -13,7 +13,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v5
         with:
-          ref: 899c3f7f3c3d767ac9771d73f69be01b4ffd1fe0
+          ref: ae5fa258019d6212c7de8c1df8a0a2d0025c94c6
           path: sheet-product
           persist-credentials: false
       - name: Select Xcode 26.2
