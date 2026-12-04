@@ -54,6 +54,7 @@ import com.toutiaoyan.compose.ui.components.button.ButtonSize
 import com.toutiaoyan.compose.ui.components.button.ButtonVariant
 import com.toutiaoyan.compose.ui.components.card.Card
 import com.toutiaoyan.compose.ui.components.card.CardSize
+import com.toutiaoyan.compose.ui.components.checkbox.Checkbox
 import com.toutiaoyan.compose.ui.components.dialog.Dialog
 import com.toutiaoyan.compose.ui.components.dialog.DialogContent
 import com.toutiaoyan.compose.ui.components.dialog.DialogDescription
@@ -100,6 +101,8 @@ internal fun CreateCustomizer(
 ) {
     var presetInput by remember { mutableStateOf("") }
     var invalidPreset by remember { mutableStateOf(false) }
+    var showWebExport by remember { mutableStateOf(false) }
+    var webProject by remember { mutableStateOf(CreateWebProject()) }
     val presetCode = "--preset ${configuration.toPresetCode()}"
     val snippet =
         """
@@ -374,10 +377,10 @@ internal fun CreateCustomizer(
                             invalidPreset = false
                         },
                         invalid = invalidPreset,
-                        placeholder = "Paste a Compose Foundation preset",
+                        placeholder = "Paste a shadcn or Compose Foundation preset",
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    if (invalidPreset) FieldError("Enter a valid Compose Foundation preset code.")
+                    if (invalidPreset) FieldError("Enter a supported preset code.")
                 }
             }
             DialogFooter(modifier = Modifier.padding(top = twSpacing.md)) {
@@ -393,7 +396,7 @@ internal fun CreateCustomizer(
                 }
                 Button(
                     onClick = {
-                        val next = CreateConfiguration.fromPresetCode(presetInput)
+                        val next = CreateConfiguration.fromPresetCode(presetInput, configuration.componentBase)
                         if (next == null) {
                             invalidPreset = true
                         } else {
@@ -415,7 +418,21 @@ internal fun CreateCustomizer(
                 DialogTitle("Get Code")
                 DialogDescription("Copy the current preset or install it with the component registry.")
             }
-            CreateRegistryExport(configuration)
+            Row(horizontalArrangement = Arrangement.spacedBy(twSpacing.sm), modifier = Modifier.padding(top = twSpacing.sm)) {
+                Button(
+                    onClick = { showWebExport = false },
+                    variant = if (showWebExport) ButtonVariant.Outline else ButtonVariant.Default,
+                ) { Text { "Native Registry" } }
+                Button(
+                    onClick = { showWebExport = true },
+                    variant = if (showWebExport) ButtonVariant.Default else ButtonVariant.Outline,
+                ) { Text { "shadcn Web" } }
+            }
+            if (showWebExport) {
+                CreateWebProjectExport(configuration, webProject) { webProject = it }
+            } else {
+                CreateRegistryExport(configuration)
+            }
             DialogFooter(modifier = Modifier.padding(top = twSpacing.md)) {
                 Button(onClick = { onDialogChange(null) }, variant = ButtonVariant.Outline) {
                     Text { "Close" }
@@ -426,6 +443,59 @@ internal fun CreateCustomizer(
                 Button(onClick = codeCopy.copy) {
                     CopyLabel(codeCopy.justCopied, "Copy Code")
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateWebProjectExport(
+    configuration: CreateConfiguration,
+    project: CreateWebProject,
+    onChange: (CreateWebProject) -> Unit,
+) {
+    val command = project.command(configuration)
+    val commandCopy = rememberCopyToClipboard(command.orEmpty())
+    val preset = configuration.toOfficialPresetCode()
+    val presetCopy = rememberCopyToClipboard(preset.orEmpty())
+    Column(verticalArrangement = Arrangement.spacedBy(twSpacing.sm), modifier = Modifier.padding(top = twSpacing.md)) {
+        PresetSelectorRow(
+            label = "Template",
+            value = project.template.label,
+            options = CreateWebTemplate.entries,
+            onValueChange = { onChange(project.copy(template = it)) },
+            optionLabel = { it.label },
+            swatch = {},
+            lockable = false,
+        )
+        PresetSelectorRow(
+            label = "Package manager",
+            value = project.packageManager.label,
+            options = CreatePackageManager.entries,
+            onValueChange = { onChange(project.copy(packageManager = it)) },
+            optionLabel = { it.label },
+            swatch = {},
+            lockable = false,
+        )
+        Checkbox(
+            text = "Monorepo",
+            checked = project.monorepo && project.template.supportsMonorepo,
+            onCheckedChange = { onChange(project.copy(monorepo = it)) },
+            enabled = project.template.supportsMonorepo,
+        )
+        Checkbox(text = "Right to left", checked = project.rtl, onCheckedChange = { onChange(project.copy(rtl = it)) })
+        Checkbox(text = "Pointer cursor", checked = project.pointer, onCheckedChange = { onChange(project.copy(pointer = it)) })
+        if (command == null) {
+            Text(variant = TextVariant.BodySmall, textStyle = TextColors.Muted) {
+                "Select shadcn-compatible fonts, radius and menu accent to export a web preset."
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(twSpacing.sm)) {
+            Button(onClick = presetCopy.copy, enabled = preset != null, variant = ButtonVariant.Outline) {
+                CopyLabel(presetCopy.justCopied, "Copy shadcn Preset")
+            }
+            Button(onClick = commandCopy.copy, enabled = command != null) {
+                CopyLabel(commandCopy.justCopied, "Copy Init Command")
             }
         }
     }

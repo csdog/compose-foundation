@@ -4,7 +4,7 @@ import com.toutiaoyan.compose.ui.tokens.Accent
 import com.toutiaoyan.compose.ui.tokens.BaseColor
 import com.toutiaoyan.compose.ui.tokens.StylePreset
 
-internal val BODY_FONTS = listOf("Inter", "Geist", "Geist Mono", "System", "Mono")
+internal val BODY_FONTS = CREATE_FONT_FAMILIES + listOf("System", "Mono")
 private const val INHERIT_HEADING_FONT = "Inherit"
 internal val HEADING_FONTS = listOf(INHERIT_HEADING_FONT) + BODY_FONTS + "Serif"
 internal val ICON_LIBRARIES = listOf("Lucide", "Hugeicons", "Tabler", "Phosphor", "Remix Icon")
@@ -32,7 +32,16 @@ internal val MENU_COLORS =
         "Inverted / Translucent",
     )
 internal val MENU_ACCENTS = listOf("Subtle", "Bold", "Primary", "Muted")
-internal val COMPONENT_BASES = listOf("Base UI", "Radix", "React Aria")
+private val componentBaseIds = mapOf("Base UI" to "base", "Radix" to "radix", "React Aria" to "aria", "UI SDK" to "ui-sdk")
+internal val COMPONENT_BASES = componentBaseIds.keys.toList()
+private val iconLibraryIds = ICON_LIBRARIES.associateWith { it.lowercase().replace(" ", "") }
+private val menuColorIds =
+    mapOf(
+        "Default / Solid" to "default",
+        "Default / Translucent" to "default-translucent",
+        "Inverted / Solid" to "inverted",
+        "Inverted / Translucent" to "inverted-translucent",
+    )
 
 internal data class CreateConfiguration(
     val style: StylePreset = StylePreset.Nova,
@@ -40,7 +49,7 @@ internal data class CreateConfiguration(
     val accent: Accent = Accent.Base,
     val chartColor: String = baseColor.label,
     val headingFont: String = HEADING_FONTS.first(),
-    val bodyFont: String = BODY_FONTS.first(),
+    val bodyFont: String = "Inter",
     val iconLibrary: String = ICON_LIBRARIES.first(),
     val radius: String = RADII.first(),
     val menuColor: String = MENU_COLORS.first(),
@@ -58,6 +67,8 @@ internal data class CreateConfiguration(
 
     fun canChooseMenuAccent(choice: String): Boolean = !hasTranslucentMenu || choice == effectiveMenuAccent
 
+    val shadcnBaseId: String get() = componentBaseIds.getValue(componentBase)
+
     fun changeBase(next: BaseColor): CreateConfiguration =
         copy(
             baseColor = next,
@@ -66,6 +77,24 @@ internal data class CreateConfiguration(
 
     fun toPresetCode(): String =
         (listOf(PRESET_VERSION) + presetFields().map { (key, value) -> "$key=$value" }).joinToString("~")
+
+    fun toOfficialPresetCode(): String? {
+        val bodyFontId = CREATE_FONT_IDS[bodyFont] ?: return null
+        val headingFontId =
+            if (headingFont == INHERIT_HEADING_FONT) "inherit" else CREATE_FONT_IDS[headingFont] ?: return null
+        return CreateShadcnPreset(
+            style = style.name.lowercase(),
+            baseColor = baseColor.name.lowercase(),
+            theme = (if (accent == Accent.Base) baseColor.name else accent.name).lowercase(),
+            chartColor = chartColor.lowercase(),
+            iconLibrary = iconLibraryIds.getValue(iconLibrary),
+            font = bodyFontId,
+            fontHeading = headingFontId,
+            radius = radius.lowercase(),
+            menuAccent = effectiveMenuAccent.lowercase(),
+            menuColor = menuColorIds.getValue(menuColor),
+        ).normalized().encodeV2()
+    }
 
     private fun presetFields(): Map<String, String> =
         mapOf(
@@ -102,10 +131,17 @@ internal data class CreateConfiguration(
             return configuration.copy(radius = availableRadii.randomOrNull() ?: configuration.radius)
         }
 
-        fun fromPresetCode(input: String): CreateConfiguration? =
-            runCatching {
-                require(input.length <= MAX_PRESET_INPUT_LENGTH)
-                val parts = input.trim().removePrefix("--preset ").trim().split('~')
+        fun fromPresetCode(
+            input: String,
+            currentBase: String = COMPONENT_BASES.first(),
+        ): CreateConfiguration? {
+            if (input.length > MAX_PRESET_INPUT_LENGTH) return null
+            val code = input.trim().removePrefix("--preset ").trim()
+            if (!code.startsWith("$PRESET_VERSION~")) {
+                return CreateShadcnPreset.decode(code)?.normalized()?.toConfiguration(currentBase)
+            }
+            return runCatching {
+                val parts = code.split('~')
                 require(parts.first() == PRESET_VERSION)
                 val values = parts.drop(1).associate { it.substringBefore('=') to it.substringAfter('=', "") }
                 require(values.size == parts.size - 1)
@@ -127,8 +163,28 @@ internal data class CreateConfiguration(
                 require(preset.presetFields().keys == values.keys)
                 preset
             }.getOrNull()
+        }
     }
 }
+
+private fun CreateShadcnPreset.toConfiguration(componentBase: String): CreateConfiguration? {
+    val base = BaseColor.entries.firstOrNull { it.name.equals(baseColor, ignoreCase = true) } ?: return null
+    return CreateConfiguration(
+        style = StylePreset.entries.first { it.name.equals(style, ignoreCase = true) },
+        baseColor = base,
+        accent = if (theme == baseColor) Accent.Base else Accent.entries.first { it.name.equals(theme, ignoreCase = true) },
+        chartColor = chartColors(base).first { it.equals(chartColor, ignoreCase = true) },
+        headingFont = if (fontHeading == "inherit") INHERIT_HEADING_FONT else CREATE_FONT_IDS.labelFor(fontHeading),
+        bodyFont = CREATE_FONT_IDS.labelFor(font),
+        iconLibrary = iconLibraryIds.labelFor(iconLibrary),
+        radius = RADII.first { it.equals(radius, ignoreCase = true) },
+        menuColor = menuColorIds.labelFor(menuColor),
+        menuAccent = MENU_ACCENTS.first { it.equals(menuAccent, ignoreCase = true) },
+        componentBase = componentBase,
+    )
+}
+
+private fun Map<String, String>.labelFor(id: String): String = entries.first { it.value == id }.key
 
 private fun Map<String, String>.option(
     key: String,

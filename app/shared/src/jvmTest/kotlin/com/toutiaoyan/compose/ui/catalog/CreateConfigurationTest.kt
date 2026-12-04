@@ -1,6 +1,10 @@
 package com.toutiaoyan.compose.ui.catalog
 
 import com.toutiaoyan.compose.ui.catalog.create.CreateConfiguration
+import com.toutiaoyan.compose.ui.catalog.create.CreatePackageManager
+import com.toutiaoyan.compose.ui.catalog.create.CreateWebProject
+import com.toutiaoyan.compose.ui.catalog.create.CreateWebTemplate
+import com.toutiaoyan.compose.ui.catalog.docs.sourceInstallations
 import com.toutiaoyan.compose.ui.tokens.Accent
 import com.toutiaoyan.compose.ui.tokens.BaseColor
 import com.toutiaoyan.compose.ui.tokens.StylePreset
@@ -36,7 +40,7 @@ class CreateConfigurationTest {
     @Test
     fun invalidOrIncompletePresetIsRejected() {
         assertNull(CreateConfiguration.fromPresetCode(""))
-        assertNull(CreateConfiguration.fromPresetCode("b2D0wqNxT"))
+        assertNull(CreateConfiguration.fromPresetCode("b2D0wqNx!"))
         assertNull(CreateConfiguration.fromPresetCode(customized.toPresetCode().replace("Serif", "unsupported")))
         assertNull(CreateConfiguration.fromPresetCode(customized.toPresetCode().substringBeforeLast('~')))
         assertNull(CreateConfiguration.fromPresetCode(customized.toPresetCode() + "~style=Nova"))
@@ -92,5 +96,37 @@ class CreateConfigurationTest {
         val solid = customized.copy(menuColor = "Inverted / Solid")
         assertEquals("Bold", solid.effectiveMenuAccent)
         assertTrue(solid.canChooseMenuAccent("Bold"))
+    }
+
+    @Test
+    fun officialPresetRoundTripsDesignWithoutChangingTheCurrentBase() {
+        val code = "b2D0wqNxT"
+        val design = requireNotNull(CreateConfiguration.fromPresetCode("--preset $code", currentBase = "UI SDK"))
+        assertEquals(StylePreset.Luma, design.style)
+        assertEquals(Accent.Blue, design.accent)
+        assertEquals("Emerald", design.chartColor)
+        assertEquals("Geist", design.bodyFont)
+        assertEquals("Inherit", design.headingFont)
+        assertEquals("UI SDK", design.componentBase)
+        assertEquals(code, design.toOfficialPresetCode())
+        assertNull(design.copy(bodyFont = "System").toOfficialPresetCode())
+    }
+
+    @Test
+    fun webExportKeepsProjectFlagsSeparateFromTheDesignCode() {
+        val design = requireNotNull(CreateConfiguration.fromPresetCode("b2D0wqNxT", currentBase = "UI SDK"))
+        val project = CreateWebProject(CreateWebTemplate.Vite, CreatePackageManager.Pnpm, monorepo = true, rtl = true, pointer = true)
+        val command = "pnpm dlx shadcn@4.24.1 init --preset b2D0wqNxT --base ui-sdk --template "
+        assertEquals(command + "vite --monorepo --rtl --pointer", project.command(design))
+        assertEquals(command + "laravel --rtl --pointer", project.copy(template = CreateWebTemplate.Laravel).command(design))
+    }
+
+    @Test
+    fun nativeRegistryExportKeepsExistingInstallCommands() {
+        assertTrue(sourceInstallations("theme").all { "npx shadcn@latest add" in it.code })
+        val profiles = sourceInstallations("theme", includeCreateProfile = true)
+        assertTrue(profiles.all { "npx shadcn@4.24.1 add" in it.code })
+        assertTrue(profiles.all { "\"\$PWD/compose-foundation-preset.json\"" in it.code })
+        assertTrue(profiles[2].code.contains("/r/swiftui/theme.json"))
     }
 }

@@ -8,14 +8,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.toutiaoyan.compose.tailwind.core.LocalTwRadius
 import com.toutiaoyan.compose.tailwind.core.TwRadiusScale
-import com.toutiaoyan.compose.ui.catalog.catalogFontFamily
-import com.toutiaoyan.compose.ui.catalog.catalogMonoFontFamily
 import com.toutiaoyan.compose.ui.theme.Theme
 import com.toutiaoyan.compose.ui.theme.currentTheme
 import com.toutiaoyan.compose.ui.tokens.Radius
-import compose_foundation.app.shared.generated.resources.Res
-import compose_foundation.app.shared.generated.resources.inter
-import org.jetbrains.compose.resources.Font
 
 internal val LocalCreatePreviewConfiguration = staticCompositionLocalOf { CreateConfiguration() }
 
@@ -56,10 +51,8 @@ internal fun CreatePreviewTheme(
 @Composable
 private fun createFontFamily(name: String): FontFamily =
     when (name) {
-        "Geist" -> catalogFontFamily()
-        "Geist Mono" -> catalogMonoFontFamily()
         "Serif" -> FontFamily.Serif
         "Mono" -> FontFamily.Monospace
         "System" -> FontFamily.Default
-        else -> FontFamily(Font(Res.font.inter))
+        else -> checkNotNull(createPreviewFontFamily(name))
     }
