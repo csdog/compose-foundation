@@ -37,8 +37,9 @@ final class IOSToastMotionAuditScene: NSObject, UIWindowSceneDelegate {
         self.markers = markers
 
         let arguments = CommandLine.arguments
-        let stackMiddle = arguments.contains("--stack-middle")
-        let queued = stackMiddle || arguments.contains("--queue") || arguments.contains("--queue-top")
+        let stackMiddle = arguments.contains("--stack-middle") || arguments.contains("--stack-fade-middle")
+        let tagSingle = arguments.contains("--stack-fade-single")
+        let queued = stackMiddle || tagSingle || arguments.contains("--queue") || arguments.contains("--queue-top")
             || arguments.contains("--queue-center")
         let alignment: Alignment = if arguments.contains("--queue-center") { .center }
             else if arguments.contains("--queue-top") { .topTrailing }
@@ -46,7 +47,7 @@ final class IOSToastMotionAuditScene: NSObject, UIWindowSceneDelegate {
         let captureID = arguments.first { $0.hasPrefix("--capture-id=") }
             .map { String($0.dropFirst("--capture-id=".count)) } ?? "single"
         window.rootViewController = UIHostingController(rootView: ToastMotionFixture(
-            queued: queued, stackMiddle: stackMiddle, alignment: alignment,
+            queued: queued, stackMiddle: stackMiddle, tagSingle: tagSingle, alignment: alignment,
             expectsReducedMotion: arguments.contains("--reduced"),
             captureID: captureID, signal: signal
         ))
@@ -63,6 +64,7 @@ private struct ToastMotionFixture: View {
 
     let queued: Bool
     let stackMiddle: Bool
+    let tagSingle: Bool
     let alignment: Alignment
     let expectsReducedMotion: Bool
     let captureID: String
@@ -72,7 +74,7 @@ private struct ToastMotionFixture: View {
         var palette = Palette.neutralLight
         palette.card = Color(red: 1, green: 0, blue: 1)
         #if !TOAST_STACK_MOTION_AUDIT
-        if stackMiddle { palette.destructive = Color(red: 0, green: 1, blue: 1) }
+        if stackMiddle || tagSingle { palette.destructive = Color(red: 0, green: 1, blue: 1) }
         #endif
         return Theme(preset: .nova, light: palette)
     }
@@ -97,7 +99,7 @@ private struct ToastMotionFixture: View {
         .ignoresSafeArea()
         .shadcnTheme(theme)
         #if TOAST_STACK_MOTION_AUDIT
-        .environment(\.toastStackMotionMarker, stackMiddle)
+        .environment(\.toastStackMotionMarker, stackMiddle || tagSingle)
         #endif
         .onAppear { Task { await record() } }
     }
@@ -129,6 +131,8 @@ private struct ToastMotionFixture: View {
                 queue.show("First", durationMilliseconds: 0)
                 dismissTarget = queue.show("Middle", message: "Recorded target", variant: .error, durationMilliseconds: 0)
                 queue.show("Last", durationMilliseconds: 0)
+            } else if tagSingle {
+                dismissTarget = queue.show("Toast", message: "Recorded target", variant: .error, durationMilliseconds: 0)
             } else if queued {
                 queue.show("Recorded toast", durationMilliseconds: 0)
                 dismissTarget = nil

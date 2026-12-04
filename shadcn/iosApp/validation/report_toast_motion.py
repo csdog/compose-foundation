@@ -90,7 +90,22 @@ def measure_cyan_tag(pixels, width, top):
     return ([rows[0], rows[-1] + 1], area) if len(rows) >= 4 else (None, 0)
 
 
-def measured_frames(video, stack_middle=False):
+def cyan_core(pixels, width, top):
+    # The cyan square is 18 px wide. Its opaque 8×8 core survives edge
+    # antialiasing and filters out thin or partially occluded shapes.
+    stride = width * 3
+    left = width // 2 - 4
+    rows = []
+    for offset in range(0, len(pixels), stride):
+        start = offset + left * 3
+        rows.append(min(min(green - red, blue - red)
+                        for red, green, blue in rgb(pixels[start:start + 24])))
+    cores = [min(rows[index:index + 8]) for index in range(len(rows) - 7)]
+    best = max(range(len(cores)), key=cores.__getitem__)
+    return [top + best + 4, cores[best]]
+
+
+def measured_frames(video, track_tag=False, measure_fade=False):
     times = read_times(video)
     markers = samples(video, "1:1:24:216", len(times), 3)
     columns = samples(video, f"1:{HEIGHT}:{WIDTH // 2}:0", len(times), 3 * HEIGHT)
@@ -101,7 +116,7 @@ def measured_frames(video, stack_middle=False):
     ]
     viewport = next((bounds for frame, column in zip(frames, columns) if frame["marker"] == "idle"
                      and (bounds := viewport_bounds(column)) is not None), None)
-    if stack_middle and viewport:
+    if track_tag and viewport:
         # The leading icon starts 32pt inside the centered 350pt fixture.
         left, width = (WIDTH - 350 * 3) // 2 + 32 * 3 - 4, 56
         top, bottom = viewport[0] - 4, viewport[1] + 4
@@ -109,6 +124,8 @@ def measured_frames(video, stack_middle=False):
         for frame, column, tag in zip(frames, columns, tags):
             bounds, area = measure_cyan_tag(tag, width, top)
             frame.update(cards=card_runs(column), middleTag=bounds, middleTagArea=area)
+            if measure_fade:
+                frame["cyanCore"] = cyan_core(tag, width, top)
     return frames, viewport
 
 
@@ -211,16 +228,75 @@ def save_middle_frames(video, directory, diagnosis):
             ], check=True, timeout=30)
 
 
+def fade_samples(frames, viewport, close):
+    settled_y, settled_chroma = frames[close - 1]["cyanCore"]
+    empty_chroma = frames[-1]["cyanCore"][1]
+    assert settled_chroma >= 180 and empty_chroma <= 30, "Invalid cyan marker calibration"
+    samples = []
+    for index in range(close, len(frames)):
+        frame = frames[index]
+        elapsed = frame["time"] - frames[close]["time"]
+        if elapsed > 440:
+            break
+        y, chroma = frame["cyanCore"]
+        relative_chroma = (chroma - empty_chroma) / (settled_chroma - empty_chroma)
+        if settled_y + 6 <= y <= viewport[1] - 8 and 0.25 <= relative_chroma <= 0.85:
+            samples.append({"frame": index, "milliseconds": elapsed, "y": y, "relativeChroma": relative_chroma})
+    for first in samples:
+        for second in samples:
+            if (8 <= second["milliseconds"] - first["milliseconds"] <= 140
+                    and second["y"] >= first["y"] + 3
+                    and second["relativeChroma"] <= first["relativeChroma"] - 0.06):
+                return [first, second]
+    return []
+
+
+def validate_exit_fade(frames, viewport, native_ms, middle):
+    assert viewport, "Could not find the Toast viewport"
+    close = next(index for index, frame in enumerate(frames) if frame["marker"] == "close")
+    opened = next(index for index, frame in enumerate(frames) if frame["marker"] == "open")
+    before, after = frames[close - 1], frames[-1]
+    assert 0 < opened < close and native_ms is not None and 800 <= native_ms <= 1200, "Invalid native marker interval"
+    assert frames[close - 2]["cards"] == before["cards"], "The open stack did not settle"
+    assert not frames[opened - 1]["cards"], "The stack was not initially empty"
+    assert after["marker"] == "close" and after["time"] - frames[close]["time"] >= 600
+    assert len(before["cards"]) == (3 if middle else 1) and before["middleTag"]
+    target_top, target_bottom = before["cards"][1 if middle else 0]
+    assert target_top <= before["middleTag"][0] <= before["middleTag"][1] <= target_bottom
+    assert after["cyanCore"][1] <= 30 and not after["middleTag"], "The target is still visible"
+    if not middle:
+        assert not after["cards"], "The single Toast did not fully disappear"
+        samples = fade_samples(frames, viewport, close)
+        assert len(samples) == 2, "No two distinct, partially faded frames while moving toward the edge"
+        return {"fadeSamples": samples}
+
+    # The middle tag can pass behind the bottom survivor, so its area and
+    # disappearance cannot distinguish fading from occlusion in this lane.
+    assert len(after["cards"]) == 2, "Both surviving Toasts must remain visible"
+    upper, target, lower = before["cards"]
+    moved, anchored = after["cards"]
+    offset = lower[0] - target[0]
+    assert all(abs(end - start) <= 4 for end, start in zip(anchored, lower)), "The bottom Toast moved"
+    assert all(abs(end - start - offset) <= 4 for end, start in zip(moved, upper)), "The upper Toast did not compact"
+    return {"initialCards": before["cards"], "compactedCards": after["cards"]}
+
+
 def main():
     directory, scenario = Path(sys.argv[1]), sys.argv[2]
     video = directory / "recording.mov"
-    frames, viewport = measured_frames(video, stack_middle=scenario == "stack-middle")
+    exit_fade = scenario in ("stack-fade-single", "stack-fade-middle")
+    frames, viewport = measured_frames(video, track_tag=exit_fade or scenario == "stack-middle", measure_fade=exit_fade)
     timing = directory / "native-marker-ms.txt"
     native_ms = float(timing.read_text()) if timing.is_file() else None
     evidence = {"viewport": viewport, "nativeMarkerIntervalMs": native_ms, "frames": frames}
     if scenario == "stack-middle":
         evidence["middleExit"] = diagnose_middle_exit(frames, viewport)
     (directory / "frames.json").write_text(json.dumps(evidence, indent=2))
+    if exit_fade:
+        result = validate_exit_fade(frames, viewport, native_ms, middle=scenario == "stack-fade-middle")
+        (directory / "exit-fade.json").write_text(json.dumps(result, indent=2))
+        print(f"PASS {scenario}: {result}", flush=True)
+        return
     if scenario == "stack-middle":
         diagnosis = evidence["middleExit"]
         save_middle_frames(video, directory, diagnosis)
