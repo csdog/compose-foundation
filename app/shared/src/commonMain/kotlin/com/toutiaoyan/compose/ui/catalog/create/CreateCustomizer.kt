@@ -796,7 +796,9 @@ internal fun <T> PresetSelectorRow(
         preview?.clear()
         keyboard.close(dismissal) { open = false }
     }
-    CreateInitialEscape(isOpen = isPopupOpen) { close(CreatePickerKeyboard.Exit.ReturnToTrigger) }
+    CreateInitialEscape(isOpen = isPopupOpen, restoreBrowserFocus = true) {
+        close(CreatePickerKeyboard.Exit.ReturnToTrigger)
+    }
 
     fun select(
         option: T,

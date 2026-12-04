@@ -80,7 +80,7 @@ fun main() {
                 )
             }
         val searchRequests = remember { browserSearchRequests() }
-        val createEscape = remember { CreateBrowserEscape()::register }
+        val createEscape = remember { CreateBrowserEscape(documentScrollHost::focusCanvasIfUnfocused)::register }
         CompositionLocalProvider(
             LocalDocNavigation provides docNavigation,
             LocalDocExternalLink provides { href -> window.open(href, "_blank", "noopener,noreferrer") },

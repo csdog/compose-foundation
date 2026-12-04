@@ -53,18 +53,19 @@ import com.toutiaoyan.compose.ui.tokens.BaseColor
 import com.toutiaoyan.compose.ui.tokens.StylePreset
 
 /** Lets the Web host handle Escape before a freshly opened Create surface receives browser focus. */
-val LocalCreateUnfocusedEscape = staticCompositionLocalOf<((() -> Unit) -> (() -> Unit))?> { null }
+val LocalCreateUnfocusedEscape = staticCompositionLocalOf<((Boolean, () -> Unit) -> (() -> Unit))?> { null }
 
 @Composable
 internal fun CreateInitialEscape(
     isOpen: () -> Boolean,
+    restoreBrowserFocus: Boolean = false,
     dismiss: () -> Unit,
 ) {
     val registerUnfocusedEscape = LocalCreateUnfocusedEscape.current
     val onDismiss by rememberUpdatedState({ if (isOpen()) dismiss() })
     val open = isOpen()
-    DisposableEffect(open, registerUnfocusedEscape) {
-        val dispose = if (open) registerUnfocusedEscape?.invoke { onDismiss() } else null
+    DisposableEffect(open, registerUnfocusedEscape, restoreBrowserFocus) {
+        val dispose = if (open) registerUnfocusedEscape?.invoke(restoreBrowserFocus) { onDismiss() } else null
         onDispose { dispose?.invoke() }
     }
 }

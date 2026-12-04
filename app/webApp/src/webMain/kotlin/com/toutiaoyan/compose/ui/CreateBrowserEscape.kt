@@ -5,8 +5,11 @@ import kotlinx.browser.window
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.KeyboardEvent
 
-internal class CreateBrowserEscape {
-    private class Surface(val dismiss: () -> Unit) {
+internal class CreateBrowserEscape(private val focusCanvas: () -> Unit) {
+    private class Surface(
+        val restoreBrowserFocus: Boolean,
+        val dismiss: () -> Unit,
+    ) {
         var awaitingFirstInput = true
     }
 
@@ -21,11 +24,15 @@ internal class CreateBrowserEscape {
         current.awaitingFirstInput = false
         if (key.key == "Escape" && key.acceptsDismissal() && key.isFromUnfocusedBody()) {
             key.preventDefault()
+            if (current.restoreBrowserFocus) focusCanvas()
             current.dismiss()
         }
     }
 
-    fun register(dismiss: () -> Unit): () -> Unit {
+    fun register(
+        restoreBrowserFocus: Boolean,
+        dismiss: () -> Unit,
+    ): () -> Unit {
         if (surfaces.isEmpty()) {
             window.addEventListener("focusin", leaveInitialState, true)
             window.addEventListener("pointerdown", leaveInitialState, true)
@@ -33,7 +40,7 @@ internal class CreateBrowserEscape {
         }
         // Starting a child replaces the previous surface's first-input opportunity.
         surfaces.lastOrNull()?.awaitingFirstInput = false
-        val surface = Surface(dismiss)
+        val surface = Surface(restoreBrowserFocus, dismiss)
         surfaces.add(surface)
         return { unregister(surface) }
     }
