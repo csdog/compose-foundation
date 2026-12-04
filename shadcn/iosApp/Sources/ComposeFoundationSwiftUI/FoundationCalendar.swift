@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public extension Shadcn {
     struct Calendar: View {
@@ -203,7 +206,7 @@ public extension Shadcn {
                     GeometryReader { _ in
                         if isNova {
                             // Keep the focusable view outside the preference reader during live resize.
-                            monthButton("chevron.forward", label: "Next month", offset: 1)
+                            nextMonthButton(palette: palette)
                                 .position(x: nextMonthPosition?.x ?? 0, y: nextMonthPosition?.y ?? 0)
                                 .opacity(nextMonthPosition == nil ? 0 : 1)
                                 .allowsHitTesting(nextMonthPosition != nil)
@@ -214,6 +217,24 @@ public extension Shadcn {
                 )
                 .frame(maxWidth: CGFloat(months.count) * 344 - 16)
             }
+        }
+
+        @ViewBuilder
+        private func nextMonthButton(palette: Palette) -> some View {
+            #if os(macOS)
+            let destination = navigation.step(from: visibleDate, by: 1)
+            CalendarNativeNextButton(
+                isEnabled: destination != nil,
+                foreground: palette.foreground,
+                symbol: layoutDirection == .rightToLeft ? "chevron.left" : "chevron.right"
+            ) {
+                if let destination { showMonth(destination) }
+            }
+            .frame(width: 44, height: 44)
+            .opacity(destination == nil ? 0.4 : 1)
+            #else
+            monthButton("chevron.forward", label: "Next month", offset: 1)
+            #endif
         }
 
         private func monthView<Day: ViewModifier>(
@@ -508,6 +529,42 @@ private struct CalendarNextMonthPosition: PreferenceKey {
         value = nextValue() ?? value
     }
 }
+
+#if os(macOS)
+private struct CalendarNativeNextButton: NSViewRepresentable {
+    let isEnabled: Bool
+    let foreground: Color
+    let symbol: String
+    let activate: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.press))
+        button.setButtonType(.momentaryPushIn)
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.setAccessibilityIdentifier("chevron.forward")
+        button.setAccessibilityLabel("Next month")
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.activate = activate
+        button.isEnabled = isEnabled && context.environment.isEnabled
+        button.contentTintColor = NSColor(foreground)
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var activate: () -> Void = {}
+
+        @objc func press() { activate() }
+    }
+}
+#endif
 
 private struct CalendarRangeWeekCap: Shape {
     let radius: CGFloat
