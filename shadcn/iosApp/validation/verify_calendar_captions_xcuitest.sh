@@ -22,7 +22,9 @@ if [[ -n "${CALENDAR_XCUITEST_RAW_RESULTS_DIR:-}" ]]; then
   esac
 fi
 before=d977621c03db2f4ba6a4a858f3069a44863c40a2
-after=f189df44dedd70519d5ca535a633b59af1e5abdd
+# Set CALENDAR_XCUITEST_AFTER_REVISION=HEAD to run the filtered case on a formal candidate.
+after=$(git -C "$repo" rev-parse --verify --end-of-options \
+  "${CALENDAR_XCUITEST_AFTER_REVISION:-f189df44dedd70519d5ca535a633b59af1e5abdd}^{commit}")
 source_path=shadcn/iosApp/Sources/ComposeFoundationSwiftUI
 printf 'before %s\nafter %s\n' "$before" "$after" > "$output/revisions.txt"
 : > "$output/results.tsv"
