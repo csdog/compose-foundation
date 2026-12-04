@@ -196,11 +196,14 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         let outputDirectory = try prepareOutputDirectory()
-        let hasComparisonPlan = Bundle.main.url(forResource: "parity-plan", withExtension: "json") != nil
-        if hasComparisonPlan, !names.isDisjoint(with: ["popover", "progress"]) {
+        let comparisonPlan = Bundle.main.url(forResource: "parity-plan", withExtension: "json")
+        let hasComparisonPlan = comparisonPlan != nil
+        if hasComparisonPlan, !names.isDisjoint(with: ["popover", "progress", "alert", "card"]) {
             try registerComparisonFonts()
         }
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
+        let alertCases = try comparisonPlan.flatMap { names.contains("alert") ? try loadAlertCases($0) : nil } ?? []
+        let cardCases = try comparisonPlan.flatMap { names.contains("card") ? try loadCardCases($0) : nil } ?? []
         var count = 0
         for name in names.sorted() {
             if name == "popover", !popoverCases.isEmpty {
@@ -218,22 +221,30 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let palette = Theme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
-                let comparisonCases: [(String, AnyView)]
+                let comparisonCases: [(String, AnyView, [Int]?)]
                 switch name {
-                case "tabs": comparisonCases = [(name, AnyView(TabsInitialScreenshotFixture()))]
-                case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()))]
+                case "tabs": comparisonCases = [(name, AnyView(TabsInitialScreenshotFixture()), nil)]
+                case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()), nil)]
                 case "progress" where hasComparisonPlan:
                     comparisonCases = ProgressScreenshotFixture.Example.allCases.map { example in
-                        ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)))
+                        ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)), nil)
+                    }
+                case "alert" where !alertCases.isEmpty:
+                    comparisonCases = alertCases.map { item in
+                        ("alert-\(item.variant.rawValue)-initial", AnyView(AlertScreenshotFixture(example: item.variant)), item.viewport)
+                    }
+                case "card" where !cardCases.isEmpty:
+                    comparisonCases = cardCases.map { item in
+                        ("card-\(item.variant.rawValue)-initial", AnyView(CardScreenshotFixture(example: item.variant)), item.viewport)
                     }
                 default:
                     comparisonCases = [(name, AnyView(fixture().padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(palette.background)))]
+                        .background(palette.background)), nil)]
                 }
                 let useComparisonViewport = ["tabs", "button"].contains(name)
                     || (name == "progress" && hasComparisonPlan)
-                for (key, content) in comparisonCases {
+                for (key, content, viewport) in comparisonCases {
                     let host = UIHostingController(rootView: content
                         .environment(\.colorScheme, scheme)
                         .environment(\.locale, Locale(identifier: "en_US")))
@@ -246,9 +257,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     let format = UIGraphicsImageRendererFormat()
                     format.scale = 1
                     var bounds = root.view.bounds
-                    if useComparisonViewport {
+                    if useComparisonViewport || viewport != nil {
                         // Compare the shared viewport at one pixel per layout point.
-                        bounds.size.height = min(bounds.height, 520)
+                        if let viewport {
+                            guard viewport.count == 2, viewport[0] > 0, viewport[1] > 0,
+                                  CGFloat(viewport[0]) <= bounds.width, CGFloat(viewport[1]) <= bounds.height else {
+                                throw CocoaError(.fileWriteUnknown, userInfo: [
+                                    NSLocalizedDescriptionKey: "Viewport \(viewport) does not fit \(bounds.size) for \(key)"
+                                ])
+                            }
+                            bounds.size = CGSize(width: viewport[0], height: viewport[1])
+                        } else {
+                            bounds.size.height = min(bounds.height, 520)
+                        }
                         format.preferredRange = .standard
                         format.opaque = true
                     }
@@ -290,6 +311,28 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
         let plan = try JSONDecoder().decode(ScreenshotPlan<Components>.self, from: Data(contentsOf: manifest))
         guard let cases = plan.components.popover?.platformCases?.swiftUIiOS, !cases.isEmpty else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return cases
+    }
+
+    private func loadAlertCases(_ manifest: URL) throws -> [AlertCardAuditCase<AlertScreenshotFixture.Example>] {
+        struct Components: Decodable {
+            let alert: ScreenshotPlanComponent<AlertCardAuditCase<AlertScreenshotFixture.Example>>?
+        }
+        let plan = try JSONDecoder().decode(ScreenshotPlan<Components>.self, from: Data(contentsOf: manifest))
+        guard let cases = plan.components.alert?.platformCases?.swiftUIiOS, !cases.isEmpty else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return cases
+    }
+
+    private func loadCardCases(_ manifest: URL) throws -> [AlertCardAuditCase<CardScreenshotFixture.Example>] {
+        struct Components: Decodable {
+            let card: ScreenshotPlanComponent<AlertCardAuditCase<CardScreenshotFixture.Example>>?
+        }
+        let plan = try JSONDecoder().decode(ScreenshotPlan<Components>.self, from: Data(contentsOf: manifest))
+        guard let cases = plan.components.card?.platformCases?.swiftUIiOS, !cases.isEmpty else {
             throw CocoaError(.fileReadCorruptFile)
         }
         return cases
@@ -521,6 +564,14 @@ private struct ScreenshotPlanComponent<AuditCase: Decodable>: Decodable {
     }
 
     let platformCases: PlatformCases?
+}
+
+private struct AlertCardAuditCase<Variant: Decodable>: Decodable {
+    enum Status: String, Decodable { case initial }
+
+    let variant: Variant
+    let status: Status
+    let viewport: [Int]
 }
 
 private struct PopoverAuditCase: Decodable {
@@ -958,5 +1009,167 @@ private struct ButtonInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
+    }
+}
+
+private struct AlertScreenshotFixture: View {
+    enum Example: String, Decodable { case basic, destructive }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        let theme = Theme(preset: .nova, light: light)
+        let destructive = example == .destructive
+        return Shadcn.Alert(
+            destructive ? "Payment failed" : "Account updated successfully",
+            message: destructive
+                ? "Your payment could not be processed. Please check your payment method and try again."
+                : "Your profile information has been saved. Changes will be reflected immediately.",
+            symbol: destructive ? "exclamationmark.circle" : "checkmark.circle",
+            variant: destructive ? .destructive : .standard
+        )
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .frame(width: 448)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct CardScreenshotFixture: View {
+    enum Example: String, Decodable { case `default`, small }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+    @State private var email = ""
+    @State private var password = ""
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        light.primary = .black
+        let theme = Theme(preset: .nova, light: light)
+        let palette = theme.palette(for: scheme)
+        let small = example == .small
+        return Group {
+            if small {
+                Card(size: .small) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            heading("Scheduled reports", size: 14)
+                            subtitle("Weekly snapshots. No more manual exports.", palette: palette)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            feature("Choose a schedule (daily, or weekly).", palette: palette)
+                            feature("Send to channels or specific teammates.", palette: palette)
+                            feature("Include charts, tables, and key metrics.", palette: palette)
+                        }
+                        .padding(.vertical, 8)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } footer: {
+                    VStack(spacing: 8) {
+                        fullWidthButton("Set up scheduled reports", variant: .primary, size: .small)
+                        fullWidthButton("See what's new", variant: .outline, size: .small)
+                    }
+                }
+                .frame(width: 320)
+            } else {
+                Card {
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            heading("Login to your account", size: 16)
+                            subtitle("Enter your email below to login to your account", palette: palette)
+                        }
+                        .padding(.trailing, 62)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(
+                            Button("Sign Up") {}
+                                .buttonStyle(PlainButtonStyle())
+                                .font(.custom("Geist-Medium", size: 14))
+                                .frame(minHeight: 44, alignment: .topTrailing),
+                            alignment: .topTrailing
+                        )
+                        VStack(alignment: .leading, spacing: 8) {
+                            Shadcn.Label("Email").font(.custom("Geist-Medium", size: 14))
+                            Input("m@example.com", text: $email)
+                                .accessibilityLabel(Text("Email"))
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Shadcn.Label("Password").font(.custom("Geist-Medium", size: 14))
+                                Spacer()
+                                Button("Forgot your password?") {}
+                                    .buttonStyle(PlainButtonStyle())
+                            }
+                            passwordField(theme: theme, palette: palette)
+                        }
+                        .padding(.top, 8)
+                    }
+                } footer: {
+                    VStack(spacing: 8) {
+                        fullWidthButton("Login", variant: .primary, size: .regular)
+                        fullWidthButton("Login with Google", variant: .outline, size: .regular)
+                    }
+                }
+                .frame(width: 384)
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .padding(.leading, small ? 41 : 12)
+        .padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func passwordField(theme: Theme, palette: Palette) -> some View {
+        // Mirror the current resting Input chrome around the native secure editor in this preview.
+        let shape = RoundedRectangle(cornerRadius: min(theme.cornerRadius, 22))
+        return SecureField("", text: $password)
+            .textFieldStyle(.plain)
+            .font(theme.font(.body))
+            .foregroundColor(palette.foreground)
+            .padding(.horizontal, theme.preset?.metrics.inputPadding ?? 12)
+            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .background(shape.fill(palette.card))
+            .overlay(shape.strokeBorder(palette.input).allowsHitTesting(false))
+            .accessibilityLabel(Text("Password"))
+    }
+
+    private func heading(_ title: String, size: CGFloat) -> some View {
+        Text(title).font(.custom("Geist-Medium", size: size)).frame(minHeight: 20)
+    }
+
+    private func subtitle(_ text: String, palette: Palette) -> some View {
+        Text(text).foregroundColor(palette.mutedForeground).frame(minHeight: 20)
+    }
+
+    private func feature(_ text: String, palette: Palette) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .medium))
+                .frame(width: 16, height: 16)
+                .foregroundColor(palette.mutedForeground)
+                .accessibilityHidden(true)
+            Text(text).frame(minHeight: 20, alignment: .topLeading)
+        }
+    }
+
+    private func fullWidthButton(
+        _ title: String, variant: Shadcn.ButtonStyle.Variant, size: Shadcn.ButtonStyle.Size
+    ) -> some View {
+        Button {} label: {
+            Text(title).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(Shadcn.ButtonStyle(variant, size: size))
+        .font(.custom("Geist-Medium", size: size == .small ? 12.8 : 14))
     }
 }

@@ -18,6 +18,12 @@ SwiftUI registry 当前有 69 个条目。基准仓库为其中 63 个条目提�
 python3 scripts/verify_swiftui_parity_audit.py --show-ios-ci-scope
 ```
 
+### Alert 和 Card iOS Review
+
+Alert 的基本和 destructive 用例在 iPad mini 采集，使用 720 × 520 画布。Card 的登录及小尺寸用例在 iPhone 17 Pro 采集，使用 402 × 520 画布，上游原图分别从 x=12 和 x=159 裁剪。
+
+登录预览把上游的 `m@example.com` 作为当前 `Input` 的提示，保留 Email 标签和无障碍名称。密码使用原生 `SecureField`，在预览里复用当前 Input 的底色、边框、字号和 44 pt 最小高度。文本仍受平台输入字体与提示样式影响，控件的最小高度也高于上游。当前预览的像素差值以新一轮原生采集为准。
+
 ### Tabs 和 Button 初始态
 
 Button 的文字尺寸由 `Size` 设定基准字号，再随 Dynamic Type 缩放。省略尺寸时走主题字体，Sera 使用 caption / semibold。Nova Tabs 的组件字号也随 Dynamic Type 缩放。祖先的 `.font` 不会改变 Button 或 Tabs 的主题排版。截图使用默认 Nova 配色和组件实际的 SwiftUI 字体，Web 侧保留 Geist。
@@ -45,7 +51,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | button | 六种颜色变体、文字和仅图标 `Size`、禁用、按压反馈和内容 slot。Compose 另有图标位置、焦点环和多种按压动画。 |
 | button-group | 支持纵向和横向布局。Compose 会合并邻接圆角、协调子项焦点层级，并提供分隔符与文本项。 |
 | calendar | 支持本地化单月和连续多月，窄布局纵向排列，宽布局并排。支持日期单选、区间、多选、月份和年份菜单。日期上下限约束菜单和翻页，区间跨月时保留中间日期的选中样式。Compose 另有独立网格 slots。 |
-| card | 支持主题背景、边框、常规与小尺寸，以及独立底部区域。Nova 底部在卡片表面叠加 50% 的主题 `muted`，并绘制顶部边线。#20 的 iPhone 常规与小尺寸深浅色截图已采集。较早的 AppKit 验证通过正文与底部的独立操作，当前颜色与鼠标检查、独立候选截图、iOS 交互和无障碍仍待验收。 [历史 macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/46039710034/job/140644135876) |
+| card | 支持主题背景、边框、常规与小尺寸，以及独立底部区域。Nova 底部在卡片表面叠加 50% 的主题 `muted`，并绘制顶部边线。#20 的 iPhone 常规与小尺寸深浅色截图已采集。`de674847` 的 AppKit 检查确认 Nova 底部使用自定义 muted 而不借用 secondary，比较了 Nova、Vega 和无预设时的分隔线，并验证正文、底部及禁用后的鼠标操作。当前预览截图、iOS 交互和无障碍仍待验收。 [当前 macOS 回归](https://github.com/csdog/compose-foundation/actions/runs/47269822324/artifacts/15810797857) |
 | carousel | 当前页和相邻页随横向拖动连续移动，松手后吸附到当前或相邻页。支持 RTL、前后按钮、页码无障碍调节和减少动态效果。视口高度由当前页决定。Compose 另有纵向模式、部分页宽及 dots API。 |
 | chart | 支持柱形、折线、面积、多序列和选点摘要。Compose 的独立图例、工具提示、序列主题配置和 indicator 选项未移植。 |
 | checkbox | 支持未选中、已选中和部分选中。部分选中使用减号、独立无障碍值和点按转全选。保留原有 Bool ToggleStyle API，支持 SwiftUI 提供的混合状态。 |
