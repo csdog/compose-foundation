@@ -104,6 +104,17 @@ final class CaptionKeysTests: XCTestCase {
         record("Calendar stock focus after resize", text: "key activated retained stock focus: \(retainedStockFocus)\n\(stockTree)")
         try resize(window, narrower: false)
 
+        if key == .return {
+            app.textFields["calendar-stock-text"].click()
+            let offset = ledger.events.count
+            app.typeKey(.return, modifierFlags: [])
+            let witness = try observe("AppKit received Return outside the Calendar control") {
+                ledger.events.dropFirst(offset).last { $0.kind == "calendar-return-key" }
+            }
+            try require(witness.label != "Next month", "The external Return reached Calendar Next")
+            try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
+        }
+
         for wide in [true, false] {
             try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
             try assertNextPlacement(nextMatches, app: app, wide: wide, rtl: rtl)
