@@ -205,9 +205,10 @@ def main():
         parser.error("--compact-navigation-adaptive requires --compact-navigation-fit without a scroll policy override")
     if args.compact_navigation_resize and not args.compact_navigation_adaptive:
         parser.error("--compact-navigation-resize requires --compact-navigation-adaptive")
-    if args.compact_stock_overflow and (not args.compact_routing_trace or args.compact_ingress
+    if args.compact_stock_overflow and (not args.compact_routing_trace
+                                        or (args.compact_ingress and not args.compact_navigation_resize)
                                         or args.compact_navigation_comparison or args.compact_stock_menubar):
-        parser.error("--compact-stock-overflow requires compact tracing and a separate control run")
+        parser.error("--compact-stock-overflow requires compact tracing and can be combined only with resize")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -961,6 +962,20 @@ def main():
         except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
             trace("failure")
             raise AssertionError("Full Keyboard Access comparison is inconclusive. Menu checks did not run.") from error
+
+    if args.compact_navigation_resize and args.compact_stock_overflow:
+        # The two audits share the native calibration above. Run both even if one cannot qualify.
+        unresolved = []
+        for name, compare in (("Navigation resize", compact_ingress), ("UIKit stock overflow", compare_stock_overflow)):
+            print(f"Starting {name}", flush=True)
+            try:
+                compare()
+            except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+                unresolved.append(f"{name}: {error}")
+                print(f"Unresolved {name}: {error}", flush=True)
+        if unresolved:
+            raise AssertionError("\n".join(unresolved))
+        return
 
     if args.compact_stock_overflow:
         compare_stock_overflow()
