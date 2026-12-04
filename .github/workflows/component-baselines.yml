@@ -11,15 +11,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # Include the fixed product revision beneath the workflow-only commits.
-          fetch-depth: 4
+          # Include the fixed product revision beneath the diagnostic commits.
+          fetch-depth: 5
           persist-credentials: false
       - name: Prepare the same Xcode and XCTest environment
         id: prepare
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-          git diff --exit-code "$CALENDAR_XCUITEST_AFTER_REVISION" HEAD -- shadcn/iosApp
+          git diff --exit-code "$CALENDAR_XCUITEST_AFTER_REVISION" HEAD -- shadcn/iosApp/Sources
       - name: Verify native Calendar Next focus across resize in LTR
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         timeout-minutes: 8

@@ -26,6 +26,7 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
     }
 
     private var window: NSWindow?
+    private weak var stockInput: NSTextField?
     private let stock = NSPopUpButton(frame: NSRect(x: 242, y: 420, width: 160, height: 28), pullsDown: false)
     private var selection = CalendarCaptionTestDelegate.date(2025, 11, 22)
     private var transcript: [String] = []
@@ -34,6 +35,7 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
     private weak var trackingMenu: NSMenu?
     private var lastHighlight: String?
     private var timer: Timer?
+    private var lastFocusSample: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let environment = ProcessInfo.processInfo.environment
@@ -49,6 +51,7 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
         let input = NSTextField(frame: NSRect(x: 18, y: height - 44, width: 196, height: 26))
         input.setAccessibilityIdentifier("calendar-stock-text")
         input.setAccessibilityLabel("Stock text field")
+        stockInput = input
         body.addSubview(input)
 
         stock.addItems(withTitles: ["Stock A", "Stock B", "Stock C"])
@@ -94,6 +97,10 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
         center.addObserver(self, selector: #selector(ended(_:)), name: NSMenu.didEndTrackingNotification, object: nil)
         center.addObserver(self, selector: #selector(acted(_:)), name: NSMenu.didSendActionNotification, object: nil)
         record("ready", "-", "app", String(ProcessInfo.processInfo.processIdentifier))
+        if resize {
+            let focusTimer = Timer(timeInterval: 0.05, target: self, selector: #selector(sampleFocus), userInfo: nil, repeats: true)
+            RunLoop.main.add(focusTimer, forMode: .common)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250)) { [weak self] in
             self?.recordAccessibilityTree()
         }
@@ -150,6 +157,30 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
 
     @objc private func stockAdvanceActivated() {
         record("stock-advance", "-", "stock", "one activation")
+    }
+
+    @objc private func sampleFocus() {
+        guard let window else { return }
+        let selector = NSSelectorFromString("accessibilityFocusedUIElement")
+        let focused: NSObject?
+        if window.isKeyWindow {
+            if let editor = stockInput?.currentEditor(), window.firstResponder === editor {
+                focused = stockInput
+            } else {
+                focused = (NSApp.responds(to: selector) ? NSApp.perform(selector)?.takeUnretainedValue() as? NSObject : nil)
+                    ?? accessibilityValue("AXFocusedUIElement", of: NSApp) as? NSObject
+            }
+        } else {
+            focused = nil
+        }
+        let element = focused as? NSAccessibilityProtocol
+        let values = [element?.accessibilityLabel(), element?.accessibilityTitle(), element?.accessibilityIdentifier()]
+        let control = values.compactMap { $0 }.first { !$0.isEmpty } ?? "-"
+        let width = String(Double(window.frame.width))
+        let sample = "\(control)\t\(width)"
+        guard sample != lastFocusSample else { return }
+        lastFocusSample = sample
+        record("keyboard-focus", "-", control, width)
     }
 
     private func recordAccessibilityTree() {

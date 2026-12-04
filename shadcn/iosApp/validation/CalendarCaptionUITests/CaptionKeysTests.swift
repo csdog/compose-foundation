@@ -74,7 +74,8 @@ final class CaptionKeysTests: XCTestCase {
         let stock = app.buttons["calendar-stock-advance"]
         do {
             try calibrate(app, ledger: ledger)
-            try tabTo(stock, app: app)
+            try require(stock.exists && stock.isHittable, "The stock keyboard button is unavailable")
+            try tabTo(["calendar-stock-advance", "Stock advance"], app: app, ledger: ledger)
             app.typeKey(key, modifierFlags: [])
             _ = try observe("stock NSButton activating once with the chosen key") {
                 ledger.events.filter { $0.kind == "stock-advance" }.count == 1 ? true : nil
@@ -86,14 +87,13 @@ final class CaptionKeysTests: XCTestCase {
         record("Calendar stock keyboard qualified", text: "Stock NSTextField, NSPopUpButton, and NSButton qualified for \(key)")
 
         let nextMatches = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label == %@", "Next month", "Next month"))
-        let next = nextMatches.firstMatch
         let window = app.windows["Calendar Caption Keyboard Audit"]
         try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
         record("Calendar resizable viewport ready", text: "Initial November and December captions at \(window.frame.width) pt")
         for wide in [true, false] {
             try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
             try assertNextPlacement(nextMatches, app: app, wide: wide, rtl: rtl)
-            try tabTo(next, app: app)
+            try tabTo(["Next month"], app: app, ledger: ledger)
             record("Calendar Next keyboard focus ready", text: "The single heading button has native focus before resizing from \(window.frame.width) pt")
 
             let oldWidth = window.frame.width
@@ -108,7 +108,11 @@ final class CaptionKeysTests: XCTestCase {
                 throw XCTSkip("INCONCLUSIVE: the hosted XCUITest drag did not resize the AppKit window: \(error)")
             }
             try assertNextPlacement(nextMatches, app: app, wide: !wide, rtl: rtl)
-            try require(next.hasFocus, "Next lost native focus across \(wide ? "wide to stacked" : "stacked to wide") resize")
+            _ = try observe("AppKit reports Next focus at the resized window width") {
+                guard let focus = ledger.focusedControl, let width = Double(focus.value),
+                      abs(CGFloat(width) - window.frame.width) <= 1, focus.label == "Next month" else { return nil as Bool? }
+                return true
+            }
             app.typeKey(key, modifierFlags: [])
             try assertViewport(app, months: ["Dec", "Jan"], absent: "Nov")
             try require(popup(app, name: "Feb") == nil, "One key must advance exactly one month")
@@ -120,13 +124,26 @@ final class CaptionKeysTests: XCTestCase {
     }
 
     @MainActor
-    private func tabTo(_ element: XCUIElement, app: XCUIApplication) throws {
+    private func tabTo(_ labels: Set<String>, app: XCUIApplication, ledger: CalendarMenuLedger) throws {
         app.textFields["calendar-stock-text"].click()
-        for _ in 0..<16 {
-            app.typeKey(.tab, modifierFlags: [])
-            if element.exists && element.hasFocus { return }
+        _ = try observe("AppKit reports the stock text field focused before Tab") {
+            guard let control = ledger.focusedControl?.label,
+                  ["calendar-stock-text", "Stock text field"].contains(control) else { return nil as Bool? }
+            return true
         }
-        throw CalendarKeyboardFailure("Native Tab did not reach \(element.debugDescription)")
+        for _ in 0..<16 {
+            let offset = ledger.events.count
+            app.typeKey(.tab, modifierFlags: [])
+            let deadline = ProcessInfo.processInfo.systemUptime + 0.25
+            repeat {
+                if let focused = ledger.events.dropFirst(offset).last(where: { $0.kind == "keyboard-focus" }),
+                   labels.contains(focused.label) {
+                    return
+                }
+                Thread.sleep(forTimeInterval: 0.05)
+            } while ProcessInfo.processInfo.systemUptime < deadline
+        }
+        throw CalendarKeyboardFailure("Native Tab did not reach \(labels.sorted())")
     }
 
     @MainActor
@@ -306,6 +323,10 @@ private struct CalendarMenuLedger {
 
     func inSession(_ session: CalendarMenuSession) -> [CalendarMenuEvent] {
         events.dropFirst(session.offset).filter { $0.identity == session.identity }
+    }
+
+    var focusedControl: CalendarMenuEvent? {
+        events.last { $0.kind == "keyboard-focus" }
     }
 }
 
