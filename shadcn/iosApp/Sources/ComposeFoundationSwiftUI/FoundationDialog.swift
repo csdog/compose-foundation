@@ -1,14 +1,32 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct Dialog<DialogContent: View>: ViewModifier {
+    public enum Presentation: Sendable {
+        case sheet, centered
+    }
+
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
+    @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
+    @State private var presentedPanel: UUID?
+    #if os(macOS)
+    @State private var backdropDismissal: (panel: UUID, attempt: UUID)?
+    #endif
 
     private let title: String
     private let description: String?
+    private let presentation: Presentation
     private let onDismiss: () -> Void
+    private let footer: AnyView?
     private let dialogContent: () -> DialogContent
+    private var showsCloseButton = true
 
     public init(
         isPresented: Binding<Bool>,
@@ -26,37 +44,383 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         onDismiss: @escaping () -> Void,
         @ViewBuilder content: @escaping () -> DialogContent
     ) {
+        self.init(isPresented: isPresented, title: title, description: description,
+                  presentation: .sheet, onDismiss: onDismiss, footer: nil, content: content)
+    }
+
+    /// A centered presentation covers the modified view. Use a container that fills the presentation area.
+    public init(
+        isPresented: Binding<Bool>,
+        title: String,
+        description: String? = nil,
+        presentation: Presentation,
+        onDismiss: @escaping () -> Void = {},
+        @ViewBuilder content: @escaping () -> DialogContent
+    ) {
+        self.init(isPresented: isPresented, title: title, description: description,
+                  presentation: presentation, onDismiss: onDismiss, footer: nil, content: content)
+    }
+
+    /// Adds a footer that stays visible while the centered dialog content scrolls.
+    public init<Footer: View>(
+        isPresented: Binding<Bool>,
+        title: String,
+        description: String? = nil,
+        presentation: Presentation,
+        onDismiss: @escaping () -> Void = {},
+        @ViewBuilder footer: () -> Footer,
+        @ViewBuilder content: @escaping () -> DialogContent
+    ) {
+        self.init(isPresented: isPresented, title: title, description: description,
+                  presentation: presentation, onDismiss: onDismiss, footer: AnyView(footer()), content: content)
+    }
+
+    private init(
+        isPresented: Binding<Bool>, title: String, description: String?, presentation: Presentation,
+        onDismiss: @escaping () -> Void, footer: AnyView?, @ViewBuilder content: @escaping () -> DialogContent
+    ) {
         self._isPresented = isPresented
         self.title = title
         self.description = description
+        self.presentation = presentation
         self.onDismiss = onDismiss
+        self.footer = footer
         self.dialogContent = content
     }
 
-    public func body(content: Content) -> some View {
-        content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
-            let palette = theme.palette(for: colorScheme)
+    /// Hides the built-in close button while preserving Escape and backdrop dismissal.
+    public func showCloseButton(_ shown: Bool) -> Self {
+        var dialog = self
+        dialog.showsCloseButton = shown
+        return dialog
+    }
 
-            VStack(alignment: .leading, spacing: 14) {
-                FoundationPresentationHeader(
-                    title: title,
-                    description: description.map { Text($0).font(.subheadline).foregroundColor(palette.mutedForeground) },
-                    alignment: .top,
-                    close: Button {
-                        isPresented = false
-                    } label: {
-                        Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44)
-                    }
-                    .buttonStyle(PlainButtonStyle())
-                    .accessibilityLabel(Text("Close")),
-                    dismiss: { isPresented = false }
-                )
-                dialogContent()
+    @ViewBuilder
+    public func body(content: Content) -> some View {
+        let palette = theme.palette(for: colorScheme)
+        if presentation == .centered {
+            animateCentered(content
+                .disabled(isPresented)
+                .allowsHitTesting(!isPresented)
+                .accessibilityHidden(isPresented)
+                .compositingGroup()
+                .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
+                .overlay(centeredOverlay(palette)))
+        } else {
+            content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
+                VStack(alignment: .leading, spacing: 14) {
+                    systemHeader(palette)
+                    dialogContent()
+                    footer
+                }
+                .foregroundColor(palette.foreground)
+                .padding(20)
+                .background(palette.card)
+                .background(alternativeCloseShortcut)
+                .environment(\.dialogCloseAction, close)
+                .accessibilityAction(.escape) { close() }
             }
-            .foregroundColor(palette.foreground)
-            .padding(20)
-            .background(palette.card)
-            .accessibilityAction(.escape) { isPresented = false }
         }
+    }
+
+    @ViewBuilder
+    private func systemHeader(_ palette: Palette) -> some View {
+        let subtitle = description.map { Text($0).font(.subheadline).foregroundColor(palette.mutedForeground) }
+        if showsCloseButton {
+            FoundationPresentationHeader(title: title, description: subtitle, alignment: .top,
+                                         close: closeButton, dismiss: close)
+        } else {
+            FoundationPresentationHeader(title: title, description: subtitle, alignment: .top,
+                                         close: EmptyView(), dismiss: close, initiallyFocusClose: false)
+        }
+    }
+
+    private var waitsForAnimationCompletion: Bool {
+        if #available(iOS 17, macOS 14, *) { return true }
+        return false
+    }
+
+    private var centeredAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return usesNovaDialogMotion
+            ? .timingCurve(0.25, 0.1, 0.25, 1, duration: 0.10)
+            : .easeOut(duration: 0.10)
+    }
+
+    private var usesNovaDialogMotion: Bool {
+        theme.preset == .nova
+    }
+
+    @ViewBuilder
+    private func centeredOverlay(_ palette: Palette) -> some View {
+        if usesNovaDialogMotion {
+            // Keep both transitions on the rendered siblings in a persistent stack.
+            GeometryReader { geometry in
+                ZStack {
+                    if isPresented {
+                        centeredBackdrop
+                            .transition(.opacity)
+                            .zIndex(1)
+                    }
+                    if isPresented {
+                        centeredPanel(palette, availableWidth: geometry.size.width)
+                            .transition(.scale(scale: 0.95).combined(with: .opacity))
+                            .zIndex(2)
+                            .onAppear(perform: beginCenteredPresentation)
+                            .onDisappear(perform: endLegacyCenteredPresentation)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else if isPresented {
+            GeometryReader { geometry in
+                ZStack {
+                    centeredBackdrop
+                    centeredPanel(palette, availableWidth: geometry.size.width)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .transition(.opacity)
+            .onAppear(perform: beginCenteredPresentation)
+            .onDisappear(perform: endLegacyCenteredPresentation)
+        }
+    }
+
+    private var centeredBackdrop: some View {
+        Color.black.opacity(0.10)
+            .onTapGesture(perform: closeFromBackdrop)
+            .accessibilityHidden(true)
+    }
+
+    private func beginCenteredPresentation() {
+        guard waitsForAnimationCompletion else { return }
+        presentedPanel = UUID()
+        #if os(macOS)
+        backdropDismissal = nil
+        #endif
+    }
+
+    private func endLegacyCenteredPresentation() {
+        guard !waitsForAnimationCompletion, !isPresented else { return }
+        DispatchQueue.main.async {
+            if !isPresented { onDismiss() }
+        }
+    }
+
+    @ViewBuilder
+    private func animateCentered<Panel: View>(_ content: Panel) -> some View {
+        let animated = content.animation(centeredAnimation, value: isPresented)
+        if #available(iOS 17, macOS 14, *) {
+            animated.transaction(value: isPresented) { transaction in
+                guard !isPresented, let panel = presentedPanel else { return }
+                #if os(macOS)
+                guard backdropDismissal?.panel != panel else { return }
+                #endif
+                transaction.addAnimationCompletion(criteria: .removed) {
+                    notifyCenteredDismissal(of: panel)
+                }
+            }
+        } else {
+            animated
+        }
+    }
+
+    private func notifyCenteredDismissal(of panel: UUID) {
+        DispatchQueue.main.async {
+            guard presentedPanel == panel else { return }
+            #if os(macOS)
+            if backdropDismissal?.panel == panel { backdropDismissal = nil }
+            #endif
+            guard !isPresented else { return }
+            presentedPanel = nil
+            onDismiss()
+        }
+    }
+
+    private var closeButton: some View {
+        Button(action: close) {
+            Image(systemName: "xmark")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+        .accessibilityLabel(Text("Close"))
+    }
+
+    @ViewBuilder
+    private var alternativeCloseShortcut: some View {
+        if !showsCloseButton {
+            Button("Close") {
+                if isPresented { close() }
+            }
+            .buttonStyle(PlainButtonStyle())
+            .keyboardShortcut(.cancelAction)
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func centeredPanel(_ palette: Palette, availableWidth: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: theme.popoverCornerRadius + 2)
+        let heading = Text(title)
+            .font(.system(size: titleSize, weight: .medium))
+            .accessibilityAddTraits(.isHeader)
+        let closeControl = closeButton
+            .font(.system(size: 12))
+            .foregroundColor(palette.mutedForeground)
+            .keyboardShortcut(.cancelAction)
+
+        return Group {
+            if #available(iOS 17, macOS 14, *) {
+                FoundationPresentationFocus(
+                    heading: heading, close: closeControl, onActivate: close,
+                    initiallyFocusClose: showsCloseButton
+                ) { heading, close in
+                    regions(heading: heading, close: close, palette: palette)
+                }
+            } else {
+                regions(heading: heading, close: closeControl, palette: palette)
+            }
+        }
+        .foregroundColor(palette.foreground)
+        .background(shape.fill(palette.card))
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(palette.foreground.opacity(0.10)).allowsHitTesting(false))
+        .background(alternativeCloseShortcut)
+        .environment(\.dialogCloseAction, close)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape) { close() }
+        .frame(width: min(384, max(1, availableWidth - 32)))
+        .padding(.vertical, 16)
+    }
+
+    private func regions<Heading: View, Close: View>(heading: Heading, close: Close, palette: Palette) -> some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                heading.padding(.trailing, showsCloseButton ? 32 : 0)
+                if let description {
+                    Text(description)
+                        .font(.system(size: descriptionSize))
+                        .foregroundColor(palette.mutedForeground)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .overlay(Group {
+                if showsCloseButton { close }
+            }, alignment: .topTrailing)
+            .layoutPriority(1)
+
+            let content = dialogContent()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding([.horizontal, .bottom], 16)
+            if #available(iOS 16, macOS 13, *) {
+                ViewThatFits(in: .vertical) {
+                    content.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { content }
+                }
+            } else {
+                ScrollView { content }
+            }
+
+            if let footer {
+                VStack(spacing: 0) {
+                    Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
+                    footer.frame(maxWidth: .infinity, alignment: .trailing).padding(16)
+                }
+                .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
+                .layoutPriority(1)
+            }
+        }
+    }
+
+    private func closeFromBackdrop() {
+        guard isPresented else { return }
+        #if os(macOS)
+        let clickWindow = NSApplication.shared.keyWindow
+        if #available(macOS 14, *), let panel = presentedPanel {
+            guard backdropDismissal?.panel != panel else { return }
+            let attempt = UUID()
+            backdropDismissal = (panel, attempt)
+            // Attach the completion to the transition that actually removes the backdrop and panel.
+            withAnimation(centeredAnimation, completionCriteria: .removed, {
+                close()
+                if isPresented {
+                    backdropDismissal = nil
+                } else {
+                    foundationEndEditingBeforeBackdropDismissal(in: clickWindow)
+                }
+            }, completion: {
+                guard backdropDismissal?.attempt == attempt else { return }
+                notifyCenteredDismissal(of: panel)
+            })
+            return
+        }
+        close()
+        if !isPresented { foundationEndEditingBeforeBackdropDismissal(in: clickWindow) }
+        #else
+        close()
+        #endif
+    }
+
+    private func close() {
+        isPresented = false
+    }
+}
+
+/// A button that toggles the binding passed to `Dialog` and exposes its expanded state.
+/// Use the dialog's `onDismiss` callback if the caller needs to explicitly restore keyboard focus.
+public struct DialogTrigger<Label: View>: View {
+    @Binding private var isPresented: Bool
+    private let label: Label
+
+    public init(isPresented: Binding<Bool>, @ViewBuilder label: () -> Label) {
+        self._isPresented = isPresented
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button { isPresented.toggle() } label: { label }
+            .accessibilityValue(isPresented ? Text("Expanded") : Text("Collapsed"))
+    }
+}
+
+public extension DialogTrigger where Label == Text {
+    init(_ title: String, isPresented: Binding<Bool>) {
+        self.init(isPresented: isPresented) { Text(title) }
+    }
+}
+
+/// Dismisses the containing dialog when activated from its content or footer.
+public struct DialogClose<Label: View>: View {
+    @Environment(\.dialogCloseAction) private var dismiss
+    private let label: Label
+
+    public init(@ViewBuilder label: () -> Label) {
+        self.label = label()
+    }
+
+    public var body: some View {
+        Button { dismiss?() } label: { label }
+            .disabled(dismiss == nil)
+    }
+}
+
+public extension DialogClose where Label == Text {
+    init(_ title: String) {
+        self.init { Text(title) }
+    }
+}
+
+private struct DialogCloseActionKey: EnvironmentKey {
+    static let defaultValue: (@MainActor () -> Void)? = nil
+}
+
+private extension EnvironmentValues {
+    var dialogCloseAction: (@MainActor () -> Void)? {
+        get { self[DialogCloseActionKey.self] }
+        set { self[DialogCloseActionKey.self] = newValue }
     }
 }
