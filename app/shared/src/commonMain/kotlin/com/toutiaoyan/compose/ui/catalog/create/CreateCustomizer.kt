@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,10 +36,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lock
@@ -73,6 +76,8 @@ import com.toutiaoyan.compose.ui.components.icon.Icon
 import com.toutiaoyan.compose.ui.components.icon.IconVariant
 import com.toutiaoyan.compose.ui.components.input.Input
 import com.toutiaoyan.compose.ui.components.overlay.AnchoredPopup
+import com.toutiaoyan.compose.ui.components.overlay.PopupAlign
+import com.toutiaoyan.compose.ui.components.overlay.PopupPlacement
 import com.toutiaoyan.compose.ui.components.select.rememberSelectItemStyle
 import com.toutiaoyan.compose.ui.components.text.Text
 import com.toutiaoyan.compose.ui.components.text.TextColors
@@ -599,6 +604,13 @@ private fun CreateCustomizerPickers(
     val chartColor = configuration.chartColor
     val radius = configuration.effectiveRadius
     val rowModifier = if (compact) Modifier.width(144.dp) else Modifier.fillMaxWidth()
+    val popupPlacement =
+        when {
+            compact -> PopupPlacement.Top
+            LocalLayoutDirection.current == LayoutDirection.Rtl -> PopupPlacement.Start
+            else -> PopupPlacement.End
+        }
+    val popupAlign = if (compact) PopupAlign.Center else PopupAlign.Start
 
     PresetSelectorRow(
         label = "Style",
@@ -608,6 +620,8 @@ private fun CreateCustomizerPickers(
         onValueChange = { onConfigurationChange(configuration.copy(style = it)) },
         optionLabel = { it.label },
         modifier = rowModifier,
+        placement = popupPlacement,
+        align = popupAlign,
         swatch = {
             Box(
                 modifier =
@@ -629,6 +643,8 @@ private fun CreateCustomizerPickers(
         onValueChange = { onConfigurationChange(configuration.changeBase(it)) },
         optionLabel = { it.label },
         modifier = rowModifier,
+        placement = popupPlacement,
+        align = popupAlign,
         swatch = {
             Box(modifier = Modifier.size(16.dp).background(baseColor.dark.mutedForeground, CircleShape))
         },
@@ -641,6 +657,8 @@ private fun CreateCustomizerPickers(
         onValueChange = { onConfigurationChange(configuration.copy(accent = it)) },
         optionLabel = { if (it == Accent.Base) baseColor.label else it.label },
         modifier = rowModifier,
+        placement = popupPlacement,
+        align = popupAlign,
         swatch = {
             val swatch = chartColorSwatch(if (accent == Accent.Base) baseColor.label else accent.label)
             Box(modifier = Modifier.size(16.dp).background(swatch, CircleShape))
@@ -654,6 +672,8 @@ private fun CreateCustomizerPickers(
         onValueChange = { onConfigurationChange(configuration.copy(chartColor = it)) },
         optionLabel = { it },
         modifier = rowModifier,
+        placement = popupPlacement,
+        align = popupAlign,
         swatch = {
             Box(modifier = Modifier.size(16.dp).background(chartColorSwatch(chartColor), CircleShape))
         },
@@ -667,6 +687,8 @@ private fun CreateCustomizerPickers(
         onValueChange = { onConfigurationChange(configuration.copy(headingFont = it)) },
         optionLabel = { it },
         modifier = rowModifier,
+        placement = popupPlacement,
+        align = popupAlign,
         swatch = {
             Text(variant = TextVariant.LabelLarge, textStyle = TextColors.Muted) { "Aa" }
         },
@@ -679,6 +701,8 @@ private fun CreateCustomizerPickers(
         onValueChange = { onConfigurationChange(configuration.copy(bodyFont = it)) },
         optionLabel = { it },
         modifier = rowModifier,
+        placement = popupPlacement,
+        align = popupAlign,
         swatch = {
             Text(variant = TextVariant.LabelLarge, textStyle = TextColors.Muted) { "Aa" }
         },
@@ -692,6 +716,8 @@ private fun CreateCustomizerPickers(
         onValueChange = { onConfigurationChange(configuration.copy(iconLibrary = it)) },
         optionLabel = { it },
         modifier = rowModifier,
+        placement = popupPlacement,
+        align = popupAlign,
         swatch = {},
     )
     PresetSelectorRow(
@@ -702,6 +728,8 @@ private fun CreateCustomizerPickers(
         onValueChange = { onConfigurationChange(configuration.copy(radius = it)) },
         optionLabel = { it },
         modifier = rowModifier,
+        placement = popupPlacement,
+        align = popupAlign,
         enabled = !configuration.isRadiusFixed,
         optionEnabled = configuration::canChooseRadius,
         swatch = {
@@ -734,6 +762,8 @@ private fun CreateCustomizerPickers(
         onValueChange = { onConfigurationChange(configuration.copy(menuColor = it)) },
         optionLabel = { it },
         modifier = rowModifier,
+        placement = popupPlacement,
+        align = popupAlign,
         swatch = {},
     )
     PresetSelectorRow(
@@ -744,6 +774,8 @@ private fun CreateCustomizerPickers(
         onValueChange = { onConfigurationChange(configuration.copy(menuAccent = it)) },
         optionLabel = { it },
         modifier = rowModifier,
+        placement = popupPlacement,
+        align = popupAlign,
         optionEnabled = configuration::canChooseMenuAccent,
         swatch = {},
     )
@@ -754,11 +786,15 @@ private fun CreateCustomizerPickers(
         onValueChange = { onConfigurationChange(configuration.copy(componentBase = it)) },
         optionLabel = { it },
         modifier = rowModifier,
+        placement = popupPlacement,
+        align = popupAlign,
         swatch = {},
     )
 }
 
 private data class PickerLock(val locked: Boolean, val toggle: () -> Unit)
+
+private val CreatePickerMaxHeight = 384.dp // The upstream picker uses the spacing-96 height cap.
 
 @Suppress("LongMethod", "LongParameterList")
 @Composable
@@ -774,6 +810,8 @@ private fun <T> PresetSelectorRow(
     enabled: Boolean = true,
     optionEnabled: (T) -> Boolean = { true },
     lock: PickerLock? = null,
+    placement: PopupPlacement = PopupPlacement.Bottom,
+    align: PopupAlign = PopupAlign.Start,
 ) {
     var open by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
@@ -831,8 +869,10 @@ private fun <T> PresetSelectorRow(
             }
         }
 
-        AnchoredPopup(open = open && enabled, onDismissRequest = { open = false }) {
-            CreateSettingsPanel(Modifier.widthIn(min = 140.dp, max = 280.dp).selectableGroup()) {
+        AnchoredPopup(open = open && enabled, onDismissRequest = { open = false }, placement = placement, align = align) {
+            CreateSettingsPanel(
+                Modifier.widthIn(min = 140.dp, max = 280.dp).heightIn(max = CreatePickerMaxHeight).selectableGroup(),
+            ) {
                 options.forEach { option ->
                     val isSelected = optionLabel(option) == value
                     val itemInteractionSource = remember { MutableInteractionSource() }
