@@ -3,6 +3,14 @@ includeBuild("gradle/compose-web-ui")
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 pluginManagement {
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "org.jetbrains.compose") {
+                // The published marker is POM-only. Resolve its implementation at the requested version.
+                requested.version?.let { useModule("org.jetbrains.compose:compose-gradle-plugin:$it") }
+            }
+        }
+    }
     repositories {
         google {
             mavenContent {
