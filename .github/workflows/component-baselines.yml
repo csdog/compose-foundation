@@ -4,14 +4,15 @@ permissions:
   contents: read
 jobs:
   carousel-contacts:
-    name: Verify independent UIKit contacts and Carousel settling on iPhone
+    name: Verify Carousel contacts and compact Navigation Menu focus on iPhone
     runs-on: macos-15
-    timeout-minutes: 24
+    timeout-minutes: 61
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Select Xcode
+        id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
       - uses: actions/setup-node@v6
         with:
@@ -28,3 +29,25 @@ jobs:
           name: swiftui-carousel-independent-contacts
           retention-days: 7
           path: ${{ runner.temp }}/carousel-contacts/
+      - name: Check out matched compact Navigation Menu focus fixture
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        id: navigation
+        uses: actions/checkout@v5
+        with:
+          ref: 3389e06e7b019a9a911dcaf9c4256a69324d051c
+          path: navigation-native
+          persist-credentials: false
+      - name: Compare native keyboard focus with scroll enabled and disabled
+        if: ${{ !cancelled() && steps.navigation.outcome == 'success' }}
+        timeout-minutes: 33
+        env:
+          CAPTURE_COMPACT_NAVIGATION_SCROLL_POLICY: '1'
+        working-directory: navigation-native
+        run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-nav-scroll-policy" full-keyboard-access
+      - name: Save native Navigation Menu evidence
+        if: ${{ !cancelled() && steps.navigation.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-compact-navigation-scroll-policy
+          retention-days: 7
+          path: ${{ runner.temp }}/compact-nav-scroll-policy/
