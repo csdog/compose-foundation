@@ -42,6 +42,48 @@
       "accessibility": "progress label and percentage value",
       "motion": "static settled frame"
     },
+    "calendar": {
+      "title": "Calendar",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "basic", "status": "initial", "viewport": [720, 520]},
+          {"variant": "caption", "status": "initial", "viewport": [720, 520]},
+          {"variant": "range", "status": "initial", "viewport": [720, 680]},
+          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/calendar-demo.tsx",
+      "visual": "compare the Nova day grid, month/year captions, the two-month range, and Arabic RTL",
+      "behavior": "navigate through reachable month and year options while preserving the selected range and bounds",
+      "accessibility": "named caption controls with current values, selected menu options, and selected dates",
+      "motion": "static settled frames"
+    },
+    "toast": {
+      "title": "Toast",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "default", "status": "visible", "viewport": [720, 520]},
+          {"variant": "types", "status": "initial", "viewport": [720, 520]},
+          {"variant": "types", "status": "success", "viewport": [720, 520]},
+          {"variant": "types", "status": "error", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/toast-demo.tsx",
+      "visual": "compare the Nova trigger, notification card, Undo and dismiss controls, and success and error icons",
+      "behavior": "verify queue backfill, timers and actions separately from the static captures",
+      "accessibility": "expose the action and named dismiss controls",
+      "motion": "static settled frames"
+    },
     "message-scroller": {
       "title": "Message Scroller",
       "variant": "state",

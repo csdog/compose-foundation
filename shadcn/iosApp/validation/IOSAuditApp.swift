@@ -78,7 +78,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--calendar-navigation") {
-            window.rootViewController = UIHostingController(rootView: ScrollView { CalendarNavigationFixture() })
+            window.rootViewController = UIHostingController(rootView: ScrollView {
+                CalendarNavigationFixture()
+            }.shadcnTheme(Theme(preset: .nova)))
             window.makeKeyAndVisible()
             return
         }
@@ -252,34 +254,44 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         try result.write(to: outputDirectory.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
     }
 
-    private typealias DisclosureCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
+    private typealias ViewportCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
-    private func loadDisclosureCaptures(_ name: String, explicit: Bool) throws -> [DisclosureCapture] {
-        guard name == "accordion" || name == "collapsible",
+    private func loadViewportCaptures(_ name: String, explicit: Bool) throws -> [ViewportCapture] {
+        guard ["accordion", "collapsible", "toast"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
-        if !explicit && ["geist_regular", "geist_medium"].contains(where: {
+        if name != "toast" && !explicit && ["geist_regular", "geist_medium"].contains(where: {
             Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
         }) {
             return []
         }
-        let cases = try DisclosureScreenshotCase.load(name, from: Data(contentsOf: manifest))
+        let cases = try ViewportScreenshotCase.load(name, from: Data(contentsOf: manifest))
         return try cases.map { item in
             let invalidCase = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(name)-\(item.caseName)"])
-            if name == "accordion" {
+            switch name {
+            case "accordion":
                 guard let example = AccordionScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
                 return ("accordion-\(item.caseName)", item.viewport, {
                     AnyView(AccordionScreenshotFixture(example: example))
                 })
+            case "collapsible":
+                guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
+                return ("collapsible-\(item.caseName)", item.viewport, {
+                    AnyView(CollapsibleScreenshotFixture(expanded: item.status == "open"))
+                })
+            case "toast":
+                guard let example = ToastScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
+                let viewport = CGSize(width: item.viewport[0], height: item.viewport[1])
+                return ("toast-\(item.caseName)", item.viewport, {
+                    AnyView(ToastScreenshotFixture(example: example, viewport: viewport))
+                })
+            default:
+                throw invalidCase
             }
-            guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
-            return ("collapsible-\(item.caseName)", item.viewport, {
-                AnyView(CollapsibleScreenshotFixture(expanded: item.status == "open"))
-            })
         }
     }
 
-    private func captureDisclosure(
-        _ item: DisclosureCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    private func captureViewport(
+        _ item: ViewportCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
     ) async throws {
         let scheme: ColorScheme = dark ? .dark : .light
         window.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -334,10 +346,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             let prefix = "--audit-component="
             return argument.hasPrefix(prefix) ? String(argument.dropFirst(prefix.count)) : nil
         }
-        let names = requested.isEmpty ? Set(fixtures.keys) : Set(requested)
+        var names = requested.isEmpty ? Set(fixtures.keys) : Set(requested)
         guard names.isSubset(of: fixtures.keys) else {
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "Unknown audit component"])
         }
+        let calendarCases = try names.contains("calendar") ? loadCalendarCases() : []
+        if !calendarCases.isEmpty { names.remove("calendar") }
         if #available(iOS 16, *), names.contains("button") {
             try ButtonTypographyProbe.verifyDynamicType()
         }
@@ -350,13 +364,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
         var count = 0
         for name in names.sorted() {
-            let disclosureCaptures = try loadDisclosureCaptures(name, explicit: requested.contains(name))
-            if !disclosureCaptures.isEmpty {
-                if !comparisonFontsRegistered { try registerComparisonFonts() }
-                for item in disclosureCaptures {
+            let viewportCaptures = try loadViewportCaptures(name, explicit: requested.contains(name))
+            if !viewportCaptures.isEmpty {
+                if name != "toast", !comparisonFontsRegistered { try registerComparisonFonts() }
+                for item in viewportCaptures {
                     for dark in [false, true] {
-                        try await captureDisclosure(item, dark: dark, root: root, window: window,
-                                                    outputDirectory: outputDirectory)
+                        try await captureViewport(item, dark: dark, root: root, window: window,
+                                                  outputDirectory: outputDirectory)
                         count += 1
                     }
                 }
@@ -440,6 +454,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 }
             }
         }
+        for dark in [false, true] {
+            for item in calendarCases {
+                try await captureCalendarComparison(item, dark: dark, root: root, window: window,
+                                                    outputDirectory: outputDirectory)
+                count += 1
+            }
+        }
         window.rootViewController = UIHostingController(rootView: Text("Rendered \(count) audit fixtures"))
         return count
     }
@@ -470,6 +491,53 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileReadCorruptFile)
         }
         return cases
+    }
+
+    private func loadCalendarCases() throws -> [CalendarAuditCase] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        return try CalendarAuditCase.load(from: Data(contentsOf: manifest))
+    }
+
+    private func captureCalendarComparison(
+        _ item: CalendarAuditCase, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    ) async throws {
+        let scheme: ColorScheme = dark ? .dark : .light
+        window.overrideUserInterfaceStyle = dark ? .dark : .light
+        let host = UIHostingController(rootView: CalendarScreenshotFixture(example: item.variant)
+            .environment(\.colorScheme, scheme)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        root.addChild(host)
+        host.view.frame = root.view.bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        root.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 32_000_000)
+        let key = "calendar-\(item.variant.rawValue)-\(item.status)"
+        var bounds = root.view.bounds
+        guard CGFloat(item.viewport[0]) <= bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Viewport \(item.viewport) does not fit \(bounds.size) for \(key)"
+            ])
+        }
+        bounds.size = CGSize(width: item.viewport[0], height: item.viewport[1])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        var captureSucceeded = false
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+        }
+        guard captureSucceeded, let data = image.pngData() else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: key])
+        }
+        let appearance = dark ? "dark" : "light"
+        try data.write(to: outputDirectory.appendingPathComponent("\(key)-\(appearance).png"))
     }
 
     private func capturePopover(
@@ -593,6 +661,167 @@ private struct IOSProgressMotionFixture: View {
     private func transition(to value: Double, marker: Color) {
         self.marker = marker
         self.value = value
+    }
+}
+
+private struct ToastScreenshotFixture: View {
+    enum Example: String {
+        case defaultInitial = "default-initial"
+        case defaultVisible = "default-visible"
+        case typesInitial = "types-initial"
+        case typesSuccess = "types-success"
+        case typesError = "types-error"
+
+        var showsTypes: Bool { self != .defaultInitial && self != .defaultVisible }
+    }
+
+    private static let successMessage = "Event has been created."
+    private static let errorMessage = "The event could not be created."
+
+    @Environment(\.colorScheme) private var scheme
+    @StateObject private var toasts: ToastState
+    let example: Example
+    let viewport: CGSize
+
+    init(example: Example, viewport: CGSize) {
+        self.example = example
+        self.viewport = viewport
+        let toasts = ToastState()
+        // Seed the same notifications as the triggers so that captures contain settled states.
+        switch example {
+        case .defaultVisible: Self.showEvent(in: toasts)
+        case .typesSuccess: Self.showType(in: toasts, message: Self.successMessage, variant: .success)
+        case .typesError: Self.showType(in: toasts, message: Self.errorMessage, variant: .error)
+        case .defaultInitial, .typesInitial: break
+        }
+        _toasts = StateObject(wrappedValue: toasts)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return Group {
+            if example.showsTypes {
+                HStack(spacing: 8) {
+                    typeButton("Default", message: Self.successMessage)
+                    typeButton("Success", message: Self.successMessage, variant: .success)
+                    typeButton("Info", message: "Arrive 10 minutes before the event.", variant: .info)
+                    typeButton("Warning", message: "The event cannot start before 8:00 AM.", variant: .warning)
+                    typeButton("Error", message: Self.errorMessage, variant: .error)
+                }
+            } else {
+                Button("Show Toast") { Self.showEvent(in: toasts) }
+                    .buttonStyle(Shadcn.ButtonStyle(.outline, size: .regular))
+            }
+        }
+        .padding(.leading, 24)
+        .padding(.top, 18)
+        .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
+        .modifier(Toaster(state: toasts))
+        .shadcnTheme(theme)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+
+    private func typeButton(_ title: String, message: String, variant: ToastVariant? = nil) -> some View {
+        Button(title) { Self.showType(in: toasts, message: message, variant: variant) }
+            .buttonStyle(Shadcn.ButtonStyle(.outline, size: .regular))
+    }
+
+    private static func showType(in toasts: ToastState, message: String, variant: ToastVariant?) {
+        toasts.show("", message: message, variant: variant, durationMilliseconds: 0)
+    }
+
+    private static func showEvent(in toasts: ToastState) {
+        toasts.show("Event created", message: "Sunday, December 3 at 9:00 AM", durationMilliseconds: 0,
+                    action: ToastAction("Undo") {})
+    }
+}
+
+private struct CalendarScreenshotFixture: View {
+    enum Example: String, Decodable { case `default`, basic, caption, range, rtl }
+
+    private static var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = TimeZone(secondsFromGMT: 0)!
+        value.firstWeekday = 1
+        return value
+    }
+
+    private static func date(_ month: Int, _ day: Int) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: Date?
+    @State private var range: CalendarRange? = .init(start: Self.date(1, 12), end: Self.date(2, 11))
+    let example: Example
+
+    init(example: Example) {
+        self.example = example
+        _selection = State(initialValue: example == .default || example == .rtl ? Self.date(11, 27) : nil)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let rightToLeft = example == .rtl
+        return calendarView
+            .frame(width: 324)
+            .environment(\.calendar, Self.calendar)
+            .environment(\.locale, Locale(identifier: rightToLeft ? "ar_SA@numbers=latn" : "en_US"))
+            .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+            .shadcnTheme(theme)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private var calendarView: some View {
+        if example == .range {
+            Shadcn.Calendar(range: $range, initialMonth: Self.date(1, 1), numberOfMonths: 2)
+        } else {
+            Shadcn.Calendar(selection: $selection, captionLayout: example == .basic ? .label : .dropdown,
+                               referenceDate: Self.date(11, 27))
+        }
+    }
+}
+
+private struct CalendarAuditCase: Decodable {
+    private struct Manifest: Decodable {
+        struct Components: Decodable {
+            struct Calendar: Decodable {
+                struct PlatformCases: Decodable {
+                    let swiftUIiOS: [CalendarAuditCase]?
+
+                    enum CodingKeys: String, CodingKey { case swiftUIiOS = "swiftui-ios" }
+                }
+                let platformCases: PlatformCases?
+            }
+            let calendar: Calendar?
+        }
+        let components: Components
+    }
+
+    let variant: CalendarScreenshotFixture.Example
+    let status: String
+    let viewport: [Int]
+
+    static func load(from data: Data) throws -> [Self] {
+        let manifest = try JSONDecoder().decode(Manifest.self, from: data)
+        guard let calendar = manifest.components.calendar else { return [] }
+        guard let cases = calendar.platformCases?.swiftUIiOS, !cases.isEmpty else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        var seen: Set<String> = []
+        for item in cases {
+            guard item.status == "initial", item.viewport.count == 2, item.viewport.allSatisfy({ $0 > 0 }),
+                  seen.insert(item.variant.rawValue).inserted else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "calendar-\(item.variant.rawValue)"])
+            }
+        }
+        return cases
     }
 }
 
@@ -816,14 +1045,14 @@ private struct AccordionScreenshotFixture: View {
     }
 }
 
-private struct DisclosureScreenshotCase: Decodable {
+private struct ViewportScreenshotCase: Decodable {
     private struct Plan<Components: Decodable>: Decodable {
         let components: Components
     }
 
     private struct Component: Decodable {
         struct PlatformCases: Decodable {
-            let swiftUIiOS: [DisclosureScreenshotCase]?
+            let swiftUIiOS: [ViewportScreenshotCase]?
 
             enum CodingKeys: String, CodingKey {
                 case swiftUIiOS = "swiftui-ios"
@@ -850,6 +1079,10 @@ private struct DisclosureScreenshotCase: Decodable {
             struct Components: Decodable { let collapsible: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.collapsible?.platformCases?.swiftUIiOS ?? []
+        case "toast":
+            struct Components: Decodable { let toast: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.toast?.platformCases?.swiftUIiOS ?? []
         default:
             return []
         }
