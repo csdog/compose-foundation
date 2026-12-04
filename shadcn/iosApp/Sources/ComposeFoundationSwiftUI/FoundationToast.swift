@@ -166,7 +166,8 @@ public struct Toaster: ViewModifier {
         let messages = state.visibleMessages(limit: visibleToasts)
         let towardTop = alignment.vertical == .top
         let slidesAtEdge = theme.preset == .nova && (towardTop || alignment.vertical == .bottom)
-        let transition = slidesAtEdge ? NovaToastMotion.transition(towardTop: towardTop) : .opacity
+        let transition = slidesAtEdge && !reduceMotion
+            ? NovaToastMotion.stackTransition(towardTop: towardTop) : .opacity
         content.overlay(
             VStack(spacing: 8) {
                 ForEach(messages) { toast in
@@ -215,6 +216,7 @@ private struct NovaToastMotion: GeometryEffect {
 
     var progress: CGFloat
     let direction: CGFloat
+    let heightMultiplier: CGFloat
 
     var animatableData: CGFloat {
         get { progress }
@@ -222,14 +224,28 @@ private struct NovaToastMotion: GeometryEffect {
     }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
-        ProjectionTransform(CGAffineTransform(translationX: 0, y: size.height * 1.5 * direction * progress))
+        ProjectionTransform(CGAffineTransform(
+            translationX: 0, y: size.height * heightMultiplier * direction * progress
+        ))
     }
 
     static func transition(towardTop: Bool = false) -> AnyTransition {
+        slide(towardTop: towardTop, heightMultiplier: 1.5)
+    }
+
+    static func stackTransition(towardTop: Bool) -> AnyTransition {
+        // Sonner 2.0.7 expanded stacks fade and move by the card's height on dismissal.
+        let removal = slide(towardTop: towardTop, heightMultiplier: 1)
+            .combined(with: .opacity)
+            .animation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.4))
+        return .asymmetric(insertion: transition(towardTop: towardTop), removal: removal)
+    }
+
+    private static func slide(towardTop: Bool, heightMultiplier: CGFloat) -> AnyTransition {
         let direction: CGFloat = towardTop ? -1 : 1
         return .modifier(
-            active: Self(progress: 1, direction: direction),
-            identity: Self(progress: 0, direction: direction)
+            active: Self(progress: 1, direction: direction, heightMultiplier: heightMultiplier),
+            identity: Self(progress: 0, direction: direction, heightMultiplier: heightMultiplier)
         )
     }
 }
