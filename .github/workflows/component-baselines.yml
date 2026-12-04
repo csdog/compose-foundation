@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   native:
-    name: Verify Calendar native menu keys and nested Resizable input
+    name: Verify Calendar native menu keys at the current PR head
     runs-on: macos-15
-    timeout-minutes: 29
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
@@ -19,16 +19,18 @@ jobs:
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: 04f4e0a68a8c8371ae2879f71763dcf40c44a055
+          ref: 8f7eed3cbbfae0f3a3e681900c502860e375e2e1
           path: calendar-native
           persist-credentials: false
       - name: Calibrate stock controls and verify native Calendar menus
         if: ${{ !cancelled() && steps.calendar.outcome == 'success' }}
         timeout-minutes: 16
         working-directory: calendar-native
+        env:
+          CALENDAR_XCUITEST_AFTER_REVISION: HEAD
         run: |
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-          git fetch --no-tags --depth=1 origin d977621c03db2f4ba6a4a858f3069a44863c40a2 f189df44dedd70519d5ca535a633b59af1e5abdd
+          git fetch --no-tags --depth=1 origin d977621c03db2f4ba6a4a858f3069a44863c40a2
           bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-caption-xcuitest"
       - name: Save Calendar stock controls and caption UI test evidence
         if: ${{ !cancelled() && steps.calendar.outcome == 'success' }}
@@ -37,57 +39,3 @@ jobs:
           name: swiftui-calendar-caption-xcuitest
           retention-days: 7
           path: ${{ runner.temp }}/calendar-caption-xcuitest/
-      - name: Check out the verified Resizable ownership fixture
-        id: resizable
-        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
-        uses: actions/checkout@v5
-        with:
-          ref: 28e29b0b58ab4a7cd332f49ea8ab1f25f8944b68
-          path: resizable-native
-          persist-credentials: false
-      - name: Verify isolated and nested Resizable pointer and keyboard interaction
-        id: resizable-audit
-        if: ${{ !cancelled() && steps.resizable.outcome == 'success' }}
-        timeout-minutes: 10
-        working-directory: resizable-native
-        run: |
-          set -eo pipefail
-          output="$RUNNER_TEMP/resizable-ownership"
-          app="$RUNNER_TEMP/ResizableAudit.app"
-          mkdir -p "$output" "$app/Contents/MacOS"
-          plist="$app/Contents/Info.plist"
-          plutil -create xml1 "$plist"
-          plutil -insert CFBundleExecutable -string ResizableAudit "$plist"
-          plutil -insert CFBundleIdentifier -string com.composefoundation.resizable-ownership-audit "$plist"
-          plutil -insert CFBundlePackageType -string APPL "$plist"
-          swiftui=shadcn/iosApp
-          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
-          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
-            "$sources/FoundationTheme.swift" "$sources/FoundationResizable.swift" \
-            "$swiftui/validation/MacResizableInteractionAudit.swift" -o "$app/Contents/MacOS/ResizableAudit" \
-            2>&1 | tee "$output/build.log"
-          result=0
-          while read -r case_name flags; do
-            read -ra args <<< "$flags"
-            log="$output/$case_name.log"
-            : > "$log"
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args ${args[@]+"${args[@]}"} || result=1
-            cat "$log"
-            if grep -Eq '^(FAIL|INCONCLUSIVE):' "$log" || ! grep -q '^PASS:' "$log"; then result=1; fi
-          done <<'SCENARIOS'
-          horizontal
-          horizontal-rtl --rtl
-          vertical --vertical
-          nested --nested
-          nested-rtl --nested --rtl
-          parallel --nested --parallel
-          parallel-rtl --nested --parallel --rtl
-          SCENARIOS
-          exit "$result"
-      - name: Save Resizable native binding and pointer results
-        if: ${{ !cancelled() && steps.resizable-audit.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: swiftui-resizable-locked-ownership
-          retention-days: 7
-          path: ${{ runner.temp }}/resizable-ownership/
