@@ -88,13 +88,17 @@ public struct Drawer<Panel: View>: ViewModifier {
             #if os(macOS)
             .background(Group {
                 if styled != nil && theme.preset == .nova, #available(macOS 14, *) {
-                    NovaDrawerWindowAnchor(exitKeys: novaExitKeys)
+                    NovaDrawerWindowAnchor(exitKeys: novaExitKeys, generation: novaPresentation, presentation: $isPresented)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
             })
             .onChange(of: reduceMotion) { reduced in
-                if reduced { novaExitKeys.end() }
+                if reduced {
+                    novaExitKeys.end()
+                } else if styled != nil, theme.preset == .nova, isPresented, novaPanelMounted {
+                    novaExitKeys.prepare(generation: novaPresentation, presentation: $isPresented)
+                }
             }
             .onDisappear { novaExitKeys.end() }
             #endif
@@ -213,7 +217,14 @@ public struct Drawer<Panel: View>: ViewModifier {
                             .transition(novaSlide)
                             .accessibilityElement(children: .contain)
                             .accessibilityAction(.escape) { close() }
-                            .onAppear { novaPanelMounted = true }
+                            .onAppear {
+                                novaPanelMounted = true
+                                #if os(macOS)
+                                if isPresented, !reduceMotion {
+                                    novaExitKeys.prepare(generation: novaPresentation, presentation: $isPresented)
+                                }
+                                #endif
+                            }
                             .onDisappear {
                                 guard !isPresented else { return }
                                 DispatchQueue.main.async {
@@ -258,16 +269,21 @@ public struct Drawer<Panel: View>: ViewModifier {
             }
         }
         .onChange(of: isPresented) { presented in
+            guard presented else {
+                #if os(macOS)
+                if novaExitRetainsInput {
+                    novaExitKeys.prepare(generation: presentation, presentation: $isPresented)
+                }
+                #endif
+                return
+            }
+            let reopened = UUID()
+            novaPresentation = reopened
             #if os(macOS)
-            if presented {
-                novaExitKeys.end()
-            } else if novaExitRetainsInput {
-                // An external binding write does not pass through close().
-                novaExitKeys.begin(generation: presentation)
+            if !reduceMotion {
+                novaExitKeys.prepare(generation: reopened, presentation: $isPresented)
             }
             #endif
-            guard presented else { return }
-            novaPresentation = UUID()
             novaExitDuration = novaDrawerDefaultExitDuration
             if novaDrag > 0 { settleNovaDrag() }
         }
@@ -485,7 +501,7 @@ public struct Drawer<Panel: View>: ViewModifier {
         isPresented = false
         #if os(macOS)
         if isStyledNova, novaExitRetainsInput {
-            novaExitKeys.begin(generation: novaPresentation)
+            novaExitKeys.prepare(generation: novaPresentation, presentation: $isPresented)
         }
         #endif
         if novaDuration != novaDrawerDefaultExitDuration, isPresented {
@@ -499,6 +515,8 @@ public struct Drawer<Panel: View>: ViewModifier {
 @MainActor
 private final class NovaDrawerExitKeys: ObservableObject {
     @Published private var enabledGeneration: UUID?
+    private var preparedGeneration: UUID?
+    private var presentation: Binding<Bool>?
     private weak var anchor: NSView?
     private weak var monitoredWindow: NSWindow?
     private var monitor: Any?
@@ -509,13 +527,25 @@ private final class NovaDrawerExitKeys: ObservableObject {
         return anchor?.window === monitoredWindow
     }
 
-    func begin(generation: UUID) {
+    func prepare(generation: UUID, presentation: Binding<Bool>) {
+        if preparedGeneration != generation { end() }
+        preparedGeneration = generation
+        self.presentation = presentation
+        install(generation: generation)
+    }
+
+    func refresh(generation: UUID, presentation: Binding<Bool>) {
+        if preparedGeneration == generation { self.presentation = presentation }
+    }
+
+    private func install(generation: UUID) {
         guard !shields(generation) else { return }
-        end()
-        guard let window = anchor?.window else { return }
+        guard monitor == nil, let window = anchor?.window else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self, weak window] event in
             guard let self, let window, shields(generation), NSApp.keyWindow === window,
-                  event.window === window, event.windowNumber == window.windowNumber else { return event }
+                  event.window === window, event.windowNumber == window.windowNumber,
+                  let presentation, !presentation.wrappedValue else { return event }
+            // Read the caller's binding at dispatch, before the exit has necessarily rendered.
             return filter(event)
         }
         guard monitor != nil else { return }
@@ -524,7 +554,9 @@ private final class NovaDrawerExitKeys: ObservableObject {
     }
 
     func end(generation: UUID? = nil) {
-        guard generation == nil || enabledGeneration == generation else { return }
+        guard generation == nil || preparedGeneration == generation else { return }
+        preparedGeneration = nil
+        presentation = nil
         removeMonitor()
         enabledGeneration = nil
     }
@@ -532,11 +564,18 @@ private final class NovaDrawerExitKeys: ObservableObject {
     func attach(_ anchor: NSView) {
         self.anchor = anchor
         endIfWindowChanged()
+        guard monitor == nil, anchor.window != nil, let generation = preparedGeneration else { return }
+        DispatchQueue.main.async { [weak self, weak anchor] in
+            guard let self, let anchor, self.anchor === anchor, preparedGeneration == generation else { return }
+            install(generation: generation)
+        }
     }
 
     func detach(_ anchor: NSView) {
         guard self.anchor === anchor else { return }
         self.anchor = nil
+        preparedGeneration = nil
+        presentation = nil
         endIfWindowChanged()
     }
 
@@ -587,6 +626,8 @@ private final class NovaDrawerExitKeys: ObservableObject {
 
 private struct NovaDrawerWindowAnchor: NSViewRepresentable {
     let exitKeys: NovaDrawerExitKeys
+    let generation: UUID
+    let presentation: Binding<Bool>
 
     func makeNSView(context: Context) -> Anchor {
         let view = Anchor()
@@ -594,7 +635,9 @@ private struct NovaDrawerWindowAnchor: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: Anchor, context: Context) {}
+    func updateNSView(_ view: Anchor, context: Context) {
+        exitKeys.refresh(generation: generation, presentation: presentation)
+    }
 
     static func dismantleNSView(_ view: Anchor, coordinator: ()) {
         view.exitKeys?.detach(view)
