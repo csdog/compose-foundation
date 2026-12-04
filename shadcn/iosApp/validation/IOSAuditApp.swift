@@ -160,6 +160,74 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
     }
 
+    private typealias LayoutComparison = (filename: String, viewport: [Int], content: () -> AnyView)
+
+    private func loadLayoutComparisons(_ name: String, explicit: Bool) throws -> [LayoutComparison] {
+        guard name == "resizable" || name == "sidebar",
+              let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        let cases = try LayoutScreenshotCase.load(name, from: Data(contentsOf: manifest))
+        guard !cases.isEmpty else { return [] }
+        if name == "sidebar" {
+            return cases.map { item in
+                (item.filename, item.viewport, { AnyView(SidebarInitialScreenshotFixture()) })
+            }
+        }
+        guard let font = Bundle.main.url(forResource: "geist_semibold", withExtension: "ttf") else {
+            if !explicit { return [] }
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: "geist_semibold.ttf"])
+        }
+        guard CTFontManagerRegisterFontsForURL(font as CFURL, .process, nil) else {
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "geist_semibold.ttf"])
+        }
+        return try cases.map { item in
+            guard let variant = item.variant, let example = ResizableScreenshotFixture.Example(rawValue: variant) else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: item.filename])
+            }
+            return (item.filename, item.viewport, { AnyView(ResizableScreenshotFixture(example: example)) })
+        }
+    }
+
+    private func captureLayoutComparison(
+        _ item: LayoutComparison, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    ) async throws {
+        let scheme: ColorScheme = dark ? .dark : .light
+        window.overrideUserInterfaceStyle = dark ? .dark : .light
+        let host = UIHostingController(rootView: item.content()
+            .environment(\.colorScheme, scheme)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        root.addChild(host)
+        host.view.frame = root.view.bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        root.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 32_000_000)
+        var bounds = root.view.bounds
+        guard CGFloat(item.viewport[0]) <= bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Viewport \(item.viewport) does not fit \(bounds.size) for \(item.filename)"
+            ])
+        }
+        bounds.size = CGSize(width: item.viewport[0], height: item.viewport[1])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        var captureSucceeded = false
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+        }
+        guard captureSucceeded, let data = image.pngData() else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: item.filename])
+        }
+        let appearance = dark ? "dark" : "light"
+        try data.write(to: outputDirectory.appendingPathComponent("\(item.filename)-\(appearance).png"))
+    }
+
     private func prepareOutputDirectory() throws -> URL {
         let files = FileManager.default
         let documents = try files.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -208,6 +276,17 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     for dark in [false, true] {
                         try await capturePopover(item, dark: dark, root: root, window: window,
                                                  outputDirectory: outputDirectory)
+                        count += 1
+                    }
+                }
+                continue
+            }
+            let layoutComparisons = try loadLayoutComparisons(name, explicit: requested.contains(name))
+            if !layoutComparisons.isEmpty {
+                for item in layoutComparisons {
+                    for dark in [false, true] {
+                        try await captureLayoutComparison(item, dark: dark, root: root, window: window,
+                                                          outputDirectory: outputDirectory)
                         count += 1
                     }
                 }
@@ -816,6 +895,157 @@ private struct PopoverAuditTextField: UIViewRepresentable {
         init(value: Binding<String>) { self.value = value }
 
         @objc func changed(_ field: UITextField) { value.wrappedValue = field.text ?? "" }
+    }
+}
+
+private struct ResizableScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, handle, vertical, rtl }
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+    @State private var primaryFraction: CGFloat
+    @State private var nestedFraction: CGFloat = 0.25
+
+    init(example: Example) {
+        self.example = example
+        _primaryFraction = State(initialValue: example == .handle || example == .vertical ? 0.25 : 0.5)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        let nested = example == .default || example == .rtl
+        return Group {
+            if nested {
+                ResizablePanelGroup(fraction: $primaryFraction) {
+                    label(example == .rtl ? "واحد" : "One")
+                } second: {
+                    ResizablePanelGroup(.vertical, fraction: $nestedFraction) {
+                        label(example == .rtl ? "اثنان" : "Two")
+                    } second: {
+                        label(example == .rtl ? "ثلاثة" : "Three")
+                    }
+                }
+            } else {
+                ResizablePanelGroup(example == .vertical ? .vertical : .horizontal, fraction: $primaryFraction,
+                                     showsHandle: example == .handle) {
+                    label(example == .vertical ? "Header" : "Sidebar")
+                } second: {
+                    label("Content")
+                }
+            }
+        }
+        .padding(1)
+        .frame(width: 384, height: nested ? 202 : 200)
+        .foregroundColor(palette.foreground)
+        .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius))
+        .overlay(RoundedRectangle(cornerRadius: theme.cornerRadius).strokeBorder(palette.border).allowsHitTesting(false))
+        .shadcnTheme(theme)
+        .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text)
+            .font(example == .rtl ? .system(size: 16, weight: .semibold) : .custom("Geist-SemiBold", size: 16))
+    }
+}
+private struct SidebarInitialScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen = false
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        Sidebar(isOpen: $isOpen) {
+            Text("Projects")
+        } content: {
+            SidebarTrigger(isOpen: $isOpen) {
+                Label("Toggle Sidebar", systemImage: "sidebar.left")
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 16, weight: .medium))
+            }
+            .buttonStyle(Shadcn.ButtonStyle(.ghost, size: .iconSmall))
+            .position(x: 50, y: 56)
+        }
+        .shadcnTheme(theme)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct LayoutScreenshotCase {
+    private struct Plan<Components: Decodable>: Decodable {
+        let components: Components
+    }
+
+    let filename: String
+    let viewport: [Int]
+    let variant: String?
+
+    static func load(_ name: String, from data: Data) throws -> [Self] {
+        let cases: [Self]
+        switch name {
+        case "resizable":
+            struct Components: Decodable {
+                struct Resizable: Decodable {
+                    struct Item: Decodable {
+                        let variant: String
+                        let status: String
+                        let viewport: [Int]
+                    }
+                    struct PlatformCases: Decodable {
+                        let swiftUIiOS: [Item]?
+
+                        enum CodingKeys: String, CodingKey { case swiftUIiOS = "swiftui-ios" }
+                    }
+                    let platformCases: PlatformCases?
+                }
+                let resizable: Resizable?
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = try (plan.components.resizable?.platformCases?.swiftUIiOS ?? []).map { item in
+                let key = "resizable-\(item.variant)-\(item.status)"
+                guard item.status == "initial" else {
+                    throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: key])
+                }
+                return Self(filename: key, viewport: item.viewport, variant: item.variant)
+            }
+        case "sidebar":
+            struct Components: Decodable {
+                struct Sidebar: Decodable {
+                    let variant: String
+                    let status: String
+                    let shadcnComparisonViewport: Viewports?
+
+                    struct Viewports: Decodable {
+                        let swiftUIiOS: [Int]?
+
+                        enum CodingKeys: String, CodingKey { case swiftUIiOS = "swiftui-ios" }
+                    }
+                }
+                let sidebar: Sidebar?
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            guard let sidebar = plan.components.sidebar, let viewport = sidebar.shadcnComparisonViewport?.swiftUIiOS else {
+                return []
+            }
+            guard sidebar.variant == "default", sidebar.status == "initial" else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "sidebar"])
+            }
+            cases = [Self(filename: "sidebar", viewport: viewport, variant: nil)]
+        default:
+            return []
+        }
+        var seen: Set<String> = []
+        for item in cases {
+            guard item.viewport.count == 2, item.viewport.allSatisfy({ $0 > 0 }),
+                  seen.insert(item.filename).inserted else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: item.filename])
+            }
+        }
+        return cases
     }
 }
 
