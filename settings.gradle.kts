@@ -5,9 +5,15 @@ enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 pluginManagement {
     resolutionStrategy {
         eachPlugin {
-            if (requested.id.id == "org.jetbrains.compose") {
-                // The published marker is POM-only. Resolve its implementation at the requested version.
-                requested.version?.let { useModule("org.jetbrains.compose:compose-gradle-plugin:$it") }
+            val version = requested.version
+            if (version != null) {
+                // These markers are POM-only. Resolve their published implementations at the requested versions.
+                when (requested.id.id) {
+                    "org.jetbrains.compose" -> useModule("org.jetbrains.compose:compose-gradle-plugin:$version")
+                    "org.jetbrains.kotlin.plugin.compose" ->
+                        useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:$version")
+                    else -> Unit
+                }
             }
         }
     }
