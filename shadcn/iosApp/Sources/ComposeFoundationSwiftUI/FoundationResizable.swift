@@ -60,7 +60,7 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
     @GestureState private var displacement: CGFloat = 0
     @GestureState private var novaDisplacement: CGFloat? = nil
     #if os(iOS)
-    @State private var nativePreviewFraction: CGFloat?
+    @State private var nativeDisplacement: CGFloat?
     #endif
     @StateObject private var novaDragOwnership = ResizableDragOwnership()
     @State private var descendantDividers: [ResizableDividerRegion] = []
@@ -106,15 +106,13 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
             let nova = theme.preset == .nova
             let handle = min(nova ? 1 : 16, full)
             let available = max(full - handle, 0)
-            let activeDisplacement = nova ? novaDisplacement ?? 0 : displacement
-            let dragOffset = isEnabled ? delta(activeDisplacement, available: available) : 0
-            let dragFraction = clamped(clamped(fraction) + dragOffset)
             #if os(iOS)
-            let firstFraction = nova && isEnabled ? nativePreviewFraction ?? dragFraction : dragFraction
+            let activeDisplacement = nova ? nativeDisplacement ?? novaDisplacement ?? 0 : displacement
             #else
-            let firstFraction = dragFraction
+            let activeDisplacement = nova ? novaDisplacement ?? 0 : displacement
             #endif
-            let firstSize = available * firstFraction
+            let dragOffset = isEnabled ? delta(activeDisplacement, available: available) : 0
+            let firstSize = available * clamped(clamped(fraction) + dragOffset)
             let bounds = geometry.frame(in: .global)
 
             let hitSize = nova ? min(44, full) : handle
@@ -206,20 +204,15 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
             content.gesture(ResizableNativePan(
                 horizontal: region.horizontal,
                 enabled: isEnabled && available > 0,
-                claim: { start in
-                    guard ownsResizeStart(start, region: region, available: available) else { return nil }
-                    return .init(initialFraction: clamped(fraction), pointsToFraction: delta(1, available: available),
-                                 limits: limits)
-                },
-                preview: { nativePreviewFraction = $0 },
-                commit: { proposed in
-                    nativePreviewFraction = nil
-                    let next = clamped(proposed)
-                    if isEnabled, available > 0, next != fraction { fraction = next }
+                claim: { ownsResizeStart($0, region: region, available: available) },
+                preview: { nativeDisplacement = $0 },
+                commit: { translation in
+                    nativeDisplacement = nil
+                    if isEnabled, available > 0 { adjust(by: delta(translation, available: available)) }
                 }
             ))
             .onChange(of: available > 0) { hasRoom in
-                if !hasRoom { nativePreviewFraction = nil }
+                if !hasRoom { nativeDisplacement = nil }
             }
         } else {
             legacyNovaResizeSurface(content, available: available, region: region)
@@ -240,7 +233,7 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
     private func cancelNovaResize() {
         novaDragOwnership.cancel()
         #if os(iOS)
-        nativePreviewFraction = nil
+        nativeDisplacement = nil
         #endif
     }
 
@@ -369,19 +362,9 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
 #if os(iOS)
 @available(iOS 18, *)
 private struct ResizableNativePan: UIGestureRecognizerRepresentable {
-    struct Metrics {
-        let initialFraction: CGFloat
-        let pointsToFraction: CGFloat
-        let limits: ClosedRange<CGFloat>
-
-        func fraction(after translation: CGFloat) -> CGFloat {
-            min(max(initialFraction + translation * pointsToFraction, limits.lowerBound), limits.upperBound)
-        }
-    }
-
     let horizontal: Bool
     let enabled: Bool
-    let claim: (CGPoint) -> Metrics?
+    let claim: (CGPoint) -> Bool
     let preview: (CGFloat?) -> Void
     let commit: (CGFloat) -> Void
 
@@ -409,13 +392,13 @@ private struct ResizableNativePan: UIGestureRecognizerRepresentable {
         switch pan.state {
         case .began, .changed:
             if let contact = coordinator.contact {
-                coordinator.configuration.preview(contact.fraction(at: coordinator.point(in: pan)))
+                coordinator.configuration.preview(contact.translation(to: coordinator.point(in: pan)).along)
             }
         case .ended:
             let contact = coordinator.contact
             coordinator.contact = nil
             if coordinator.configuration.enabled, let contact {
-                coordinator.configuration.commit(contact.fraction(at: coordinator.point(in: pan)))
+                coordinator.configuration.commit(contact.translation(to: coordinator.point(in: pan)).along)
             } else {
                 coordinator.configuration.preview(nil)
             }
@@ -431,7 +414,6 @@ private struct ResizableNativePan: UIGestureRecognizerRepresentable {
         struct Contact {
             let start: CGPoint
             let horizontal: Bool
-            let metrics: Metrics
 
             func translation(to point: CGPoint) -> (along: CGFloat, across: CGFloat) {
                 let x = point.x - start.x
@@ -439,9 +421,6 @@ private struct ResizableNativePan: UIGestureRecognizerRepresentable {
                 return horizontal ? (x, y) : (y, x)
             }
 
-            func fraction(at point: CGPoint) -> CGFloat {
-                metrics.fraction(after: translation(to: point).along)
-            }
         }
 
         private let converter: CoordinateSpaceConverter
@@ -463,9 +442,9 @@ private struct ResizableNativePan: UIGestureRecognizerRepresentable {
             if let firstTouch, firstTouch.phase != .ended, firstTouch.phase != .cancelled { return false }
             let start = touch.location(in: nil)
             let startInLayout = converter.convert(globalPoint: start, to: .global)
-            guard configuration.enabled, let metrics = configuration.claim(startInLayout) else { return false }
+            guard configuration.enabled, configuration.claim(startInLayout) else { return false }
             firstTouch = touch
-            contact = Contact(start: start, horizontal: configuration.horizontal, metrics: metrics)
+            contact = Contact(start: start, horizontal: configuration.horizontal)
             return true
         }
 
