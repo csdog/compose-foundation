@@ -119,7 +119,7 @@ private final class CaptionSelection {
     }
 }
 
-private struct CaptionTarget {
+private struct CaptionTarget: Equatable {
     let label: String
     let value: String
 }
@@ -135,6 +135,7 @@ private struct CaptionAXRow {
     let help: String
     let ancestorLabels: [String]
     let frame: NSRect
+    let isVisibleNativeControl: Bool
 
     var labels: [String] { [label, title, value, description, help] }
 
@@ -145,7 +146,46 @@ private struct CaptionAXRow {
     }
 
     var trace: String {
-        "\(String(repeating: "  ", count: depth))\(objectType) role=\(role) label=\(label.debugDescription) title=\(title.debugDescription) value=\(value.debugDescription) description=\(description.debugDescription) help=\(help.debugDescription) frame=\(NSStringFromRect(frame))"
+        "\(String(repeating: "  ", count: depth))\(objectType) role=\(role) label=\(label.debugDescription) title=\(title.debugDescription) value=\(value.debugDescription) description=\(description.debugDescription) help=\(help.debugDescription) frame=\(NSStringFromRect(frame)) visibleNative=\(isVisibleNativeControl)"
+    }
+}
+
+private struct CaptionFrames {
+    enum Resolver: String {
+        case fullLabels = "full labels"
+        case nativeTitles = "native short titles"
+    }
+
+    let resolver: Resolver
+    let frames: [NSRect]
+
+    static func resolve(_ captions: [CaptionTarget], rows: [CaptionAXRow], contentFrame: NSRect) -> Self? {
+        guard captions.count == 4 else { return nil }
+        let labeled = captions.map { caption in
+            rows.filter { $0.matches(caption) }.map(\.frame).reduce(into: [NSRect]()) { frames, frame in
+                if !frames.contains(frame) { frames.append(frame) }
+            }
+        }
+        if labeled.allSatisfy({ $0.count == 1 }) {
+            let frames = labeled.compactMap(\.first)
+            if valid(frames, in: contentFrame) { return Self(resolver: .fullLabels, frames: frames) }
+        }
+
+        // AppKit native popup cells may expose only their displayed titles to the in-process tree.
+        let buttons = rows.filter { $0.role == "AXMenuButton" && $0.isVisibleNativeControl }
+            .sorted { $0.frame.midX < $1.frame.midX }
+        let frames = buttons.map(\.frame)
+        guard buttons.map(\.title) == captions.map(\.value), valid(frames, in: contentFrame),
+              zip(frames, frames.dropFirst()).allSatisfy({ $0.midX < $1.midX }) else { return nil }
+        return Self(resolver: .nativeTitles, frames: frames)
+    }
+
+    private static func valid(_ frames: [NSRect], in contentFrame: NSRect) -> Bool {
+        frames.count == 4 && frames.enumerated().allSatisfy { index, frame in
+            !frame.isEmpty && [frame.minX, frame.minY, frame.maxX, frame.maxY].allSatisfy(\.isFinite)
+                && contentFrame.contains(frame)
+                && frames.prefix(index).allSatisfy { $0.intersection(frame).isEmpty }
+        }
     }
 }
 
@@ -200,31 +240,38 @@ private enum MacCalendarCaptionAudit {
             let january = [CaptionTarget(label: "Month for January 2026", value: "Jan"),
                             CaptionTarget(label: "Year for January 2026", value: "2026")]
 
+            @MainActor func resolve(_ captions: [CaptionTarget]) -> CaptionFrames? {
+                let contentFrame = window.convertToScreen(host.convert(host.bounds, to: nil))
+                return CaptionFrames.resolve(captions, rows: accessibilityTree(window: window), contentFrame: contentFrame)
+            }
+
             @MainActor func expect(_ first: [CaptionTarget], _ second: [CaptionTarget]) async {
                 let captions = first + second
                 let titles = captions.map(\.label).joined(separator: ", ")
+                var resolved: CaptionFrames?
                 await wait("Missing active caption pair \(titles)", onTimeout: { record("pair-failure", bitmap: true) }) {
-                    let rows = accessibilityTree(window: window)
-                    let resolved = captions.map { matchingFrames($0, rows: rows) }
-                    return resolved.allSatisfy { $0.count == 1 } && Set(resolved.flatMap { $0.map(NSStringFromRect) }).count == 4
+                    resolved = resolve(captions)
+                    return resolved != nil
                 }
+                guard let resolved else { fail("Missing verified caption frames for \(titles)") }
                 demand(selection.writes.isEmpty, "Caption navigation wrote the day selection \(selection.writes)")
-                print("TRACE: visible captions \(titles), day selection unchanged")
+                print("TRACE: visible captions \(titles) via \(resolved.resolver.rawValue), day selection unchanged")
             }
 
-            @MainActor func drive(_ caption: CaptionTarget, choices: [String], target: String?, absent: String? = nil) async {
+            @MainActor func drive(_ caption: CaptionTarget, in captions: [CaptionTarget],
+                                  choices: [String], target: String?, absent: String? = nil) async {
                 let label = caption.label
-                let frames = matchingFrames(caption, rows: accessibilityTree(window: window))
-                guard frames.count == 1, let frame = frames.first else {
+                guard let index = captions.firstIndex(of: caption), let resolved = resolve(captions) else {
                     record("target-failure", bitmap: true)
-                    fail("Expected exactly one accessibility frame for \(label), got \(frames)")
+                    fail("Could not revalidate the entire caption group before clicking \(label)")
                 }
+                let frame = resolved.frames[index]
                 let point = window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
-                guard host.frame.contains(point) else {
+                guard host.bounds.contains(host.convert(point, from: nil)) else {
                     record("target-outside-window", bitmap: true)
                     fail("Caption \(label) fell outside the window at \(point)")
                 }
-                print("TRACE: clicking caption \(label) at \(point)")
+                print("TRACE: clicking caption \(label) at \(point) via \(resolved.resolver.rawValue)")
                 probe.arm(choices: choices, target: target, absent: absent)
                 for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                     guard let event = NSEvent.mouseEvent(
@@ -241,15 +288,15 @@ private enum MacCalendarCaptionAudit {
             }
 
             await expect(november, december)
-            await drive(december[0], choices: unfiltered ? ["Nov", "Dec"] : ["Dec"],
+            await drive(december[0], in: november + december, choices: unfiltered ? ["Nov", "Dec"] : ["Dec"],
                         target: unfiltered ? "Nov" : nil, absent: unfiltered ? nil : "Nov")
             await expect(november, december)
-            await drive(november[0], choices: ["Nov", "Dec"], target: "Dec")
+            await drive(november[0], in: november + december, choices: ["Nov", "Dec"], target: "Dec")
             await expect(december, january)
-            await drive(december[1], choices: unfiltered ? ["2025", "2026"] : ["2025"],
+            await drive(december[1], in: december + january, choices: unfiltered ? ["2025", "2026"] : ["2025"],
                         target: unfiltered ? "2026" : nil, absent: unfiltered ? nil : "2026")
             await expect(december, january)
-            await drive(january[1], choices: ["2025", "2026"], target: "2025")
+            await drive(january[1], in: december + january, choices: ["2025", "2026"], target: "2025")
             await expect(november, december)
             print(unfiltered ? "PASS: before exposes two selectable caption no-ops" :
                                 "PASS: after filters both impossible choices and preserves valid caption navigation")
@@ -276,6 +323,12 @@ private enum MacCalendarCaptionAudit {
                let size = legacy("AXSize", of: object) as? NSValue {
                 frame = NSRect(origin: position.pointValue, size: size.sizeValue)
             }
+            var isVisibleNativeControl = false
+            if role == "AXMenuButton" {
+                let nativeView = (object as? NSCell)?.controlView ?? (object as? NSControl)
+                let visible = nativeView.map { $0.window === window && !$0.isHiddenOrHasHiddenAncestor } ?? true
+                isVisibleNativeControl = (object is NSCell || object is NSControl) && visible
+            }
             let row = CaptionAXRow(
                 depth: entry.depth, objectType: String(describing: type(of: object)), role: role,
                 label: node?.accessibilityLabel() ?? text(attribute("AXLabel", getter: "accessibilityLabel", of: object)),
@@ -283,7 +336,7 @@ private enum MacCalendarCaptionAudit {
                 value: text(node?.accessibilityValue() ?? attribute("AXValue", getter: "accessibilityValue", of: object)),
                 description: text(legacy("AXDescription", of: object)),
                 help: node?.accessibilityHelp() ?? text(attribute("AXHelp", getter: "accessibilityHelp", of: object)),
-                ancestorLabels: entry.ancestorLabels, frame: frame
+                ancestorLabels: entry.ancestorLabels, frame: frame, isVisibleNativeControl: isVisibleNativeControl
             )
             rows.append(row)
             // The SDK's navigation-order array type excludes some virtual SwiftUI child proxies.
@@ -317,12 +370,6 @@ private enum MacCalendarCaptionAudit {
 
     private static func text(_ value: Any?) -> String {
         value.map { String(describing: $0) } ?? ""
-    }
-
-    private static func matchingFrames(_ caption: CaptionTarget, rows: [CaptionAXRow]) -> [NSRect] {
-        rows.filter { $0.matches(caption) }.map(\.frame).reduce(into: []) { frames, frame in
-            if !frames.contains(frame) { frames.append(frame) }
-        }
     }
 
     private static func saveEvidence(_ stage: String, window: NSWindow, host: NSView, prefix: String?, bitmap: Bool) {
