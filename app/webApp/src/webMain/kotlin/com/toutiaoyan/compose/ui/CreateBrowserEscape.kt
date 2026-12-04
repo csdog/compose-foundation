@@ -5,25 +5,42 @@ import kotlinx.browser.window
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.KeyboardEvent
 
-internal fun listenForInitialUnfocusedEscape(dismiss: () -> Unit): () -> Unit {
-    var awaitingFirstInput = true
-    val leaveInitialState: (Event) -> Unit = { event ->
-        if (event.isTrusted) awaitingFirstInput = false
+internal class CreateBrowserEscape {
+    private class Surface(val dismiss: () -> Unit) {
+        var awaitingFirstInput = true
     }
-    val keyDown: (Event) -> Unit = keyDown@{ event ->
-        if (!awaitingFirstInput || !event.isTrusted) return@keyDown
+
+    private val surfaces = mutableListOf<Surface>()
+    private val leaveInitialState: (Event) -> Unit = { event ->
+        if (event.isTrusted) surfaces.lastOrNull()?.awaitingFirstInput = false
+    }
+    private val keyDown: (Event) -> Unit = keyDown@{ event ->
+        val current = surfaces.lastOrNull() ?: return@keyDown
+        if (!current.awaitingFirstInput || !event.isTrusted) return@keyDown
         val key = event as KeyboardEvent
-        awaitingFirstInput = false
+        current.awaitingFirstInput = false
         if (key.key == "Escape" && key.acceptsDismissal() && key.isFromUnfocusedBody()) {
             key.preventDefault()
-            dismiss()
+            current.dismiss()
         }
     }
-    // The popup handles subsequent keys once focus moves or a pointer enters its controls.
-    window.addEventListener("focusin", leaveInitialState, true)
-    window.addEventListener("pointerdown", leaveInitialState, true)
-    window.addEventListener("keydown", keyDown)
-    return {
+
+    fun register(dismiss: () -> Unit): () -> Unit {
+        if (surfaces.isEmpty()) {
+            window.addEventListener("focusin", leaveInitialState, true)
+            window.addEventListener("pointerdown", leaveInitialState, true)
+            window.addEventListener("keydown", keyDown)
+        }
+        // Starting a child replaces the previous surface's first-input opportunity.
+        surfaces.lastOrNull()?.awaitingFirstInput = false
+        val surface = Surface(dismiss)
+        surfaces.add(surface)
+        return { unregister(surface) }
+    }
+
+    private fun unregister(surface: Surface) {
+        surfaces.remove(surface)
+        if (surfaces.isNotEmpty()) return
         window.removeEventListener("focusin", leaveInitialState, true)
         window.removeEventListener("pointerdown", leaveInitialState, true)
         window.removeEventListener("keydown", keyDown)

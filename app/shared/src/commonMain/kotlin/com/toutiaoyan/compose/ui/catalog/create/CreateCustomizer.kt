@@ -57,6 +57,7 @@ import com.toutiaoyan.compose.tailwind.core.TwColors
 import com.toutiaoyan.compose.tailwind.core.TwTextSize
 import com.toutiaoyan.compose.tailwind.core.twSpacing
 import com.toutiaoyan.compose.tailwind.style.ringShadow
+import com.toutiaoyan.compose.ui.catalog.CreateInitialEscape
 import com.toutiaoyan.compose.ui.catalog.docs.CopyLabel
 import com.toutiaoyan.compose.ui.catalog.docs.CREATE_PROFILE_FILENAME
 import com.toutiaoyan.compose.ui.catalog.docs.DocIcon
@@ -786,7 +787,8 @@ internal fun <T> PresetSelectorRow(
 ) {
     var open by remember { mutableStateOf(false) }
     val keyboard = remember { CreatePickerKeyboard() }
-    val popupOpen = open && enabled
+    val isPopupOpen = { open && enabled }
+    val popupOpen = isPopupOpen()
     val optionGroups = options.groupBy(optionGroup)
     val enabledOptions = optionGroups.values.flatten().filter(optionEnabled)
     val preview = rememberCreatePickerPreview<T>(popupOpen, enabledOptions, onPreviewChange)
@@ -794,6 +796,7 @@ internal fun <T> PresetSelectorRow(
         preview?.clear()
         keyboard.close(dismissal) { open = false }
     }
+    CreateInitialEscape(isOpen = isPopupOpen) { close(CreatePickerKeyboard.Exit.ReturnToTrigger) }
 
     fun select(
         option: T,

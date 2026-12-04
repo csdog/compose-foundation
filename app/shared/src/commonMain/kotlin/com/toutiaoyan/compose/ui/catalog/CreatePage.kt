@@ -52,11 +52,11 @@ import com.toutiaoyan.compose.ui.tokens.Accent
 import com.toutiaoyan.compose.ui.tokens.BaseColor
 import com.toutiaoyan.compose.ui.tokens.StylePreset
 
-/** Lets the Web host handle Escape before a freshly opened export dialog receives browser focus. */
+/** Lets the Web host handle Escape before a freshly opened Create surface receives browser focus. */
 val LocalCreateUnfocusedEscape = staticCompositionLocalOf<((() -> Unit) -> (() -> Unit))?> { null }
 
 @Composable
-private fun CreateExportInitialEscape(
+internal fun CreateInitialEscape(
     isOpen: () -> Boolean,
     dismiss: () -> Unit,
 ) {
@@ -165,7 +165,7 @@ internal fun CreatePage(
         previewOverride = null
         dialog = next
     }
-    CreateExportInitialEscape(isOpen = { dialog == CreateDialog.GetCode }) { changeDialog(null) }
+    CreateInitialEscape(isOpen = { dialog == CreateDialog.GetCode }) { changeDialog(null) }
 
     LaunchedEffect(getCodeRequest) {
         if (getCodeRequest > 0) changeDialog(CreateDialog.GetCode)
