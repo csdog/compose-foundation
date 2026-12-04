@@ -144,13 +144,31 @@ int main(int argc, const char *argv[]) {
             fprintf(stderr, "TRACE: resolving the selected simulator's Indigo client\n");
             id client = simulatorClient(developer, udid);
             if (!client) return fail(@"The requested booted simulator did not expose its Indigo HID client");
-            fprintf(stderr, "TRACE: dispatching %lu scheduled frames\n", (unsigned long)[frames count]);
             dispatch_queue_t queue = dispatch_queue_create("composefoundation.carousel.contacts.ack", DISPATCH_QUEUE_SERIAL);
             dispatch_group_t acknowledgements = dispatch_group_create();
             __block NSUInteger rejected = 0;
             mach_timebase_info_data_t clock;
             mach_timebase_info(&clock);
             const double ticksPerMs = 1000000.0 * clock.denom / clock.numer;
+
+            NSArray *initialContacts = [frames firstObject][@"contacts"];
+            NSDictionary *first = initialContacts.firstObject;
+            double x = [first[@"x"] doubleValue], y = [first[@"y"] doubleValue];
+            if (initialContacts.count != 1 || ![first[@"phase"] isEqual:@"down"] ||
+                !(x > 0 && x < 1 && y > 0 && y < 1)) {
+                return fail(@"The digitizer schedule must start with one on-screen touch");
+            }
+            // Establish the initial message path before starting the clock. A release
+            // with no active contact must not add a touch to the UIKit journal.
+            NSMutableDictionary *idleContact = [first mutableCopy];
+            idleContact[@"phase"] = @"up";
+            const uint64_t primingStart = mach_absolute_time();
+            if (!sendFrame(client, queue, messageForFrame(@[idleContact], hand, finger, append, wrap))) {
+                return fail(@"Indigo did not acknowledge the idle digitizer preflight");
+            }
+            fprintf(stderr, "TRACE: idle digitizer preflight %.2fms\n", (mach_absolute_time() - primingStart) / ticksPerMs);
+            fprintf(stderr, "TRACE: dispatching %lu scheduled frames\n", (unsigned long)[frames count]);
+
             const uint64_t start = mach_absolute_time();
             double previous = -1;
             NSArray<NSDictionary *> *lastContacts = nil;
@@ -186,6 +204,8 @@ int main(int argc, const char *argv[]) {
                     if (at == 0 && !error) fprintf(stderr, "TRACE: Indigo acknowledged the first frame\n");
                     dispatch_group_leave(acknowledgements);
                 }];
+                const double dispatchMs = (mach_absolute_time() - start) / ticksPerMs - actual;
+                if (dispatchMs > 12) fprintf(stderr, "TRACE: sending %.2fms frame took %.2fms\n", at, dispatchMs);
             }
             if (dispatch_group_wait(acknowledgements, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_MSEC)) != 0) {
                 releaseContacts(client, queue, lastContacts, hand, finger, append, wrap);
