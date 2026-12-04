@@ -7,7 +7,7 @@ jobs:
   swiftui-iphone-audits:
     name: Verify Theme input geometry and Japanese Combobox input
     runs-on: macos-15
-    timeout-minutes: 32
+    timeout-minutes: 38
     steps:
       - uses: actions/checkout@v5
         with:
@@ -15,6 +15,8 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
       - name: Measure the Input at standard and accessibility text sizes
+        timeout-minutes: 13
+        shell: bash
         env:
           SIMULATOR_HID_PILLOW: '1'
         run: |
@@ -24,6 +26,7 @@ jobs:
           app="$RUNNER_TEMP/ThemeGeometryAudit.app"
           bundle=com.toutiaoyan.compose.foundation.audit
           mkdir -p "$app" "$output"
+          exec > >(tee -a "$output/runner.log") 2>&1
           cp "$validation/IOSAuditInfo.plist" "$app/Info.plist"
           sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
           xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
@@ -43,28 +46,32 @@ jobs:
             --theme-presets --theme-input-geometry --theme-input-large-text
           bash "$validation/with_simulator_hid.sh" "$device" "$output/large-text" \
             "$validation/verify_theme_presets.py" - --input-geometry "$output/measurements" --input-large-text
+      - name: Save Theme evidence before the independent Japanese input stage
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-iphone-theme-geometry
+          retention-days: 7
+          path: ${{ runner.temp }}/theme-geometry/
       - name: Check out the Japanese input diagnostic
         id: choice-source
         if: ${{ !cancelled() }}
         uses: actions/checkout@v5
         with:
-          ref: f1e1b9077f8c9646e76df9056f64322bfb3a77b7
+          ref: 4644a59e0c9aa61c8e7eb9101ce7da85970e7c6c
           path: choice-ime
           persist-credentials: false
       - name: Calibrate Japanese input and check both Return presses
+        timeout-minutes: 18
         if: ${{ !cancelled() && steps.choice-source.outcome == 'success' }}
         working-directory: choice-ime
         env:
           CHOICE_IME_AUDIT: '1'
-        run: |
-          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
-          bash shadcn/iosApp/validation/probe_choice_groups_xctest.sh "$RUNNER_TEMP/choice-ime" --direct-hid
+        run: python3 shadcn/iosApp/validation/run_choice_ime_native.py "$RUNNER_TEMP/choice-ime"
       - name: Save native evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-iphone-theme-geometry-and-choice-ime
+          name: swiftui-iphone-japanese-choice
           retention-days: 7
-          path: |
-            ${{ runner.temp }}/theme-geometry/
-            ${{ runner.temp }}/choice-ime/
+          path: ${{ runner.temp }}/choice-ime/
