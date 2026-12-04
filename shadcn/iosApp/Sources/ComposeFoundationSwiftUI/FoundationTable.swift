@@ -87,6 +87,7 @@ public extension Shadcn {
                             .font(.subheadline)
                             .foregroundColor(palette.mutedForeground)
                             .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, columnInset)
                             .padding(.top, 16)
                             .frame(maxWidth: .infinity)
