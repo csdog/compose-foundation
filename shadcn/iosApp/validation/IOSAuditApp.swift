@@ -902,12 +902,14 @@ private struct LabelFieldScreenshotFixture: View {
             case .input:
                 VStack(alignment: .leading, spacing: 20) {
                     Field("Username", description: "Choose a unique username for your account.") {
-                        Input("Username", text: $username, placeholder: "Max Leiter")
+                        Input("Max Leiter", text: $username)
+                            .accessibilityLabel(Text("Username"))
                             .font(editorFont)
                     }
                     Field("Password", description: "Must be at least 8 characters long.",
                                     descriptionPlacement: .beforeContent) {
-                        Input("Password", text: $password, placeholder: "••••••••", secure: true)
+                        Input("••••••••", text: $password)
+                            .accessibilityLabel(Text("Password"))
                             .font(editorFont)
                     }
                 }
@@ -915,7 +917,7 @@ private struct LabelFieldScreenshotFixture: View {
                 .frame(width: 320)
             case .textarea:
                 Field("Feedback", description: "Share your thoughts about our service.") {
-                    Textarea("Feedback", text: $feedback, placeholder: "Your feedback helps us improve...")
+                    Textarea("Feedback", text: $feedback)
                         .font(editorFont)
                         .frame(height: 64)
                 }
@@ -954,7 +956,8 @@ private struct LabelFieldScreenshotFixture: View {
 
     private func addressField(_ title: String, text: Binding<String>, placeholder: String) -> some View {
         Field(title) {
-            Input(title, text: text, placeholder: placeholder)
+            Input(placeholder, text: text)
+                .accessibilityLabel(Text(title))
                 .font(editorFont)
         }
         .font(.custom("Geist-Regular", size: 14))
