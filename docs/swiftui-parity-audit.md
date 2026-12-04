@@ -8,6 +8,10 @@
 
 Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生安装选项。实际点击复制按钮核对了两端命令。Date Picker 的 Copy Page 同时包含 Calendar 和 Popover。两项 JVM 文档回归测试通过。
 
+## iOS 独立 registry 渲染
+
+在 Xcode 26.2 的 iPhone 17 Pro 模拟器上，独立应用只打包 SwiftUI registry。唯一应用容器的原生审计从 `6a428670` 产出 69 项、138 张全新的深浅色 PNG。下载后逐一验证条目与审计表的名称完全一致，每项两种主题、全部非空、实际尺寸与清单一致，SHA-256 对应。Button 和 Tabs 使用比较视口 402 × 520，其余使用 402 × 874。触控、硬件键盘、焦点、动画及实际 VoiceOver 依各组件专项记录单独验收。 [原生 PNG 和校验清单](https://github.com/csdog/compose-foundation/actions/runs/47269188659/artifacts/15812519704)
+
 ## shadcn 视觉对齐范围
 
 SwiftUI registry 当前有 69 个条目。基准仓库为其中 63 个条目提供 shadcn 截图。chip、emoji-text、icon、stepper、text、theme 缺少直接参考截图，现有原生样例继续用各自功能验收。各条目的视觉审核按变体、状态和主题记录。[shadcn 基准索引](https://github.com/csdog/compose-foundation-baselines/blob/b19fcbf62f182422a5f26d7b8ce3dd8006695858/shadcn/Index.md)
