@@ -21,11 +21,10 @@ final class CodeBlockCopyUITests: XCTestCase {
 
     @MainActor
     func testDisabledButtonLeavesClipboardUnchanged() {
-        let app = launchFixture()
+        let app = launchFixture("--code-block-copy-disabled")
         let copy = app.buttons["code-block-copy"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
         app.buttons["Seed clipboard"].tap()
-        app.switches["Disable copying"].tap()
         XCTAssertFalse(copy.isEnabled)
 
         copy.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
@@ -36,7 +35,7 @@ final class CodeBlockCopyUITests: XCTestCase {
 
     @MainActor
     func testEquivalentUnicodeWithDifferentBytesResetsFeedback() {
-        let app = launchFixture()
+        let app = launchFixture("--code-block-copy-content-change")
         let copy = app.buttons["code-block-copy"]
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
 
@@ -45,7 +44,7 @@ final class CodeBlockCopyUITests: XCTestCase {
         XCTAssertEqual(copy.label, "Code copied")
         app.buttons["Switch to composed code"].tap()
         XCTAssertEqual(copy.label, "Copy code")
-        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 2,
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - started, 30,
                           "The reset must be observed before the copy feedback timer can expire.")
         app.buttons["Inspect clipboard"].tap()
         XCTAssertTrue(app.staticTexts["Unexpected clipboard content"].exists)
@@ -56,10 +55,11 @@ final class CodeBlockCopyUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchFixture() -> XCUIApplication {
+    private func launchFixture(_ option: String? = nil) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--code-block-copy-interaction"]
+        if let option { app.launchArguments.append(option) }
         app.launch()
         return app
     }

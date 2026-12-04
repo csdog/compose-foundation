@@ -64,7 +64,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--code-block-copy-interaction") {
-            window.rootViewController = UIHostingController(rootView: CodeBlockCopyInteractionFixture())
+            let arguments = ProcessInfo.processInfo.arguments
+            window.rootViewController = UIHostingController(rootView: CodeBlockCopyInteractionFixture(
+                disabled: arguments.contains("--code-block-copy-disabled"),
+                keepsFeedbackDuringContentChange: arguments.contains("--code-block-copy-content-change")
+            ))
             window.makeKeyAndVisible()
             return
         }

@@ -53,6 +53,8 @@ public struct CodeBlock: View {
 
 /// Copies the supplied code verbatim. Place this button in the caller's code block header or actions.
 public struct CodeBlockCopyButton: View {
+    static let defaultFeedbackDurationNanoseconds: UInt64 = 2_000_000_000
+
     private struct ClipboardValue: Equatable {
         let text: String
 
@@ -70,6 +72,7 @@ public struct CodeBlockCopyButton: View {
     private let size: Shadcn.ButtonStyle.Size
     private let copyLabel: String
     private let copiedLabel: String
+    private let feedbackDurationNanoseconds: UInt64
 
     public init(
         value: String,
@@ -78,11 +81,26 @@ public struct CodeBlockCopyButton: View {
         copyLabel: String = "Copy",
         copiedLabel: String = "Copied"
     ) {
+        self.init(
+            value: value, variant: variant, size: size, copyLabel: copyLabel, copiedLabel: copiedLabel,
+            feedbackDurationNanoseconds: Self.defaultFeedbackDurationNanoseconds
+        )
+    }
+
+    init(
+        value: String,
+        variant: Shadcn.ButtonStyle.Variant = .ghost,
+        size: Shadcn.ButtonStyle.Size = .iconExtraSmall,
+        copyLabel: String,
+        copiedLabel: String,
+        feedbackDurationNanoseconds: UInt64
+    ) {
         self.value = ClipboardValue(text: value)
         self.variant = variant
         self.size = size
         self.copyLabel = copyLabel
         self.copiedLabel = copiedLabel
+        self.feedbackDurationNanoseconds = feedbackDurationNanoseconds
     }
 
     public var body: some View {
@@ -117,7 +135,7 @@ public struct CodeBlockCopyButton: View {
         copiedValue = value
         resetFeedback?.cancel()
         resetFeedback = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: 2_000_000_000) }
+            do { try await Task.sleep(nanoseconds: feedbackDurationNanoseconds) }
             catch { return }
             guard !Task.isCancelled else { return }
             clearFeedback()

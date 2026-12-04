@@ -6,10 +6,16 @@ import AppKit
 #endif
 
 struct CodeBlockCopyInteractionFixture: View {
-    @State private var disabled = false
+    let disabled: Bool
+    let keepsFeedbackDuringContentChange: Bool
     @State private var usesComposedCode = false
     @State private var clipboardStatus = ""
     private let sentinel = "Code Block audit clipboard seed"
+
+    init(disabled: Bool, keepsFeedbackDuringContentChange: Bool) {
+        self.disabled = disabled
+        self.keepsFeedbackDuringContentChange = keepsFeedbackDuringContentChange
+    }
 
     private var code: String {
         let accent = usesComposedCode ? "\u{00E9}" : "e\u{0301}"
@@ -21,12 +27,15 @@ struct CodeBlockCopyInteractionFixture: View {
             HStack {
                 Text("Copy example")
                 Spacer()
-                CodeBlockCopyButton(value: code, copyLabel: "Copy code", copiedLabel: "Code copied")
-                    .disabled(disabled)
-                    .accessibilityIdentifier("code-block-copy")
+                CodeBlockCopyButton(
+                    value: code, copyLabel: "Copy code", copiedLabel: "Code copied",
+                    feedbackDurationNanoseconds: keepsFeedbackDuringContentChange
+                        ? 30_000_000_000 : CodeBlockCopyButton.defaultFeedbackDurationNanoseconds
+                )
+                .disabled(disabled)
+                .accessibilityIdentifier("code-block-copy")
             }
             CodeBlock(code, language: "Swift", showLineNumbers: true)
-            Toggle("Disable copying", isOn: $disabled)
             Button("Switch to composed code") { usesComposedCode = true }
             Button("Seed clipboard", action: seedClipboard)
             Button("Inspect clipboard", action: inspectClipboard)

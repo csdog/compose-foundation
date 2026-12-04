@@ -51,6 +51,7 @@ schemes:
       targets: [CodeBlockCopyUITests]
 YAML
 xcodegen generate --spec project.yml
+xcrun simctl bootstatus "$device" -b | tee simulator-boot.log
 xcodebuild test -project CodeBlockCopyAudit.xcodeproj -scheme CodeBlockCopyAudit \
     -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
     -only-testing:CodeBlockCopyUITests -derivedDataPath "$run/build" \
