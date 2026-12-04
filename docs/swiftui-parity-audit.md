@@ -60,7 +60,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | dropdown-menu | 自定义外部触发器外观，菜单内容走 SwiftUI Menu。Compose 可控制菜单锚点、portal、焦点和自定义条目状态。 |
 | emoji-text | Apple 系统彩色 emoji，可保留 ZWJ 等 Unicode 序列。Compose 使用自己的 emoji 图形与替换逻辑。 |
 | empty | 支持符号、标题、说明和操作 slot。缺少 Compose 的默认/虚线框变体和说明换行策略。 |
-| field | 支持 `FieldSet`、`FieldLegend`、`FieldGroup`、纵向说明位置，以及横向和响应式的逻辑起止控件。iOS 16 和 macOS 13 起响应式布局随容器宽度切换，较早支持的系统始终纵向堆叠。macOS 已验证固定宽度控件的 LTR／RTL 位置、堆叠顺序及控件状态。可伸缩 `Input` 的专项和当前候选的 iOS 复拍待验。 [固定宽度对照](https://github.com/csdog/compose-foundation/actions/runs/47223860987/job/144672873232) · [前次 iOS Review](https://github.com/csdog/compose-foundation/actions/runs/47237668877/job/144722182714) |
+| field | 支持 `FieldSet`、`FieldLegend`、`FieldGroup`、纵向说明位置，以及横向和响应式的逻辑起止控件。iOS 16 和 macOS 13 起响应式布局随容器宽度切换，较早支持的系统始终纵向堆叠。macOS 已验证固定宽度及可伸缩控件在 LTR／RTL、横向和响应式布局的表现。512 pt 行内，可伸缩 Input 实测 252 pt，窄容器按预期堆叠。iOS Review 对四组 Field 和 Label 生成 10 张深浅色候选，复拍逐文件一致。 [macOS 原生量测](https://github.com/csdog/compose-foundation/actions/runs/47253509769/artifacts/15803094171) · [iOS Review](https://github.com/csdog/compose-foundation/actions/runs/47253975322/artifacts/15805353447) |
 | hover-card | 触发器和卡片有延迟打开、指针离开后延迟关闭，并支持触摸长按。Compose 另有共享 provider、位置和更完整的指针过渡控制。 |
 | icon | 支持 SF Symbols、动态字号和可选无障碍标签。Compose 可传入任意 ImageVector 并选择图标变体。 |
 | input | 原生单行输入，支持错误、禁用和编辑时的边框反馈。缺少密码/数字等内建类型和 Compose 样式变体。 |
