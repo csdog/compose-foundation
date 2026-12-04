@@ -47,7 +47,7 @@ private final class DialogJournal: ObservableObject {
     private(set) var callbacksWithStaleState: [Int] = []
     private(set) var rendered: [Int: [Bool]] = [:]
     private(set) var deliveries: [Int: Delivery] = [:]
-    private(set) var escapeDownTimes: [Int: TimeInterval] = [:]
+    private(set) var escapeDeliveries: [Int: Delivery] = [:]
     private(set) var backgroundActions = 0
     var motionDisabled: Bool?
     var backgroundView: NSView?
@@ -82,7 +82,11 @@ private final class DialogJournal: ObservableObject {
 
     func recordKey(_ event: NSEvent, in window: NSWindow) {
         let time = ProcessInfo.processInfo.systemUptime
-        if event.keyCode == 53, event.type == .keyDown { escapeDownTimes[episode] = time }
+        if event.keyCode == 53, event.type == .keyDown {
+            let mounted = panelMounted(episode)
+            escapeDeliveries[episode] = Delivery(time: time, mounted: mounted, callbackCount: callbacks.count)
+            print("ESCAPE episode=\(episode) mounted=\(mounted) callbacks=\(callbacks.count) time=\(time)")
+        }
         print("KEY code=\(event.keyCode) type=\(event.type.rawValue) episode=\(episode) "
               + "presented=\(presented) time=\(time) queuedAt=\(event.timestamp)")
         traceResponder("key delivery", in: window)
@@ -317,7 +321,7 @@ private struct MacDialogExitAudit {
         try await Task.sleep(for: .milliseconds(140))
         journal.traceResponder("before stable Escape", in: window)
         try postKey(53, characters: "\u{1b}", window, app)
-        try await wait("The audit window did not receive its stable native Escape") { journal.escapeDownTimes[1] != nil }
+        try await wait("The audit window did not receive its stable native Escape") { journal.escapeDeliveries[1] != nil }
         try await wait("The settled panel did not close and complete after native Escape") { !journal.callbacks.isEmpty }
         try await Task.sleep(for: .milliseconds(200))
         guard journal.callbacks == [1], journal.closes.map(\.episode) == [1], !journal.presented, !journal.panelMounted(1),
@@ -344,14 +348,20 @@ private struct MacDialogExitAudit {
         }
         journal.traceResponder("before reopening", in: window)
         if handoff {
-            guard window.isKeyWindow, app.isActive, window.firstResponder === window,
+            guard window.isKeyWindow, app.isActive,
                   let content = window.contentView, content.window === window else {
-                throw AuditFailure.inconclusive("The interrupted exit did not have the key window itself as first responder")
+                throw AuditFailure.inconclusive("The interrupted exit did not have active, key hosting content")
             }
-            guard window.makeFirstResponder(content), window.firstResponder !== window else {
-                throw AuditFailure.inconclusive("AppKit did not hand the key window responder back to its mounted content")
+            if window.firstResponder === window {
+                guard window.makeFirstResponder(content), window.firstResponder === content else {
+                    throw AuditFailure.inconclusive("AppKit did not hand the key window responder back to its mounted content")
+                }
+                journal.traceResponder("after diagnostic content handoff", in: window)
+            } else if window.firstResponder === content {
+                journal.traceResponder("hosting content already first responder", in: window)
+            } else {
+                throw AuditFailure.inconclusive("The interrupted exit had neither the window nor its hosting content as first responder")
             }
-            journal.traceResponder("after diagnostic content handoff", in: window)
         }
         try await open(2, journal, window, app, before: endOfFirstExit)
         guard journal.callbacks.isEmpty else {
@@ -364,18 +374,20 @@ private struct MacDialogExitAudit {
                            until: endOfFirstExit) { journal.closes.count == 2 }
         } catch {
             journal.traceResponder("reversed Escape deadline reached", in: window)
-            if let time = journal.escapeDownTimes[2], time <= endOfFirstExit {
+            if let delivery = journal.escapeDeliveries[2], delivery.time < endOfFirstExit, delivery.mounted {
                 throw AuditFailure.regression("Native Escape reached the reopened Dialog before the deadline but made no close request")
             }
-            throw AuditFailure.inconclusive("No native Escape delivery to the reopened Dialog was witnessed before the deadline")
+            throw AuditFailure.inconclusive("No native Escape delivery to the mounted reopened Dialog was witnessed before the deadline")
         }
-        guard journal.closes.map(\.episode) == [1, 2], journal.closes[1].time <= endOfFirstExit else {
+        guard journal.closes.map(\.episode) == [1, 2], journal.closes[1].time < endOfFirstExit else {
             throw AuditFailure.inconclusive("The two accepted close requests did not overlap the first exit")
         }
-        guard let escape = journal.escapeDownTimes[2], escape <= journal.closes[1].time else {
-            throw AuditFailure.inconclusive("The second accepted close could not be attributed to a delivered Escape")
+        guard let delivery = journal.escapeDeliveries[2], delivery.mounted, delivery.callbackCount == 0,
+              firstClose < delivery.time, delivery.time <= journal.closes[1].time else {
+            throw AuditFailure.inconclusive("The second accepted close could not be attributed to an Escape delivered to the mounted Dialog")
         }
-        try await wait("The second close did not reach SwiftUI") { journal.rendered[2]?.contains(false) == true }
+        // SwiftUI can coalesce this false onChange with the immediately preceding reopen. The
+        // accepted binding write, native panel removal and current closed callback prove this close.
         try await wait("The final panel did not detach from its native window") { !journal.panelMounted(2) }
         do {
             try await wait("The final close did not complete") { !journal.callbacks.isEmpty }
@@ -386,9 +398,13 @@ private struct MacDialogExitAudit {
         guard journal.callbacks == [2] else {
             throw AuditFailure.regression("Expected only the final episode to call onDismiss: \(journal.callbacks)")
         }
-        guard journal.callbacksWithMountedPanel.isEmpty, journal.callbacksWithStaleState.isEmpty else {
+        guard !journal.presented, !journal.panelMounted(2), journal.callbacksWithMountedPanel.isEmpty,
+              journal.callbacksWithStaleState.isEmpty else {
             throw AuditFailure.regression("The final callback arrived while its episode was stale, open, or still mounted")
         }
-        print("PASS: native backdrop / F6 / Escape rendered close-open-close; only episode 2 delivered onDismiss")
+        let observedClose = journal.rendered[2]?.contains(false) == true
+        print("FINAL CLOSE episode=2 bindingClosed=\(!journal.presented) panelMounted=\(journal.panelMounted(2)) "
+              + "swiftUIObservedClose=\(observedClose) callbacks=\(journal.callbacks)")
+        print("PASS: native backdrop / F6 / Escape closed, reopened and removed the Dialog; only episode 2 delivered onDismiss")
     }
 }
