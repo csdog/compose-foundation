@@ -22,10 +22,14 @@ def main():
                       help="Record cold-focus and touch controls without changing menu results.")
     mode.add_argument("--full-keyboard-access", action="store_true",
                       help="Verify iPhone Settings and run separate keyboard-only menu checks.")
+    parser.add_argument("--compact-routing-trace", action="store_true",
+                        help="Collect opt-in SwiftUI and UIKit routing logs for each menu fixture.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
         parser.error("--full-keyboard-access requires --size-class compact")
+    if args.compact_routing_trace and not args.full_keyboard_access:
+        parser.error("--compact-routing-trace requires --full-keyboard-access")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -79,9 +83,9 @@ def main():
         time.sleep(0.3)
         trace(f"hid-{key}")
 
-    def launch_app(*launch_args):
+    def launch_app(*launch_args, options=()):
         subprocess.run(
-            ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
+            ["xcrun", "simctl", "launch", "--terminate-running-process", *options, args.device, args.bundle,
              *launch_args,
              "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
             check=True,
@@ -109,7 +113,12 @@ def main():
         mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
         direction_args = ["--menus-rtl"] if direction == "RTL" else []
         outside_args = ["--menus-outside-input"] if outside_input else []
-        launch_app("--menus-interaction", mode, *direction_args, *outside_args)
+        trace_args = ["--menus-compact-routing-trace"] if args.compact_routing_trace else []
+        options = ()
+        if args.compact_routing_trace:
+            options = (f"--stdout={trace_folder.resolve() / 'routing.log'}",
+                       f"--stderr={trace_folder.resolve() / 'routing-errors.log'}")
+        launch_app("--menus-interaction", mode, *direction_args, *outside_args, *trace_args, options=options)
         layouts = (args.size_class,) if args.size_class else ("compact", "regular")
         return wait_for_launch(trigger, "Result: No action", layouts=layouts)
 

@@ -20,6 +20,47 @@ private final class ChoiceKeyAuditWindow: UIWindow {
 }
 #endif
 
+#if MENU_COMPACT_TRACE
+private final class CompactMenuAuditWindow: UIWindow {
+    private static let menuUsages: Set<Int> = [40, 41, 43, 44, 79, 80, 81, 82]
+
+    func observeFocus() {
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(focusUpdated(_:)),
+                           name: UIFocusSystem.didUpdateNotification, object: nil)
+        center.addObserver(self, selector: #selector(focusUpdated(_:)),
+                           name: UIFocusSystem.movementDidFailNotification, object: nil)
+    }
+
+    override func sendEvent(_ event: UIEvent) {
+        if let event = event as? UIPressesEvent {
+            for press in event.allPresses {
+                guard let key = press.key, Self.menuUsages.contains(Int(key.keyCode.rawValue)) else { continue }
+                let focused = UIFocusSystem.focusSystem(for: self)?.focusedItem
+                CompactMenuKeyTrace.record("window press usage=\(key.keyCode.rawValue) phase=\(press.phase.rawValue) focus=\(describe(focused))")
+            }
+        }
+        super.sendEvent(event)
+    }
+
+    @objc private func focusUpdated(_ notification: Notification) {
+        guard let context = notification.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext else {
+            return
+        }
+        let failed = notification.name == UIFocusSystem.movementDidFailNotification
+        CompactMenuKeyTrace.record("UIKit focus failed=\(failed) heading=\(context.focusHeading.rawValue) "
+            + "previous=\(describe(context.previouslyFocusedItem)) next=\(describe(context.nextFocusedItem))")
+    }
+
+    private func describe(_ item: (any UIFocusItem)?) -> String {
+        guard let item else { return "nil" }
+        let view = item as? UIView
+        return "\(type(of: item))@\(ObjectIdentifier(item)) label=\(String(describing: view?.accessibilityLabel)) "
+            + "frame=\(String(describing: view?.accessibilityFrame))"
+    }
+}
+#endif
+
 @objc(IOSAuditSceneDelegate)
 final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
@@ -45,6 +86,15 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         #if CHOICE_KEY_TRACE
         let window = ChoiceKeyAuditWindow(windowScene: windowScene)
         ChoiceKeyTrace.record("audit scene connected")
+        #elseif MENU_COMPACT_TRACE
+        let window: UIWindow
+        if CompactMenuKeyTrace.isEnabled {
+            let traceWindow = CompactMenuAuditWindow(windowScene: windowScene)
+            traceWindow.observeFocus()
+            window = traceWindow
+        } else {
+            window = UIWindow(windowScene: windowScene)
+        }
         #else
         let window = UIWindow(windowScene: windowScene)
         #endif

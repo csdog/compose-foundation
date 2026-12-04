@@ -4,6 +4,19 @@ import QuartzCore
 import UIKit
 #endif
 
+#if os(iOS) && MENU_COMPACT_TRACE
+enum CompactMenuKeyTrace {
+    static let isEnabled = ProcessInfo.processInfo.arguments.contains("--menus-compact-routing-trace")
+        && ProcessInfo.processInfo.arguments.contains("--menus-interaction")
+
+    static func record(_ message: @autoclosure () -> String) {
+        guard isEnabled else { return }
+        let uptime = ProcessInfo.processInfo.systemUptime
+        FileHandle.standardOutput.write(Data("MENU ROUTE \(uptime) \(message())\n".utf8))
+    }
+}
+#endif
+
 public struct MenuAction: Identifiable {
     public let id: String
     public let title: String
@@ -190,6 +203,14 @@ private struct FoundationKeyboardMenuGroups: View {
         .onChange(of: openGroup?.id) { _, visibleID in
             if openID != nil, visibleID == nil { dismiss() }
         }
+        #if os(iOS) && MENU_COMPACT_TRACE
+        .onChange(of: focus, initial: true) { previous, current in
+            CompactMenuKeyTrace.record("trigger focus \(String(describing: previous))->\(String(describing: current))")
+        }
+        .onChange(of: openID) { previous, current in
+            CompactMenuKeyTrace.record("group \(String(describing: previous))->\(String(describing: current))")
+        }
+        #endif
     }
 
     @ViewBuilder private func trigger(_ item: NavigationMenuItem) -> some View {
@@ -317,6 +338,9 @@ private struct FoundationKeyboardMenuGroups: View {
 
     private func restoreFocus() {
         guard openID == nil, let returnID else { return }
+        #if os(iOS) && MENU_COMPACT_TRACE
+        CompactMenuKeyTrace.record("restore trigger=\(returnID) before=\(String(describing: focus))")
+        #endif
         self.returnID = nil
         #if os(macOS)
         activeTriggerID = returnID
@@ -328,6 +352,9 @@ private struct FoundationKeyboardMenuGroups: View {
 
     private func open(_ group: MenuGroup, atEnd: Bool = false, fromKeyboard: Bool = false) {
         guard isEnabled, group.isEnabled else { return }
+        #if os(iOS) && MENU_COMPACT_TRACE
+        CompactMenuKeyTrace.record("open group=\(group.id) triggerKey=\(fromKeyboard) before=\(String(describing: openID))")
+        #endif
         #if os(macOS)
         activeTriggerID = group.id
         #else
@@ -349,6 +376,9 @@ private struct FoundationKeyboardMenuGroups: View {
     }
 
     private func handleTrigger(_ press: KeyPress, item: NavigationMenuItem) -> KeyPress.Result {
+        #if os(iOS) && MENU_COMPACT_TRACE
+        CompactMenuKeyTrace.record("trigger key=\(press.key) phase=\(press.phase) item=\(item.id) focus=\(String(describing: focus))")
+        #endif
         guard isEnabled, item.isEnabled, menuAccepts(press) else { return .ignored }
         #if os(iOS)
         popoverFocusRecovery?.cancel()
@@ -379,6 +409,9 @@ private struct FoundationKeyboardMenuGroups: View {
         let candidates = enabledItems
         guard let target = menuDestination(key, from: id, within: candidates.map(\.id), layoutDirection: layoutDirection),
               let next = candidates.first(where: { $0.id == target }) else { return }
+        #if os(iOS) && MENU_COMPACT_TRACE
+        CompactMenuKeyTrace.record("move across groups key=\(key) from=\(id) to=\(target)")
+        #endif
         switch next {
         case .group(let group): open(group)
         case .link: dismiss(returningTo: target)
@@ -635,7 +668,10 @@ private struct FoundationMenuGroupPanel: View {
                 panelFocused = true
             }
             #else
-            .onChange(of: focus) { _, target in
+            .onChange(of: focus) { previous, target in
+                #if os(iOS) && MENU_COMPACT_TRACE
+                CompactMenuKeyTrace.record("panel focus group=\(group.id) \(String(describing: previous))->\(String(describing: target))")
+                #endif
                 if let target { scroll.scrollTo(target) }
             }
             #endif
@@ -647,6 +683,9 @@ private struct FoundationMenuGroupPanel: View {
         .task(id: group.id) {
             await Task.yield()
             guard !Task.isCancelled else { return }
+            #if os(iOS) && MENU_COMPACT_TRACE
+            CompactMenuKeyTrace.record("panel entry group=\(group.id) action=\(String(describing: entryID))")
+            #endif
             focus = entryID
         }
         #endif
@@ -670,6 +709,9 @@ private struct FoundationMenuGroupPanel: View {
     }
 
     private func handle(_ press: KeyPress, action: MenuAction?, scroll: ScrollViewProxy) -> KeyPress.Result {
+        #if os(iOS) && MENU_COMPACT_TRACE
+        CompactMenuKeyTrace.record("panel key=\(press.key) phase=\(press.phase) group=\(group.id) action=\(String(describing: action?.id)) focus=\(String(describing: focus))")
+        #endif
         guard isEnabled, menuAccepts(press) else { return .ignored }
         let enabled = group.actions.filter(\.isEnabled)
         let active = enabled.first { $0.id == highlightedActionID } ?? action ?? enabled.first

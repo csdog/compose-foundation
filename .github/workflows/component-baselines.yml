@@ -14,6 +14,7 @@ jobs:
       - name: Verify normal and Full Keyboard Access controls on one iPhone
         env:
           CAPTURE_ORDINARY_STOCK: '1'
+          CAPTURE_COMPACT_MENU_ROUTING: '1'
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-menu-focus" full-keyboard-access

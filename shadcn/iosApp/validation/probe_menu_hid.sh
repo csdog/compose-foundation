@@ -9,6 +9,7 @@ esac
 output="${2:?Pass an artifact directory}"
 mode="${3:-ordinary}"
 driver_flags=()
+build_flags=()
 case "$mode" in
     ordinary) ;;
     stock-focus-control) driver_flags+=(--stock-focus-control) ;;
@@ -18,6 +19,10 @@ case "$mode" in
         ;;
     *) echo "Select ordinary, stock-focus-control, or full-keyboard-access." >&2; exit 2 ;;
 esac
+if [[ "$mode" == full-keyboard-access && "${CAPTURE_COMPACT_MENU_ROUTING:-0}" == 1 ]]; then
+    build_flags+=(-D MENU_COMPACT_TRACE)
+    driver_flags+=(--compact-routing-trace)
+fi
 mkdir -p "$output"
 
 work="$(mktemp -d)"
@@ -58,7 +63,7 @@ bundle=com.toutiaoyan.compose.foundation.audit
 runtime=com.apple.CoreSimulator.SimRuntime.iOS-26-2
 device="$(xcrun simctl create 'SwiftUI menu USB HID audit' "com.apple.CoreSimulator.SimDeviceType.$model" "$runtime")"
 xcrun simctl boot "$device"
-bash "$swiftui/validation/build_ios_audit_app.sh" "$app"
+bash "$swiftui/validation/build_ios_audit_app.sh" "$app" ${build_flags[@]+"${build_flags[@]}"}
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 
