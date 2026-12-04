@@ -12,6 +12,7 @@ public extension Shadcn {
         @State private var visibleDate: Date
         @State private var selectionWrite: SelectionWrite?
         @State private var keyboardFocusRevision: UInt = 0
+        @State private var nextMonthPosition: CGPoint?
 
         private struct SelectionWrite {
             let id = UUID()
@@ -177,7 +178,7 @@ public extension Shadcn {
                             }
                     }
                 }
-                .overlayPreferenceValue(CalendarMonthFrames.self) { anchors in
+                .backgroundPreferenceValue(CalendarMonthFrames.self) { anchors in
                     if isNova {
                         GeometryReader { geometry in
                             let frames = Dictionary(uniqueKeysWithValues: months.indices.compactMap { index in
@@ -185,18 +186,32 @@ public extension Shadcn {
                             })
                             let slot = CalendarMonthLayout.trailingFirstRowOffset(in: frames)
                                 .flatMap { anchors[.nextSlot($0)] }.map { geometry[$0] }
-                            let x = slot.map { layoutDirection == .rightToLeft ? geometry.size.width - $0.midX : $0.midX }
-                            // Move one button between the reserved slots without changing its focus identity.
-                            // The anchor is physical, while SwiftUI mirrors the position in RTL.
-                            monthButton("chevron.forward", label: "Next month", offset: 1)
-                                .position(x: x ?? 0, y: slot?.midY ?? 0)
-                                .opacity(slot == nil ? 0 : 1)
-                                .allowsHitTesting(slot != nil)
-                                .accessibilityHidden(slot == nil)
-                                .disabled(slot == nil)
+                            // These anchors are physical. SwiftUI mirrors the button's position in RTL.
+                            let position = slot.map {
+                                CGPoint(x: layoutDirection == .rightToLeft ? geometry.size.width - $0.midX : $0.midX, y: $0.midY)
+                            }
+                            Color.clear.preference(key: CalendarNextMonthPosition.self, value: position)
                         }
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
                     }
                 }
+                .onPreferenceChange(CalendarNextMonthPosition.self) { [nextMonthPosition = $nextMonthPosition] position in
+                    if let position { nextMonthPosition.wrappedValue = position }
+                }
+                .overlay(
+                    GeometryReader { _ in
+                        if isNova {
+                            // Keep the focusable view outside the preference reader during live resize.
+                            monthButton("chevron.forward", label: "Next month", offset: 1)
+                                .position(x: nextMonthPosition?.x ?? 0, y: nextMonthPosition?.y ?? 0)
+                                .opacity(nextMonthPosition == nil ? 0 : 1)
+                                .allowsHitTesting(nextMonthPosition != nil)
+                                .accessibilityHidden(nextMonthPosition == nil)
+                                .disabled(nextMonthPosition == nil)
+                        }
+                    }
+                )
                 .frame(maxWidth: CGFloat(months.count) * 344 - 16)
             }
         }
@@ -483,6 +498,14 @@ private struct CalendarMonthFrames: PreferenceKey {
 
     static func reduce(value: inout [Slot: Anchor<CGRect>], nextValue: () -> [Slot: Anchor<CGRect>]) {
         value.merge(nextValue(), uniquingKeysWith: { _, current in current })
+    }
+}
+
+private struct CalendarNextMonthPosition: PreferenceKey {
+    static var defaultValue: CGPoint? { nil }
+
+    static func reduce(value: inout CGPoint?, nextValue: () -> CGPoint?) {
+        value = nextValue() ?? value
     }
 }
 
