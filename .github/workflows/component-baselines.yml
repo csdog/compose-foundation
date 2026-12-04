@@ -4,9 +4,9 @@ permissions:
   contents: read
 jobs:
   native:
-    name: Verify SwiftUI Dialog exit and Calendar navigation geometry
+    name: Verify SwiftUI Dialog, Calendar and system Sheet
     runs-on: macos-15
-    timeout-minutes: 26
+    timeout-minutes: 34
     steps:
       - name: Select Xcode 26.2
         id: xcode
@@ -56,3 +56,63 @@ jobs:
           name: swiftui-calendar-current-navigation-geometry
           retention-days: 7
           path: ${{ runner.temp }}/calendar-viewport/
+      - name: Check out the exact system Sheet close fixture
+        id: sheet
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: ce223d3f005967364bdf65fb0a9e58a6a285f759
+          path: sheet-native
+          persist-credentials: false
+      - name: Check out the hosted macOS keyboard preference helper
+        id: keyboard
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: d35d2a279736e2c42327afbaa703b7af1cea5dcd
+          path: keyboard-native
+          persist-credentials: false
+      - name: Verify system Sheet close binding and native keyboard focus
+        if: ${{ !cancelled() && steps.sheet.outcome == 'success' && steps.keyboard.outcome == 'success' }}
+        timeout-minutes: 11
+        working-directory: sheet-native
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/sheet-system-close"
+          executable=MacSystemSheetCloseAudit
+          app="$RUNNER_TEMP/$executable.app"
+          mkdir -p "$output" "$app/Contents/MacOS"
+          swiftui=shadcn/iosApp
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift "$swiftui/validation/$executable.swift" \
+            -o "$app/Contents/MacOS/$executable" 2>&1 | tee "$output/build.log"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string "$executable" "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.audit.sheetsystemclose "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          helper="../keyboard-native/shadcn/iosApp/validation/with_macos_keyboard_navigation.sh"
+          result=0
+          for lane in stock slot; do
+            args=()
+            if [[ "$lane" == stock ]]; then args=(--stock); fi
+            log="$output/$lane.log"
+            : > "$log"
+            if ! bash "$helper" open -n -W --stdout "$log" --stderr "$log" "$app" --args ${args[@]+"${args[@]}"}; then
+              result=1
+            fi
+            cat "$log"
+            if grep -Eq '^(FAIL|INCONCLUSIVE):' "$log" ||
+               ! grep -q 'button click respects veto and closes once when accepted$' "$log" ||
+               ! grep -q 'original opener accepted first Space and Escape dismissed once$' "$log"; then
+              result=1
+            fi
+          done
+          exit "$result"
+      - name: Save native system Sheet close and focus evidence
+        if: ${{ !cancelled() && steps.sheet.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-system-sheet-close
+          retention-days: 7
+          path: ${{ runner.temp }}/sheet-system-close/
