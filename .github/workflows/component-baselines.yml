@@ -3,27 +3,33 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  presentation-and-menu-input:
-    name: Compare compact Navigation Menu keyboard focus with and without overflow
+  native:
+    name: Verify iPhone Navigation Menu resize and stock scrolling focus
     runs-on: macos-15
-    timeout-minutes: 38
+    timeout-minutes: 39
     steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Select Xcode
+      - name: Select Xcode 26.2
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Measure compact Navigation Menu scrolling and verify native reopen
+      - name: Check out the Navigation Menu resize fixture
+        id: menu
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          path: menu-native
+          persist-credentials: false
+      - name: Run both viewport changes and independent stock UIKit focus
+        if: ${{ !cancelled() && steps.menu.outcome == 'success' }}
         timeout-minutes: 33
+        working-directory: menu-native
         env:
-          CAPTURE_COMPACT_NAVIGATION_FIT: '1'
-        run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-menu-ingress" full-keyboard-access
-      - name: Save native menu evidence
-        if: ${{ !cancelled() }}
+          CAPTURE_COMPACT_NAVIGATION_RESIZE: '1'
+          CAPTURE_COMPACT_NAVIGATION_STOCK_OVERFLOW: '1'
+        run: bash shadcn/iosApp/validation/probe_menu_hid.sh iphone "$RUNNER_TEMP/compact-navigation-resize-and-stock" full-keyboard-access
+      - name: Save iPhone menu viewport and Full Keyboard Access evidence
+        if: ${{ !cancelled() && steps.menu.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-compact-navigation-fit-ab
+          name: swiftui-compact-navigation-resize-and-stock
           retention-days: 7
-          path: ${{ runner.temp }}/compact-menu-ingress/
+          path: ${{ runner.temp }}/compact-navigation-resize-and-stock/
