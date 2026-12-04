@@ -68,7 +68,7 @@ record_cycle() (
   rm -f "$documents"/{open-popover,close-popover,popover-open-ready,popover-trace.json} || exit 1
   xcrun simctl launch --terminate-running-process "$device" "$bundle" "--popover-$scenario" || exit 1
   wait_for_marker 0 "$destination/before.png" || exit 1
-  xcrun simctl io "$device" recordVideo --codec=h264 "$destination/recording.mov" >"$destination/recording.log" 2>&1 &
+  xcrun simctl io "$device" recordVideo --codec=hevc "$destination/recording.mov" >"$destination/recording.log" 2>&1 &
   recording=$!
   for attempt in {1..30}; do
     if grep -q 'Recording started' "$destination/recording.log"; then break; fi
