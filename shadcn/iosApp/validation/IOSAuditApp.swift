@@ -25,7 +25,10 @@ private final class CompactMenuAuditWindow: UIWindow {
     private static let menuUsages: Set<Int> = [40, 41, 43, 44, 79, 80, 81, 82]
     private let capturesNavigationScroll = ProcessInfo.processInfo.arguments.contains("--menus-navigation-scroll-geometry")
         && ProcessInfo.processInfo.arguments.contains("--menus-navigation-only")
+    private let disablesFittedNavigationScroll = ProcessInfo.processInfo.arguments.contains("--menus-navigation-fit")
+        && ProcessInfo.processInfo.arguments.contains("--menus-navigation-disable-fitted-scroll")
     private var lastScrollTrace: String?
+    private var requestedNavigationScrollOverride = false
 
     func observeFocus() {
         let center = NotificationCenter.default
@@ -52,16 +55,22 @@ private final class CompactMenuAuditWindow: UIWindow {
     private func recordNavigationScroll() {
         guard capturesNavigationScroll, let root = rootViewController?.viewIfLoaded else { return }
         var pending = [root]
-        var records: [[String: Any]] = []
+        var scrollViews: [UIScrollView] = []
         while let view = pending.popLast() {
             guard view.window === self, !view.isHidden, view.alpha > 0 else { continue }
             pending.append(contentsOf: view.subviews.reversed())
             guard let scroll = view as? UIScrollView, !scroll.bounds.isEmpty else { continue }
+            scrollViews.append(scroll)
+        }
+        if disablesFittedNavigationScroll, scrollViews.count == 1, let scroll = scrollViews.first {
+            scheduleFittedNavigationScrollOverride(scroll)
+        }
+        let records: [[String: Any]] = scrollViews.map { scroll in
             let bounds = scroll.bounds
             let frame = scroll.convert(bounds, to: self)
             let size = scroll.contentSize
             let inset = scroll.adjustedContentInset
-            records.append([
+            return [
                 "identity": String(describing: ObjectIdentifier(scroll)),
                 "class": String(describing: type(of: scroll)),
                 "bounds": [bounds.minX, bounds.minY, bounds.width, bounds.height].map { Double($0) },
@@ -70,12 +79,34 @@ private final class CompactMenuAuditWindow: UIWindow {
                 "contentOffset": [scroll.contentOffset.x, scroll.contentOffset.y].map { Double($0) },
                 "adjustedInsets": [inset.top, inset.left, inset.bottom, inset.right].map { Double($0) },
                 "isScrollEnabled": scroll.isScrollEnabled,
-            ])
+            ]
         }
         guard let data = try? JSONSerialization.data(withJSONObject: records, options: .sortedKeys),
               let record = String(data: data, encoding: .utf8), record != lastScrollTrace else { return }
         lastScrollTrace = record
         CompactMenuKeyTrace.record("navigation scroll geometry \(record)")
+    }
+
+    private func scheduleFittedNavigationScrollOverride(_ scroll: UIScrollView) {
+        guard !requestedNavigationScrollOverride, scroll.isScrollEnabled, fitsNavigationScroll(scroll) else { return }
+        requestedNavigationScrollOverride = true
+        // Change only the identified underlying row. A SwiftUI environment override would also affect its sheet.
+        DispatchQueue.main.async { [weak self, weak scroll] in
+            guard let self else { return }
+            guard let scroll, scroll.window === self, self.fitsNavigationScroll(scroll) else {
+                self.requestedNavigationScrollOverride = false
+                return
+            }
+            scroll.isScrollEnabled = false
+            CompactMenuKeyTrace.record("navigation scroll policy disabled \(ObjectIdentifier(scroll))")
+            self.recordNavigationScroll()
+        }
+    }
+
+    private func fitsNavigationScroll(_ scroll: UIScrollView) -> Bool {
+        let size = scroll.contentSize
+        let inset = scroll.adjustedContentInset
+        return size.width > 0 && size.height > 0 && size.width + inset.left + inset.right <= scroll.bounds.width + 1
     }
 
     override func sendEvent(_ event: UIEvent) {
