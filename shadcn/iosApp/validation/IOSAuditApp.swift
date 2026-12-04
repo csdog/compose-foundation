@@ -70,6 +70,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--numeric-otp-interaction") {
+            if ProcessInfo.processInfo.arguments.contains("--numeric-otp-paste-probe") {
+                UIPasteboard.general.string = "12-34567"
+            }
             window.rootViewController = UIHostingController(rootView: NumericInputOtpInteractionFixture())
             window.makeKeyAndVisible()
             return
