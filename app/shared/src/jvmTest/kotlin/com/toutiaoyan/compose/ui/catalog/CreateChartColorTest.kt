@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -51,16 +52,17 @@ class CreateChartColorTest {
         }
         rule.onNodeWithText("Get Started").performClick()
         val trigger = rule.onNode(hasText("Heading") and hasClickAction())
+        val fontOption = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
         trigger.assert(hasText("Inter")).performClick()
         trigger.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
-        rule.onNodeWithText("Inter (Body font)").assertIsSelected()
+        rule.onNode(hasText("Inter (Body font)") and fontOption).assertIsSelected()
         for (group in listOf("Sans", "Mono", "Serif", "System fonts")) {
             rule.onNode(hasText(group) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
         }
-        rule.onNodeWithText("Geist").performClick()
+        rule.onNode(hasText("Geist") and fontOption).performClick()
         trigger.assert(hasText("Geist")).performClick()
-        rule.onNodeWithText("Geist").assertIsSelected()
-        rule.onNodeWithText("Inter (Body font)").performClick()
+        rule.onNode(hasText("Geist") and fontOption).assertIsSelected()
+        rule.onNode(hasText("Inter (Body font)") and fontOption).performClick()
         trigger.assert(hasText("Inter"))
     }
 
