@@ -63,6 +63,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 presentation.transaction(transaction).wrappedValue = requested
             }
         )
+        .transaction(presentation.transaction)
     }
 
     private func close() {
