@@ -180,23 +180,29 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         try result.write(to: outputDirectory.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
     }
 
-    private typealias DisclosureCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
+    private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
-    private func loadDisclosureCaptures(_ name: String, explicit: Bool) throws -> [DisclosureCapture] {
-        guard name == "accordion" || name == "collapsible",
+    private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
+        guard ["accordion", "collapsible", "switch"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && ["geist_regular", "geist_medium"].contains(where: {
             Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
         }) {
             return []
         }
-        let cases = try DisclosureScreenshotCase.load(name, from: Data(contentsOf: manifest))
+        let cases = try PlannedScreenshotCase.load(name, from: Data(contentsOf: manifest))
         return try cases.map { item in
             let invalidCase = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(name)-\(item.caseName)"])
             if name == "accordion" {
                 guard let example = AccordionScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
                 return ("accordion-\(item.caseName)", item.viewport, {
                     AnyView(AccordionScreenshotFixture(example: example))
+                })
+            }
+            if name == "switch" {
+                guard let example = SwitchScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
+                return ("switch-\(item.caseName)", item.viewport, {
+                    AnyView(SwitchScreenshotFixture(example: example))
                 })
             }
             guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
@@ -206,8 +212,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
     }
 
-    private func captureDisclosure(
-        _ item: DisclosureCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    private func capturePlannedCase(
+        _ item: PlannedCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
     ) async throws {
         let scheme: ColorScheme = dark ? .dark : .light
         window.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -278,12 +284,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
         var count = 0
         for name in names.sorted() {
-            let disclosureCaptures = try loadDisclosureCaptures(name, explicit: requested.contains(name))
-            if !disclosureCaptures.isEmpty {
+            let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
+            if !plannedCaptures.isEmpty {
                 if !comparisonFontsRegistered { try registerComparisonFonts() }
-                for item in disclosureCaptures {
+                for item in plannedCaptures {
                     for dark in [false, true] {
-                        try await captureDisclosure(item, dark: dark, root: root, window: window,
+                        try await capturePlannedCase(item, dark: dark, root: root, window: window,
                                                     outputDirectory: outputDirectory)
                         count += 1
                     }
@@ -659,6 +665,39 @@ private struct CollapsibleScreenshotFixture: View {
     }
 }
 
+private struct SwitchScreenshotFixture: View {
+    enum Example: String {
+        case off = "default-initial"
+        case on = "default-on"
+        case disabled = "disabled-initial"
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOn: Bool
+    let example: Example
+
+    init(example: Example) {
+        self.example = example
+        _isOn = State(initialValue: example == .on)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let disabled = example == .disabled
+        return Switch(isOn: $isOn) {
+            Text(disabled ? "Disabled" : "Airplane Mode")
+        }
+        .disabled(disabled)
+        .font(.custom("Geist-Medium", size: 14))
+        .shadcnTheme(theme)
+        .padding(.horizontal, 24)
+        .padding(.top, 11)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
 private struct AccordionScreenshotFixture: View {
     enum Example: String, CaseIterable {
         case shipping = "default-initial"
@@ -731,14 +770,14 @@ private struct AccordionScreenshotFixture: View {
     }
 }
 
-private struct DisclosureScreenshotCase: Decodable {
+private struct PlannedScreenshotCase: Decodable {
     private struct Plan<Components: Decodable>: Decodable {
         let components: Components
     }
 
     private struct Component: Decodable {
         struct PlatformCases: Decodable {
-            let swiftUIiOS: [DisclosureScreenshotCase]?
+            let swiftUIiOS: [PlannedScreenshotCase]?
 
             enum CodingKeys: String, CodingKey {
                 case swiftUIiOS = "swiftui-ios"
@@ -765,6 +804,16 @@ private struct DisclosureScreenshotCase: Decodable {
             struct Components: Decodable { let collapsible: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.collapsible?.platformCases?.swiftUIiOS ?? []
+        case "switch":
+            struct Components: Decodable {
+                let switchComponent: Component?
+
+                enum CodingKeys: String, CodingKey {
+                    case switchComponent = "switch"
+                }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.switchComponent?.platformCases?.swiftUIiOS ?? []
         default:
             return []
         }
