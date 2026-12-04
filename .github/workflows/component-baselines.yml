@@ -4,15 +4,10 @@ permissions:
   contents: read
 jobs:
   appkit:
-    name: Verify SwiftUI Chart, Resizable and Sidebar in AppKit windows
+    name: Verify SwiftUI Resizable, Sidebar, Breadcrumb and Table in AppKit windows
     runs-on: macos-15
-    timeout-minutes: 23
+    timeout-minutes: 27
     steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: b1b7185dec279f6fa9c70fb8801c6a31cfa66760
-          path: chart
-          persist-credentials: false
       - uses: actions/checkout@v5
         with:
           ref: c74d202522f300093773a5cb2087e12076bee5da
@@ -23,13 +18,23 @@ jobs:
           ref: d9a7962d8535446226eb6f8fc1ccd8aa0e3bd0d8
           path: sidebar
           persist-credentials: false
-      - name: Compile and verify native Chart, Resizable and Sidebar
+      - uses: actions/checkout@v5
+        with:
+          ref: 41b8a708c793912d8e46325c544d1f5d37f58ee2
+          path: breadcrumb
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: 13b0759ffbbe516d0769561d6fafffae1903adfa
+          path: table
+          persist-credentials: false
+      - name: Compile and verify native Resizable, Sidebar, Breadcrumb and Table
         id: audit
-        timeout-minutes: 17
+        timeout-minutes: 21
         run: |
           set -euo pipefail
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-          output="$RUNNER_TEMP/swiftui-chart-resizable-sidebar"
+          output="$RUNNER_TEMP/swiftui-layout-components"
           mkdir -p "$output"
           audit() (
             set -euo pipefail
@@ -59,9 +64,11 @@ jobs:
             cat "$log"
             if grep -q '^FAIL:' "$log"; then return 1; fi
             case "$slug" in
-              chart)
-                grep -Fxq 'PASS: Chart legend follows configuration and shares the plotted series colors' "$log"
-                grep -Fxq 'PASS: Real AppKit clicks select chart columns and show readable themed tooltip data' "$log"
+              breadcrumb)
+                grep -Fxq 'PASS: Breadcrumb activates ancestor links and keeps separators and current page inert' "$log"
+                ;;
+              table)
+                grep -q '^PASS: Table column, footer and caption alignment after viewport changes,' "$log"
                 ;;
               resizable)
                 grep -q '^PASS: Resizable keyboard, bounds and divider drag,' "$log"
@@ -73,17 +80,13 @@ jobs:
           )
           result=0
           while read -r slug component executable scenario arguments; do
-            case "$slug" in
-              chart) native_args=("$output/chart-$scenario") ;;
-              *) read -ra native_args <<< "$arguments" ;;
-            esac
+            read -ra native_args <<< "$arguments"
             set +e
-            audit "$slug" "$component" "$executable" "$scenario" "${native_args[@]}"
+            audit "$slug" "$component" "$executable" "$scenario" ${native_args[@]+"${native_args[@]}"}
             status=$?
             set -e
             if [[ "$status" != 0 ]]; then result=1; fi
           done <<'SCENARIOS'
-          chart Chart MacChartAudit tooltip
           resizable Resizable MacResizableInteractionAudit horizontal
           resizable Resizable MacResizableInteractionAudit rtl --rtl
           resizable Resizable MacResizableInteractionAudit vertical --vertical
@@ -95,12 +98,15 @@ jobs:
           sidebar Sidebar MacSidebarInteractionAudit end-compact-rtl --compact --rtl
           sidebar Sidebar MacSidebarInteractionAudit start-compact-ltr --compact --start
           sidebar Sidebar MacSidebarInteractionAudit start-compact-rtl --compact --start --rtl
+          breadcrumb Breadcrumb MacBreadcrumbInteractionAudit links
+          table Table MacTableWidthAudit ltr
+          table Table MacTableWidthAudit rtl --rtl
           SCENARIOS
           exit "$result"
-      - name: Save AppKit Chart, Resizable and Sidebar evidence
+      - name: Save AppKit Resizable, Sidebar, Breadcrumb and Table evidence
         if: ${{ !cancelled() && steps.audit.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-chart-resizable-sidebar-native
+          name: swiftui-layout-components-native
           retention-days: 7
-          path: ${{ runner.temp }}/swiftui-chart-resizable-sidebar/
+          path: ${{ runner.temp }}/swiftui-layout-components/
