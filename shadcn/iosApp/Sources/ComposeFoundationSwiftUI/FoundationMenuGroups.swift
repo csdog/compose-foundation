@@ -129,6 +129,15 @@ private struct FoundationKeyboardMenuGroups: View {
     @State private var popoverAnchorIdentity: (system: ObjectIdentifier, item: ObjectIdentifier)?
     @State private var triggerHost = FoundationMenuTriggerHost()
     @State private var popoverFocusRecovery: FoundationMenuPopoverFocusRecovery?
+    #if MENU_COMPACT_TRACE
+    @Environment(\.foundationCompactNavigationAdaptive) private var compactNavigationAdaptive
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var adaptiveViewport: CGFloat = 0
+    @State private var adaptiveRowWidth: CGFloat = 0
+    @State private var adaptiveFits = false
+    @State private var adaptiveReturnFocus: String?
+    #endif
     #endif
     #if os(macOS)
     @FocusState private var triggersFocused: Bool
@@ -166,7 +175,15 @@ private struct FoundationKeyboardMenuGroups: View {
     var body: some View {
         #if os(iOS)
         if horizontalSizeClass == .compact {
+            #if MENU_COMPACT_TRACE
+            if compactNavigationAdaptive {
+                adaptiveTriggers.sheet(isPresented: isPresented, onDismiss: restoreFocus) { panel }
+            } else {
+                triggers.sheet(isPresented: isPresented, onDismiss: restoreFocus) { panel }
+            }
+            #else
             triggers.sheet(isPresented: isPresented, onDismiss: restoreFocus) { panel }
+            #endif
         } else {
             popover
         }
@@ -174,6 +191,63 @@ private struct FoundationKeyboardMenuGroups: View {
         popover
         #endif
     }
+
+    #if os(iOS) && MENU_COMPACT_TRACE
+    private var adaptiveTriggers: some View {
+        Group {
+            if adaptiveFits {
+                measuredNavigationRow
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) { measuredNavigationRow }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            adaptiveViewport = width
+            updateAdaptiveNavigationLayout(viewport: width, row: adaptiveRowWidth)
+        }
+        .task(id: adaptiveFits) {
+            guard let target = adaptiveReturnFocus else { return }
+            await Task.yield()
+            guard !Task.isCancelled, adaptiveReturnFocus == target else { return }
+            adaptiveReturnFocus = nil
+            guard scenePhase == .active, openID == nil, returnID == nil,
+                  focus == nil || focus == target, enabledItems.contains(where: { $0.id == target }) else { return }
+            focus = target
+        }
+    }
+
+    private var measuredNavigationRow: some View {
+        triggers
+            .padding(.horizontal, style == .novaNavigation ? 0 : 8)
+            .fixedSize(horizontal: true, vertical: false)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                adaptiveRowWidth = width
+                updateAdaptiveNavigationLayout(viewport: adaptiveViewport, row: width)
+            }
+    }
+
+    private func updateAdaptiveNavigationLayout(viewport: CGFloat, row: CGFloat) {
+        guard viewport > 0, row > 0 else { return }
+        let fits = (row * displayScale).rounded(.up) <= (viewport * displayScale).rounded(.down)
+        CompactMenuKeyTrace.record("navigation adaptive geometry viewport=\(viewport) row=\(row) fits=\(fits)")
+        guard fits != adaptiveFits else { return }
+        adaptiveReturnFocus = scenePhase == .active && openID == nil && returnID == nil ? focus : nil
+        adaptiveFits = fits
+    }
+    #endif
+
+    #if os(iOS)
+    private var triggerEntryID: String? {
+        #if MENU_COMPACT_TRACE
+        if compactNavigationAdaptive, let adaptiveReturnFocus,
+           enabledItems.contains(where: { $0.id == adaptiveReturnFocus }) {
+            return adaptiveReturnFocus
+        }
+        #endif
+        return enabledItems.first?.id
+    }
+    #endif
 
     private var triggers: some View {
         triggerRow
@@ -230,7 +304,7 @@ private struct FoundationKeyboardMenuGroups: View {
             return handleTrigger($0, item: activeTrigger)
         }
         #else
-        .defaultFocus($focus, enabledItems.first?.id, priority: .userInitiated)
+        .defaultFocus($focus, triggerEntryID, priority: .userInitiated)
         #endif
     }
 

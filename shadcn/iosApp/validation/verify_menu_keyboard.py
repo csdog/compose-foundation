@@ -42,10 +42,14 @@ def calibrate_ingress(initial, tab, target, neighbors):
             raise IngressCalibrationError(phase, saw_item)
 
 
-def navigation_scroll_geometry(routing):
+def navigation_scroll_records(routing):
     marker = " navigation scroll geometry "
-    snapshot = next((json.loads(line.split(marker, 1)[1])
-                     for line in reversed(routing.splitlines()) if marker in line), None)
+    return next((json.loads(line.split(marker, 1)[1])
+                 for line in reversed(routing.splitlines()) if marker in line), None)
+
+
+def navigation_scroll_geometry(routing):
+    snapshot = navigation_scroll_records(routing)
     if snapshot is None or len(snapshot) != 1:
         return None
     row = snapshot[0]
@@ -56,6 +60,27 @@ def navigation_scroll_geometry(routing):
         return None
     overflow = content_width + left + right - width
     return {**row, "horizontalOverflow": overflow, "fits": overflow <= 1}
+
+
+def navigation_adaptive_geometry(routing, expected_fit):
+    marker = " navigation adaptive geometry "
+    geometry = next((line.split(marker, 1)[1] for line in reversed(routing.splitlines()) if marker in line), None)
+    if geometry is None:
+        return None
+    fields = dict(part.split("=", 1) for part in geometry.split())
+    if fields.get("fits") not in ("true", "false"):
+        return None
+    viewport, row = float(fields["viewport"]), float(fields["row"])
+    fits = fields["fits"] == "true"
+    if min(viewport, row) <= 0 or fits != expected_fit or fits and row > viewport:
+        return None
+    native_scroll = navigation_scroll_geometry(routing)
+    if fits:
+        if navigation_scroll_records(routing) != []:
+            return None
+    elif native_scroll is None or native_scroll["fits"] or not native_scroll["isScrollEnabled"]:
+        return None
+    return {"viewport": viewport, "row": row, "fits": fits, "nativeScroll": native_scroll}
 
 
 def verify_navigation_scroll_policy(initial, current, enabled):
@@ -115,6 +140,8 @@ def main():
                         help="Compare measurable fit and overflow while retaining the same horizontal scroller.")
     parser.add_argument("--compact-navigation-scroll-policy", action="store_true",
                         help="Compare two fitting horizontal scrollers with explicitly verified scrolling states.")
+    parser.add_argument("--compact-navigation-adaptive", action="store_true",
+                        help="Run the typed compact fit-or-scroll prototype for each measured width and direction.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
@@ -132,6 +159,8 @@ def main():
         parser.error("--compact-navigation-fit requires --compact-ingress")
     if args.compact_navigation_scroll_policy and not args.compact_navigation_fit:
         parser.error("--compact-navigation-scroll-policy requires --compact-navigation-fit")
+    if args.compact_navigation_adaptive and (not args.compact_navigation_fit or args.compact_navigation_scroll_policy):
+        parser.error("--compact-navigation-adaptive requires --compact-navigation-fit without a scroll policy override")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -229,6 +258,8 @@ def main():
         variant_args = [f"--menus-navigation-{navigation_variant}"] if navigation_variant else []
         native_args = ["--menus-compact-native-triggers"] if native_trigger else []
         geometry_args = ["--menus-navigation-scroll-geometry"] if args.compact_navigation_fit else []
+        if args.compact_navigation_adaptive:
+            geometry_args.append("--menus-navigation-adaptive-fit")
         if disable_fitted_scroll:
             geometry_args.append("--menus-navigation-disable-fitted-scroll")
         launch_menu_fixture(direction, mode, *outside_args, *variant_args, *native_args, *geometry_args)
@@ -416,6 +447,8 @@ def main():
                 variant = f"{variant}-overflow"
             if scroll_enabled is not None:
                 variant += "-scroll-enabled" if scroll_enabled else "-scroll-disabled"
+            if args.compact_navigation_adaptive:
+                variant += "-adaptive"
             label = f"{direction.lower()}-fka-{component}-{variant}"
             trace_folder = trace_root / label
             trace_folder.mkdir(parents=True, exist_ok=True)
@@ -432,6 +465,10 @@ def main():
                 if scroll_enabled is not None:
                     current = navigation_scroll_geometry(routing_log.read_text(encoding="utf-8"))
                     verify_navigation_scroll_policy(geometry, current, scroll_enabled)
+                if args.compact_navigation_adaptive:
+                    current = navigation_adaptive_geometry(routing_log.read_text(encoding="utf-8"), expected_fit)
+                    if current is None:
+                        raise NavigationScrollPolicyError("The measured adaptive row changed or has an unexpected native scroll host")
 
             def expect_closed():
                 elements = expect(*controls, disabled, "Result: No action", "Layout: compact", absent=panel_rows)
@@ -453,17 +490,15 @@ def main():
                 if expected_fit is not None:
                     deadline = time.monotonic() + 6
                     while time.monotonic() < deadline:
-                        geometry = navigation_scroll_geometry(routing)
+                        geometry = (navigation_adaptive_geometry(routing, expected_fit)
+                                    if args.compact_navigation_adaptive else navigation_scroll_geometry(routing))
                         if geometry is not None and (scroll_enabled is None or geometry["isScrollEnabled"] == scroll_enabled):
                             break
                         time.sleep(0.2)
                         routing = routing_log.read_text(encoding="utf-8")
-                    assert geometry is not None, "Could not identify one laid-out native scroll view"
+                    assert geometry is not None, "Could not verify the measured Navigation Menu and its native scroll policy"
                     print(f"GEOMETRY: {label} {geometry!r}", flush=True)
-                    assert geometry["fits"] == expected_fit, (
-                        f"Expected measured {'fit' if expected_fit else 'overflow'}, "
-                        f"got {geometry['horizontalOverflow']:.2f} pt horizontal overflow"
-                    )
+                    assert geometry["fits"] == expected_fit, f"Unexpected horizontal geometry for {label}: {geometry!r}"
                     verify_scroll_policy()
                     verified.append("measured-scroll-geometry")
 
@@ -474,7 +509,8 @@ def main():
                     verify_scroll_policy()
                     return outlined
 
-                initial = focus_outlines(trace_folder / "01-launch.png", controls, role="AXButton")
+                initial_shot = trace("adaptive-before-tab") if args.compact_navigation_adaptive else trace_folder / "01-launch.png"
+                initial = focus_outlines(initial_shot, controls, role="AXButton")
                 outlines.append({"phase": "launch", "outlinedItems": initial})
                 print(f"FOCUS: {label} launch: {initial!r}", flush=True)
                 calibrate_ingress(initial, tab, target, neighbors)
@@ -518,7 +554,7 @@ def main():
             outcome = {"case": label, "status": status, "detail": detail, "verified": verified}
             if expected_fit is not None:
                 outcome["scrollGeometry"] = geometry
-            if scroll_enabled is not None:
+            if scroll_enabled is not None or args.compact_navigation_adaptive:
                 trace_lines = routing_log.read_text(encoding="utf-8").splitlines() if routing_log.exists() else ()
                 outcome["hardwareItemOutlines"] = outlines
                 outcome["internalFocusTrace"] = [line for line in trace_lines if " UIKit focus " in line or " trigger focus " in line]
