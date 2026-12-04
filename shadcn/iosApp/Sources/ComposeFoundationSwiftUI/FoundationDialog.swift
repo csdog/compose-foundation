@@ -115,6 +115,13 @@ public struct Dialog<DialogContent: View>: ViewModifier {
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
                 .overlay(centeredOverlay(palette)))
+                #if os(macOS)
+                .background(Group {
+                    if usesPersistentCenteredEscape {
+                        CenteredDialogEscapeShortcut(isPresented: $isPresented)
+                    }
+                })
+                #endif
         } else {
             content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
                 VStack(alignment: .leading, spacing: 14) {
@@ -158,6 +165,13 @@ public struct Dialog<DialogContent: View>: ViewModifier {
 
     private var usesNovaDialogMotion: Bool {
         theme.preset == .nova
+    }
+
+    private var usesPersistentCenteredEscape: Bool {
+        #if os(macOS)
+        if #available(macOS 14, *) { return usesNovaDialogMotion && !reduceMotion }
+        #endif
+        return false
     }
 
     @ViewBuilder
@@ -259,15 +273,9 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     @ViewBuilder
     private var alternativeCloseShortcut: some View {
         if !showsCloseButton {
-            Button("Close") {
+            HiddenDialogCancelButton {
                 if isPresented { close() }
             }
-            .buttonStyle(PlainButtonStyle())
-            .keyboardShortcut(.cancelAction)
-            .frame(width: 0, height: 0)
-            .opacity(0)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
     }
 
@@ -276,10 +284,16 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
             .accessibilityAddTraits(.isHeader)
-        let closeControl = closeButton
+        let styledClose = closeButton
             .font(.system(size: 12))
             .foregroundColor(palette.mutedForeground)
-            .keyboardShortcut(.cancelAction)
+        let closeControl = Group {
+            if usesPersistentCenteredEscape {
+                styledClose
+            } else {
+                styledClose.keyboardShortcut(.cancelAction)
+            }
+        }
 
         return Group {
             if #available(iOS 17, macOS 14, *) {
@@ -297,7 +311,9 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         .background(shape.fill(palette.card))
         .clipShape(shape)
         .overlay(shape.strokeBorder(palette.foreground.opacity(0.10)).allowsHitTesting(false))
-        .background(alternativeCloseShortcut)
+        .background(Group {
+            if !usesPersistentCenteredEscape { alternativeCloseShortcut }
+        })
         .environment(\.dialogCloseAction, close)
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { close() }
@@ -390,6 +406,114 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     }
     #endif
 }
+
+private struct HiddenDialogCancelButton: View {
+    let dismiss: @MainActor () -> Void
+
+    var body: some View {
+        Button("Close", action: dismiss)
+            .buttonStyle(PlainButtonStyle())
+            .keyboardShortcut(.cancelAction)
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+#if os(macOS)
+private struct CenteredDialogEscapeShortcut: View {
+    @Binding var isPresented: Bool
+    @StateObject private var owner = DialogEscapeWindow()
+
+    var body: some View {
+        // The cancel action stays registered across panel insertion and reversal.
+        HiddenDialogCancelButton {
+            if isPresented, owner.acceptsCancelEvent() { isPresented = false }
+        }
+        .disabled(!isPresented || !owner.isKey)
+        .background(DialogEscapeWindowAnchor(owner: owner))
+    }
+}
+
+@MainActor
+private final class DialogEscapeWindow: NSObject, ObservableObject {
+    @Published private(set) var isKey = false
+    private weak var anchor: NSView?
+    private weak var window: NSWindow?
+
+    func attach(_ view: NSView) {
+        anchor = view
+        updateWindow(view.window)
+    }
+
+    func detach(_ view: NSView) {
+        guard anchor === view else { return }
+        anchor = nil
+        updateWindow(nil)
+    }
+
+    func acceptsCancelEvent() -> Bool {
+        guard let window, anchor?.window === window, NSApp.keyWindow === window else { return false }
+        if let event = NSApp.currentEvent, event.type == .keyDown, let origin = event.window {
+            return origin === window
+        }
+        return true
+    }
+
+    private func updateWindow(_ newWindow: NSWindow?) {
+        guard window !== newWindow else { return }
+        let notifications = NotificationCenter.default
+        notifications.removeObserver(self)
+        window = newWindow
+        if let newWindow {
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+                notifications.addObserver(self, selector: #selector(keyWindowChanged(_:)), name: name, object: newWindow)
+            }
+        }
+        // Window attachment can change inside a SwiftUI view update.
+        DispatchQueue.main.async { [weak self] in self?.refreshKeyState() }
+    }
+
+    @objc private func keyWindowChanged(_ note: Notification) {
+        guard let sender = note.object as? NSWindow, sender === window else { return }
+        refreshKeyState()
+    }
+
+    private func refreshKeyState() {
+        let active = window?.isKeyWindow == true
+        if isKey != active { isKey = active }
+    }
+}
+
+private struct DialogEscapeWindowAnchor: NSViewRepresentable {
+    let owner: DialogEscapeWindow
+
+    func makeNSView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.owner = owner
+        return view
+    }
+
+    func updateNSView(_ view: Anchor, context: Context) {}
+
+    static func dismantleNSView(_ view: Anchor, coordinator: ()) {
+        view.owner?.detach(view)
+        view.owner = nil
+    }
+
+    final class Anchor: NSView {
+        weak var owner: DialogEscapeWindow?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            owner?.attach(self)
+        }
+    }
+}
+#endif
 
 @available(iOS 17, macOS 14, *)
 private struct CenteredDialogFocus<Heading: View, Close: View, Layout: View>: View {
