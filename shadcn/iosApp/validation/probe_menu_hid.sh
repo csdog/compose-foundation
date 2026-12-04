@@ -25,6 +25,9 @@ if [[ "$mode" == full-keyboard-access && "${CAPTURE_COMPACT_MENU_ROUTING:-0}" ==
     if [[ "${CAPTURE_COMPACT_NAVIGATION_COMPARISON:-0}" == 1 ]]; then
         driver_flags+=(--compact-navigation-comparison)
     fi
+    if [[ "${CAPTURE_COMPACT_STOCK_MENUBAR:-0}" == 1 ]]; then
+        driver_flags+=(--compact-stock-menubar)
+    fi
 fi
 mkdir -p "$output"
 

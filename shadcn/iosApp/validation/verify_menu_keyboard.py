@@ -57,6 +57,8 @@ def main():
                         help="Collect opt-in SwiftUI and UIKit routing logs for each menu fixture.")
     parser.add_argument("--compact-navigation-comparison", action="store_true",
                         help="Compare the same Navigation Menu without AX containment or without horizontal scrolling.")
+    parser.add_argument("--compact-stock-menubar", action="store_true",
+                        help="Compare stock Menubar-shaped buttons and native sheet key routing.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
@@ -65,6 +67,8 @@ def main():
         parser.error("--compact-routing-trace requires --full-keyboard-access")
     if args.compact_navigation_comparison and not args.compact_routing_trace:
         parser.error("--compact-navigation-comparison requires --compact-routing-trace")
+    if args.compact_stock_menubar and not args.compact_routing_trace:
+        parser.error("--compact-stock-menubar requires --compact-routing-trace")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -146,17 +150,20 @@ def main():
             time.sleep(0.5)
         raise AssertionError(f"Fixture did not become accessible for {labels}: {readiness}")
 
-    def launch(trigger, direction, outside_input=False, navigation_variant=None):
-        mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
+    def launch_menu_fixture(direction, *fixture_args):
         direction_args = ["--menus-rtl"] if direction == "RTL" else []
-        outside_args = ["--menus-outside-input"] if outside_input else []
         trace_args = ["--menus-compact-routing-trace"] if args.compact_routing_trace else []
         options = ()
         if args.compact_routing_trace:
             options = (f"--stdout={trace_folder.resolve() / 'routing.log'}",
                        f"--stderr={trace_folder.resolve() / 'routing-errors.log'}")
+        launch_app("--menus-interaction", *fixture_args, *direction_args, *trace_args, options=options)
+
+    def launch(trigger, direction, outside_input=False, navigation_variant=None):
+        mode = "--menus-menubar-only" if trigger == "File" else "--menus-navigation-only"
+        outside_args = ["--menus-outside-input"] if outside_input else []
         variant_args = [f"--menus-navigation-{navigation_variant}"] if navigation_variant else []
-        launch_app("--menus-interaction", mode, *direction_args, *outside_args, *trace_args, *variant_args, options=options)
+        launch_menu_fixture(direction, mode, *outside_args, *variant_args)
         layouts = (args.size_class,) if args.size_class else ("compact", "regular")
         return wait_for_launch(trigger, "Result: No action", layouts=layouts)
 
@@ -304,7 +311,7 @@ def main():
             check=True, timeout=360,
         )
 
-    def navigation_focus_from_tab(shot):
+    def focus_outlines(shot, targets):
         from PIL import Image
 
         tree_path = shot.with_suffix(".json")
@@ -317,14 +324,14 @@ def main():
         with Image.open(shot) as png:
             rgb = png.convert("RGB")
             return tuple(row["AXLabel"] for row in entries
-                         if row.get("AXLabel") in NAVIGATION_TARGETS
+                         if row.get("AXLabel") in targets
                          and row.get("enabled") and row.get("frame")
                          and has_native_focus_outline(rgb, screen, row["frame"]))
 
     def reopen_with_fka(trigger, rows):
         tab_shot = press(43)
         if args.compact_navigation_comparison and trigger == "Project":
-            print(f"Existing Navigation Tab item outline: {navigation_focus_from_tab(tab_shot)!r}", flush=True)
+            print(f"Existing Navigation Tab item outline: {focus_outlines(tab_shot, NAVIGATION_TARGETS)!r}", flush=True)
         expect(trigger, "Result: No action", absent=rows)
         press(44)
         expect(*rows)
@@ -365,9 +372,9 @@ def main():
     def compare_navigation_entry():
         menu_rows = ("Overview", "Settings", "User guide")
         expect("Result: No action", absent=menu_rows)
-        before = navigation_focus_from_tab(trace_folder / "01-launch.png")
+        before = focus_outlines(trace_folder / "01-launch.png", NAVIGATION_TARGETS)
         tab_shot = press(43)
-        focused = navigation_focus_from_tab(tab_shot)
+        focused = focus_outlines(tab_shot, NAVIGATION_TARGETS)
         print(f"Navigation item outline before Tab: {before!r}; after Tab: {focused!r}", flush=True)
         press(44)
         if len(focused) != 1:
@@ -376,6 +383,39 @@ def main():
         expected = NAVIGATION_TARGETS[focused[0]]
         expect(*expected, absent=tuple(label for label in menu_rows if label not in expected))
         print(f"Verified Space activates the physically identified {focused[0]} trigger", flush=True)
+
+    def tab_to_stock_control(target, neighbor):
+        targets = (target, neighbor)
+        for _ in range(5):
+            outlined = focus_outlines(press(43), targets)
+            print(f"Stock FKA Tab outline: {outlined!r}", flush=True)
+            if outlined == (target,):
+                return
+        raise AssertionError(f"Tab did not visibly select stock {target}")
+
+    def compare_stock_menubar(direction, forward, vertical):
+        variant = ("--menus-stock-vertical",) if vertical else ()
+        launch_menu_fixture(direction, "--menus-stock-compact-menubar", *variant)
+        wait_for_launch("File", "Edit", "Stock Edit idle", layouts=("compact",))
+        assert not expect("Restricted menu")["Restricted menu"]["enabled"], "Stock separator must stay disabled"
+        tab_to_stock_control("File", "Edit")
+        press(44)
+        expect("New file", "Save file", "Stock action: None", absent=("Edit",))
+        print("Verified stock File opened the native sheet after physical Tab and Space", flush=True)
+        targets = ("New file", "Save file")
+        if vertical:
+            rows = expect("Locked file", "Stock row focus: New file", "Stock row arrow: None")
+            assert not rows["Locked file"]["enabled"], "Stock Locked file must stay disabled"
+            outline = focus_outlines(press(forward), targets)
+            observed = tuple(label for label in read_elements() if label.startswith(("Stock row focus:", "Stock row arrow:")))
+            print(f"Stock vertical sheet after HID {forward}: outline={outline!r} state={observed!r}", flush=True)
+        else:
+            tab_to_stock_control(*targets)
+            outline = focus_outlines(press(forward), targets)
+            press(44)
+            observed = tuple(label for label in read_elements() if label.startswith("Stock action:"))
+            print(f"Stock horizontal sheet after HID {forward} and Space: outline={outline!r} action={observed!r}",
+                  flush=True)
 
     if args.stock_focus_only:
         trace_folder = trace_root / "stock-focus-control"
@@ -440,6 +480,22 @@ def main():
                     print(f"FAIL: {failures[-1]}", flush=True)
                 else:
                     print(f"PASS: {name}", flush=True)
+    if args.compact_stock_menubar:
+        for direction, forward in (("LTR", 79), ("RTL", 80)):
+            for vertical in (False, True):
+                sheet_layout = "vertical" if vertical else "horizontal"
+                name = f"{direction.lower()}-stock-menubar-{sheet_layout}"
+                trace_folder = trace_root / name
+                trace_folder.mkdir(parents=True, exist_ok=True)
+                trace_step = 0
+                try:
+                    compare_stock_menubar(direction, forward, vertical)
+                except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+                    trace("failure")
+                    failures.append(f"{name}: {error}")
+                    print(f"FAIL: {failures[-1]}", flush=True)
+                else:
+                    print(f"RECORDED: {name}", flush=True)
     if args.stock_focus_control:
         trace_folder = trace_root / "stock-focus-control"
         trace_folder.mkdir(parents=True, exist_ok=True)

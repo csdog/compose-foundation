@@ -59,6 +59,98 @@ private final class CompactMenuAuditWindow: UIWindow {
             + "frame=\(String(describing: view?.accessibilityFrame))"
     }
 }
+
+@available(iOS 17, *)
+private struct CompactStockMenubarControl: View {
+    let rightToLeft: Bool
+    let vertical: Bool
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var presented = false
+    @State private var edited = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 6) {
+                stockButton("File") { presented = true }
+                stockButton("Restricted menu") {}.disabled(true)
+                stockButton("Edit") { edited = true }
+            }
+            .padding(5)
+            Text(edited ? "Stock Edit activated" : "Stock Edit idle")
+            Text(horizontalSizeClass == .compact ? "Layout: compact" : "Layout: other")
+            Spacer()
+        }
+        .padding()
+        .sheet(isPresented: $presented) {
+            CompactStockMenuSheet(vertical: vertical)
+                .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+        }
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+    }
+
+    private func stockButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).padding(.horizontal, 10).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+@available(iOS 17, *)
+private struct CompactStockMenuSheet: View {
+    let vertical: Bool
+    @FocusState private var actionFocus: String?
+    @State private var result = "None"
+    @State private var direction = "None"
+
+    var body: some View {
+        VStack(spacing: 12) {
+            if vertical {
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(["New file", "Locked file", "Save file"], id: \.self) { row in
+                            rowButton(row)
+                                .disabled(row == "Locked file")
+                                .focusable(row != "Locked file")
+                                .focused($actionFocus, equals: row)
+                                .onKeyPress(keys: [.leftArrow, .rightArrow], phases: .down) { press in
+                                    direction = press.key == .leftArrow ? "Left" : "Right"
+                                    CompactMenuKeyTrace.record("stock vertical row=\(row) arrow=\(direction)")
+                                    return .ignored
+                                }
+                        }
+                    }
+                }
+                .frame(width: 280, height: 136)
+                .defaultFocus($actionFocus, "New file")
+                .task {
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    actionFocus = "New file"
+                }
+                Text("Stock row focus: \(actionFocus ?? "None")")
+                Text("Stock row arrow: \(direction)")
+            } else {
+                HStack(spacing: 22) {
+                    rowButton("New file")
+                    rowButton("Save file")
+                }
+            }
+            Text("Stock action: \(result)")
+        }
+        .padding()
+    }
+
+    private func rowButton(_ label: String) -> some View {
+        Button { result = label } label: {
+            Text(label)
+                .frame(maxWidth: vertical ? .infinity : nil, minHeight: 44)
+                .padding(.horizontal, 10)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
 #endif
 
 @objc(IOSAuditSceneDelegate)
@@ -248,6 +340,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             window.makeKeyAndVisible()
             return
         }
+
+        #if MENU_COMPACT_TRACE
+        let menuArguments = ProcessInfo.processInfo.arguments
+        if #available(iOS 17, *), CompactMenuKeyTrace.isEnabled,
+           menuArguments.contains("--menus-stock-compact-menubar") {
+            window.rootViewController = UIHostingController(rootView: CompactStockMenubarControl(
+                rightToLeft: menuArguments.contains("--menus-rtl"),
+                vertical: menuArguments.contains("--menus-stock-vertical")
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
+        #endif
 
         if ProcessInfo.processInfo.arguments.contains("--menus-interaction") {
             let arguments = ProcessInfo.processInfo.arguments
