@@ -3,6 +3,11 @@ set -euo pipefail
 
 device=${1:?Pass the UDID of a booted simulator}
 output=${2:?Pass a fresh directory for evidence}
+mode=${3:-}
+if [[ -n "$mode" && "$mode" != --symbolicate-attachment ]]; then
+  echo "Unrecognized Sheet audit mode: $mode" >&2
+  exit 1
+fi
 validation=$(cd "$(dirname "$0")" && pwd)
 swiftui=$(dirname "$validation")
 work=$(mktemp -d)
@@ -25,6 +30,33 @@ sdk=$(xcrun --sdk iphonesimulator --show-sdk-path)
 xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -g -parse-as-library -swift-version 6 \
   -target "$(uname -m)-apple-ios14.0-simulator" "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
   "$validation/IOSSystemSheetLaunchAudit.swift" -o "$app/ComposeFoundationAudit"
+extra=()
+if [[ "$mode" == --symbolicate-attachment ]]; then
+  symbols="$output/symbols"
+  mkdir -p "$symbols"
+  {
+    git -C "$validation" rev-parse HEAD
+    git -C "$validation" hash-object "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationSheet.swift"
+  } > "$symbols/revision.log"
+  binary="$app/ComposeFoundationAudit"
+  dsym="$symbols/ComposeFoundationAudit.dSYM"
+  python3 - "$binary" "$dsym" "$symbols/uuids.log" <<'PYTHON'
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+binary, dsym, uuid_log = map(Path, sys.argv[1:])
+automatic_dsym = Path(str(binary) + ".dSYM")
+if automatic_dsym.is_dir():
+    shutil.move(automatic_dsym, dsym)
+else:
+    subprocess.run(["xcrun", "dsymutil", binary, "-o", dsym], check=True, timeout=60)
+uuids = subprocess.check_output(["xcrun", "dwarfdump", "--uuid", binary, dsym], timeout=20)
+uuid_log.write_bytes(uuids)
+PYTHON
+  extra+=(--sheet-launch-symbols "$symbols")
+fi
 installed=true
 python3 - "$device" "$app" <<'PY'
 import subprocess
@@ -33,4 +65,4 @@ import sys
 subprocess.run(["xcrun", "simctl", "install", *sys.argv[1:]], check=True, timeout=90)
 PY
 bash "$validation/with_simulator_hid.sh" "$device" "$output" "$validation/verify_overlay_focus.py" \
-  "$bundle" --sheet-launch-controls --launch-diagnostics "$output/launch"
+  "$bundle" --sheet-launch-controls --launch-diagnostics "$output/launch" ${extra[@]+"${extra[@]}"}

@@ -7,7 +7,9 @@ from pathlib import Path
 import subprocess
 import time
 
-from simulator_launch_diagnostics import capture_debugger_reproduction, capture_launch, resolve_audit_container
+from simulator_launch_diagnostics import (
+    capture_debugger_reproduction, capture_launch, resolve_audit_container, symbolicate_sheet_launch,
+)
 
 
 def main():
@@ -23,11 +25,15 @@ def main():
     parser.add_argument("--sheet-launch-controls", action="store_true",
                         help="Use the standalone UIKit, SwiftUI .sheet and product Sheet launch fixture.")
     parser.add_argument("--launch-diagnostics", type=Path, help="Keep bounded launch evidence for each SheetClose role.")
+    parser.add_argument("--sheet-launch-symbols", type=Path,
+                        help="Narrow the launch controls and resolve matching .ips frames with the exact app dSYM.")
     args = parser.parse_args()
     if args.sheet_launch_controls and (
         args.launch_diagnostics is None or args.sheet_close_touch or args.dialog_touch
     ):
         parser.error("Standalone launch controls need --launch-diagnostics and their own audit bundle.")
+    if args.sheet_launch_symbols and not args.sheet_launch_controls:
+        parser.error("Sheet launch symbols require the standalone launch controls.")
     client = [args.idb, "--companion", args.companion]
     container = (resolve_audit_container(args.device, args.bundle, args.launch_diagnostics)
                  if args.sheet_launch_controls else None)
@@ -196,15 +202,17 @@ def main():
             ("Native SheetClose honors veto and closes after reopening", partial(system_sheet_close_touch, False)),
         ])
     if args.sheet_launch_controls:
-        cases.extend([
-            ("Standalone UIKit app reaches an active window", partial(sheet_launch_control, "uikit")),
-            ("Neutral SwiftUI root reaches an active window", partial(sheet_launch_control, "swiftui")),
-            ("Standalone SwiftUI .sheet opens, vetoes and closes", partial(sheet_launch_control, "stock")),
-            ("Constant-false product Sheet attachment renders a closed host", partial(sheet_launch_control, "attachment")),
-            ("Product Sheet with stock trigger and close opens, vetoes and closes", partial(sheet_launch_control, "contents")),
-            ("Product Sheet with public trigger and stock close opens, vetoes and closes", partial(sheet_launch_control, "trigger")),
-            ("Standalone product Sheet and SheetClose open, veto and close", partial(sheet_launch_control, "slot")),
-        ])
+        launch_cases = {
+            "uikit": "Standalone UIKit app reaches an active window",
+            "swiftui": "Neutral SwiftUI root reaches an active window",
+            "stock": "Standalone SwiftUI .sheet opens, vetoes and closes",
+            "attachment": "Constant-false product Sheet attachment renders a closed host",
+            "contents": "Product Sheet with stock trigger and close opens, vetoes and closes",
+            "trigger": "Product Sheet with public trigger and stock close opens, vetoes and closes",
+            "slot": "Standalone product Sheet and SheetClose open, veto and close",
+        }
+        roles = ("stock", "attachment", "contents") if args.sheet_launch_symbols else launch_cases
+        cases.extend((launch_cases[role], partial(sheet_launch_control, role)) for role in roles)
     failures = []
     for label, check in cases:
         try:
@@ -218,6 +226,11 @@ def main():
             print(f"PASS: {label}", flush=True)
     if failures:
         if args.sheet_launch_controls:
+            if args.sheet_launch_symbols:
+                try:
+                    symbolicate_sheet_launch(args.bundle, container, args.launch_diagnostics, args.sheet_launch_symbols)
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    print(f"DIAGNOSTIC: exact Sheet launch symbolication could not complete: {error}", flush=True)
             diagnose_first_no_report_exit()
         raise SystemExit(1)
 

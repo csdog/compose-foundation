@@ -59,8 +59,10 @@ def _crash_summary(path, pid, bundle):
         index = frame.get("imageIndex")
         image = images[index].get("name") if isinstance(index, int) and 0 <= index < len(images) else None
         frames.append({"image": image, "symbol": frame.get("symbol"), "imageOffset": frame.get("imageOffset")})
+    image = next((image for image in images if image.get("name") == EXECUTABLE), {})
+    executable = {field: image.get(field) for field in ("uuid", "arch", "base")}
     return {"name": path.name, "pid": pid, "bundle": bundle, "exception": report.get("exception"),
-            "termination": report.get("termination"), "triggeredThread": frames}
+            "termination": report.get("termination"), "executable": executable, "triggeredThread": frames}
 
 
 def _matching_crash(directories, pid, bundle, started):
@@ -76,6 +78,67 @@ def _matching_crash(directories, pid, bundle, started):
             except (OSError, ValueError, TypeError, AttributeError):
                 continue
     return None
+
+
+def _crash_directories(container):
+    directories = [Path.home() / "Library/Logs/DiagnosticReports"]
+    if container is not None:
+        containers = next((directory for directory in container.parents if directory.name == "Containers"), None)
+        if containers is not None:
+            directories.append(containers.parent / "Library/Logs/CrashReporter")
+    return directories
+
+
+def symbolicate_sheet_launch(bundle, container, launch_output, symbols):
+    # The shell saves UUIDs from both the installed build and its own dSYM.
+    uuids = re.findall(r"^UUID: ([0-9A-Fa-f-]+) \((\w+)\)", (symbols / "uuids.log").read_text(), re.MULTILINE)
+    if len(uuids) != 2 or tuple(value.lower() for value in uuids[0]) != tuple(value.lower() for value in uuids[1]):
+        raise ValueError("The audit executable and dSYM do not describe the same build")
+    expected_uuid, arch = uuids[0]
+    dwarf = symbols / f"{EXECUTABLE}.dSYM" / "Contents" / "Resources" / "DWARF" / EXECUTABLE
+    if not dwarf.is_file():
+        raise ValueError("The exact audit dSYM has no DWARF executable")
+    for output in sorted(launch_output.iterdir()):
+        process_path = output / "process.json"
+        crash_path = output / "crash.json"
+        if not process_path.is_file():
+            continue
+        process = json.loads(process_path.read_text())
+        pid = process.get("launchPID")
+        if not isinstance(pid, int) or process.get("auditProcessAlive") is not False:
+            continue
+        if not crash_path.is_file():
+            crash = _matching_crash(_crash_directories(container), pid, bundle, process["launchWallTime"])
+            if crash is None:
+                (output / "symbolication.log").write_text(f"No matching .ips for exact bundle and launch PID {pid}\n")
+                continue
+            crash_path.write_text(json.dumps(crash, indent=2) + "\n")
+        else:
+            crash = json.loads(crash_path.read_text())
+
+        log = output / "symbolication.log"
+        image = crash["executable"]
+        if (crash["bundle"] != bundle or crash["pid"] != pid or str(image["uuid"]).lower() != expected_uuid.lower()
+                or not isinstance(image["base"], int) or image["arch"] != arch):
+            log.write_text(f"Refusing symbolication without an exact PID, bundle, architecture and dSYM UUID match: {image}\n")
+            continue
+        offsets = [frame["imageOffset"] for frame in crash["triggeredThread"]
+                   if frame["image"] == EXECUTABLE and isinstance(frame["imageOffset"], int)]
+        if not offsets:
+            log.write_text(f"No matching app frames in the .ips for PID {pid}\n")
+            continue
+        base = image["base"]
+        addresses = [hex(base + offset) for offset in offsets]
+        try:
+            resolved = subprocess.check_output(
+                ["xcrun", "atos", "-arch", arch, "-o", str(dwarf), "-l", hex(base), *addresses],
+                text=True, stderr=subprocess.STDOUT, timeout=12,
+            )
+        except (OSError, subprocess.SubprocessError) as error:
+            log.write_text(f"atos could not resolve exact app frames from PID {pid}: {error}\n")
+        else:
+            log.write_text(f"PID {pid}, dSYM {expected_uuid}, app image base {hex(base)}\n"
+                           f"App offsets: {', '.join(map(hex, offsets))}\n{resolved}")
 
 
 def _process_alive(pid):
@@ -134,12 +197,11 @@ def _report_failure(device, bundle, pid, started, output, container=None):
     except (OSError, subprocess.SubprocessError):
         screenshot.unlink(missing_ok=True)
 
-    notes = {"launchPID": pid, "auditProcessAlive": _process_alive(pid) if pid is not None else None}
+    notes = {"launchPID": pid, "launchWallTime": started, "auditProcessAlive": _process_alive(pid) if pid is not None else None}
     (output / "process.json").write_text(json.dumps(notes, indent=2) + "\n")
     if pid is None or notes["auditProcessAlive"] is True:
         return
 
-    directories = [Path.home() / "Library/Logs/DiagnosticReports"]
     if container is None:
         try:
             container = Path(subprocess.check_output(
@@ -147,13 +209,9 @@ def _report_failure(device, bundle, pid, started, output, container=None):
             ).strip())
         except (OSError, subprocess.SubprocessError):
             pass
-    if container is not None:
-        containers = next((directory for directory in container.parents if directory.name == "Containers"), None)
-        if containers is not None:
-            directories.append(containers.parent / "Library/Logs/CrashReporter")
     deadline = time.monotonic() + 4
     while True:
-        if summary := _matching_crash(directories, pid, bundle, started):
+        if summary := _matching_crash(_crash_directories(container), pid, bundle, started):
             (output / "crash.json").write_text(json.dumps(summary, indent=2) + "\n")
             return
         if time.monotonic() >= deadline:
