@@ -65,7 +65,7 @@ final class CaptionWindowServerKey {
               let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
             captionInputInconclusive("could not install a listen-only annotated keyboard tap")
         }
-        CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode)
+        CFRunLoopAddSource(CFRunLoopGetCurrent(), source, CFRunLoopMode.defaultMode)
         CGEvent.tapEnable(tap: tap, enable: true)
         guard CGEvent.tapIsEnabled(tap: tap) else { captionInputInconclusive("annotated keyboard tap is not enabled") }
         preflight(target: target)
@@ -79,10 +79,10 @@ final class CaptionWindowServerKey {
 
         let deadline = ProcessInfo.processInfo.systemUptime + 1.5
         while !witness.complete && ProcessInfo.processInfo.systemUptime < deadline {
-            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false)
+            CFRunLoopRunInMode(CFRunLoopMode.defaultMode, 0.05, false)
         }
         CGEvent.tapEnable(tap: tap, enable: false)
-        CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode)
+        CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, CFRunLoopMode.defaultMode)
         guard witness.complete, let timestamp = witness.down else {
             captionInputInconclusive("annotated tap did not witness keyDown and keyUp for code \(code), "
                                      + "target PID \(target), observed PIDs \(witness.routedPIDs.sorted())")
