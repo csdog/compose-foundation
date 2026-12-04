@@ -45,7 +45,14 @@ To publish from a PR, review the screenshots and add `publish:<component>` befor
 
 Use the Actions UI to pick the branch, component, and platform. Enter one component or comma-separated slugs such as `button,tabs`. Choose `swiftui-ios` to review or publish iOS screenshots alone. To run the same scope from the CLI, add `-f platform=swiftui-ios`. You can dispatch a review with `gh workflow run component-baselines.yml --ref "$review_ref" -f update=review -f component=popover`. Set `review_ref` to the PR branch. Omit `component` to run every case currently in the plan. Find the run with `gh run list --workflow component-baselines.yml`, then use `gh run watch` and `gh run download` with its run ID.
 
-Verify the images in a downloaded Review archive before publishing. Run `python3 shadcn/validation/verify_review_archive.py review.zip --component popover --require-shadcn`. The check reads the archive directly and compares each capture to its repeat with the existing pixel comparator. Repeat `--component` for a batched Review and omit `--require-shadcn` only for cases that have no fixed upstream reference. Workflow steps must be checked separately from archive contents.
+Before publishing, verify the downloaded Review archive against the plan from the run's exact source SHA. The strict check requires both captures for every selected case and appearance, then compares each pair with the existing pixel comparator. Repeat `--component` for a batched Review. Use `--require-shadcn` for cases with fixed upstream references. Confirm the capture and report workflows passed for the same source SHA.
+
+```sh
+review_plan="$(mktemp)"
+git show "${review_sha}:shadcn/validation/plan.json" > "$review_plan"
+python3 shadcn/validation/verify_review_archive.py review.zip --plan "$review_plan" \
+  --component popover --require-planned-cases --require-shadcn
+```
 
 ## Animation baseline review and publication
 
