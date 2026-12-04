@@ -44,7 +44,7 @@ jobs:
 
           subprocess.run(["xcrun", "simctl", "bootstatus", sys.argv[1], "-b"], check=True, timeout=180)
           PY
-          bash "$validation/verify_system_sheet_launch_ios.sh" "$device" "$output"
+          bash "$validation/verify_system_sheet_launch_ios.sh" "$device" "$output" --symbolicate-attachment
       - name: Save exact process, scene, and touch evidence
         if: ${{ !cancelled() && steps.audit.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
