@@ -203,6 +203,76 @@ final class CaptionKeysTests: XCTestCase {
     }
 
     @MainActor
+    func testCalendarDisabledNextTraversal() throws {
+        let app = XCUIApplication()
+        let rtl = ProcessInfo.processInfo.environment["CALENDAR_XCUITEST_RESIZE_RTL"] == "1"
+        let nextLabels: Set<String> = ["Next month", "chevron.forward"]
+        let stockTextLabels: Set<String> = ["calendar-stock-text", "Stock text field"]
+        for disabled in [false, true] {
+            let log = FileManager.default.temporaryDirectory.appendingPathComponent("calendar-focus-\(UUID().uuidString).log")
+            let ledger = CalendarMenuLedger(url: log)
+            app.launchEnvironment["CALENDAR_XCUITEST_LOG"] = log.path
+            app.launchEnvironment["CALENDAR_XCUITEST_RESIZE"] = "1"
+            app.launchEnvironment["CALENDAR_XCUITEST_RESIZE_RTL"] = rtl ? "1" : "0"
+            app.launchEnvironment["CALENDAR_XCUITEST_DISABLED"] = disabled ? "1" : "0"
+            app.launch()
+            defer {
+                record("Calendar disabled traversal events (\(disabled))",
+                       text: (try? String(contentsOf: log, encoding: .utf8)) ?? "No AppKit events")
+                app.terminate()
+                try? FileManager.default.removeItem(at: log)
+            }
+
+            try calibrate(app, ledger: ledger)
+            try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
+            if disabled { record("Calendar disabled viewport ready", text: "Same viewport with the Calendar disabled") }
+            _ = try observe("AppKit Next reflects the ancestor disabled setting") {
+                ledger.events.last { $0.kind == "calendar-next-enabled" && $0.value == String(!disabled) }
+            }
+
+            guard disabled else {
+                try tabTo(nextLabels, backward: !rtl, app: app, ledger: ledger)
+                record("Calendar stock keyboard qualified", text: "Stock AppKit controls worked and enabled Next received hardware focus.")
+                continue
+            }
+
+            for backward in [false, true] {
+                app.textFields["calendar-stock-text"].click()
+                _ = try observe("stock text field focused before cycling the keyboard") {
+                    ledger.focusedControl.flatMap { stockTextLabels.contains($0.label) ? $0 : nil }
+                }
+                var visitedOtherControl = false
+                var completedCycle = false
+                let offset = ledger.events.count
+                for _ in 0..<24 {
+                    app.typeKey(.tab, modifierFlags: backward ? .shift : [])
+                    Thread.sleep(forTimeInterval: 0.15)
+                    let enteredNext = ledger.events.dropFirst(offset).contains {
+                        ($0.kind == "keyboard-focus" && nextLabels.contains($0.label))
+                            || ($0.kind == "calendar-next-appkit-responder" && $0.label == "focused")
+                    }
+                    try require(!enteredNext && !xcuiFocus(in: app.debugDescription, matches: nextLabels),
+                                "Disabled Calendar Next received keyboard focus")
+                    if let focus = ledger.focusedControl?.label, focus != "-" {
+                        if stockTextLabels.contains(focus), visitedOtherControl {
+                            completedCycle = true
+                            break
+                        }
+                        visitedOtherControl = visitedOtherControl || !stockTextLabels.contains(focus)
+                    }
+                }
+                guard completedCycle else {
+                    throw XCTSkip("INCONCLUSIVE: no complete native keyboard cycle with disabled Next")
+                }
+                record(backward ? "Calendar disabled Next skipped by Shift-Tab" : "Calendar disabled Next skipped by Tab",
+                       text: "Completed a native keyboard focus cycle without entering Next")
+            }
+            try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
+            try require(!ledger.events.contains { $0.kind == "day-selection" }, "Disabled Calendar wrote a date")
+        }
+    }
+
+    @MainActor
     private func resize(_ window: XCUIElement, narrower: Bool) throws {
         let oldWidth = window.frame.width
         let edge = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -2, dy: 0))

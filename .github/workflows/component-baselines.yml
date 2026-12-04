@@ -1,4 +1,4 @@
-name: Calendar macOS Return and Space across resize
+name: Calendar macOS disabled Next keyboard traversal
 on: workflow_dispatch
 permissions:
   contents: read
@@ -8,8 +8,7 @@ jobs:
     timeout-minutes: 35
     env:
       CALENDAR_XCUITEST_AFTER_REVISION: 8af5613a466ffbd3d26dc7ae4d210882c5269017
-      CALENDAR_XCUITEST_RESIZE_ENTRY: keyboard
-      CALENDAR_XCUITEST_RESIZE_KEY: return
+      CALENDAR_XCUITEST_MODE: disabled
     steps:
       - uses: actions/checkout@v5
         with:
@@ -31,36 +30,18 @@ jobs:
       - name: Build the package with its macOS 11 declaration
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: swift build --package-path shadcn/iosApp
-      - name: Verify native Calendar Next focus across resize in LTR
+      - name: Verify LTR keyboard traversal with the Calendar disabled
         if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
         timeout-minutes: 8
         env:
-          CALENDAR_XCUITEST_MODE: resize
           CALENDAR_XCUITEST_RESIZE_RTL: '0'
-        run: bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/resize-ltr"
-      - name: Verify native Calendar Next focus across resize in RTL
+        run: bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/disabled-ltr"
+      - name: Verify RTL keyboard traversal with the Calendar disabled
         if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
         timeout-minutes: 8
         env:
-          CALENDAR_XCUITEST_MODE: resize
           CALENDAR_XCUITEST_RESIZE_RTL: '1'
-        run: bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/resize-rtl"
-      - name: Verify Space across resize in LTR
-        if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
-        timeout-minutes: 8
-        env:
-          CALENDAR_XCUITEST_MODE: resize
-          CALENDAR_XCUITEST_RESIZE_RTL: '0'
-          CALENDAR_XCUITEST_RESIZE_KEY: space
-        run: bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/space-ltr"
-      - name: Verify Space across resize in RTL
-        if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
-        timeout-minutes: 8
-        env:
-          CALENDAR_XCUITEST_MODE: resize
-          CALENDAR_XCUITEST_RESIZE_RTL: '1'
-          CALENDAR_XCUITEST_RESIZE_KEY: space
-        run: bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/space-rtl"
+        run: bash shadcn/iosApp/validation/verify_calendar_captions_xcuitest.sh "$RUNNER_TEMP/calendar-audit/disabled-rtl"
       - name: Restore the runner keyboard setting
         if: ${{ !cancelled() && steps.keyboard.outcome == 'success' }}
         run: |
@@ -72,6 +53,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         with:
-          name: swiftui-calendar-native-keyboard-resize
+          name: swiftui-calendar-disabled-next
           retention-days: 7
           path: ${{ runner.temp }}/calendar-audit/

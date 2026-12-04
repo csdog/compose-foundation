@@ -30,7 +30,8 @@ resize_entry=${CALENDAR_XCUITEST_RESIZE_ENTRY:-keyboard}
 case "${CALENDAR_XCUITEST_MODE:-captions}" in
   captions) modes=(before after); test_name=testCalendarCaptionKeys ;;
   resize) modes=(resize); test_name=testCalendarNextFocusAfterResize; default_after=HEAD ;;
-  *) echo 'Set CALENDAR_XCUITEST_MODE to captions or resize.' >&2; exit 1 ;;
+  disabled) modes=(disabled); test_name=testCalendarDisabledNextTraversal; default_after=HEAD ;;
+  *) echo 'Set CALENDAR_XCUITEST_MODE to captions, resize or disabled.' >&2; exit 1 ;;
 esac
 if [[ "$resize_rtl" != 0 && "$resize_rtl" != 1 ]] || [[ "$resize_key" != space && "$resize_key" != return ]]; then
   echo 'Resize expects CALENDAR_XCUITEST_RESIZE_RTL=0 or 1 and CALENDAR_XCUITEST_RESIZE_KEY=space or return.' >&2
@@ -45,6 +46,8 @@ after=$(git -C "$repo" rev-parse --verify --end-of-options \
 source_path=shadcn/iosApp/Sources/ComposeFoundationSwiftUI
 if [[ "$test_name" == testCalendarNextFocusAfterResize ]]; then
   printf 'resize %s\nrtl %s\nkey %s\nentry %s\n' "$after" "$resize_rtl" "$resize_key" "$resize_entry" > "$output/revisions.txt"
+elif [[ "$test_name" == testCalendarDisabledNextTraversal ]]; then
+  printf 'disabled %s\nrtl %s\n' "$after" "$resize_rtl" > "$output/revisions.txt"
 else
   printf 'before %s\nafter %s\n' "$before" "$after" > "$output/revisions.txt"
 fi
@@ -184,6 +187,8 @@ for title, suffix in [
     ("Calendar SwiftUI stock focus after narrow resize", "resize-narrow-swiftui-stock-focus"),
     ("Calendar SwiftUI stock focus after wide resize", "resize-wide-swiftui-stock-focus"),
     ("Calendar key after resize focus failure", "resize-focus-key"),
+    ("Calendar disabled traversal events (false)", "enabled-focus-events"),
+    ("Calendar disabled traversal events (true)", "disabled-focus-events"),
 ]:
     payloads = [payload for activity_title, payload in activities if activity_title == title]
     if len(payloads) == 1:
@@ -198,7 +203,10 @@ for title, suffix in [
             print(f"NOTE: could not export {title} from the XCTest result")
 
 stock = "Calendar stock keyboard qualified"
-ready = "Calendar resizable viewport ready" if mode == "resize" else "Calendar initial native menu ready"
+ready = {
+    "resize": "Calendar resizable viewport ready",
+    "disabled": "Calendar disabled viewport ready",
+}.get(mode, "Calendar initial native menu ready")
 if titles.count(stock) != 1:
     inconclusive("did not qualify the stock AppKit keyboard controls")
 print(f"CHECKPOINT: {stock}")
@@ -218,6 +226,11 @@ if mode == "resize":
     if resize_trace != [focused, completed, focused, completed]:
         inconclusive("did not record both witnessed focus and resize paths")
     print("PASS: native Calendar Next kept focus and advanced once in both resize directions")
+elif mode == "disabled":
+    cycles = ["Calendar disabled Next skipped by Tab", "Calendar disabled Next skipped by Shift-Tab"]
+    if [title for title in titles[titles.index(ready) + 1:] if title in cycles] != cycles:
+        inconclusive("did not observe both complete keyboard cycles with disabled Next")
+    print("PASS: Tab and Shift-Tab skipped the disabled Calendar Next button")
 else:
     print(f"PASS: {mode} XCTest qualified stock controls and verified native Calendar Return and Escape")
 PYTHON

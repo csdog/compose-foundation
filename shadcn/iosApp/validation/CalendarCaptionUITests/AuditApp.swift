@@ -43,6 +43,7 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
         let environment = ProcessInfo.processInfo.environment
         let resize = environment["CALENDAR_XCUITEST_RESIZE"] == "1"
         let rtl = resize && environment["CALENDAR_XCUITEST_RESIZE_RTL"] == "1"
+        let calendarDisabled = environment["CALENDAR_XCUITEST_DISABLED"] == "1"
         // Keep both full month grids visible when the narrow window stacks them.
         let height: CGFloat = resize ? 940 : 464
         let calendarHeight = height - (resize ? 112 : 78)
@@ -85,6 +86,7 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
                 self.record("day-selection", "-", "Calendar", String(describing: value))
             }
         ), in: Self.date(2025, 11, 19)...Self.date(2026, resize ? 3 : 1, 14), numberOfMonths: 2, captionLayout: .dropdown)
+            .disabled(calendarDisabled)
             .frame(width: resize ? nil : 672)
             .padding(.horizontal, resize ? 18 : 0)
             .frame(width: resize ? nil : 708, height: calendarHeight)
@@ -248,13 +250,15 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
         let nativeNextFocused = diagnosticNextButton.map {
             window.isKeyWindow && $0.window === window && window.firstResponder === $0
         }
-        let sample = "\(control)\t\(focusType)\t\(width)\t\(String(describing: nativeIdentity))\t\(String(describing: nativeNextFocused))"
+        let enabled = diagnosticNextButton?.isEnabled
+        let sample = "\(control)\t\(focusType)\t\(width)\t\(String(describing: nativeIdentity))\t\(String(describing: nativeNextFocused))\t\(String(describing: enabled))"
         guard sample != lastFocusSample else { return }
         lastFocusSample = sample
         record("keyboard-focus", focusType, control, width)
         if let button = diagnosticNextButton {
             record("calendar-next-appkit-responder", String(describing: ObjectIdentifier(button)),
                    nativeNextFocused == true ? "focused" : "not focused", width)
+            record("calendar-next-enabled", "-", "Next month", String(button.isEnabled))
         }
     }
 
