@@ -446,6 +446,7 @@ struct ChoiceGroupsInteractionFixture: View {
     @State private var combo: String?
     @State private var multi: Set<String> = []
     @State private var selected: String?
+    private let usesNativeSelect: Bool
 
     private let groups = [
         ChoiceGroup("Fruit", choices: [
@@ -459,17 +460,74 @@ struct ChoiceGroupsInteractionFixture: View {
         ]),
     ]
 
+    init(usesNativeSelect: Bool = false) {
+        self.usesNativeSelect = usesNativeSelect
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Combobox("Grouped Combobox", groups: groups, selection: $combo)
+        let content = VStack(alignment: .leading, spacing: 14) {
+            singleChoice
             Combobox("Grouped multi-select", groups: groups, selection: $multi)
-            Select("Grouped Select", groups: groups, selection: $selected)
+            if usesNativeSelect {
+                nativeSelect
+            } else {
+                Select("Grouped Select", groups: groups, selection: $selected)
+            }
             Text("Combobox: \(combo ?? "none")")
             Text("Select: \(selected ?? "none")")
             Spacer()
         }
         .frame(maxWidth: 320)
         .padding()
+        #if os(iOS) && CHOICE_KEY_TRACE
+        content.onChange(of: combo) { value in
+            ChoiceKeyTrace.record("fixture single choice=\(value ?? "none")")
+        }
+        #else
+        content
+        #endif
+    }
+
+    private var nativeSelect: some View {
+        Menu {
+            ForEach(groups.indices.filter { !groups[$0].choices.isEmpty }, id: \.self) { index in
+                let group = groups[index]
+                Section(header: Text(group.title ?? "")) {
+                    ForEach(group.choices) { choice in
+                        Button {
+                            selected = choice.value
+                        } label: {
+                            if selected == choice.value {
+                                SwiftUI.Label(choice.title, systemImage: "checkmark")
+                            } else {
+                                Text(choice.title)
+                            }
+                        }
+                        .disabled(!choice.isEnabled)
+                        .accessibilityAddTraits(selected == choice.value ? .isSelected : [])
+                    }
+                }
+            }
+        } label: {
+            Text(selected ?? "Grouped Select")
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+        }
+        .accessibilityLabel(Text("Grouped Select"))
+        .accessibilityValue(Text(selected ?? ""))
+    }
+
+    private var singleChoice: some View {
+        let picker = Combobox("Grouped Combobox", groups: groups, selection: $combo)
+        #if os(iOS) && CHOICE_KEY_TRACE
+        return picker.background(GeometryReader { geometry in
+            Color.clear.onAppear {
+                let frame = geometry.frame(in: .global)
+                ChoiceKeyTrace.record("fixture trigger center=\(frame.midX),\(frame.midY)")
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true))
+        #else
+        return picker
+        #endif
     }
 }
 
