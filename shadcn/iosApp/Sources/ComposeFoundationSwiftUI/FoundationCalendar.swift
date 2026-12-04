@@ -258,7 +258,7 @@ public extension Shadcn {
                 let yearSelection = Binding(
                     get: { calendar.dateInterval(of: .year, for: month)?.start ?? month },
                     set: { year in
-                        if let destination = navigation.month(inYearOf: year, matching: month) {
+                        if let destination = navigation.month(inYearOf: year, matching: month, at: offset) {
                             showMonth(navigation.anchor(showing: destination, at: offset))
                         }
                     }
@@ -267,7 +267,7 @@ public extension Shadcn {
                     monthText.string(from: month), label: SwiftUI.Text("Month for \(title)"), isMenu: chooseMonth,
                     selection: monthSelection
                 ) {
-                    ForEach(navigation.months(inYearOf: month), id: \.self) { destination in
+                    ForEach(navigation.months(inYearOf: month, at: offset), id: \.self) { destination in
                         SwiftUI.Text(monthText.string(from: destination)).tag(destination)
                     }
                 }
@@ -275,7 +275,7 @@ public extension Shadcn {
                     yearText.string(from: month), label: SwiftUI.Text("Year for \(title)"), isMenu: chooseYear,
                     selection: yearSelection
                 ) {
-                    ForEach(navigation.yearOptions(including: month), id: \.self) { year in
+                    ForEach(navigation.yearOptions(including: month, at: offset), id: \.self) { year in
                         SwiftUI.Text(yearText.string(from: year)).tag(year)
                     }
                 }

@@ -107,13 +107,24 @@ struct FoundationCalendarNavigation {
         return anchor(showing: month, at: offset)
     }
 
-    func months(inYearOf date: Date) -> [Date] {
+    private func monthLimits(at captionOffset: Int?) -> (first: Date?, last: Date?) {
+        guard let captionOffset, let first = firstAllowedMonth, let last = lastAllowedMonth else {
+            return (firstAllowedMonth, lastAllowedMonth)
+        }
+        // A caption can only display months reached from an allowed leading month plus its offset.
+        let firstCaption = addingMonths(captionOffset, to: first) ?? first
+        let lastCaption = addingMonths(captionOffset, to: anchor(for: last)) ?? last
+        return (firstCaption, min(lastCaption, last))
+    }
+
+    func months(inYearOf date: Date, at captionOffset: Int? = nil) -> [Date] {
+        let (first, last) = monthLimits(at: captionOffset)
         guard let year = calendar.dateInterval(of: .year, for: date) else { return [monthStart(date)] }
         var months: [Date] = []
         var month = monthStart(year.start)
         while month < year.end {
-            if firstAllowedMonth.map({ month >= $0 }) != false,
-               lastAllowedMonth.map({ month <= $0 }) != false {
+            if first.map({ month >= $0 }) != false,
+               last.map({ month <= $0 }) != false {
                 months.append(month)
             }
             guard let next = addingMonths(1, to: month), next > month else { break }
@@ -122,11 +133,12 @@ struct FoundationCalendarNavigation {
         return months
     }
 
-    func yearOptions(including date: Date, today: Date = Date()) -> [Date] {
-        let first = bounds?.lowerBound ?? min(
+    func yearOptions(including date: Date, at captionOffset: Int? = nil, today: Date = Date()) -> [Date] {
+        let limits = monthLimits(at: captionOffset)
+        let first = (captionOffset == nil ? bounds?.lowerBound : limits.first) ?? min(
             date, calendar.date(byAdding: .year, value: -100, to: today) ?? today
         )
-        let last = bounds?.upperBound ?? max(date, today)
+        let last = (captionOffset == nil ? bounds?.upperBound : limits.last) ?? max(date, today)
         let firstYear = calendar.dateInterval(of: .year, for: first)
         let lastYear = calendar.dateInterval(of: .year, for: last)
         guard var year = firstYear, let end = lastYear?.end else { return [date] }
@@ -140,9 +152,9 @@ struct FoundationCalendarNavigation {
         return years
     }
 
-    func month(inYearOf year: Date, matching date: Date) -> Date? {
+    func month(inYearOf year: Date, matching date: Date, at captionOffset: Int? = nil) -> Date? {
         let target = calendar.dateComponents([.month], from: date)
-        let months = months(inYearOf: year)
+        let months = months(inYearOf: year, at: captionOffset)
         return months.first { calendar.dateComponents([.month], from: $0) == target }
             ?? months.min {
                 abs(calendar.component(.month, from: $0) - (target.month ?? 1))

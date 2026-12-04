@@ -80,6 +80,31 @@ enum SelectionAudit {
         let short = FoundationCalendarNavigation(calendar: calendar, bounds: january...february, numberOfMonths: 3)
         try expect(short.visibleMonths(from: february) == [january, february], "Short bounds trim the window")
 
+        let partialStart = try require(calendar.date(byAdding: .day, value: 14, to: januaryNextYear))
+        let partialEnd = try require(calendar.date(byAdding: .day, value: 13, to: marchNextYear))
+        let captions = FoundationCalendarNavigation(calendar: calendar, bounds: partialStart...partialEnd, numberOfMonths: 2)
+        try expect(captions.months(inYearOf: januaryNextYear, at: 0) == [januaryNextYear, februaryNextYear],
+                   "The first caption cannot offer a month that would appear only in the second column")
+        try expect(captions.months(inYearOf: februaryNextYear, at: 1) == [februaryNextYear, marchNextYear],
+                   "The second caption cannot offer a month that would appear only in the first column")
+        try expect(captions.visibleMonths(from: captions.anchor(showing: marchNextYear, at: 1)) == [februaryNextYear, marchNextYear],
+                   "A valid second-caption choice keeps its offset even at the last partial month")
+        try expect(short.months(inYearOf: january, at: 0) == [january] &&
+                   short.months(inYearOf: february, at: 1) == [february],
+                   "When the bounds contain fewer months than requested, each existing caption has a reachable value")
+
+        let partialYearStart = try require(calendar.date(byAdding: .day, value: 18, to: december))
+        let partialYearEnd = try require(calendar.date(byAdding: .day, value: 10, to: februaryNextYear))
+        let years = FoundationCalendarNavigation(calendar: calendar, bounds: partialYearStart...partialYearEnd, numberOfMonths: 2)
+        try expect(years.yearOptions(including: januaryNextYear, at: 1) == [januaryNextYear],
+                   "The second caption cannot offer the lower year if it never appears in that slot")
+        try expect(years.month(inYearOf: january, matching: januaryNextYear, at: 1) == nil,
+                   "An unreachable year cannot resolve to a no-op month in this caption")
+        try expect(years.yearOptions(including: december, at: 0) == [january, januaryNextYear],
+                   "Both years remain reachable in the first caption")
+        try expect(years.month(inYearOf: januaryNextYear, matching: december, at: 0) == januaryNextYear,
+                   "Year changes match the nearest month reachable in the current caption")
+
         let focus = FoundationCalendarNavigation(calendar: calendar, bounds: bounds, numberOfMonths: 1)
         try expect(focus.focusDestination(from: first, move: .offset(.day, -1)) == nil,
                    "The lower bound stops backward focus")
