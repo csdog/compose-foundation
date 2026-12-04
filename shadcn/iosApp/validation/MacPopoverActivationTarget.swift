@@ -9,13 +9,33 @@ private final class MacPopoverActivationTarget: NSObject, NSApplicationDelegate 
     }
 
     static func main() {
-        guard CommandLine.arguments.count == 2 else { exit(1) }
-        let channel = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-        let app = NSApplication.shared
-        guard app.setActivationPolicy(.regular) else { exit(1) }
+        guard let path = activationChannel(in: CommandLine.arguments) else {
+            FileHandle.standardError.write(Data("INCONCLUSIVE: missing --activation-channel path\n".utf8))
+            exit(1)
+        }
+        let channel = URL(fileURLWithPath: path, isDirectory: true)
         let target = MacPopoverActivationTarget(channel: channel)
+        let pid = ProcessInfo.processInfo.processIdentifier
+        target.log("TRACE: activation target entered Swift main, pid=\(pid)")
+        do {
+            try Data("\(pid)\n".utf8).write(to: channel.appendingPathComponent("entered"), options: .atomic)
+        } catch {
+            target.log("INCONCLUSIVE: activation target could not report process entry: \(error)")
+            exit(1)
+        }
+        let app = NSApplication.shared
+        guard app.setActivationPolicy(.regular) else {
+            target.log("INCONCLUSIVE: AppKit declined the target's regular activation policy")
+            exit(1)
+        }
         app.delegate = target
         withExtendedLifetime(target) { app.run() }
+    }
+
+    private static func activationChannel(in arguments: [String]) -> String? {
+        guard let option = arguments.firstIndex(of: "--activation-channel"),
+              let path = arguments.dropFirst(option + 1).first, path.hasPrefix("/") else { return nil }
+        return path
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

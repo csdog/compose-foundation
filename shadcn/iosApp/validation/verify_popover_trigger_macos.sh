@@ -88,7 +88,7 @@ run_deactivation_audit() (
   local compile_log="$output/activation-target-compile.log"
   local launch_log="$output/activation-target-launch.log"
   local helper_log="$output/activation-target.log"
-  local helper_pid
+  local helper_pid launcher_pid='' launcher_status=0
   mkdir -p "$app/Contents/MacOS" "$channel" || return 1
   if ! xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
     "$validation/MacPopoverActivationTarget.swift" -o "$executable" > "$compile_log" 2>&1; then
@@ -104,29 +104,38 @@ run_deactivation_audit() (
     touch "$channel/stop"
     if [[ -s "$channel/ready" ]]; then
       for _ in {1..40}; do
-        [[ ! -f "$channel/stopped" ]] || return 0
+        [[ ! -f "$channel/stopped" ]] || break
         sleep 0.05
       done
-      printf 'TRACE: helper did not acknowledge stop within 2s\n' >> "$launch_log"
+      if [[ ! -f "$channel/stopped" ]]; then
+        printf 'TRACE: helper did not acknowledge stop within 2s\n' >> "$launch_log"
+      fi
+    fi
+    if [[ -n "$launcher_pid" ]]; then
+      kill "$launcher_pid" 2>/dev/null || true
+      wait "$launcher_pid" 2>/dev/null || true
     fi
   }
   trap stop_activation_target EXIT
-  if ! python3 - "$app" "$channel" "$helper_log" > "$launch_log" 2>&1 <<'PYTHON'
-import subprocess
-import sys
-
-app, channel, log = sys.argv[1:]
-subprocess.run(["open", "-g", "-n", "--stdout", log, "--stderr", log, app, "--args", channel],
-               check=True, timeout=15)
-PYTHON
-  then
-    echo 'INCONCLUSIVE: LaunchServices could not start the isolated AppKit activation target.' | tee "$output/after-deactivation.log"
-    return 2
-  fi
+  # Use the same LaunchServices launch and wait mode as the audit app. The
+  # audit itself must then become active and see this helper in the background.
+  open -n -W --stdout "$helper_log" --stderr "$helper_log" "$app" --args --activation-channel "$channel" > "$launch_log" 2>&1 &
+  launcher_pid=$!
   for _ in {1..60}; do
     [[ ! -s "$channel/ready" ]] || break
+    if ! kill -0 "$launcher_pid" 2>/dev/null; then
+      wait "$launcher_pid" || launcher_status=$?
+      launcher_pid=''
+      printf 'TRACE: LaunchServices wait ended before the handshake, status=%s\n' "$launcher_status" >> "$launch_log"
+      break
+    fi
     sleep 0.2
   done
+  if [[ -s "$channel/entered" ]]; then
+    printf 'TRACE: activation target entered Swift main, pid=%s\n' "$(cat "$channel/entered")" >> "$launch_log"
+  else
+    printf 'TRACE: no activation target process-entry marker\n' >> "$launch_log"
+  fi
   if [[ ! -s "$channel/ready" ]] || ! read -r helper_pid < "$channel/ready" || [[ ! "$helper_pid" =~ ^[1-9][0-9]*$ ]]; then
     echo 'INCONCLUSIVE: The activation target did not publish its own AppKit launch handshake.' | tee "$output/after-deactivation.log"
     return 2
