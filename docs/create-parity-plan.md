@@ -30,6 +30,15 @@
 
 已发布 Web 源码 `88061c7d` 在相同 Nova 预设、1440 × 1000、DPR 1 下重拍 Heading。生产包记录了 151 次显示读取，参考沿用同环境先前的 121 次 shadcn 官网读取。两边浮层实测宽 210 px。Geist 选项在生产包中高 28 px，上游为 32 px。固定参考的设置项使用 `text-sm font-medium`、`py-1.5` 的面板专用布局。用相同 token 修正该行，并在下一次原生读屏中核对。 [固定 Picker 源码](https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/apps/v4/app/%28app%29/%28create%29/components/picker.tsx#L228-L271)
 
-上游桌面 Font 和 Heading 还支持鼠标停留及键盘高亮的临时预览，点击后保持面板打开。窄屏关闭面板，且不应用临时预览。本地实现把 50 毫秒稳定后的临时值只应用于画布，鼠标和键盘共用选项焦点。移出、关闭以及打开其他弹窗会清除未提交的预览。预设导出、Registry 和撤销仍读取已提交配置。当前双端 Heading 对照只覆盖打开，提交和关闭的逐帧对照待补。 [固定字体选择器](https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/apps/v4/app/%28app%29/%28create%29/components/font-picker.tsx#L123-L167)
+上游桌面 Font 和 Heading 还支持鼠标停留及键盘高亮的临时预览，点击后保持面板打开。窄屏关闭面板，且不应用临时预览。本地实现把 50 毫秒稳定后的临时值只应用于画布，鼠标和键盘共用选项焦点。移出、关闭以及打开其他弹窗会清除未提交的预览。预设导出、Registry 和撤销仍读取已提交配置。[固定字体选择器](https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/apps/v4/app/%28app%29/%28create%29/components/font-picker.tsx#L123-L167)
 
 桌面临时预览覆盖 Style、Base Color、Theme、Chart Color、Heading、Font、Icon Library、Radius、Menu 和 Menu Accent。单次选择只提交自己修改的字段。Menu 将 Color 和 Appearance 分为独立选择，深色模式禁用 Inverted，Translucent 仍应用 Subtle。紧凑布局在选择后关闭菜单。Base 的 React 架构属于导出参数，在桌面保留菜单供继续选择。 [固定 Menu 源码](https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/apps/v4/app/%28app%29/%28create%29/components/menu-picker.tsx#L56-L201)
+
+
+### Create 交互逐帧复验
+
+源码 `cb87fca0` 的开发包和官方 Create 的 Nova `b0` 页面在同一 Chromium、1440 × 1000、DPR 1、浅色下采集了六组交互。用真实指针按下和 Escape 按键对齐选择 Geist、切换预览 02、打开及关闭 Open Preset、打开及关闭 Get Code。每侧保留原始采样时间和真实画面，并用独立浏览器截图核对终态。官方页面及资源以受信任的 HTTPS 获取，采集时在本机回放。采样间隙保留在报告里。Get Code 对照各自的默认入口，本地打开 Native Registry，shadcn 打开 New Project。
+
+### Web 导出
+
+Get Code 的 shadcn Web 支持新项目命令和提示词、现有项目的完整预设／仅主题／仅字体，以及 `globals.css` 中的浅色和深色变量。现有项目使用固定版本的 shadcn CLI，CLI 的 `--only` 值分别为 `theme` 和 `font`。Theme 使用已提交的基础色、强调色、图表色、有效菜单强调和圆角。Web CSS 依照上游规则合并原始变量，Native Registry 保留原生平台的变量和安装逻辑。旧预设里的 Full 圆角和 Primary 菜单强调会保留在 CSS 导出中。项目类型支持方向键，切换导出入口或重开对话框会保留应用范围。CSS 数据及对应的 MIT 许可随资源打包。 [固定主题数据](https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/apps/v4/registry/themes.ts)

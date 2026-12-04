@@ -90,6 +90,8 @@ internal data class CreateConfiguration(
     val hasTranslucentMenu: Boolean get() = menuColor.endsWith(" / Translucent")
     val effectiveMenuAccent: String get() = if (hasTranslucentMenu) MENU_ACCENTS.first() else menuAccent
 
+    val hasBoldMenuAccent: Boolean get() = effectiveMenuAccent == "Bold" || effectiveMenuAccent == "Primary"
+
     fun canChooseRadius(choice: String): Boolean = !isRadiusFixed && (style != StylePreset.Rhea || choice != "Large")
 
     fun canChooseMenuAccent(choice: String): Boolean = !hasTranslucentMenu || choice == effectiveMenuAccent

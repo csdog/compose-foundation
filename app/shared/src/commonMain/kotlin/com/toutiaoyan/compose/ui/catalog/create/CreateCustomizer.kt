@@ -66,7 +66,6 @@ import com.toutiaoyan.compose.ui.components.button.ButtonSize
 import com.toutiaoyan.compose.ui.components.button.ButtonVariant
 import com.toutiaoyan.compose.ui.components.card.Card
 import com.toutiaoyan.compose.ui.components.card.CardSize
-import com.toutiaoyan.compose.ui.components.checkbox.Checkbox
 import com.toutiaoyan.compose.ui.components.dialog.Dialog
 import com.toutiaoyan.compose.ui.components.dialog.DialogContent
 import com.toutiaoyan.compose.ui.components.dialog.DialogDescription
@@ -366,6 +365,7 @@ internal fun CreateCustomizer(
                     Text { "Cancel" }
                 }
                 Button(
+                    enabled = presetInput.isNotBlank(),
                     onClick = {
                         val next = CreateConfiguration.fromPresetCode(presetInput, configuration.componentBase)
                         if (next == null) {
@@ -430,64 +430,6 @@ internal fun CreateCustomizer(
                         Text { "Close" }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CreateWebProjectExport(
-    configuration: CreateConfiguration,
-    project: CreateWebProject,
-    onChange: (CreateWebProject) -> Unit,
-) {
-    val command = project.command(configuration)
-    val commandCopy = rememberCopyToClipboard(command.orEmpty())
-    val preset = configuration.toOfficialPresetCode()
-    val presetCopy = rememberCopyToClipboard(preset.orEmpty())
-    Column(verticalArrangement = Arrangement.spacedBy(twSpacing.sm), modifier = Modifier.padding(top = twSpacing.md)) {
-        PresetSelectorRow(
-            label = "Template",
-            value = project.template.label,
-            options = CreateWebTemplate.entries,
-            onValueChange = { onChange(project.changeTemplate(it)) },
-            optionLabel = { it.label },
-            swatch = {},
-        )
-        PresetSelectorRow(
-            label = "Package manager",
-            value = project.packageManager.label,
-            options = CreatePackageManager.entries,
-            onValueChange = { onChange(project.copy(packageManager = it)) },
-            optionLabel = { it.label },
-            swatch = {},
-        )
-        Checkbox(
-            text = "Monorepo",
-            checked = project.monorepo && project.template.supportsMonorepo,
-            onCheckedChange = { onChange(project.copy(monorepo = it)) },
-            enabled = project.template.supportsMonorepo,
-        )
-        Checkbox(text = "Right to left", checked = project.rtl, onCheckedChange = { onChange(project.copy(rtl = it)) })
-        Checkbox(
-            text = "Pointer cursor",
-            checked = project.pointer,
-            onCheckedChange = { onChange(project.copy(pointer = it)) },
-        )
-        if (command == null) {
-            Text(variant = TextVariant.BodySmall, textStyle = TextColors.Muted) {
-                "Select shadcn-compatible fonts, radius and menu accent to export a web preset."
-            }
-        }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(twSpacing.sm),
-        ) {
-            Button(onClick = presetCopy.copy, enabled = preset != null, variant = ButtonVariant.Outline) {
-                CopyLabel(presetCopy.justCopied, "Copy shadcn Preset")
-            }
-            Button(onClick = commandCopy.copy, enabled = command != null) {
-                CopyLabel(commandCopy.justCopied, "Copy Init Command")
             }
         }
     }

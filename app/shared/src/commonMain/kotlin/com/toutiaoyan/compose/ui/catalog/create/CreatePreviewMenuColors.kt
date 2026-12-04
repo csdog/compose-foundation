@@ -46,8 +46,7 @@ internal fun createPreviewMenuColors(
     configuration: CreateConfiguration,
 ): CreatePreviewMenuColors {
     val translucent = configuration.hasTranslucentMenu
-    val accent = configuration.effectiveMenuAccent
-    val bold = accent == "Bold" || accent == "Primary"
+    val bold = configuration.hasBoldMenuAccent
     return CreatePreviewMenuColors(
         // Match the upstream menu surface alpha; native Popup has no shared backdrop filter.
         surface = if (translucent) colors.popover.copy(alpha = 0.7f) else colors.popover,

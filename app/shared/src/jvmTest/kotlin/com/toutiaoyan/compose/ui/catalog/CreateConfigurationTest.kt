@@ -4,6 +4,7 @@ import com.toutiaoyan.compose.ui.catalog.create.CreateConfiguration
 import com.toutiaoyan.compose.ui.catalog.create.CreatePackageManager
 import com.toutiaoyan.compose.ui.catalog.create.CreateShadcnPreset
 import com.toutiaoyan.compose.ui.catalog.create.CreateShuffleField
+import com.toutiaoyan.compose.ui.catalog.create.CreateWebApplyMode
 import com.toutiaoyan.compose.ui.catalog.create.CreateWebProject
 import com.toutiaoyan.compose.ui.catalog.create.CreateWebTemplate
 import com.toutiaoyan.compose.ui.catalog.create.chartColors
@@ -229,6 +230,22 @@ class CreateConfigurationTest {
             project.copy(template = CreateWebTemplate.Laravel).command(design),
         )
         assertFalse(project.changeTemplate(CreateWebTemplate.Laravel).changeTemplate(CreateWebTemplate.Vite).monorepo)
+    }
+
+    @Test
+    fun existingWebProjectExportsEachSupportedApplyModeWithoutNewProjectFlags() {
+        val design = requireNotNull(CreateConfiguration.fromPresetCode("b2D0wqNxT", currentBase = "UI SDK"))
+        val project = CreateWebProject(CreateWebTemplate.Vite, CreatePackageManager.Bun, monorepo = true, rtl = true)
+        val command = "bunx --bun shadcn@4.24.1 apply --preset b2D0wqNxT"
+        assertEquals(command, project.applyCommand(design, CreateWebApplyMode.Full))
+        assertEquals("$command --only theme", project.applyCommand(design, CreateWebApplyMode.Theme))
+        assertEquals("$command --only font", project.applyCommand(design, CreateWebApplyMode.Font))
+        assertNull(project.applyCommand(design.copy(bodyFont = "System"), CreateWebApplyMode.Full))
+        assertTrue(
+            project.setupPrompt(
+                design,
+            ).orEmpty().endsWith("init --preset b2D0wqNxT --base ui-sdk --template vite --monorepo --rtl"),
+        )
     }
 
     @Test
