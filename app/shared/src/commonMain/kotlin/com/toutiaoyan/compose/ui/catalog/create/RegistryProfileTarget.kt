@@ -1,7 +1,10 @@
 package com.toutiaoyan.compose.ui.catalog.create
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import com.toutiaoyan.compose.ui.tokens.Accent
 import com.toutiaoyan.compose.ui.tokens.BaseColor
+import com.toutiaoyan.compose.ui.tokens.Colors
 import com.toutiaoyan.compose.ui.tokens.StylePreset
 
 internal enum class RegistryProfileTarget {
@@ -36,15 +39,7 @@ internal fun createRegistryProfile(
         RegistryProfileTarget.SwiftUI -> {
             fileName = "ComposeFoundationPreset.swift"
             destination = "Sources/ComposeFoundationSwiftUI/$fileName"
-            val radius = radiusDp?.let { ", cornerRadius: $it" }.orEmpty()
-            source =
-                """
-                public extension Theme {
-                    static var createPreset: Self {
-                        Theme(preset: .${style.name.lowercase()}$radius)
-                    }
-                }
-                """.trimIndent() + "\n"
+            source = createSwiftPreset(style, baseColor, accent, radiusDp)
         }
     }
 
@@ -66,6 +61,82 @@ internal fun createRegistryProfile(
           ]
         }
         """.trimIndent() + "\n"
+}
+
+private fun createSwiftPreset(
+    style: StylePreset,
+    baseColor: BaseColor,
+    accent: Accent,
+    radiusDp: Float?,
+): String {
+    val palettes =
+        listOf(
+            "light" to swiftPaletteOverrides(baseColor.light, accent, dark = false),
+            "dark" to swiftPaletteOverrides(baseColor.dark, accent, dark = true),
+        ).filter { (_, colors) -> colors.isNotEmpty() }
+    val radius = radiusDp?.let { ", cornerRadius: $it" }.orEmpty()
+    val paletteArguments = palettes.joinToString("") { (name, _) -> ", $name: $name" }
+    val initializer = "Theme(preset: .${style.name.lowercase()}$paletteArguments$radius)"
+    return buildString {
+        if (palettes.isNotEmpty()) {
+            appendLine("import SwiftUI")
+            appendLine()
+        }
+        appendLine("public extension Theme {")
+        appendLine("    static var createPreset: Self {")
+        for ((name, colors) in palettes) {
+            appendLine("        var $name = Palette.neutral${name.replaceFirstChar(Char::uppercase)}")
+            for ((role, color) in colors) {
+                appendLine("        $name.$role = ${color.swiftColorLiteral()}")
+            }
+        }
+        val expression = if (palettes.isEmpty()) initializer else "return $initializer"
+        appendLine("        $expression")
+        appendLine("    }")
+        appendLine("}")
+    }
+}
+
+private fun swiftPaletteOverrides(
+    base: Colors,
+    accent: Accent,
+    dark: Boolean,
+): Map<String, Color> {
+    val neutral = if (dark) BaseColor.Neutral.dark else BaseColor.Neutral.light
+    val resolved = accent.applyTo(base, dark)
+    val defaults = neutral.swiftPaletteRoles()
+    // Shared neutral defaults, including translucent dark borders/input, remain native.
+    return resolved.swiftPaletteRoles().filter { (role, color) ->
+        val needsMutedOverride =
+            role == "muted" && resolved.secondary != neutral.secondary && color != resolved.secondary
+        color != defaults.getValue(role) || needsMutedOverride
+    }
+}
+
+private fun Colors.swiftPaletteRoles(): Map<String, Color> =
+    mapOf(
+        "background" to background,
+        "foreground" to foreground,
+        "primary" to primary,
+        "primaryForeground" to primaryForeground,
+        "secondary" to secondary,
+        "secondaryForeground" to secondaryForeground,
+        "muted" to muted,
+        "mutedForeground" to mutedForeground,
+        "card" to card,
+        "border" to border,
+        "input" to input,
+        "ring" to ring,
+        "destructive" to destructive,
+    )
+
+private fun Color.swiftColorLiteral(): String {
+    val argb = toArgb()
+    val red = (argb ushr 16) and 0xff
+    val green = (argb ushr 8) and 0xff
+    val blue = argb and 0xff
+    val opacity = argb ushr 24
+    return "Color(.sRGB, red: $red.0 / 255, green: $green.0 / 255, blue: $blue.0 / 255, opacity: $opacity.0 / 255)"
 }
 
 private fun createComposePreset(
