@@ -58,6 +58,7 @@ fun CatalogTopBar(
     onOpenNavigation: () -> Unit = {},
     onSearch: () -> Unit = {},
     searchButtonModifier: Modifier = Modifier,
+    onOpenInV0: (() -> Unit)? = null,
 ) {
     val uriHandler = LocalUriHandler.current
     val compactCreate = isCompact && isOnCreateRoute
@@ -163,10 +164,11 @@ fun CatalogTopBar(
             if (isOnCreateRoute) {
                 // DesignerActions: V0 outline + Get Code default (site-header + v0-button.tsx).
                 Button(
-                    onClick = onNavigateToCreate,
+                    onClick = { onOpenInV0?.invoke() },
+                    enabled = onOpenInV0 != null,
                     variant = ButtonVariant.Outline,
                     size = if (compactCreate) ButtonSize.IconSm else ButtonSize.Sm,
-                    label = if (compactCreate) "Open in" else null,
+                    label = if (onOpenInV0 == null) "Open in v0 unavailable for this preset" else "Open in v0",
                 ) {
                     if (compactCreate) DocIcon(Lucide.ExternalLink) else Text { "Open in" }
                 }

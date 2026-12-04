@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,6 +38,7 @@ import com.toutiaoyan.compose.ui.catalog.create.CreateSettingsHistory
 import com.toutiaoyan.compose.ui.catalog.create.CreateShuffleField
 import com.toutiaoyan.compose.ui.catalog.create.withPreview
 import com.toutiaoyan.compose.ui.catalog.create.CreateWelcomeDialog
+import com.toutiaoyan.compose.ui.catalog.create.openInV0Url
 import com.toutiaoyan.compose.ui.components.command.Command
 import com.toutiaoyan.compose.ui.components.command.CommandGroup
 import com.toutiaoyan.compose.ui.components.command.CommandInput
@@ -70,6 +73,7 @@ fun CreatePage(
     modifier: Modifier = Modifier,
     /** Bumped by header Get Code (DesignerActions). */
     getCodeRequest: Int = 0,
+    onOpenInV0Change: (String?) -> Unit = {},
     onToggleTheme: () -> Unit = {},
 ) {
     var welcomeOpen by remember { mutableStateOf(true) }
@@ -81,6 +85,12 @@ fun CreatePage(
     var previewOverride by remember { mutableStateOf<CreatePreviewOverride?>(null) }
     val renderedChoices = choices
     val configuration = renderedChoices.changeBase(baseColor).copy(style = stylePreset, accent = accent)
+    val openInV0Url = remember(configuration) { configuration.openInV0Url() }
+    val reportOpenInV0 by rememberUpdatedState(onOpenInV0Change)
+    SideEffect { reportOpenInV0(openInV0Url) }
+    DisposableEffect(Unit) {
+        onDispose { reportOpenInV0(null) }
+    }
 
     // Read the immediately committed state when two actions occur before the next composition.
     fun latestConfiguration(): CreateConfiguration = if (choices == renderedChoices) configuration else choices

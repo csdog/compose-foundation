@@ -8,10 +8,13 @@ import com.toutiaoyan.compose.ui.catalog.create.CreateWebApplyMode
 import com.toutiaoyan.compose.ui.catalog.create.CreateWebProject
 import com.toutiaoyan.compose.ui.catalog.create.CreateWebTemplate
 import com.toutiaoyan.compose.ui.catalog.create.chartColors
+import com.toutiaoyan.compose.ui.catalog.create.openInV0Url
 import com.toutiaoyan.compose.ui.catalog.docs.sourceInstallations
 import com.toutiaoyan.compose.ui.tokens.Accent
 import com.toutiaoyan.compose.ui.tokens.BaseColor
 import com.toutiaoyan.compose.ui.tokens.StylePreset
+import java.net.URI
+import java.net.URLDecoder
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -230,6 +233,25 @@ class CreateConfigurationTest {
             project.copy(template = CreateWebTemplate.Laravel).command(design),
         )
         assertFalse(project.changeTemplate(CreateWebTemplate.Laravel).changeTemplate(CreateWebTemplate.Vite).monorepo)
+    }
+
+    @Test
+    fun v0ReceivesTheSelectedBaseAndPresetInOneNestedUrl() {
+        val compatibleBases = mapOf("Base UI" to "base", "Radix" to "radix", "React Aria" to "aria")
+        for ((label, base) in compatibleBases) {
+            val design = requireNotNull(CreateConfiguration.fromPresetCode("b2D0wqNxT", currentBase = label))
+            val link = URI(requireNotNull(design.openInV0Url()))
+            val parameters = link.rawQuery.split('&').associate {
+                val (key, value) = it.split('=', limit = 2)
+                key to URLDecoder.decode(value, Charsets.UTF_8)
+            }
+
+            assertEquals("https://v0.dev/chat/api/open", "${link.scheme}://${link.host}${link.path}")
+            assertEquals("https://ui.shadcn.com/init/v0?preset=b2D0wqNxT&base=$base", parameters["url"])
+            assertEquals("New $base-${design.style.name.lowercase()} project", parameters["title"])
+        }
+        assertNull(CreateConfiguration(componentBase = "UI SDK").openInV0Url())
+        assertNull(CreateConfiguration(bodyFont = "System").openInV0Url())
     }
 
     @Test

@@ -9,6 +9,7 @@ import androidx.compose.foundation.style.Style
 import androidx.compose.foundation.style.contentPadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import com.toutiaoyan.compose.ui.catalog.LocalDocumentScrollHost
 import com.toutiaoyan.compose.ui.catalog.LocalDocNavigation
 import com.toutiaoyan.compose.ui.catalog.LocalCatalogViewportWidth
@@ -153,6 +154,8 @@ fun CatalogNavDisplay(
     }
 
     var createGetCodeRequest by remember { mutableIntStateOf(0) }
+    var createOpenInV0Url by remember { mutableStateOf<String?>(null) }
+    val uriHandler = LocalUriHandler.current
 
     fun navigateTo(route: RouteKey) {
         // Docs-site replace: always land on a single content route (clears Create).
@@ -196,6 +199,7 @@ fun CatalogNavDisplay(
                 },
                 onNavigateToCreate = ::navigateToCreate,
                 onGetCode = { createGetCodeRequest++ },
+                onOpenInV0 = createOpenInV0Url?.let { url -> { uriHandler.openUri(url) } },
                 isCompact = isCompact,
                 onOpenNavigation = { drawerOpen = true },
                 onSearch = { searchOpen = true },
@@ -258,6 +262,7 @@ fun CatalogNavDisplay(
                                                 accent = accent,
                                                 onAccentChange = onAccentChange,
                                                 getCodeRequest = createGetCodeRequest,
+                                                onOpenInV0Change = { createOpenInV0Url = it },
                                                 onToggleTheme = { onToggleDarkMode(!isDarkMode) },
                                             )
                                         }
