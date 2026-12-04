@@ -28,7 +28,7 @@
       "variant": "default",
       "status": "initial",
       "platforms": ["swiftui-ios"],
-      "visual": "capture the selected label, fill and border in light and dark appearances",
+      "visual": "capture the selected label and capsule fill in light and dark appearances",
       "behavior": "verify selection using the bound value",
       "accessibility": "accessible name and selected state",
       "motion": "static settled frame"
@@ -39,7 +39,7 @@
       "status": "initial",
       "platforms": ["swiftui-ios"],
       "reference": "apps/v4/examples/base/code-block-demo.tsx",
-      "visual": "capture the language label and numbered Swift snippet",
+      "visual": "capture the language label and numbered Swift snippet; upstream reference is Base Rhea",
       "behavior": "check scrolling of a long snippet separately",
       "accessibility": "readable language and code",
       "motion": "static settled frame"
@@ -70,8 +70,8 @@
       "status": "initial",
       "platforms": ["swiftui-ios"],
       "reference": "apps/v4/examples/base/marker-separator.tsx",
-      "visual": "capture the marker label and separator lines",
-      "behavior": "read the bound marker content",
+      "visual": "capture the marker label and separator lines; upstream reference is Base Rhea",
+      "behavior": "display the supplied marker label",
       "accessibility": "readable label with decorative lines",
       "motion": "static settled frame"
     },
@@ -91,9 +91,9 @@
       "variant": "default",
       "status": "initial",
       "platforms": ["swiftui-ios"],
-      "visual": "capture completed, current and disabled steps together",
-      "behavior": "verify changing the current step and skipping the disabled step",
-      "accessibility": "step labels, current stage and disabled state",
+      "visual": "capture completed, current and remaining steps",
+      "behavior": "verify the current step and disabled actions separately with a selection callback",
+      "accessibility": "step titles; enabled and disabled controls when interactive",
       "motion": "static settled frame"
     },
     "text": {
