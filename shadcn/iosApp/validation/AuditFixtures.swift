@@ -946,6 +946,7 @@ struct SheetTriggerFKAFixture: View {
     var usesStockSystemDismiss = false
     var usesUIKitOpener = false
     var usesStockFullScreenDismiss = false
+    var usesMatchedStockEdgeHost = false
     @Environment(\.shadcnTheme) private var inheritedTheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var focused: Control?
@@ -964,13 +965,25 @@ struct SheetTriggerFKAFixture: View {
 
     var body: some View {
         if usesStockFullScreenDismiss {
-            stockDismissHost.fullScreenCover(isPresented: $presented, onDismiss: stockDismissed) { stockDismissPanel }
+            if usesMatchedStockEdgeHost {
+                stockDismissHost
+                    .environment(\.layoutDirection, .leftToRight)
+                    .background(edgeAuditBackground)
+                    .compositingGroup()
+                    .blur(radius: 0)
+                    .fullScreenCover(isPresented: $presented, onDismiss: stockDismissed) { stockDismissPanel }
+                    .shadcnTheme(Theme(preset: .nova))
+                    .environmentObject(dismissalAudit)
+                    .environment(\.sheetCoverAuditToken, "caller")
+            } else {
+                stockDismissHost.fullScreenCover(isPresented: $presented, onDismiss: stockDismissed) { stockDismissPanel }
+            }
         } else if usesStockSystemDismiss {
             stockDismissHost.sheet(isPresented: $presented, onDismiss: stockDismissed) { stockDismissPanel }
         } else if usesSheetTrigger && usesEdgeSheet {
             firstMountControls
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(auditsSwiftUICover ? Color(red: 0.25, green: 0.45, blue: 0.65) : .clear)
+                .background(auditsSwiftUICover ? edgeAuditBackground : .clear)
                 .modifier(Sheet(isPresented: edgePresentation, title: "Sheet focus audit", side: .trailing, onDismiss: {
                     if auditsDismissalVeto {
                         dismissalAudit.completions += 1
@@ -1031,6 +1044,8 @@ struct SheetTriggerFKAFixture: View {
             controls
         }
     }
+
+    private var edgeAuditBackground: Color { Color(red: 0.25, green: 0.45, blue: 0.65) }
 
     private var stockDismissTitle: String {
         usesStockFullScreenDismiss ? "Stock full-screen cover" : "Stock system Sheet"

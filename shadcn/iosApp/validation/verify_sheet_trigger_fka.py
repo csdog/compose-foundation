@@ -163,6 +163,8 @@ def main():
                         help="Compare stock UIKit and SheetTrigger after native dismissal in the same stable cover.")
     parser.add_argument("--compare-native-cover-reopen", action="store_true",
                         help="Compare native sheet, native full-screen cover and stable cover with one UIKit opener.")
+    parser.add_argument("--compare-stable-touch-start", action="store_true",
+                        help="Compare plain and matched stock covers, then audit stable cover keyboard and touch startup separately.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
@@ -190,6 +192,8 @@ def main():
         parser.error("--compare-stable-reopen-openers requires --edge-sheet")
     if args.compare_native_cover_reopen and not args.edge_sheet:
         parser.error("--compare-native-cover-reopen requires --edge-sheet")
+    if args.compare_stable_touch_start and not args.edge_sheet:
+        parser.error("--compare-stable-touch-start requires --edge-sheet")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     settings_bundle = "com.apple.Preferences"
@@ -452,6 +456,9 @@ def main():
     stable_prefix = "swiftui-edge-cover-stable-"
 
     def launch(mode, *labels):
+        evidence = mode
+        matched_edge_host = mode.endswith("-matched-edge-host")
+        mode = mode.removesuffix("-touch-start").removesuffix("-matched-edge-host")
         veto = mode == "uikit-edge-veto"
         programmatic = mode.removeprefix(programmatic_prefix) if mode.startswith(programmatic_prefix) else None
         stable_cover = mode.startswith(stable_prefix)
@@ -492,6 +499,8 @@ def main():
             mode_args.append("--sheet-cover-generation-completion")
         if stock_presentation:
             mode_args.append("--sheet-stock-fullscreen-dismiss" if stock_fullscreen else "--sheet-stock-system-dismiss")
+            if matched_edge_host:
+                mode_args.append("--sheet-stock-matched-edge-host")
             if not uikit_opener:
                 mode_args.append("--sheet-stock-native-control")
         if ((stable_cover and programmatic == "native-dismiss") or mode == "stock-system-dismiss-touch"
@@ -506,7 +515,7 @@ def main():
             print("LAUNCH: waiting for the system Sheet control before sending keyboard input", flush=True)
         if captured:
             if veto or cover or stock_presentation:
-                prefix = mode
+                prefix = evidence
             elif uikit:
                 prefix = "uikit-edge"
             elif bypass_focus:
@@ -532,7 +541,7 @@ def main():
                     process = f"PID {pid} ({probe.stdout.strip() or 'process exited'})"
                 print(f"INCONCLUSIVE: edge Sheet did not mount ({process}); keyboard input was never sent", flush=True)
             raise
-        return snapshot(f"{mode}-launch")
+        return snapshot(f"{evidence}-launch")
 
     def send_key(code, name, *, duration=0.14):
         if args.edge_sheet:
@@ -806,11 +815,14 @@ def main():
         print("PASS: subsequent hardware Escape closed twice with one callback each, and direct Space reopened",
               flush=True)
 
-    def cover_programmatic_probe(scenario, label, *, generation_guard=False, stable=False, opener=None):
+    def cover_programmatic_probe(scenario, label, *, generation_guard=False, stable=False, opener=None,
+                                 touch_start=False):
         prefix = stable_prefix if stable else programmatic_prefix
         name = f"{prefix}{scenario}{'-generation' if generation_guard else ''}"
         if opener is not None:
             name += f"-{opener}"
+        if touch_start:
+            name += "-touch-start"
         trace_path = output / f"{name}-app-stderr.log"
         panel = ("Sheet focus audit", "Close", "Sheet audit content", "Panel layout: regular",
                  "Panel motion: enabled", "Cover environment: caller", label)
@@ -852,15 +864,23 @@ def main():
                 "Native dismissal bypassed the held presentation binding"
             )
 
-        launch(name, "Host close requests: 0", "Sheet dismissals: 0")
-        tab_to_target(f"{name}-trigger")
-        key(44, f"{name}-open-space")
+        _, launch_rows = launch(name, "Host close requests: 0", "Sheet dismissals: 0")
+        if touch_start:
+            buttons = [row["frame"] for row in launch_rows if row.get("AXLabel") == "Target"
+                       and row.get("role") == "AXButton" and row.get("enabled") is True and row.get("frame")]
+            assert len(buttons) == 1, f"Expected one enabled UIKit Target frame, found {buttons}"
+            print(f"STARTUP: sending one physical tap to Target in {name}", flush=True)
+            tap(buttons[0])
+            snapshot(f"{name}-after-target-tap")
+        else:
+            tab_to_target(f"{name}-trigger")
+            key(44, f"{name}-open-space")
         verify_open(0, 0, 0)
         require_owner_trace(name, [presented])
         if opener is not None:
             opener_action = (" stock UIKit opener primary action wasPresented=false" if opener == "uikit-opener"
                              else " unwrapped SheetTrigger activated wasPresented=false")
-            assert trace_path.read_text().count(opener_action) == 1, "The initial Space did not calibrate the opener"
+            assert trace_path.read_text().count(opener_action) == 1, "The startup input did not activate the opener once"
         activate_probe(1)
 
         if scenario == "external":
@@ -1051,12 +1071,14 @@ def main():
         else:
             print("PASS: closed once before panel entry, then direct hardware Space reopened without Tab", flush=True)
 
-    def stock_system_dismiss(*, by_key, calibrate=False, fullscreen=False, uikit=False):
+    def stock_system_dismiss(*, by_key, calibrate=False, fullscreen=False, uikit=False, matched_edge_host=False):
         name = "stock-system-dismiss-key" if by_key else "stock-system-dismiss-touch"
         if fullscreen:
             name = "stock-fullscreen-dismiss-touch"
         if uikit:
             name += "-uikit-opener"
+        if matched_edge_host:
+            name += "-matched-edge-host"
         trace_path = output / f"{name}-app-stderr.log"
         label = "Run stock native dismiss"
         panel = ("Stock full-screen cover" if fullscreen else "Stock system Sheet", label)
@@ -1152,6 +1174,18 @@ def main():
               "the same public SheetTrigger with Space and no Tab", flush=True)
 
     def compare_sheet_hosts():
+        if args.compare_stable_touch_start:
+            verify_sheet_hosts((
+                ("plain native full-screen cover with the stock UIKit opener", lambda: stock_system_dismiss(
+                    by_key=False, fullscreen=True, uikit=True)),
+                ("matched native full-screen cover with the stock UIKit opener", lambda: stock_system_dismiss(
+                    by_key=False, fullscreen=True, uikit=True, matched_edge_host=True)),
+                ("stable cover with initial hardware Space", lambda: cover_programmatic_probe(
+                    "native-dismiss", "Run native dismiss", stable=True, opener="uikit-opener")),
+                ("stable cover with one initial touch and direct hardware reopen", lambda: cover_programmatic_probe(
+                    "native-dismiss", "Run native dismiss", stable=True, opener="uikit-opener", touch_start=True)),
+            ))
+            return
         if args.compare_native_cover_reopen:
             verify_sheet_hosts((
                 ("native system Sheet with the stock UIKit opener", lambda: stock_system_dismiss(by_key=False, uikit=True)),
@@ -1296,7 +1330,7 @@ def main():
     elif (args.compare_system_sheet or args.compare_edge_without_trigger_focus
           or args.verify_uikit_edge_binding_veto or args.verify_swiftui_cover or args.verify_swiftui_cover_epoch
           or args.verify_swiftui_stable_cover or args.verify_swiftui_stable_cover_first_mount
-          or args.compare_stable_reopen_openers or args.compare_native_cover_reopen):
+          or args.compare_stable_reopen_openers or args.compare_native_cover_reopen or args.compare_stable_touch_start):
         compare_sheet_hosts()
     elif args.edge_sheet:
         edge_sheet_trigger()

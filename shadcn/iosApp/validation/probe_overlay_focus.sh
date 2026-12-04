@@ -79,7 +79,9 @@ if [[ "$mode" == fka ]]; then
     elif [[ "$fka_component" == sheet-edge-swiftui-cover-epoch ]]; then
         verification_args+=(--edge-sheet --verify-swiftui-cover-epoch)
     elif [[ "$fka_component" == sheet-edge-swiftui-stable-cover ]]; then
-        if [[ "${SHEET_NATIVE_COVER_REOPEN:-0}" == 1 ]]; then
+        if [[ "${SHEET_STABLE_TOUCH_START:-0}" == 1 ]]; then
+            verification_args+=(--edge-sheet --compare-stable-touch-start)
+        elif [[ "${SHEET_NATIVE_COVER_REOPEN:-0}" == 1 ]]; then
             verification_args+=(--edge-sheet --compare-native-cover-reopen)
         elif [[ "${SHEET_STABLE_REOPEN_OPENERS:-0}" == 1 ]]; then
             verification_args+=(--edge-sheet --compare-stable-reopen-openers)

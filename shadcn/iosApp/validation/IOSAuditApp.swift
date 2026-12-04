@@ -355,7 +355,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 coverProgrammaticCase: programmatic,
                 usesStockSystemDismiss: ProcessInfo.processInfo.arguments.contains("--sheet-stock-system-dismiss"),
                 usesUIKitOpener: ProcessInfo.processInfo.arguments.contains("--sheet-stock-uikit-opener"),
-                usesStockFullScreenDismiss: ProcessInfo.processInfo.arguments.contains("--sheet-stock-fullscreen-dismiss")
+                usesStockFullScreenDismiss: ProcessInfo.processInfo.arguments.contains("--sheet-stock-fullscreen-dismiss"),
+                usesMatchedStockEdgeHost: ProcessInfo.processInfo.arguments.contains("--sheet-stock-matched-edge-host")
             ))
             window.makeKeyAndVisible()
             return
