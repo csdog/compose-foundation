@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 @MainActor
 enum SwiftUIAuditFixtures {
@@ -771,6 +774,7 @@ struct SheetTriggerFKAFixture: View {
     private final class DismissalAudit: ObservableObject {
         @Published var requests = 0
         @Published var completions = 0
+        @Published var programActions = 0
     }
 
     private struct DismissalAuditProbe: View {
@@ -794,12 +798,66 @@ struct SheetTriggerFKAFixture: View {
         }
     }
 
+    enum CoverProgrammaticCase: String {
+        case external, reversal
+        case nativeDismiss = "native-dismiss"
+
+        var action: String {
+            switch self {
+            case .external: return "Close from caller"
+            case .reversal: return "Reverse after native exit starts"
+            case .nativeDismiss: return "Run native dismiss"
+            }
+        }
+    }
+
+    private struct CoverProgrammaticProbe: View {
+        @Environment(\.dismiss) private var dismiss
+        @ObservedObject var audit: DismissalAudit
+        let scenario: CoverProgrammaticCase
+        let record: @MainActor (String) -> Void
+        let closeFromCaller: @MainActor () -> Void
+
+        var body: some View {
+            Button(scenario.action) {
+                audit.programActions += 1
+                record("programmatic \(scenario.rawValue) action=\(audit.programActions)")
+                if scenario == .nativeDismiss {
+                    dismiss()
+                } else {
+                    closeFromCaller()
+                }
+            }
+            Text("Cover programmatic actions: \(audit.programActions)")
+        }
+    }
+
+    private struct CoverExitObserver: UIViewControllerRepresentable {
+        let exitStarted: @MainActor (Bool) -> Void
+
+        func makeUIViewController(context: Context) -> Observer { Observer() }
+
+        func updateUIViewController(_ controller: Observer, context: Context) {
+            controller.exitStarted = exitStarted
+        }
+
+        final class Observer: UIViewController {
+            var exitStarted: (@MainActor (Bool) -> Void)?
+
+            override func viewWillDisappear(_ animated: Bool) {
+                super.viewWillDisappear(animated)
+                exitStarted?(animated)
+            }
+        }
+    }
+
     let usesSheetTrigger: Bool
     var usesEdgeSheet = false
     var usesStockNativeControls = false
     var usesSystemSheetControl = false
     var auditsDismissalVeto = false
     var auditsSwiftUICover = false
+    var coverProgrammaticCase: CoverProgrammaticCase? = nil
     @Environment(\.shadcnTheme) private var inheritedTheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @FocusState private var focused: Control?
@@ -808,6 +866,7 @@ struct SheetTriggerFKAFixture: View {
     @State private var neighborActions = 0
     @State private var dismissals = 0
     @State private var systemCancelActivations = 0
+    @State private var waitsToReverseCoverExit = false
     @StateObject private var dismissalAudit = DismissalAudit()
 
     var body: some View {
@@ -827,6 +886,21 @@ struct SheetTriggerFKAFixture: View {
                     PanelLayoutProbe()
                     if auditsDismissalVeto { DismissalAuditProbe(audit: dismissalAudit) }
                     if auditsSwiftUICover { CoverEnvironmentProbe() }
+                    if let coverProgrammaticCase {
+                        CoverProgrammaticProbe(audit: dismissalAudit, scenario: coverProgrammaticCase,
+                                               record: traceDismissalAudit) {
+                            waitsToReverseCoverExit = coverProgrammaticCase == .reversal && dismissalAudit.programActions == 1
+                            traceDismissalAudit("caller direct close")
+                            presented = false
+                        }
+                        .background {
+                            if coverProgrammaticCase == .reversal {
+                                CoverExitObserver(exitStarted: reverseCoverExit)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                    }
                 })
                 .shadcnTheme(auditsDismissalVeto ? Theme(preset: .nova) : inheritedTheme)
                 .environmentObject(dismissalAudit)
@@ -871,6 +945,18 @@ struct SheetTriggerFKAFixture: View {
         #if SHEET_NATIVE_OWNER_AUDIT
         FileHandle.standardError.write(Data("SHEET FIXTURE BINDING \(ProcessInfo.processInfo.systemUptime) \(event)\n".utf8))
         #endif
+    }
+
+    private func reverseCoverExit(animated: Bool) {
+        guard waitsToReverseCoverExit, !presented else { return }
+        traceDismissalAudit("host viewWillDisappear animated=\(animated)")
+        guard animated else { return }
+        DispatchQueue.main.async {
+            guard waitsToReverseCoverExit, !presented else { return }
+            waitsToReverseCoverExit = false
+            traceDismissalAudit("caller reopened after native exit began")
+            presented = true
+        }
     }
 
     private var layout: String {

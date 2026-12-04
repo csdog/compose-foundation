@@ -74,6 +74,8 @@ def main():
                         help="Verify the animated UIKit owner and a controlled dismissal veto.")
     parser.add_argument("--verify-swiftui-cover", action="store_true",
                         help="Verify a transparent SwiftUI cover preserves caller environment and dismissal veto.")
+    parser.add_argument("--verify-swiftui-cover-programmatic", action="store_true",
+                        help="Also audit caller state, animated reversal, and SwiftUI dismiss().")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
@@ -87,6 +89,8 @@ def main():
         parser.error("--verify-uikit-edge-binding-veto requires --edge-sheet")
     if args.verify_swiftui_cover and not args.edge_sheet:
         parser.error("--verify-swiftui-cover requires --edge-sheet")
+    if args.verify_swiftui_cover_programmatic and not args.verify_swiftui_cover:
+        parser.error("--verify-swiftui-cover-programmatic requires --verify-swiftui-cover")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     settings_bundle = "com.apple.Preferences"
@@ -300,9 +304,12 @@ def main():
             time.sleep(0.5)
         raise AssertionError(f"Full Keyboard Access switch did not turn On: {toggle}")
 
+    programmatic_prefix = "swiftui-edge-cover-programmatic-"
+
     def launch(mode, *labels):
         veto = mode == "uikit-edge-veto"
-        guarded_cover = mode == "swiftui-edge-cover-guarded"
+        programmatic = mode.removeprefix(programmatic_prefix) if mode.startswith(programmatic_prefix) else None
+        guarded_cover = mode == "swiftui-edge-cover-guarded" or programmatic is not None
         cover = mode == "swiftui-edge-cover" or guarded_cover
         uikit = mode == "uikit-edge-sheet" or veto
         bypass_focus = mode == "edge-without-trigger-focus"
@@ -322,6 +329,8 @@ def main():
             mode_args.append("--sheet-trigger-swiftui-cover")
         if guarded_cover:
             mode_args.append("--sheet-cover-filter-accepted-writeback")
+        if programmatic:
+            mode_args.append(f"--sheet-cover-programmatic={programmatic}")
         if bypass_focus:
             mode_args.append("--sheet-trigger-edge-without-focus-restoration")
         if system:
@@ -597,6 +606,90 @@ def main():
         print("PASS: subsequent hardware Escape closed twice with one callback each, and direct Space reopened",
               flush=True)
 
+    def cover_programmatic_probe(scenario, label):
+        name = f"{programmatic_prefix}{scenario}"
+        trace_path = output / f"{name}-app-stderr.log"
+        panel = ("Sheet focus audit", "Close", "Sheet audit content", "Panel layout: regular",
+                 "Panel motion: enabled", "Cover environment: caller", label)
+        host = ("Target", "Neighbor", "Layout: regular", "Neighbor actions: 0")
+        presented = "SWIFTUI EDGE COVER: presented"
+        dismissed = "SWIFTUI EDGE COVER: dismissed"
+
+        def verify_open(requests, callbacks, actions):
+            wait_for(*panel, f"Cover environment object requests: {requests}", f"Panel close requests: {requests}",
+                     f"Panel dismissal callbacks: {callbacks}", f"Cover programmatic actions: {actions}",
+                     absent=(*host, f"Host close requests: {requests}", f"Sheet dismissals: {callbacks}"))
+
+        def verify_closed(requests, callbacks):
+            wait_for(*host, f"Host close requests: {requests}", f"Sheet dismissals: {callbacks}", absent=panel)
+
+        def activate_probe(number):
+            _, entries = snapshot(f"{name}-before-action-{number}")
+            target = next((row.get("frame") for row in entries if row.get("AXLabel") == label), None)
+            assert target, f"Missing framed AX action {label!r} at step {number}"
+            tap(target)
+            snapshot(f"{name}-after-action-{number}")
+            assert f"programmatic {scenario} action={number}" in trace_path.read_text(), (
+                f"Expected simulator touch to invoke {label!r} exactly at step {number}"
+            )
+
+        launch(name, "Host close requests: 0", "Sheet dismissals: 0")
+        tab_to_target(f"{name}-trigger")
+        key(44, f"{name}-open-space")
+        verify_open(0, 0, 0)
+        require_owner_trace(name, [presented])
+        activate_probe(1)
+
+        if scenario == "external":
+            verify_closed(0, 1)
+            require_owner_trace(name, [presented, dismissed])
+            key(44, f"{name}-reopen-space-without-tab")
+            verify_open(0, 1, 1)
+            activate_probe(2)
+            verify_closed(0, 2)
+            require_owner_trace(name, [presented, dismissed] * 2)
+            assert trace_path.read_text().count("caller direct close") == 2
+            print("PASS: caller binding closed two covers, with one callback each, no setter write-back, and direct Space",
+                  flush=True)
+        elif scenario == "native-dismiss":
+            # Native dismiss() can remove the host after a state update. Check after its transition has settled.
+            time.sleep(1)
+            verify_open(1, 0, 1)
+            require_owner_trace(name, [presented])
+            assert "caller veto" in trace_path.read_text()
+            activate_probe(2)
+            verify_closed(2, 1)
+            require_owner_trace(name, [presented, dismissed])
+            key(44, f"{name}-reopen-space-without-tab")
+            verify_open(2, 1, 2)
+            key(41, f"{name}-escape-cleanup")
+            verify_closed(3, 2)
+            require_owner_trace(name, [presented, dismissed] * 2)
+            print("PASS: native dismiss() respected the veto, accepted the second request, and restored direct Space",
+                  flush=True)
+        else:
+            deadline = time.monotonic() + 5
+            begin = "host viewWillDisappear animated=true"
+            reversed_state = "caller reopened after native exit began"
+            while reversed_state not in trace_path.read_text() and time.monotonic() < deadline:
+                time.sleep(0.15)
+            trace = trace_path.read_text()
+            if reversed_state not in trace:
+                print("INCONCLUSIVE: no animated host exit was observed by the reversal fixture", flush=True)
+                raise AssertionError("The reported reversal was never triggered by a native exit phase")
+            assert "caller direct close" in trace and begin in trace
+            assert trace.index("caller direct close") < trace.index(begin) < trace.index(reversed_state)
+            time.sleep(1)  # Wait beyond the completed cover's recorded ~530 ms exit interval.
+            snapshot(f"{name}-settled")
+            verify_open(0, 0, 1)
+            require_owner_trace(name, [presented])
+            # Cleanup through the panel, with one genuine accepted caller close after the attempted reversal.
+            activate_probe(2)
+            verify_closed(0, 1)
+            require_owner_trace(name, [presented, dismissed])
+            print("PASS: caller reopen reversed the observed animated exit with no stale write-back or dismissal",
+                  flush=True)
+
     def system_sheet_trigger():
         panel = ("Sheet focus audit", "Sheet audit content", "Done", "Close")
         background = ("Target", "Neighbor", "Layout: regular")
@@ -650,6 +743,14 @@ def main():
         if args.verify_swiftui_cover:
             hosts.append(("SwiftUI edge cover controlled veto", lambda: edge_binding_veto(cover=True)))
             hosts.append(("SwiftUI edge cover guarded write-back", lambda: edge_binding_veto(cover=True, guarded=True)))
+        if args.verify_swiftui_cover_programmatic:
+            for scenario, label in (
+                ("external", "Close from caller"),
+                ("native-dismiss", "Run native dismiss"),
+                ("reversal", "Reverse after native exit starts"),
+            ):
+                hosts.append((f"SwiftUI guarded cover {scenario}",
+                              lambda scenario=scenario, label=label: cover_programmatic_probe(scenario, label)))
         for name, verify in hosts:
             try:
                 verify()

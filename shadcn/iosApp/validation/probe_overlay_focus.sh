@@ -71,6 +71,8 @@ if [[ "$mode" == fka ]]; then
         verification_args+=(--edge-sheet --verify-uikit-edge-binding-veto)
     elif [[ "$fka_component" == sheet-edge-swiftui-cover ]]; then
         verification_args+=(--edge-sheet --verify-swiftui-cover)
+    elif [[ "$fka_component" == sheet-edge-swiftui-cover-programmatic ]]; then
+        verification_args+=(--edge-sheet --verify-swiftui-cover --verify-swiftui-cover-programmatic)
     fi
 fi
 swiftui=shadcn/iosApp
@@ -88,7 +90,7 @@ else
     fi
     if [[ "$fka_component" == sheet-edge-uikit || "$fka_component" == sheet-edge-all-hosts ||
           "$fka_component" == sheet-edge-uikit-veto || "$fka_component" == sheet-edge-swiftui-cover ||
-          "$fka_component" == sheet-edge-native-host-veto ]]; then
+          "$fka_component" == sheet-edge-native-host-veto || "$fka_component" == sheet-edge-swiftui-cover-programmatic ]]; then
         trace_flags+=(-D SHEET_NATIVE_OWNER_AUDIT)
     fi
     bash "$swiftui/validation/build_ios_audit_app.sh" "$app" "${trace_flags[@]}"

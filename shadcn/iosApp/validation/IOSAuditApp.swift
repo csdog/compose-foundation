@@ -253,6 +253,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--sheet-trigger-fka") {
+            let prefix = "--sheet-cover-programmatic="
+            let programmatic = ProcessInfo.processInfo.arguments.first { $0.hasPrefix(prefix) }
+                .flatMap { SheetTriggerFKAFixture.CoverProgrammaticCase(rawValue: String($0.dropFirst(prefix.count))) }
             window.rootViewController = UIHostingController(rootView: SheetTriggerFKAFixture(
                 usesSheetTrigger: ProcessInfo.processInfo.arguments.contains("--sheet-trigger"),
                 usesEdgeSheet: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-edge"),
@@ -260,7 +263,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 usesSystemSheetControl: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-system-control"),
                 auditsDismissalVeto: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-uikit-binding-veto")
                     || ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover"),
-                auditsSwiftUICover: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover")
+                auditsSwiftUICover: ProcessInfo.processInfo.arguments.contains("--sheet-trigger-swiftui-cover"),
+                coverProgrammaticCase: programmatic
             ))
             window.makeKeyAndVisible()
             return
