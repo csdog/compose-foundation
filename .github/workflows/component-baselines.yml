@@ -4,16 +4,60 @@ permissions:
   contents: read
 jobs:
   input-live-theme:
-    name: Verify a native Input keeps its editor across live theme changes
+    name: Verify macOS presentation focus and iOS live Theme editing
     runs-on: macos-15
-    timeout-minutes: 18
+    timeout-minutes: 43
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
       - name: Select Xcode
+        id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+      - name: Check out the exact Popover fixture repair
+        id: popover
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: c48c39c29affc94592d0463153f436f97f83784a
+          path: popover-native
+          persist-credentials: false
+      - name: Exercise real Popover interrupted presses and passive focus
+        if: ${{ !cancelled() && steps.popover.outcome == 'success' }}
+        timeout-minutes: 6
+        working-directory: popover-native
+        run: |
+          git fetch --no-tags --depth=1 origin e6a125c55e1cc9885a57cb9fa8c301d112bd4a42 0370b23e7857ff8dd83ca216dd92690e957077bf
+          bash shadcn/iosApp/validation/verify_popover_trigger_macos.sh "$RUNNER_TEMP/popover-trigger-macos" "$(git rev-parse HEAD)"
+      - name: Save native Popover evidence
+        if: ${{ !cancelled() && steps.popover.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-popover-native-focus
+          retention-days: 7
+          path: ${{ runner.temp }}/popover-trigger-macos/
+      - name: Check out Drawer key pairing and lifecycle candidate
+        id: drawer
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        uses: actions/checkout@v5
+        with:
+          ref: ea79d4992cc3c87d4382f5c35427a465bcf012d1
+          path: drawer-native
+          persist-credentials: false
+      - name: Release native Drawer keys before and after reversal
+        if: ${{ !cancelled() && steps.drawer.outcome == 'success' }}
+        timeout-minutes: 8
+        working-directory: drawer-native
+        run: bash shadcn/iosApp/validation/verify_drawer_exit_keys_macos.sh "$RUNNER_TEMP/drawer-key-pairing"
+      - name: Save native Drawer evidence
+        if: ${{ !cancelled() && steps.drawer.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-drawer-native-key-pairing
+          retention-days: 7
+          path: ${{ runner.temp }}/drawer-key-pairing/
       - name: Type through default, Mira and default using one focused editor
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         timeout-minutes: 14
         env:
           PYTHONUNBUFFERED: '1'
