@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   native-window-audits:
-    name: Verify Calendar caption menus and PopoverTrigger pointer and keyboard input
+    name: Verify native Calendar, Popover, and Dialog AppKit interactions
     runs-on: macos-15
     timeout-minutes: 28
     steps:
@@ -15,36 +15,44 @@ jobs:
         id: xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
       - name: Verify rendered Calendar captions and native menus
+        timeout-minutes: 8
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         run: |
           git fetch --no-tags --depth=1 origin d977621c03db2f4ba6a4a858f3069a44863c40a2 f189df44dedd70519d5ca535a633b59af1e5abdd
           bash shadcn/iosApp/validation/verify_calendar_captions_macos.sh "$RUNNER_TEMP/calendar-captions"
       - name: Compare native macOS PopoverTrigger input
+        timeout-minutes: 8
+        env:
+          CAPTURE_POPOVER_PRODUCT_TRACKING: '1'
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         run: |
           before=e6a125c55e1cc9885a57cb9fa8c301d112bd4a42
-          fixed=dbbb92a8ef230c3e538742680dc19feacb1ed9cf
+          fixed=e8166e075fd115e3c141a3ff1a8a18289ff35af8
           git fetch --no-tags --depth=1 origin "$before" "$fixed" 0370b23e7857ff8dd83ca216dd92690e957077bf
           bash shadcn/iosApp/validation/verify_popover_trigger_macos.sh "$RUNNER_TEMP/popover-trigger-macos" "$fixed"
-      - name: Check out the exact PopoverTrigger iPhone focus audit
-        id: iphone
+      - name: Check out the Dialog exit test with a projected Binding
+        id: dialog
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: a75bf864e66301e6a047b71ff11b5f7007e4723f
-          path: popover-iphone
+          ref: c57af3a4d6271c52cd3799340d5144adde50901f
+          path: dialog-native
           persist-credentials: false
-      - name: Calibrate iPhone focus and verify the first Space after Escape
-        if: ${{ !cancelled() && steps.iphone.outcome == 'success' }}
-        working-directory: popover-iphone
-        run: bash shadcn/iosApp/validation/probe_popover_trigger_fka.sh "$RUNNER_TEMP/popover-trigger-fka"
-      - name: Save Calendar and Popover native evidence
+      - name: Exercise actual background clicks and rapid Dialog reversal
+        if: ${{ !cancelled() && steps.dialog.outcome == 'success' }}
+        working-directory: dialog-native
+        timeout-minutes: 7
+        run: |
+          product=4ecb1ae1fbfe7ddd1950ad88fb553531ee571c54
+          git fetch --no-tags --depth=1 origin "$product"
+          bash shadcn/iosApp/validation/verify_dialog_exit_macos.sh "$RUNNER_TEMP/dialog-exit" "$product"
+      - name: Save native AppKit evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-calendar-popover-native-input
+          name: swiftui-calendar-popover-dialog-appkit
           retention-days: 7
           path: |
             ${{ runner.temp }}/calendar-captions/
             ${{ runner.temp }}/popover-trigger-macos/
-            ${{ runner.temp }}/popover-trigger-fka/
+            ${{ runner.temp }}/dialog-exit/
