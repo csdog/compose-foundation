@@ -9,6 +9,7 @@ private final class ResizableAuditState: ObservableObject {
     var outerWrites = 0
     var innerWrites = 0
     var buttonActions = 0
+    var innerBounds: CGRect?
 }
 
 private struct ResizableAuditFixture: View {
@@ -30,6 +31,13 @@ private struct ResizableAuditFixture: View {
 }
 
 private struct NestedResizableAuditFixture: View {
+    private struct InnerBoundsKey: PreferenceKey {
+        static let defaultValue: CGRect? = nil
+        static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+            value = nextValue() ?? value
+        }
+    }
+
     @ObservedObject var state: ResizableAuditState
     let rightToLeft: Bool
     let parallel: Bool
@@ -55,8 +63,16 @@ private struct NestedResizableAuditFixture: View {
             } second: {
                 Text("Three")
             }
+            .background(GeometryReader { geometry in
+                Color.clear.preference(key: InnerBoundsKey.self, value: geometry.frame(in: .named("nested-audit")))
+            })
         }
         .padding(1)
+        .coordinateSpace(name: "nested-audit")
+        .onPreferenceChange(InnerBoundsKey.self) { bounds in
+            Task { @MainActor in state.innerBounds = bounds }
+        }
+        .disabled(!state.enabled)
         .shadcnTheme(Theme(preset: .nova))
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
     }
@@ -170,6 +186,73 @@ enum MacResizableInteractionAudit {
                  + "outer \(state.fraction), writes \(state.innerWrites)/\(state.outerWrites), actions \(state.buttonActions)")
         }
         print("PASS: Resizable nested divider and adjacent button, RTL=\(rightToLeft), parallel=\(parallel)")
+
+        state.nestedFraction = parallel ? 0.15 : 0.25
+        state.innerWrites = 0
+        try? await Task.sleep(for: .milliseconds(250))
+        if parallel {
+            await auditMovingOverlap(state, size: size, direction: direction, in: window)
+        } else {
+            let start = CGPoint(x: x, y: size.height - 1 - available * 0.25 - 0.5)
+            let down = CGPoint(x: x, y: start.y - 15)
+            let end = CGPoint(x: x + direction * 54, y: start.y - available * 0.1)
+            await pointer([(.leftMouseDown, start), (.leftMouseDragged, down),
+                           (.leftMouseDragged, end), (.leftMouseUp, end)], window)
+            guard abs(state.nestedFraction - 0.35) < 0.015, state.innerWrites == 1,
+                  state.fraction == 0.5, state.outerWrites == 0 else {
+                fail("A vertical-first curve must resize only the inner panel after horizontal movement dominates")
+            }
+            print("PASS: Resizable vertical-first curved drag retains its owner, RTL=\(rightToLeft)")
+        }
+    }
+
+    private static func auditMovingOverlap(
+        _ state: ResizableAuditState, size: CGSize, direction: CGFloat, in window: NSWindow
+    ) async {
+        let start = CGPoint(x: size.width / 2, y: size.height / 2)
+        let middle = CGPoint(x: start.x - direction * 16, y: start.y)
+        let end = CGPoint(x: start.x - direction * (size.width - 3) * 0.1, y: start.y)
+        func innerBandContainsStart() -> Bool? {
+            guard let bounds = state.innerBounds else { return nil }
+            let offset = (bounds.width - 1) * state.nestedFraction + 0.5
+            let center = direction > 0 ? bounds.minX + offset : bounds.maxX - offset
+            return bounds.minX <= start.x && start.x <= bounds.maxX && abs(start.x - center) <= 22
+        }
+
+        guard innerBandContainsStart() == false else { fail("The original drag start must be outside the inner band") }
+        await pointer([(.leftMouseDown, start), (.leftMouseDragged, middle), (.leftMouseDragged, end)], window)
+        guard innerBandContainsStart() == true, state.outerWrites == 0, state.innerWrites == 0 else {
+            fail("The live outer drag must move the inner band across the original start before any binding write")
+        }
+        await pointer([(.leftMouseUp, end)], window)
+        guard abs(state.fraction - 0.4) < 0.015, state.outerWrites == 1,
+              state.nestedFraction == 0.15, state.innerWrites == 0 else {
+            fail("The originally owned outer drag must commit once after the inner hit band moves across its start")
+        }
+        print("PASS: Resizable outer drag retains ownership after the inner band crosses its origin, RTL=\(direction < 0)")
+
+        state.fraction = 0.5
+        state.outerWrites = 0
+        try? await Task.sleep(for: .milliseconds(250))
+        let restingBounds = state.innerBounds
+        await pointer([(.leftMouseDown, start), (.leftMouseDragged, middle)], window)
+        guard let restingBounds, state.innerBounds != restingBounds, state.outerWrites == 0 else {
+            fail("An active drag preview must be visible before disabling")
+        }
+        state.enabled = false
+        try? await Task.sleep(for: .milliseconds(200))
+        await pointer([(.leftMouseUp, end)], window)
+        guard state.fraction == 0.5, state.outerWrites == 0, state.innerWrites == 0 else {
+            fail("Disabling an active drag must cancel without writing either binding")
+        }
+        print("PASS: Resizable disable cancels active drag, RTL=\(direction < 0)")
+        state.enabled = true
+        try? await Task.sleep(for: .milliseconds(200))
+        await pointer([(.leftMouseDown, start), (.leftMouseDragged, middle),
+                       (.leftMouseDragged, end), (.leftMouseUp, end)], window)
+        guard abs(state.fraction - 0.4) < 0.015, state.outerWrites == 1, state.innerWrites == 0 else {
+            fail("The first enabled drag at the same point must start with fresh ownership and commit once")
+        }
     }
 
     private static func press(_ key: (UInt16, String), _ window: NSWindow) async {

@@ -20,6 +20,34 @@ private struct ResizableDividerRegionsKey: PreferenceKey {
     }
 }
 
+@MainActor
+private final class ResizableDragOwnership: ObservableObject {
+    private var drag: (start: CGPoint, beganAt: Date, ownsDrag: Bool?)?
+
+    func begin(at start: CGPoint, time: Date, insideOwnedRegion: Bool) {
+        drag = (start, time, insideOwnedRegion ? nil : false)
+    }
+
+    func resolve(horizontal: Bool, translation: CGSize) -> Bool {
+        guard let drag else { return false }
+        if let ownsDrag = drag.ownsDrag { return ownsDrag }
+        let x = abs(translation.width)
+        let y = abs(translation.height)
+        guard x != y else { return false }
+        let ownsDrag = horizontal ? x > y : y > x
+        self.drag?.ownsDrag = ownsDrag
+        return ownsDrag
+    }
+
+    func finish(at start: CGPoint, time: Date) -> Bool {
+        guard let drag, drag.start == start, time >= drag.beganAt else { return false }
+        self.drag = nil
+        return drag.ownsDrag == true
+    }
+
+    func cancel() { drag = nil }
+}
+
 public struct ResizablePanelGroup<First: View, Second: View>: View {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
@@ -27,6 +55,8 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     @Binding private var fraction: CGFloat
     @GestureState private var displacement: CGFloat = 0
+    @GestureState private var novaDisplacement: CGFloat? = nil
+    @StateObject private var novaDragOwnership = ResizableDragOwnership()
     @State private var descendantDividers: [ResizableDividerRegion] = []
 
     private let axis: Axis
@@ -70,7 +100,8 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
             let nova = theme.preset == .nova
             let handle = min(nova ? 1 : 16, full)
             let available = max(full - handle, 0)
-            let dragOffset = isEnabled ? delta(displacement, available: available) : 0
+            let activeDisplacement = nova ? novaDisplacement ?? 0 : displacement
+            let dragOffset = isEnabled ? delta(activeDisplacement, available: available) : 0
             let firstSize = available * clamped(clamped(fraction) + dragOffset)
             let bounds = geometry.frame(in: .global)
 
@@ -145,16 +176,14 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
         .contentShape(Rectangle())
         // Observe alongside the hit-tested content so taps and orthogonal nested drags still reach it.
         .simultaneousGesture(
-            resizeGesture(available: available) { event in
-                guard region.contains(event.startLocation), !descendantDividers.contains(where: {
-                    $0.horizontal == horizontal && $0.contains(event.startLocation)
-                }) else { return false }
-                let x = abs(event.translation.width)
-                let y = abs(event.translation.height)
-                return horizontal ? x > y : y > x
-            },
+            novaResizeGesture(available: available, region: region),
             including: isEnabled && available > 0 ? .all : .none
         )
+        .onChange(of: isEnabled) { enabled in
+            if !enabled { novaDragOwnership.cancel() }
+        }
+        .onChange(of: horizontal) { _ in novaDragOwnership.cancel() }
+        .onDisappear { novaDragOwnership.cancel() }
         .onPreferenceChange(ResizableDividerRegionsKey.self) { regions in
             Task { @MainActor in descendantDividers = regions }
         }
@@ -183,7 +212,7 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .gesture(
-            resizeGesture(available: available) { _ in true },
+            resizeGesture(available: available),
             including: directDrag && isEnabled && available > 0 ? .all : .none
         )
         .accessibilityLabel(Text("Resize panels"))
@@ -199,16 +228,38 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
         return keyboardResize(surface, available: available)
     }
 
-    private func resizeGesture(
-        available: CGFloat, accepts: @escaping (DragGesture.Value) -> Bool
-    ) -> some Gesture {
+    private func novaResizeGesture(available: CGFloat, region: ResizableDividerRegion) -> some Gesture {
+        let horizontal = region.horizontal
+        return DragGesture(coordinateSpace: .global)
+            .updating($novaDisplacement) { event, preview, _ in
+                if preview == nil {
+                    let start = event.startLocation
+                    let coveredByDescendant = descendantDividers.contains {
+                        $0.horizontal == horizontal && $0.contains(start)
+                    }
+                    let insideOwnedRegion = isEnabled && available > 0 && region.contains(start) && !coveredByDescendant
+                    novaDragOwnership.begin(at: start, time: event.time, insideOwnedRegion: insideOwnedRegion)
+                }
+                let ownsDrag = novaDragOwnership.resolve(horizontal: horizontal, translation: event.translation)
+                preview = ownsDrag ? (horizontal ? event.translation.width : event.translation.height) : 0
+            }
+            .onEnded { event in
+                // GestureState can reset before this callback. Only this matching end consumes the retained decision.
+                let ownsDrag = novaDragOwnership.finish(at: event.startLocation, time: event.time)
+                guard isEnabled, available > 0, ownsDrag else { return }
+                let translation = horizontal ? event.translation.width : event.translation.height
+                adjust(by: delta(translation, available: available))
+            }
+    }
+
+    private func resizeGesture(available: CGFloat) -> some Gesture {
         let horizontal = axis == .horizontal
         return DragGesture(coordinateSpace: .global)
             .updating($displacement) { event, value, _ in
-                value = accepts(event) ? (horizontal ? event.translation.width : event.translation.height) : 0
+                value = horizontal ? event.translation.width : event.translation.height
             }
             .onEnded { event in
-                guard isEnabled, available > 0, accepts(event) else { return }
+                guard isEnabled, available > 0 else { return }
                 let translation = horizontal ? event.translation.width : event.translation.height
                 fraction = clamped(clamped(fraction) + delta(translation, available: available))
             }
