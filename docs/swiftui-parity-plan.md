@@ -84,3 +84,7 @@ Sheet 的首个参考用例使用默认右侧面板。固定上游的 Nova 面�
 
 新增记录时标明组件和状态、固定的参考来源、同一采样区域的实测值、已确认的原因和处理决定。复核时只在证据支持的范围内确认差异。
 固定版本的 Base UI Command 没有页脚 slot。SwiftUI 的可选 Command 页脚按 Nova 页脚表面使用 `muted.opacity(0.5)`。验收使用显著不同的自定义 `muted`、`secondary` 和 `input`，并核对浅色和深色。 [上游 Command](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/command.tsx) · [Nova 页脚样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L475-L481)
+
+Nova Radio Group 的 iPhone 实拍使用 44 pt 的原生可点击行，行间距 2 pt。浅色默认态中，连续指示器边缘的间距为 46 px，上游为 24 px。保留各行独立触控范围，按指示器、标签和选择状态分别对照。 [截图 Review](https://github.com/csdog/compose-foundation/actions/runs/47344018898/artifacts/15845894127)
+
+Nova Input 的同坐标实测显示有主题角色差异。深色普通态在 x250、y39 为 SwiftUI `#171717`、shadcn `#141414`。禁用态在 x250、y70，深色分别为 `#111111`、`#181818`，浅色分别为 `#ffffff`、`#f8f8f8`。上游普通态采用浅色透明和深色 `input/30`，禁用态采用浅色 `input/50` 和深色 `input/80`，并对整个禁用输入框应用 50% 不透明度。原生候选按同样的主题公式处理。占位文本的色彩差异仍需独立检查原生编辑器。 [上游样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L676-L679) · [iPhone 复验](https://github.com/csdog/compose-foundation/actions/runs/47346982419)
