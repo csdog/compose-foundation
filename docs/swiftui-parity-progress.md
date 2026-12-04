@@ -89,6 +89,12 @@
 
 更新进度时记录状态、验证范围、对应的源码提交或 PR，以及 Actions 日志或产物链接。若 Review 产物过期，链接仍可指向运行，重要结论和复现条件保留在逐项审计里。
 
+### Accordion 与 Collapsible 直连 main
+
+保留 Accordion 和 Collapsible 原有初始化器。Accordion 使用 `51d652002765cb0fbf1172d5934882f24441aee8` 的源码，macOS 原生测试通过展开、收起、途中反转和系统减少动态效果。追加的 AppKit 断言已用归档轨迹验证，会检查相邻视图确实随展开和收起移动。追加断言待原生复跑。Collapsible 沿用 `a57c41c3` 的源码和夹具，覆盖自定义触发器、外部改写展开状态、关闭时内容隔离和禁用触发器。 [Accordion 原生结果](https://github.com/csdog/compose-foundation/actions/runs/47282512556/artifacts/15816408674) · [Collapsible 原生结果](https://github.com/csdog/compose-foundation/actions/runs/47267863902/artifacts/15809093112)
+
+iPad mini 上的 Accordion 十张与 iPhone 17 Pro 上的 Collapsible 四张深浅色候选图在此前 Review 中均与复拍一致。该 Review 使用早期 Accordion 源码与截图专用前景色。当前夹具使用原生 Nova 主题的实际前景 token，浅色与固定 shadcn 参考存在的前景差异保留在 Review。当前组合的 iOS 截图待验收，两组件保留原用例、设备和固定 shadcn 对照。 [历史 iOS 候选和对照](https://github.com/csdog/compose-foundation/actions/runs/47268861366/artifacts/15812201296)
+
 ## SwiftUI 动画
 
 基准仓库已有浅色 Sheet 开启帧。当时的 #61 草稿 的采集成功，离线复现 160、320、480 ms 关键帧比对失败，旧工具报告候选和基准稳定时间为 704 ms 和 560 ms。按录屏原始呈现时间戳纠正候选触发时间后，320 和 480 ms 的差异消失，候选稳定时间变成 624 ms，160 ms 的差异仍能复现。两次采集的 Sheet 产品源码一致，参考录屏在触发后的前 95 ms 没有中间采样。 [固定 iOS 动画帧](https://github.com/csdog/compose-foundation-baselines/tree/2a915c196e0bf69ab65c00f736c96e3727655210/animations/swiftui-ios/sheet-open) · [当时的 #61 草稿](https://github.com/csdog/compose-foundation/pull/61) · [比对运行](https://github.com/csdog/compose-foundation/actions/runs/46149775654/job/140993718028)
