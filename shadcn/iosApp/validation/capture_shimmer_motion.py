@@ -210,12 +210,17 @@ def crop_origin(path):
 def frames_and_times(directory, x, ruler_y, movie="recording.mov", *, report_dir=None):
     video = directory / movie
     metadata = run("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
-                   "-show_streams", "-show_entries", "frame=pts_time:stream=width,height", "-of", "json", str(video))
+                   "-show_streams", "-show_entries", "frame=pts_time:stream=width,height,time_base",
+                   "-of", "json", str(video))
     ((report_dir or directory) / "pts.json").write_text(metadata + "\n")
     metadata = json.loads(metadata)
     stream = metadata["streams"][0]
     if (stream["width"], stream["height"]) != (1206, 2622):
         raise AssertionError("The iPhone recording did not retain the native pixel dimensions")
+    time_base = stream.get("time_base", "")
+    ticks = time_base.split("/")
+    if len(ticks) != 2 or not all(tick.isdecimal() and int(tick) > 0 for tick in ticks):
+        raise CaptureUnavailable("The original recording has no valid video stream time base")
     times = [float(frame["pts_time"]) * 1000 for frame in metadata["frames"]]
     if len(times) < 2 or any(a >= b for a, b in zip(times, times[1:])):
         raise CaptureUnavailable("Original Shimmer recording timestamps are not strictly increasing")
@@ -225,7 +230,8 @@ def frames_and_times(directory, x, ruler_y, movie="recording.mov", *, report_dir
         ["ffmpeg", "-nostdin", "-v", "error", "-i", str(video),
          "-vf", f"format=rgb24,crop={STRIP_WIDTH}:{crop_height}:{x}:{ruler_y - above}",
          # Preserve the input time base for the raw output, which carries only pixel bytes.
-         "-fps_mode", "passthrough", "-enc_time_base:v", "-1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+         "-fps_mode", "passthrough", "-enc_time_base:v", time_base,
+         "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
         timeout=40,
     )
     stride = STRIP_WIDTH * crop_height * 3

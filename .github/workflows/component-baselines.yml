@@ -24,7 +24,7 @@ jobs:
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
         uses: actions/checkout@v5
         with:
-          ref: 3191546bc8811ae4bff312c98cd4d2da8069ce7e
+          ref: 9b966dbd5da57376337ab81653bbf6d75e9cc45f
           path: switch-native
           persist-credentials: false
       - name: Check out the macOS keyboard navigation helper
