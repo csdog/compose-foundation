@@ -189,7 +189,6 @@ public struct Dialog<DialogContent: View>: ViewModifier {
                         centeredPanel(palette, availableWidth: geometry.size.width)
                             .transition(.scale(scale: 0.95).combined(with: .opacity))
                             .zIndex(2)
-                            .onAppear(perform: beginCenteredPresentation)
                             .onDisappear(perform: endLegacyCenteredPresentation)
                     }
                 }
@@ -204,7 +203,6 @@ public struct Dialog<DialogContent: View>: ViewModifier {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .transition(.opacity)
-            .onAppear(perform: beginCenteredPresentation)
             .onDisappear(perform: endLegacyCenteredPresentation)
         }
     }
@@ -216,7 +214,6 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     }
 
     private func beginCenteredPresentation() {
-        guard waitsForAnimationCompletion else { return }
         presentedPanel = UUID()
         #if os(macOS)
         backdropDismissal = nil
@@ -234,15 +231,23 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     private func animateCentered<Panel: View>(_ content: Panel) -> some View {
         let animated = content.animation(centeredAnimation, value: isPresented)
         if #available(iOS 17, macOS 14, *) {
-            animated.transaction(value: isPresented) { transaction in
-                guard !isPresented, let panel = presentedPanel else { return }
-                #if os(macOS)
-                guard backdropDismissal?.panel != panel else { return }
-                #endif
-                transaction.addAnimationCompletion(criteria: .removed) {
-                    notifyCenteredDismissal(of: panel)
+            animated
+                .transaction(value: isPresented) { transaction in
+                    guard !isPresented, let panel = presentedPanel else { return }
+                    #if os(macOS)
+                    guard backdropDismissal?.panel != panel else { return }
+                    #endif
+                    transaction.addAnimationCompletion(criteria: .removed) {
+                        notifyCenteredDismissal(of: panel)
+                    }
                 }
-            }
+                .onAppear {
+                    if isPresented { beginCenteredPresentation() }
+                }
+                .onChange(of: isPresented) { presented in
+                    // SwiftUI can reuse the outgoing panel during reversal without calling its onAppear.
+                    if presented { beginCenteredPresentation() }
+                }
         } else {
             animated
         }
