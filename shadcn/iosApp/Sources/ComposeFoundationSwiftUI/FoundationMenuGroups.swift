@@ -237,6 +237,7 @@ private struct FoundationKeyboardMenuGroups: View {
     }
     #endif
 
+    #if os(iOS) && MENU_COMPACT_TRACE
     #if os(iOS)
     private var triggerEntryID: String? {
         #if MENU_COMPACT_TRACE
@@ -307,6 +308,39 @@ private struct FoundationKeyboardMenuGroups: View {
         .defaultFocus($focus, triggerEntryID, priority: .userInitiated)
         #endif
     }
+
+    #else
+    private var triggers: some View {
+        HStack(spacing: spacing) {
+            ForEach(items) { item in
+                trigger(item)
+                #if !os(macOS)
+                .focusable(isEnabled && item.isEnabled)
+                .focused($focus, equals: item.id)
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space]) {
+                    handleTrigger($0, item: item)
+                }
+                #endif
+            }
+        }
+        #if os(macOS)
+        .focusable(!enabledItems.isEmpty)
+        .focusEffectDisabled()
+        .focused($triggersFocused)
+        .defaultFocus($triggersFocused, true, priority: .userInitiated)
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space]) {
+            guard let activeTrigger else { return .ignored }
+            return handleTrigger($0, item: activeTrigger)
+        }
+        #else
+        .defaultFocus($focus, enabledItems.first?.id, priority: .userInitiated)
+        #endif
+        .onChange(of: openGroup?.id) { _, visibleID in
+            if openID != nil, visibleID == nil { dismiss() }
+        }
+    }
+
+    #endif
 
     @ViewBuilder private func trigger(_ item: NavigationMenuItem) -> some View {
         switch item {
@@ -711,11 +745,20 @@ private struct FoundationMenuGroupPanel: View {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     #if os(macOS)
-    // Retain the same focus owner when the popover replaces the visible menu group.
-    @FocusState private var panelFocused: Bool
+    // The popover reuses its focus surface, but each visible group needs its own focus target.
+    @FocusState private var focusedGroup: String?
     @State private var activeActionID: String?
     #else
-    @FocusState private var focus: String?
+    private enum PanelFocus: Hashable {
+        case action(String), panel
+    }
+
+    private struct FocusScope: Hashable {
+        let groupID: String
+        let hasEnabledActions: Bool
+    }
+
+    @FocusState private var focus: PanelFocus?
     #endif
 
     let group: MenuGroup
@@ -723,10 +766,17 @@ private struct FoundationMenuGroupPanel: View {
     let dismiss: () -> Void
     let moveAcrossTriggers: (KeyEquivalent) -> Void
 
+    #if os(iOS)
+    private var enabledEntryID: String? {
+        let enabled = group.actions.filter(\.isEnabled)
+        return enabled.first { $0.id == entryID }?.id ?? enabled.first?.id
+    }
+    #endif
+
     var body: some View {
         let palette = theme.palette(for: colorScheme)
         ScrollViewReader { scroll in
-            ScrollView {
+            let scrollView = ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(group.actions) { action in
                         FoundationMenuGroupButton(
@@ -738,7 +788,7 @@ private struct FoundationMenuGroupPanel: View {
                         .id(action.id)
                         #else
                         .focusable(action.isEnabled)
-                        .focused($focus, equals: action.id)
+                        .focused($focus, equals: .action(action.id))
                         .id(action.id)
                         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space, .escape]) {
                             handle($0, action: action, scroll: scroll)
@@ -750,38 +800,51 @@ private struct FoundationMenuGroupPanel: View {
             .frame(minWidth: 156, maxWidth: 280, maxHeight: 314)
             .fixedSize(horizontal: false, vertical: true)
             #if os(macOS)
-            .focusable()
+            scrollView.focusable()
             .focusEffectDisabled()
-            .focused($panelFocused)
-            .defaultFocus($panelFocused, true)
+            .focused($focusedGroup, equals: group.id)
+            .defaultFocus($focusedGroup, group.id)
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space, .escape]) {
                 handle($0, action: nil, scroll: scroll)
             }
             .task(id: group.id) {
                 activeActionID = entryID
                 if let entryID { scroll.scrollTo(entryID) }
-                panelFocused = true
+                focusedGroup = group.id
             }
             #else
-            .onChange(of: focus) { previous, target in
-                #if os(iOS) && MENU_COMPACT_TRACE
-                CompactMenuKeyTrace.record("panel focus group=\(group.id) \(String(describing: previous))->\(String(describing: target))")
-                #endif
-                if let target { scroll.scrollTo(target) }
+            if enabledEntryID != nil {
+                scrollView.onChange(of: focus) { previous, target in
+                    #if os(iOS) && MENU_COMPACT_TRACE
+                    CompactMenuKeyTrace.record("panel focus group=\(group.id) \(String(describing: previous))->\(String(describing: target))")
+                    #endif
+                    if case .action(let id) = target { scroll.scrollTo(id) }
+                }
+            } else {
+                // The existing action rows cannot receive Escape or a horizontal move in this group.
+                scrollView
+                    .frame(minHeight: 44)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel(Text("\(group.title) menu"))
+                    .focusable(isEnabled)
+                    .focused($focus, equals: .panel)
+                    .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space, .escape]) {
+                        handle($0, action: nil, scroll: scroll)
+                    }
             }
             #endif
         }
         .padding(5)
         .background(palette.card)
         #if !os(macOS)
-        .defaultFocus($focus, entryID)
-        .task(id: group.id) {
+        .defaultFocus($focus, enabledEntryID.map(PanelFocus.action) ?? .panel)
+        .task(id: FocusScope(groupID: group.id, hasEnabledActions: enabledEntryID != nil)) {
             await Task.yield()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, isEnabled else { return }
             #if os(iOS) && MENU_COMPACT_TRACE
-            CompactMenuKeyTrace.record("panel entry group=\(group.id) action=\(String(describing: entryID))")
+            CompactMenuKeyTrace.record("panel entry group=\(group.id) action=\(String(describing: enabledEntryID))")
             #endif
-            focus = entryID
+            focus = enabledEntryID.map(PanelFocus.action) ?? .panel
         }
         #endif
         .accessibilityAction(.escape, dismiss)
@@ -793,7 +856,8 @@ private struct FoundationMenuGroupPanel: View {
         return group.actions.first { $0.id == intended && $0.isEnabled }?.id
             ?? group.actions.first(where: \.isEnabled)?.id
         #else
-        focus
+        if case .action(let id) = focus { return id }
+        return nil
         #endif
     }
 
@@ -821,7 +885,7 @@ private struct FoundationMenuGroupPanel: View {
                 activeActionID = target
                 scroll.scrollTo(target)
                 #else
-                focus = target
+                focus = .action(target)
                 #endif
             }
         case .leftArrow, .rightArrow:

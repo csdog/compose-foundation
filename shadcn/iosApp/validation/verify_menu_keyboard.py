@@ -1,6 +1,7 @@
 """Exercise ordinary and Full Keyboard Access menu routes separately over simulator USB HID."""
 
 import argparse
+from itertools import product
 import json
 from pathlib import Path
 import subprocess
@@ -184,6 +185,8 @@ def main():
                         help="Also verify live width changes with an open sheet and a focused closed menu.")
     parser.add_argument("--compact-stock-overflow", action="store_true",
                         help="Compare public UIKit scroll focus delegation with identical stock contents.")
+    parser.add_argument("--empty-panels", action="store_true",
+                        help="Exercise empty and all-disabled Menubar and Navigation Menu panels in both directions.")
     parser.add_argument("--trace-output", type=Path, default=Path("build/shadcn-audit/menu-hid"))
     args = parser.parse_args()
     if args.full_keyboard_access and args.size_class != "compact":
@@ -209,6 +212,10 @@ def main():
                                         or (args.compact_ingress and not args.compact_navigation_resize)
                                         or args.compact_navigation_comparison or args.compact_stock_menubar):
         parser.error("--compact-stock-overflow requires compact tracing and can be combined only with resize")
+    if args.empty_panels and (args.stock_focus_only or args.stock_focus_control
+                              or args.compact_navigation_comparison or args.compact_stock_menubar
+                              or (args.compact_ingress and not args.compact_navigation_resize)):
+        parser.error("--empty-panels can run alone or with resize and stock overflow")
     client = [args.idb, "--companion", args.companion]
     trace_root = args.trace_output
     trace_folder = trace_root
@@ -948,6 +955,83 @@ def main():
             print(f"Stock horizontal sheet after HID {forward} and Space: outline={outline!r} action={observed!r}",
                   flush=True)
 
+    def check_empty_panels(forward, backward, entry_key):
+        for key in (40, 44):  # Return and Space on the fallback must not select anything.
+            press(key)
+            expect("Empty menu", absent=("Locked action", "Copy"))
+        press(41)  # Escape must restore the empty group's opener, without another Tab.
+        expect("Empty", "Result: No action", absent=("Empty menu", "Locked menu", "Copy"))
+        press(entry_key)
+        expect("Empty menu")
+
+        press(forward)  # Skip the disabled trigger and enter the all-disabled group.
+        rows = expect("Locked menu", "Locked action", absent=("Empty menu", "Copy"))
+        assert not rows["Locked action"]["enabled"], "The action must remain disabled"
+        for key in (40, 44):
+            press(key)
+            expect("Locked menu")
+        press(backward)
+        expect("Empty menu", absent=("Locked menu", "Locked action"))
+        press(forward)
+        expect("Locked menu")
+        press(forward)  # The fallback can also hand off to a group with a real action.
+        expect("Copy", absent=("Empty menu", "Locked menu", "Locked action"))
+        press(41)
+        expect("Edit", "Result: No action", absent=("Copy",))
+        press(entry_key)
+        expect("Copy")
+        press(41)
+        expect("Edit", "Result: No action", absent=("Copy",))
+
+    def exercise_empty_panels():
+        nonlocal trace_folder, trace_step
+        outcomes = []
+        directions = (("LTR", 79, 80), ("RTL", 80, 79))
+        for wrapper, (direction, forward, backward) in product(("menubar", "navigation"), directions):
+            case = f"{direction.lower()}-{wrapper}-empty-panels"
+            trace_folder = trace_root / case
+            trace_folder.mkdir(parents=True, exist_ok=True)
+            trace_step = 0
+            status = "INCONCLUSIVE"
+            detail = "The enabled opener did not qualify for keyboard input"
+            try:
+                launch_menu_fixture(direction, f"--menus-{wrapper}-only", "--menus-empty-panels")
+                layouts = (args.size_class,) if args.size_class else ("compact", "regular")
+                wait_for_launch("Empty", "Edit", "Result: No action", layouts=layouts)
+                initial_rows = expect("Restricted", absent=("Empty menu", "Locked menu", "Copy"))
+                if initial_rows["Restricted"]["enabled"]:
+                    status = "FAIL"
+                    raise AssertionError("Restricted trigger must stay disabled")
+                if args.full_keyboard_access:
+                    triggers = ("Empty", "Locked", "Edit")
+                    def tab(_phase, _attempt):
+                        return focus_outlines(press(43), triggers, role="AXButton")
+                    initial = focus_outlines(trace_folder / "01-launch.png", triggers, role="AXButton")
+                    calibrate_ingress(initial, tab, "Empty", triggers[1:])
+                    status = "FAIL"
+                    entry_key = 44
+                else:
+                    press(43)
+                    press(74)
+                    entry_key = 40
+
+                # On the calibrated FKA route any later failure is after focus reached the actual trigger.
+                # Ordinary HID still needs to show it opened the fallback before judging routing.
+                press(entry_key)
+                expect("Empty menu")
+                status = "FAIL"
+                check_empty_panels(forward, backward, entry_key)
+                status, detail = "PASS", "Both fallback panels routed HID without selection and Escape restored focus"
+            except (AssertionError, KeyError, OSError, ValueError, subprocess.SubprocessError) as error:
+                trace("failure")
+                detail = str(error)
+            outcomes.append({"case": case, "status": status, "detail": detail})
+            print(f"{status}: {case}: {detail}", flush=True)
+        (trace_root / "empty-panels-summary.json").write_text(json.dumps(outcomes, indent=2), encoding="utf-8")
+        unresolved = [row for row in outcomes if row["status"] != "PASS"]
+        if unresolved:
+            raise AssertionError("\n".join(f"{row['status']}: {row['case']}: {row['detail']}" for row in unresolved))
+
     if args.stock_focus_only:
         trace_folder = trace_root / "stock-focus-control"
         trace_folder.mkdir(parents=True, exist_ok=True)
@@ -963,10 +1047,17 @@ def main():
             trace("failure")
             raise AssertionError("Full Keyboard Access comparison is inconclusive. Menu checks did not run.") from error
 
-    if args.compact_navigation_resize and args.compact_stock_overflow:
-        # The two audits share the native calibration above. Run both even if one cannot qualify.
+    diagnostics = []
+    if args.compact_ingress:
+        diagnostics.append(("Navigation resize" if args.compact_navigation_resize else "Compact menu ingress", compact_ingress))
+    if args.compact_stock_overflow:
+        diagnostics.append(("UIKit stock overflow", compare_stock_overflow))
+    if args.empty_panels:
+        diagnostics.append(("Menu groups without enabled actions", exercise_empty_panels))
+    if diagnostics:
+        # Keep each verdict independent after shared simulator and keyboard calibration.
         unresolved = []
-        for name, compare in (("Navigation resize", compact_ingress), ("UIKit stock overflow", compare_stock_overflow)):
+        for name, compare in diagnostics:
             print(f"Starting {name}", flush=True)
             try:
                 compare()
@@ -975,14 +1066,6 @@ def main():
                 print(f"Unresolved {name}: {error}", flush=True)
         if unresolved:
             raise AssertionError("\n".join(unresolved))
-        return
-
-    if args.compact_stock_overflow:
-        compare_stock_overflow()
-        return
-
-    if args.compact_ingress:
-        compact_ingress()
         return
 
     failures = []

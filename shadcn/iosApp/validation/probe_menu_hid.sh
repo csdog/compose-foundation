@@ -75,6 +75,9 @@ elif [[ "$mode" == full-keyboard-access && "${CAPTURE_COMPACT_MENU_ROUTING:-0}" 
         driver_flags+=(--compact-stock-menubar)
     fi
 fi
+if [[ "${CAPTURE_MENU_EMPTY_PANELS_ONLY:-0}" == 1 ]]; then
+    driver_flags+=(--empty-panels)
+fi
 mkdir -p "$output"
 
 work="$(mktemp -d)"

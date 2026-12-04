@@ -44,10 +44,18 @@ public struct NavigationMenu<Items: View>: View {
             scrollingMenu(nova: nova, palette: palette).accessibilityElement(children: .contain)
         }
         #else
-        scrollingMenu(nova: nova, palette: palette).accessibilityElement(children: .contain)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: nova ? 0 : 16) { items }
+                .font(nova ? .system(size: novaFontSize, weight: .medium) : .subheadline.weight(.medium))
+                .padding(.horizontal, nova ? 0 : 8)
+        }
+        .foregroundColor(palette.foreground)
+        .accentColor(palette.primary)
+        .accessibilityElement(children: .contain)
         #endif
     }
 
+    #if os(iOS) && MENU_COMPACT_TRACE
     private func scrollingMenu(nova: Bool, palette: Palette) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             menuRow(nova: nova)
@@ -66,7 +74,6 @@ public struct NavigationMenu<Items: View>: View {
         nova ? .system(size: novaFontSize, weight: .medium) : .subheadline.weight(.medium)
     }
 
-    #if os(iOS) && MENU_COMPACT_TRACE
     private var navigationAuditVariant: String? {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("--menus-compact-routing-trace"),

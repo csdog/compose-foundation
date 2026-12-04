@@ -367,13 +367,18 @@ struct MenuGroupsInteractionFixture: View {
     var rightToLeft = false
     var scope: Scope = .both
     var includesOutsideInput = false
+    var usesEmptyPanels = false
 
     private let docsURL = URL(string: "https://ui.shadcn.com/docs")!
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            if scope != .navigation { menubar }
-            if scope != .menubar { navigationMenu }
+            if scope != .navigation {
+                if usesEmptyPanels { Menubar(groups: emptyPanelGroups) } else { menubar }
+            }
+            if scope != .menubar {
+                if usesEmptyPanels { NavigationMenu(groups: emptyPanelGroups) } else { navigationMenu }
+            }
             if #available(iOS 15, macOS 12, *), includesOutsideInput {
                 MenuOutsideInputFixture()
             }
@@ -404,6 +409,19 @@ struct MenuGroupsInteractionFixture: View {
                 .init(id: "paste", title: "Paste") { result = "Paste" },
             ]),
         ])
+    }
+
+    private var emptyPanelGroups: [MenuGroup] {
+        [
+            .init(id: "empty", title: "Empty", actions: []),
+            .init(id: "skip", title: "Restricted", isEnabled: false, actions: []),
+            .init(id: "locked", title: "Locked", actions: [
+                .init(id: "blocked", title: "Locked action", isEnabled: false) { result = "Locked action" },
+            ]),
+            .init(id: "edit", title: "Edit", actions: [
+                .init(id: "copy", title: "Copy") { result = "Copy" },
+            ]),
+        ]
     }
 
     @ViewBuilder private var navigationMenu: some View {
