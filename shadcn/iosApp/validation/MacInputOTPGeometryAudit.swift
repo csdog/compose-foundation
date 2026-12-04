@@ -2,14 +2,38 @@ import AppKit
 import SwiftUI
 
 @MainActor
+private final class KeyDelivery {
+    var received = false
+}
+
+@MainActor
 private final class OTPAuditState: ObservableObject {
-    @Published var code = ""
+    let name: String
+    @Published private(set) var code = ""
     @Published var enabled = true
     private(set) var writes = 0
 
+    init(_ name: String) { self.name = name }
+
     func set(_ value: String) {
+        print("WRITE \(name) #\(writes + 1) \(String(reflecting: code)) -> \(String(reflecting: value))")
         code = value
         writes += 1
+    }
+}
+
+private struct StockTextFixture: View {
+    @ObservedObject var state: OTPAuditState
+
+    var body: some View {
+        TextField("", text: Binding(get: { state.code }, set: { state.set($0) }), onEditingChanged: { editing in
+            print("STOCK EDITING \(editing)")
+        })
+        .foregroundColor(.clear)
+        .accentColor(.clear)
+        .textFieldStyle(PlainTextFieldStyle())
+        .accessibilityLabel(Text("Stock editor"))
+        .frame(width: 296, height: 22)
     }
 }
 
@@ -46,15 +70,30 @@ private struct MacInputOTPGeometryAudit {
         let unequal = arguments.contains("--unequal")
         let rtl = arguments.contains("--rtl")
         let breaks = nova ? [3] : unequal ? [2] : []
-        let state = OTPAuditState()
+        let state = OTPAuditState("OTP")
+        let stock = OTPAuditState("SwiftUI stock")
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
-        let content = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 106))
+        let menu = NSMenu()
+        let appMenu = NSMenuItem()
+        appMenu.submenu = NSMenu(title: "InputOTP Audit")
+        menu.addItem(appMenu)
+        let edit = NSMenuItem()
+        let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.submenu = editMenu
+        menu.addItem(edit)
+        app.mainMenu = menu
+        let content = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 140))
         let host = NSHostingView(rootView: OTPAuditFixture(state: state, groupBreaks: breaks, nova: nova, rtl: rtl))
-        host.frame = NSRect(x: 0, y: 34, width: 320, height: 72)
+        host.frame = NSRect(x: 0, y: 68, width: 320, height: 72)
         content.addSubview(host)
         let witness = NSTextField(frame: NSRect(x: 12, y: 6, width: 296, height: 22))
         content.addSubview(witness)
+        let swiftUIWitness = NSHostingView(rootView: StockTextFixture(state: stock)
+            .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight))
+        swiftUIWitness.frame = NSRect(x: 12, y: 40, width: 296, height: 22)
+        content.addSubview(swiftUIWitness)
         let window = NSWindow(contentRect: content.bounds, styleMask: [.titled, .closable],
                               backing: .buffered, defer: false)
         window.contentView = content
@@ -66,20 +105,42 @@ private struct MacInputOTPGeometryAudit {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(400))
-            require(window.isKeyWindow, "The OTP audit window must be key")
+            require(app.isActive && window.isKeyWindow, "The OTP audit window must be active and key", inconclusive: true)
 
             let points = measure(host, nova: nova, unequal: unequal, rtl: rtl)
             let witnessPoint = witness.convert(NSPoint(x: witness.bounds.midX, y: witness.bounds.midY), to: nil)
             await click(witnessPoint, in: window)
-            require(witness.currentEditor() != nil, "The native witness must receive focus")
-            await pressDigit("1", code: 18, in: window)
+            traceEditor("AppKit stock focus", in: window)
+            require(witness.currentEditor() != nil, "The native witness must receive focus", inconclusive: true)
+            await press("1", code: 18, in: window)
             require((witness.currentEditor() as? NSTextView)?.string == "1",
-                    "The native witness must receive one digit")
+                    "The native witness must receive one digit", inconclusive: true)
+
+            let stockPoint = swiftUIWitness.convert(
+                NSPoint(x: swiftUIWitness.bounds.midX, y: swiftUIWitness.bounds.midY), to: nil
+            )
+            await click(stockPoint, in: window)
+            traceEditor("SwiftUI stock focus", in: window)
+            require(witness.currentEditor() == nil && fieldEditor(in: window) != nil,
+                    "The stock SwiftUI TextField must take AppKit focus", inconclusive: true)
+            await press("1", code: 18, in: window)
+            traceEditor("SwiftUI stock digit", in: window)
+            require(stock.code == "1" && stock.writes == 1,
+                    "The stock SwiftUI TextField must receive one digit and one write", inconclusive: true)
+            await selectCode(in: window, inconclusive: true)
+            await press("2", code: 19, in: window)
+            traceEditor("SwiftUI stock replacement", in: window)
+            require(stock.code == "2" && stock.writes == 2,
+                    "The stock SwiftUI TextField must replace the selected digit in one write", inconclusive: true)
+            print("PASS: same-window AppKit and SwiftUI stock text input")
 
             await click(points.leading, in: window)
-            require(witness.currentEditor() == nil && hasFieldEditor(in: window),
+            traceEditor("OTP leading focus", in: window)
+            require(witness.currentEditor() == nil && fieldEditor(in: window)?.string == "",
                     "The leading painted OTP region must focus its native editor")
-            await pressDigit("1", code: 18, in: window)
+            await press("1", code: 18, in: window)
+            traceEditor("OTP leading digit", in: window)
+            require(stock.code == "2" && stock.writes == 2, "The digit must leave the stock editor unchanged")
             require(state.code == "1" && state.writes == 1, "The enabled OTP must record the typed digit once")
 
             await click(witnessPoint, in: window)
@@ -87,16 +148,20 @@ private struct MacInputOTPGeometryAudit {
             state.enabled = false
             await settle()
             await click(points.trailing, in: window)
-            await pressDigit("2", code: 19, in: window)
+            traceEditor("OTP disabled tap", in: window)
+            await press("2", code: 19, in: window)
             require(state.code == "1" && state.writes == 1, "A disabled OTP must keep its value and write count")
 
-            state.code = ""
             state.enabled = true
             await settle()
             await click(points.trailing, in: window)
-            require(witness.currentEditor() == nil && hasFieldEditor(in: window),
+            traceEditor("OTP trailing focus", in: window)
+            require(witness.currentEditor() == nil && fieldEditor(in: window)?.string == "1",
                     "The trailing painted OTP region must focus the re-enabled native editor")
-            await pressDigit("2", code: 19, in: window)
+            await selectCode(in: window)
+            require(state.code == "1" && state.writes == 1, "Selecting the code must not write the binding")
+            await press("2", code: 19, in: window)
+            traceEditor("OTP trailing replacement", in: window)
             require(state.code == "2" && state.writes == 2, "The re-enabled OTP must record the typed digit once")
 
             print("PASS: InputOTP \(nova ? "Nova" : unequal ? "2+4" : "ungrouped") \(rtl ? "RTL" : "LTR") geometry and native editing")
@@ -186,8 +251,30 @@ private struct MacInputOTPGeometryAudit {
         return result
     }
 
-    private static func hasFieldEditor(in window: NSWindow) -> Bool {
-        (window.firstResponder as? NSTextView)?.isFieldEditor == true
+    private static func fieldEditor(in window: NSWindow) -> NSTextView? {
+        guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else { return nil }
+        return editor
+    }
+
+    private static func traceEditor(_ step: String, in window: NSWindow) {
+        guard let editor = fieldEditor(in: window) else {
+            let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+            print("EDITOR \(step) no field editor responder=\(responder)")
+            return
+        }
+        let delegate = editor.delegate.map { "\(type(of: $0)) \(ObjectIdentifier($0 as AnyObject))" } ?? "none"
+        print("EDITOR \(step) editor=\(ObjectIdentifier(editor)) delegate=\(delegate) "
+              + "text=\(String(reflecting: editor.string)) selected=\(editor.selectedRange())")
+    }
+
+    private static func selectCode(in window: NSWindow, inconclusive: Bool = false) async {
+        await press("a", code: 0, modifiers: .command, in: window)
+        traceEditor("Command-A selection", in: window)
+        guard let editor = fieldEditor(in: window), !editor.string.isEmpty else {
+            fail("Command-A lost the active editor or its text", inconclusive: inconclusive)
+        }
+        require(editor.selectedRange() == NSRange(location: 0, length: editor.string.utf16.count),
+                "Command-A must select the entire existing code", inconclusive: inconclusive)
     }
 
     private static func click(_ point: NSPoint, in window: NSWindow) async {
@@ -201,27 +288,44 @@ private struct MacInputOTPGeometryAudit {
         }
     }
 
-    private static func pressDigit(_ digit: String, code: UInt16, in window: NSWindow) async {
-        for type in [NSEvent.EventType.keyDown, .keyUp] {
-            if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                characters: digit, charactersIgnoringModifiers: digit, isARepeat: false, keyCode: code) {
-                NSApp.sendEvent(event)
+    private static func press(
+        _ characters: String, code: UInt16, modifiers: NSEvent.ModifierFlags = [], in window: NSWindow
+    ) async {
+        require(NSApp.isActive && window.isKeyWindow, "The input window lost native focus", inconclusive: true)
+        let timestamp = ProcessInfo.processInfo.systemUptime
+        let delivery = KeyDelivery()
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.window === window, event.keyCode == code,
+               event.modifierFlags.contains(.command) == modifiers.contains(.command),
+               event.characters == characters, abs(event.timestamp - timestamp) < 0.000_001 {
+                delivery.received = true
+                print("KEY delivered code=\(code) command=\(modifiers.contains(.command)) characters=\(String(reflecting: characters))")
             }
+            return event
+        }
+        defer { if let monitor { NSEvent.removeMonitor(monitor) } }
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
+                timestamp: timestamp, windowNumber: window.windowNumber, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else {
+                fail("AppKit could not construct the native key", inconclusive: true)
+            }
+            NSApp.postEvent(event, atStart: false)
         }
         await settle()
+        require(delivery.received, "The audit window did not receive the queued native key", inconclusive: true)
     }
 
     private static func settle() async {
         try? await Task.sleep(for: .milliseconds(180))
     }
 
-    private static func require(_ condition: Bool, _ message: String) {
-        if !condition { fail(message) }
+    private static func require(_ condition: Bool, _ message: String, inconclusive: Bool = false) {
+        if !condition { fail(message, inconclusive: inconclusive) }
     }
 
-    private static func fail(_ message: String) -> Never {
-        print("FAIL: \(message)")
-        exit(1)
+    private static func fail(_ message: String, inconclusive: Bool = false) -> Never {
+        print("\(inconclusive ? "INCONCLUSIVE" : "FAIL"): \(message)")
+        exit(inconclusive ? 2 : 1)
     }
 }
