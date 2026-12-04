@@ -35,6 +35,7 @@ private final class CarouselContactAuditWindow: UIWindow {
     private var journal: [Event] = []
     private let marker = UIView()
     private let stages: [UIColor] = [.magenta, .cyan, .yellow, .green, .red, .blue]
+    var isStockContactCalibration = false
 
     func prepareJournal() {
         marker.frame = CGRect(x: 4, y: bounds.midY, width: 16, height: 16)
@@ -101,8 +102,13 @@ private final class CarouselContactAuditWindow: UIWindow {
         do {
             let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                         appropriateFor: nil, create: true)
+            let name = isStockContactCalibration ? "stock-carousel-contact-journal.json" : "carousel-contact-journal.json"
             try JSONEncoder().encode(journal)
-                .write(to: documents.appendingPathComponent("carousel-contact-journal.json"), options: .atomic)
+                .write(to: documents.appendingPathComponent(name), options: .atomic)
+            if isStockContactCalibration && journal.isEmpty {
+                try JSONEncoder().encode([bounds.minX, bounds.minY, bounds.width, bounds.height])
+                    .write(to: documents.appendingPathComponent("stock-carousel-geometry.json"), options: .atomic)
+            }
         } catch {
             print("Carousel contact journal: \(error)")
         }
@@ -117,10 +123,23 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let arguments = ProcessInfo.processInfo.arguments
+        let stockContactCalibration = arguments.contains("--carousel-stock-contacts")
         let contactAudit = arguments.contains("--carousel-interaction") && arguments.contains("--carousel-contact-audit")
-        let window: UIWindow = contactAudit ? CarouselContactAuditWindow(windowScene: windowScene)
+        let window: UIWindow = (contactAudit || stockContactCalibration) ? CarouselContactAuditWindow(windowScene: windowScene)
             : UIWindow(windowScene: windowScene)
         self.window = window
+
+        if stockContactCalibration, let contactWindow = window as? CarouselContactAuditWindow {
+            let controller = UIViewController()
+            controller.view = UIView()
+            controller.view.backgroundColor = .systemBackground
+            controller.view.isMultipleTouchEnabled = true
+            contactWindow.isStockContactCalibration = true
+            window.rootViewController = controller
+            window.makeKeyAndVisible()
+            contactWindow.prepareJournal()
+            return
+        }
 
         if ProcessInfo.processInfo.arguments.contains("--sheet-animation") {
             window.overrideUserInterfaceStyle = .light

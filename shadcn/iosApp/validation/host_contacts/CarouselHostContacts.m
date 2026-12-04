@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: Apache-2.0
+// SimulatorKit transport adapted from tddworks/baguette at
+// 16fb747c72e835d131774b282feabb3820bad31a (see LICENSE). Modified to send
+// independent contact phases on one clock. Not linked into the audit app.
+
+#import <Foundation/Foundation.h>
+#import <dispatch/dispatch.h>
+#import <dlfcn.h>
+#import <mach/mach_time.h>
+#import <malloc/malloc.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+@interface NSObject (CarouselSimulatorMessages)
++ (instancetype)sharedServiceContextForDeveloperDir:(NSString *)developer error:(NSError **)error;
+- (id)defaultDeviceSetWithError:(NSError **)error;
+- (id)initWithDevice:(id)device error:(NSError **)error;
+- (void)sendWithMessage:(void *)message freeWhenDone:(BOOL)freeWhenDone
+        completionQueue:(dispatch_queue_t)queue completion:(void (^)(NSError *))completion;
+@end
+
+typedef CFTypeRef (*MakeHand)(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t,
+    uint32_t, uint32_t, double, double, double, double, double, bool, bool, uint32_t);
+typedef CFTypeRef (*MakeFinger)(CFAllocatorRef, uint64_t, uint32_t, uint32_t,
+    uint32_t, double, double, double, double, double, bool, bool, uint32_t);
+typedef void (*AppendFinger)(CFTypeRef, CFTypeRef, uint32_t);
+typedef void *(*WrapHID)(CFTypeRef);
+
+static int fail(NSString *reason) {
+    fprintf(stderr, "INCONCLUSIVE: %s\n", reason.UTF8String);
+    return 2;
+}
+
+static id simulatorClient(NSString *developer, NSUUID *udid) {
+    Class service = NSClassFromString(@"SimServiceContext");
+    if (![service respondsToSelector:@selector(sharedServiceContextForDeveloperDir:error:)]) return nil;
+    NSError *error = nil;
+    id context = [service sharedServiceContextForDeveloperDir:developer error:&error];
+    if (![context respondsToSelector:@selector(defaultDeviceSetWithError:)]) return nil;
+    id set = [context defaultDeviceSetWithError:&error];
+    if (![set respondsToSelector:NSSelectorFromString(@"availableDevices")]) return nil;
+    for (id device in [set valueForKey:@"availableDevices"]) {
+        if (![[device valueForKey:@"UDID"] isEqual:udid] || [[device valueForKey:@"state"] integerValue] != 3) continue;
+        Class client = NSClassFromString(@"SimulatorKit.SimDeviceLegacyHIDClient") ?:
+            NSClassFromString(@"_TtC12SimulatorKit24SimDeviceLegacyHIDClient");
+        if (![client instancesRespondToSelector:@selector(initWithDevice:error:)] ||
+            ![client instancesRespondToSelector:@selector(sendWithMessage:freeWhenDone:completionQueue:completion:)]) return nil;
+        return [[client alloc] initWithDevice:device error:&error];
+    }
+    return nil;
+}
+
+static uint32_t mask(BOOL touching) { return touching ? 0x07 : 0x06; }
+
+static void *messageForFrame(NSArray<NSDictionary *> *contacts, MakeHand hand, MakeFinger finger,
+                             AppendFinger append, WrapHID wrap) {
+    const uint64_t now = mach_absolute_time();
+    BOOL inContact = NO;
+    double centerX = 0, centerY = 0;
+    for (NSDictionary *contact in contacts) {
+        inContact |= ![contact[@"phase"] isEqual:@"up"];
+        centerX += [contact[@"x"] doubleValue];
+        centerY += [contact[@"y"] doubleValue];
+    }
+    // Keep the same hand parent when the second finger joins and leaves.
+    const uint32_t parentID = [contacts.firstObject[@"id"] unsignedIntValue];
+    CFTypeRef parent = hand(NULL, now, 3, 0, parentID, mask(inContact), 0,
+                           centerX / contacts.count, centerY / contacts.count, 0, 0, 0, inContact, inContact, 0);
+    if (!parent) return NULL;
+    for (NSDictionary *contact in contacts) {
+        BOOL touching = ![contact[@"phase"] isEqual:@"up"];
+        CFTypeRef child = finger(NULL, now, [contact[@"index"] unsignedIntValue], [contact[@"id"] unsignedIntValue],
+                                mask(touching), [contact[@"x"] doubleValue], [contact[@"y"] doubleValue],
+                                0, 0, 0, touching, touching, 0);
+        if (!child) { CFRelease(parent); return NULL; }
+        append(parent, child, 0);
+        CFRelease(child);
+    }
+    void *message = wrap(parent);
+    CFRelease(parent);
+    if (!message) return NULL;
+    // Baguette's version-scoped Indigo touchscreen target and interior-edge fields.
+    const size_t records = contacts.count + 1;
+    if (malloc_size(message) < (records - 1) * 0xa0 + 0x70) { free(message); return NULL; }
+    for (size_t record = 0; record < records; record++) {
+        uint8_t *bytes = (uint8_t *)message + record * 0xa0;
+        bytes[0x6c] = 0x32;
+        bytes[0x6d] = bytes[0x6e] = bytes[0x6f] = 0;
+        bytes[0x3a] = bytes[0x3b] = 0;
+    }
+    return message;
+}
+
+static BOOL sendFrame(id client, dispatch_queue_t queue, void *message) {
+    if (!message) return NO;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    __block BOOL accepted = NO;
+    [client sendWithMessage:message freeWhenDone:YES completionQueue:queue completion:^(NSError *error) {
+        accepted = error == nil;
+        dispatch_semaphore_signal(done);
+    }];
+    return dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_MSEC)) == 0 && accepted;
+}
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        if (argc != 4) return fail(@"Expected developer directory, simulator UDID and timeline JSON");
+        NSString *developer = @(argv[1]);
+        NSUUID *udid = [[NSUUID alloc] initWithUUIDString:@(argv[2])];
+        NSData *data = [NSData dataWithContentsOfFile:@(argv[3])];
+        id frames = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+        if (!udid || ![frames isKindOfClass:NSArray.class] || [frames count] < 6 || [frames count] > 100) {
+            return fail(@"Invalid bounded contact timeline");
+        }
+        if (!dlopen("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator", RTLD_NOW | RTLD_GLOBAL)) {
+            return fail(@"CoreSimulator unavailable");
+        }
+        NSString *kitPath = [developer stringByAppendingPathComponent:@"Library/PrivateFrameworks/SimulatorKit.framework/SimulatorKit"];
+        void *kit = dlopen(kitPath.fileSystemRepresentation, RTLD_NOW | RTLD_GLOBAL);
+        if (!kit) return fail(@"Xcode 26 SimulatorKit unavailable at the selected developer directory");
+        void *iokit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW);
+        if (!iokit) return fail(@"IOKit unavailable");
+        MakeHand hand = (MakeHand)dlsym(iokit, "IOHIDEventCreateDigitizerEvent");
+        MakeFinger finger = (MakeFinger)dlsym(iokit, "IOHIDEventCreateDigitizerFingerEvent");
+        AppendFinger append = (AppendFinger)dlsym(iokit, "IOHIDEventAppendEvent");
+        WrapHID wrap = (WrapHID)dlsym(kit, "IndigoHIDMessageForTrackpadEventFromHIDEventRef");
+        if (!hand || !finger || !append || !wrap) return fail(@"The pinned Indigo digitizer ABI is unavailable");
+
+        @try {
+            id client = simulatorClient(developer, udid);
+            if (!client) return fail(@"The requested booted simulator did not expose its Indigo HID client");
+            dispatch_queue_t queue = dispatch_queue_create("composefoundation.carousel.contacts.ack", DISPATCH_QUEUE_SERIAL);
+            mach_timebase_info_data_t clock;
+            mach_timebase_info(&clock);
+            const double ticksPerMs = 1000000.0 * clock.denom / clock.numer;
+            const uint64_t start = mach_absolute_time();
+            double previous = -1;
+            NSArray<NSDictionary *> *lastContacts = nil;
+            for (NSDictionary *frame in frames) {
+                double at = [frame[@"ms"] doubleValue];
+                NSArray<NSDictionary *> *contacts = frame[@"contacts"];
+                if (!(at > previous && at <= 1200) || contacts.count == 0 || contacts.count > 2) {
+                    return fail(@"Invalid contact frame ordering or count");
+                }
+                for (NSDictionary *contact in contacts) {
+                    double x = [contact[@"x"] doubleValue], y = [contact[@"y"] doubleValue];
+                    if (!(x > 0 && x < 1 && y > 0 && y < 1)) return fail(@"Contact outside the simulated display");
+                }
+                previous = at;
+                const uint64_t deadline = start + (uint64_t)(at * ticksPerMs);
+                mach_wait_until(deadline);
+                double actual = (mach_absolute_time() - start) / ticksPerMs;
+                printf("scheduled=%.2fms sent=%.2fms children=%lu\n", at, actual, (unsigned long)contacts.count);
+                if (actual - at <= 30) {
+                    lastContacts = contacts;
+                    if (sendFrame(client, queue, messageForFrame(contacts, hand, finger, append, wrap))) continue;
+                }
+                if (lastContacts.count) {
+                    NSMutableArray *releases = [NSMutableArray array];
+                    for (NSDictionary *contact in lastContacts) {
+                        NSMutableDictionary *release = [contact mutableCopy];
+                        release[@"phase"] = @"up";
+                        [releases addObject:release];
+                    }
+                    sendFrame(client, queue, messageForFrame(releases, hand, finger, append, wrap));
+                }
+                return fail(@"Indigo did not acknowledge a scheduled digitizer frame in time");
+            }
+        } @catch (NSException *error) {
+            return fail([NSString stringWithFormat:@"The private simulator ABI rejected input (%@)", error.name]);
+        }
+        return 0;
+    }
+}

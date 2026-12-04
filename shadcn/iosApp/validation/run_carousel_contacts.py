@@ -3,6 +3,7 @@
 Requires Xcode 26.2, Node 24.15+, npm 10+, and ffmpeg/ffprobe for the
 visual gate. The Appium project is temporary and all automation listeners
 are bound to IPv4 loopback. No repository or global package settings change.
+The optional --host-hid stock diagnostic requires neither Node nor WebDriverAgent.
 """
 
 import argparse
@@ -24,6 +25,7 @@ from uuid import UUID, uuid4
 import xml.etree.ElementTree as ET
 
 from carousel_contact_actions import build_actions, verify_journal
+from carousel_host_contacts import HostContacts, build_timeline
 
 
 VERSIONS = {"appium": "4.0.2", "appium-xcuitest-driver": "13.8.5", "appium-webdriveragent": "17.2.0"}
@@ -148,7 +150,7 @@ def parse_elements(source):
     return rows
 
 
-def coordinates(screen, rows):
+def coordinates(screen, rows, action_builder=build_actions):
     origin_x, origin_y, width, height = screen
     assert origin_x == origin_y == 0, "Expected a full-screen Simulator window"
     assert rows["Slide 1"][2] > 0 and width > 200 and height > width, "Expected the portrait Carousel fixture"
@@ -160,7 +162,7 @@ def coordinates(screen, rows):
     bx, by, bw, bh = rows["Bound selection: 1"]
     secondary = (round(bx + bw / 2), round(by + bh / 2))
     assert 24 < center - stride < center + stride < width - 24 and 0 < secondary[1] < sample_y - 20
-    actions = build_actions((center + stride, sample_y), (center - stride, sample_y), (center, sample_y), secondary)
+    actions = action_builder((center + stride, sample_y), (center - stride, sample_y), (center, sample_y), secondary)
     return actions, sample_y, round(viewport)
 
 
@@ -230,7 +232,37 @@ def build_app(scratch, output, bundle):
     return app
 
 
-def perform_session(port, session, device, container, output, transport_only, result, *, allow_unrecorded_transport=False):
+def calibrate_host_contacts(host, device, bundle, container, output):
+    stock = output / "stock"
+    stock.mkdir()
+    documents = container / "Documents"
+    journal = documents / "stock-carousel-contact-journal.json"
+    geometry = documents / "stock-carousel-geometry.json"
+    assert not journal.exists() and not geometry.exists(), "The stock contact fixture was already used"
+    run([*SIMCTL, "launch", "--terminate-running-process", device, bundle, "--carousel-stock-contacts"],
+        stock / "launch.log", 25)
+    try:
+        wait_for(lambda: journal.is_file() and geometry.is_file(), 10, "stock native UIKit contact window")
+        assert json.loads(journal.read_text()) == [], "Unexpected input in the stock calibration window"
+        screen = json.loads(geometry.read_text())
+        shutil.copyfile(geometry, stock / geometry.name)
+        _, _, width, height = screen
+        midpoint, stride, y = width / 2, width * 0.28, height * 0.4
+        timeline = stock / "timeline.json"
+        save(timeline, build_timeline(screen, (midpoint + stride, y), (midpoint - stride, y),
+                                      (midpoint, y), (midpoint, height * 0.25)))
+        run(host.command(device, timeline), stock / "host-dispatch.log", 10)
+        wait_for(lambda: len(json.loads(journal.read_text())) >= 6, 4, "stock UIKit touch lifetimes")
+        time.sleep(0.3)
+        return verify_journal(json.loads(journal.read_text()))
+    finally:
+        if journal.is_file():
+            shutil.copyfile(journal, stock / journal.name)
+        run([*SIMCTL, "terminate", device, bundle], stock / "terminate.log", 10)
+
+
+def perform_session(port, session, device, container, output, transport_only, result, *,
+                    allow_unrecorded_transport=False, host=None):
     route = f"/session/{session}"
 
     def visible(expected, absent=()):
@@ -244,19 +276,25 @@ def perform_session(port, session, device, container, output, transport_only, re
     (output / "before.xml").write_text(started, encoding="utf-8")
     bounds = request(port, "GET", f"{route}/window/rect")
     screen = tuple(int(bounds[key]) for key in ("x", "y", "width", "height"))
-    payload, sample_y, viewport = coordinates(screen, rows)
-    save(output / "actions.json", payload)
+    if host:
+        payload, sample_y, viewport = coordinates(screen, rows, lambda *points: build_timeline(screen, *points))
+        timeline = output / "host-timeline.json"
+        save(timeline, payload)
+    else:
+        payload, sample_y, viewport = coordinates(screen, rows)
+        save(output / "actions.json", payload)
     journal = container / "Documents" / "carousel-contact-journal.json"
     assert journal.is_file() and json.loads(journal.read_text()) == [], "Contact fixture was not freshly armed"
     result["nativeReadiness"] = "Carousel accessibility, window geometry and empty UIKit journal verified"
 
-    settings_route = f"{route}/appium/settings"
-    # WDA normally waits for animations after every action request. This
-    # session must send the next contact while the Carousel is still settling.
-    request(port, "POST", settings_route, body={"settings": {"animationCoolOffTimeout": 0}})
-    settings = request(port, "GET", settings_route)
-    assert settings["animationCoolOffTimeout"] == 0, "WDA still waits for animations after input"
-    save(output / "actions-settings.json", {"animationCoolOffTimeout": settings["animationCoolOffTimeout"]})
+    if not host:
+        settings_route = f"{route}/appium/settings"
+        # WDA normally waits for animations after every action request. This
+        # session must send the next contact while the Carousel is still settling.
+        request(port, "POST", settings_route, body={"settings": {"animationCoolOffTimeout": 0}})
+        settings = request(port, "GET", settings_route)
+        assert settings["animationCoolOffTimeout"] == 0, "WDA still waits for animations after input"
+        save(output / "actions-settings.json", {"animationCoolOffTimeout": settings["animationCoolOffTimeout"]})
 
     actions_attempted = False
 
@@ -265,6 +303,10 @@ def perform_session(port, session, device, container, output, transport_only, re
         if actions_attempted:
             raise RuntimeError("Carousel action requests were already attempted")
         actions_attempted = True
+        if host:
+            run(host.command(device, timeline), output / "host-dispatch.log", 10)
+            wait_for(lambda: len(json.loads(journal.read_text())) >= 6, 4, "Carousel UIKit touch lifetimes")
+            return
         receipts = {}
         try:
             for stage in ("seed", "overlap"):
@@ -465,7 +507,7 @@ console.log(JSON.stringify({driver: require(driver).version, agent: require(agen
     return derived
 
 
-def audit(scratch, output, transport_only, result, *, allow_unrecorded_transport=False):
+def audit(scratch, output, transport_only, result, *, allow_unrecorded_transport=False, host_mode=None):
     env = dict(os.environ, NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
     env.pop("APPIUM_HOME", None)
     run(["xcodebuild", "-version"], output / "xcode.log", 15)
@@ -482,7 +524,8 @@ def audit(scratch, output, transport_only, result, *, allow_unrecorded_transport
         print(f"Simulator {device} ({result['simulator']['ownership']})", flush=True)
         run([*SIMCTL, "bootstatus", device, "-b"], output / "boot-ready.log", 180)
         result["simulator"]["bootStatus"] = "ready"
-        install_appium(scratch, output, env)
+        if not host_mode:
+            install_appium(scratch, output, env)
         app = build_app(scratch, output, bundle)
         installed_bundle = bundle
         run([*SIMCTL, "install", device, app], output / "install.log", 60)
@@ -490,6 +533,16 @@ def audit(scratch, output, transport_only, result, *, allow_unrecorded_transport
         if not container.is_absolute() or not container.is_dir():
             raise RuntimeError("The installed Carousel audit app has no data container; see container.log")
         result["auditApp"] = {"bundleId": bundle, "containerVerified": True}
+        host = None
+        if host_mode:
+            result["stockCalibration"] = "unverified"
+            host = HostContacts.build(scratch, output, run)
+            handoff = calibrate_host_contacts(host, device, bundle, container, output)
+            result["stockCalibration"] = {"status": "passed", "handoffMilliseconds": handoff}
+            print(f"PASS: stock UIKit received three independent lifetimes ({handoff:.1f} ms handoff)", flush=True)
+            if host_mode == "stock":
+                return
+            install_appium(scratch, output, env)
         wda = result["webdriverAgent"] = {"build": "started", "session": "unverified"}
         derived = build_wda(scratch, output, env, device)
         wda["build"] = "passed"
@@ -528,7 +581,7 @@ def audit(scratch, output, transport_only, result, *, allow_unrecorded_transport
             try:
                 verify_loopback({"Appium": appium_port, "WDA": wda_port, "MJPEG": mjpeg_port}, output / "listeners.log")
                 perform_session(appium_port, session, device, container, output, transport_only, result,
-                                allow_unrecorded_transport=allow_unrecorded_transport)
+                                allow_unrecorded_transport=allow_unrecorded_transport, host=host)
             finally:
                 try:
                     request(appium_port, "DELETE", f"/session/{session}", timeout=12)
@@ -545,12 +598,16 @@ def main():
     mode.add_argument("--transport-only", action="store_true", help="Verify native contact delivery without recording")
     mode.add_argument("--allow-unrecorded-transport", action="store_true",
                       help="If recording cannot start, verify native transport and report visual proof as inconclusive")
+    parser.add_argument("--host-hid", choices=("stock", "carousel"),
+                        help="Calibrate the experimental macOS host digitizer on stock UIKit, then optionally verify Carousel")
     args = parser.parse_args()
     if platform.system() != "Darwin":
         parser.error("This runner requires an Apple host")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
-    result = {"transport": "unverified", "visual": "skipped" if args.transport_only else "unverified"}
+    skipped = args.transport_only or args.host_hid == "stock"
+    result = {"transport": "skipped" if args.host_hid == "stock" else "unverified",
+              "visual": "skipped" if skipped else "unverified"}
 
     def interrupt(_signum, _frame):
         raise KeyboardInterrupt
@@ -559,7 +616,7 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix="carousel-contacts-") as temp:
             audit(Path(temp), output, args.transport_only, result,
-                  allow_unrecorded_transport=args.allow_unrecorded_transport)
+                  allow_unrecorded_transport=args.allow_unrecorded_transport, host_mode=args.host_hid)
     except (AssertionError, IndexError, KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
         print(f"FAIL: {error}", flush=True)
