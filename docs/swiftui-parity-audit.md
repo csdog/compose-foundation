@@ -23,6 +23,7 @@ Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生�
 | alert | iPad 普通与破坏性变体的四张深浅色截图与复拍逐字节一致，各有固定 shadcn 对照及差异图。 [Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15817221509) | 当前产品的触控及 VoiceOver 行为。 |
 | card | iPhone 默认和小型卡片的四张深浅色截图与复拍逐字节一致，各有固定 shadcn 对照及差异图。 [Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15817221509) | 登录卡片的可编辑和可激活内容。 |
 | sheet | macOS 原生和自定义系统关闭按钮均验证否决与单次关闭、首次 Space 激活以及 Escape 归焦。 [原始结果](https://github.com/csdog/compose-foundation/actions/runs/47279798268/artifacts/15815856840) | #105 的 iPhone 系统关闭与动画采集。边缘 Sheet 在 iPad 上的关闭后首枚 Space 独立验收。 |
+| radio-group | macOS 真实方向键在 LTR／RTL 验证选中、跳过禁用项和 Tab 离开。iPhone 的默认、紧凑和首项禁用三态在深浅色下共六对，复拍逐字节相同。 [AppKit 键盘](https://github.com/csdog/compose-foundation/actions/runs/47269822324/artifacts/15810952279) · [iOS Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15818005319) | 当前 iOS 硬件键盘、触控和 VoiceOver。 |
 | resizable | macOS 原生通过水平 LTR、水平 RTL、竖直三个键盘和分隔线拖动用例，含位置边界。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 当前源码的 iOS 真拖动。 |
 | sidebar | macOS 验证了逻辑起止边、宽窄窗口、LTR／RTL、受控开关与快捷键，共八组。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 紧凑弹层后台键盘隔离、归焦和 iOS 真触控。 |
 | breadcrumb | macOS 的祖先链接实际激活，路径分隔符和当前页保持不可操作。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | iOS 当前省略菜单的触控和截图。 |
