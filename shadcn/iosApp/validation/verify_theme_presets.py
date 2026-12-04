@@ -80,11 +80,15 @@ def main():
     mode.add_argument("--input-caller-focus", type=Path, help="Verify a public .focused modifier and native editing")
     parser.add_argument("--input-large-text", action="store_true",
                         help="Verify the separate accessibility text launch against the saved standard Nova sample")
+    parser.add_argument("--input-standard-reference", type=Path,
+                        help="Use the standard Nova measurement from a separate geometry output directory")
     args = parser.parse_args()
     if args.input_geometry is not None and args.device is None:
         parser.error("--input-geometry requires --device")
     if args.input_large_text and args.input_geometry is None:
         parser.error("--input-large-text requires --input-geometry")
+    if args.input_standard_reference is not None and not args.input_large_text:
+        parser.error("--input-standard-reference requires --input-large-text")
     if args.input_caller_focus is not None and not (args.device and args.bundle):
         parser.error("--input-caller-focus requires --device and --bundle")
     client = [args.idb, "--companion", args.companion, "ui"]
@@ -280,7 +284,7 @@ def main():
         preset="Nova", name=initial_name, startup=True,
     )
     if args.input_large_text:
-        reference_path = args.input_geometry / "input-light-nova.json"
+        reference_path = args.input_standard_reference or args.input_geometry / "input-light-nova.json"
         reference = json.loads(reference_path.read_text(encoding="utf-8"))
         measure_input(initial, "accessibility-nova", "Nova", reference)
         return

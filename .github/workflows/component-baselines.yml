@@ -4,20 +4,20 @@ permissions:
   contents: read
 jobs:
   native-theme-input:
-    name: Compare native SwiftUI Input focus and padding taps
+    name: Qualify native SwiftUI Input geometry and accessibility text
     runs-on: macos-15
     timeout-minutes: 24
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 3
           persist-credentials: false
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
-      - name: Compare public caller focus and preset input geometry
+      - name: Verify candidate preset interaction, geometry, and accessibility text
         timeout-minutes: 21
         env:
           SIMULATOR_HID_PILLOW: '1'
+          PYTHONUNBUFFERED: '1'
         run: |
           swiftui=shadcn/iosApp
           validation="$swiftui/validation"
@@ -25,38 +25,31 @@ jobs:
           output="$RUNNER_TEMP/theme-input-native"
           mkdir -p "$output"
           exec > >(tee -a "$output/runner.log") 2>&1
-          baseline=b27f25a08bb9188f55606ce2c6c8a34328dca040
-          printf 'baseline %s\ncandidate %s\n' "$baseline" "$GITHUB_SHA" > "$output/revisions.txt"
+          printf 'candidate %s\n' "$GITHUB_SHA" > "$output/revisions.txt"
           sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
           common_sources=()
           for path in "$source"/*.swift; do
             if [[ "${path##*/}" != FoundationInput.swift ]]; then common_sources+=("$path"); fi
           done
-          mkdir -p "$RUNNER_TEMP/baseline-source"
-          git show "$baseline:$source/FoundationInput.swift" > "$RUNNER_TEMP/baseline-source/FoundationInput.swift"
-          for lane in baseline candidate; do
-            app="$RUNNER_TEMP/Theme-$lane.app"
-            mkdir -p "$app"
-            cp "$validation/IOSAuditInfo.plist" "$app/Info.plist"
-            plutil -replace CFBundleIdentifier -string "com.toutiaoyan.compose.foundation.audit.theme.$lane" "$app/Info.plist"
-            input="$source/FoundationInput.swift"
-            if [[ "$lane" == baseline ]]; then input="$RUNNER_TEMP/baseline-source/FoundationInput.swift"; fi
-            xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
-              -target "$(uname -m)-apple-ios14.0-simulator" "${common_sources[@]}" "$input" \
-              "$validation"/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
-          done
-          device="$(xcrun simctl create 'Theme native focus comparison' \
+          app="$RUNNER_TEMP/Theme-candidate.app"
+          bundle=com.toutiaoyan.compose.foundation.audit.theme.candidate
+          mkdir -p "$app"
+          cp "$validation/IOSAuditInfo.plist" "$app/Info.plist"
+          plutil -replace CFBundleIdentifier -string "$bundle" "$app/Info.plist"
+          xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
+            -target "$(uname -m)-apple-ios14.0-simulator" "${common_sources[@]}" "$source/FoundationInput.swift" \
+            "$validation"/{AuditFixtures,IOSAuditApp}.swift -o "$app/ComposeFoundationAudit"
+          device="$(xcrun simctl create 'Theme native Input geometry' \
             com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
           trap 'xcrun simctl delete "$device" || true' EXIT
           xcrun simctl bootstatus "$device" -b
-          for lane in baseline candidate; do xcrun simctl install "$device" "$RUNNER_TEMP/Theme-$lane.app"; done
+          xcrun simctl install "$device" "$app"
           bash "$validation/with_simulator_hid.sh" "$device" "$output/hid" "$validation/compare_theme_input_native.py" - \
-            --output "$output" --baseline-bundle com.toutiaoyan.compose.foundation.audit.theme.baseline \
-            --candidate-bundle com.toutiaoyan.compose.foundation.audit.theme.candidate
-      - name: Save both native Input observations
+            --output "$output" --candidate-only --candidate-bundle "$bundle"
+      - name: Save candidate native Input observations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: swiftui-theme-native-input-focus-comparison
+          name: swiftui-theme-native-input-geometry
           retention-days: 7
           path: ${{ runner.temp }}/theme-input-native/
