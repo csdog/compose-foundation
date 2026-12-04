@@ -220,12 +220,27 @@ private enum class CreateFont(
         "Instrument Serif",
         Res.font.create_instrument_serif_400,
     ),
+    ;
+
+    val group: String
+        get() =
+            when (this) {
+                GeistMono, JetBrainsMono -> "Mono"
+                NotoSerif, RobotoSlab, Merriweather, Lora, PlayfairDisplay, EBGaramond, InstrumentSerif -> "Serif"
+                else -> "Sans"
+            }
 }
 
 internal val CREATE_FONT_IDS = CreateFont.entries.associate { it.label to it.id }
 internal val CREATE_FONT_FAMILIES = CREATE_FONT_IDS.keys.toList()
 
 private val createFontsByLabel = CreateFont.entries.associateBy(CreateFont::label)
+
+internal fun createFontOptionGroup(name: String): String? =
+    createFontsByLabel[name]?.group ?: when (name) {
+        INHERIT_HEADING_FONT -> null
+        else -> "System fonts"
+    }
 
 @Composable
 internal fun createPreviewFontFamily(name: String): FontFamily? {

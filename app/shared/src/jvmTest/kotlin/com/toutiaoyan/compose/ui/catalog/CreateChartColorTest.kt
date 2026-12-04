@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -37,6 +38,31 @@ import kotlin.test.assertTrue
 
 class CreateChartColorTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun headingPickerGroupsFontsAndKeepsAnExplicitInheritanceChoice() {
+        rule.setContent {
+            Theme(preset = StylePreset.Nova, minTouchTarget = null) {
+                OverlayHost {
+                    Box(Modifier.size(1000.dp, 760.dp)) {
+                        CreatePage(StylePreset.Nova, {}, BaseColor.Neutral, {}, Accent.Base, {})
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText("Get Started").performClick()
+        val trigger = rule.onNode(hasText("Heading") and hasClickAction())
+        trigger.assert(hasText("Inter")).performClick()
+        trigger.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+        rule.onNodeWithText("Inter (Body font)").assertIsSelected()
+        for (group in listOf("Sans", "Mono", "Serif", "System fonts")) {
+            rule.onNode(hasText(group) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertExists()
+        }
+        rule.onNodeWithText("Geist").performClick()
+        trigger.assert(hasText("Geist")).performClick()
+        rule.onNodeWithText("Geist").assertIsSelected()
+        rule.onNodeWithText("Inter (Body font)").performClick()
+        trigger.assert(hasText("Inter"))
+    }
 
     @Test fun allChartChoicesMatchIndependentOfficialRoles() {
         val rows =

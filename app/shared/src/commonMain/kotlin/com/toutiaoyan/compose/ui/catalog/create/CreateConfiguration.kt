@@ -6,7 +6,7 @@ import com.toutiaoyan.compose.ui.tokens.StylePreset
 import kotlin.random.Random
 
 internal val BODY_FONTS = CREATE_FONT_FAMILIES + listOf("System", "Mono")
-private const val INHERIT_HEADING_FONT = "Inherit"
+internal const val INHERIT_HEADING_FONT = "Inherit"
 internal val HEADING_FONTS = listOf(INHERIT_HEADING_FONT) + BODY_FONTS + "Serif"
 internal val ICON_LIBRARIES = listOf("Lucide", "Hugeicons", "Tabler", "Phosphor", "Remix Icon")
 private const val DEFAULT_RADIUS = 10f

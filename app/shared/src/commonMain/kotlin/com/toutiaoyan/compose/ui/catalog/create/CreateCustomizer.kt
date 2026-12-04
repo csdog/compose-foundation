@@ -37,8 +37,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -622,13 +624,19 @@ private fun CreateCustomizerPickers(
         },
     )
     if (!compact) FieldSeparator()
+
+    fun headingOptionLabel(font: String): String =
+        if (font == INHERIT_HEADING_FONT) "${configuration.bodyFont} (Body font)" else font
+
     PresetSelectorRow(
         label = "Heading",
         lock = pickerLock(CreateShuffleField.HeadingFont),
-        value = configuration.headingFont,
+        value = headingOptionLabel(configuration.headingFont),
+        displayValue = configuration.resolvedHeadingFont,
         options = HEADING_FONTS,
         onValueChange = { onConfigurationChange(configuration.copy(headingFont = it)) },
-        optionLabel = { it },
+        optionLabel = ::headingOptionLabel,
+        optionGroup = ::createFontOptionGroup,
         modifier = rowModifier,
         placement = popupPlacement,
         align = popupAlign,
@@ -643,6 +651,7 @@ private fun CreateCustomizerPickers(
         options = BODY_FONTS,
         onValueChange = { onConfigurationChange(configuration.copy(bodyFont = it)) },
         optionLabel = { it },
+        optionGroup = ::createFontOptionGroup,
         modifier = rowModifier,
         placement = popupPlacement,
         align = popupAlign,
@@ -750,6 +759,8 @@ private fun <T> PresetSelectorRow(
     modifier: Modifier = Modifier,
     swatch: @Composable () -> Unit,
     optionSwatch: (@Composable (T) -> Unit)? = null,
+    displayValue: String = value,
+    optionGroup: (T) -> String? = { null },
     enabled: Boolean = true,
     optionEnabled: (T) -> Boolean = { true },
     lock: PickerLock? = null,
@@ -773,13 +784,14 @@ private fun <T> PresetSelectorRow(
                         indication = null,
                         role = Role.Button,
                     ) { open = true }
+                    .semantics { stateDescription = if (open && enabled) "Expanded" else "Collapsed" }
                     // room for lock (right-8) + swatch (right-2.5)
                     .padding(start = 10.dp, end = 36.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(variant = TextVariant.LabelSmall, textStyle = TextColors.Muted) { label }
-                Text(variant = TextVariant.TitleSmall) { value }
+                Text(variant = TextVariant.TitleSmall) { displayValue }
             }
         }
 
@@ -821,38 +833,51 @@ private fun <T> PresetSelectorRow(
             CreateSettingsPanel(
                 Modifier.widthIn(min = 140.dp, max = 280.dp).heightIn(max = CreatePickerMaxHeight).selectableGroup(),
             ) {
-                options.forEach { option ->
-                    val isSelected = optionLabel(option) == value
-                    val itemInteractionSource = remember { MutableInteractionSource() }
-                    val itemStyleState = remember { MutableStyleState(itemInteractionSource) }
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .selectable(
-                                    selected = isSelected,
-                                    enabled = optionEnabled(option),
-                                    interactionSource = itemInteractionSource,
-                                    indication = null,
-                                    role = Role.RadioButton,
-                                ) {
-                                    onValueChange(option)
-                                    open = false
-                                }
-                                .styleable(itemStyleState, rememberSelectItemStyle()),
-                        horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (optionSwatch != null) {
-                            optionSwatch(option)
-                        }
+                options.groupBy(optionGroup).entries.forEachIndexed { index, (group, members) ->
+                    if (index > 0) FieldSeparator()
+                    if (group != null) {
                         Text(
-                            modifier = Modifier.weight(1f),
-                            variant = TextVariant.BodySmall,
-                        ) { optionLabel(option) }
-                        Box(modifier = Modifier.size(currentTheme.icons.smallSize)) {
-                            if (isSelected) {
-                                DocIcon(Lucide.Check)
+                            modifier =
+                                Modifier
+                                    .padding(horizontal = twSpacing.sm, vertical = twSpacing.xs)
+                                    .semantics { heading() },
+                            variant = TextVariant.LabelSmall,
+                            textStyle = TextColors.Muted,
+                        ) { group }
+                    }
+                    members.forEach { option ->
+                        val isSelected = optionLabel(option) == value
+                        val itemInteractionSource = remember { MutableInteractionSource() }
+                        val itemStyleState = remember { MutableStyleState(itemInteractionSource) }
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .selectable(
+                                        selected = isSelected,
+                                        enabled = optionEnabled(option),
+                                        interactionSource = itemInteractionSource,
+                                        indication = null,
+                                        role = Role.RadioButton,
+                                    ) {
+                                        onValueChange(option)
+                                        open = false
+                                    }
+                                    .styleable(itemStyleState, rememberSelectItemStyle()),
+                            horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (optionSwatch != null) {
+                                optionSwatch(option)
+                            }
+                            Text(
+                                modifier = Modifier.weight(1f),
+                                variant = TextVariant.BodySmall,
+                            ) { optionLabel(option) }
+                            Box(modifier = Modifier.size(currentTheme.icons.smallSize)) {
+                                if (isSelected) {
+                                    DocIcon(Lucide.Check)
+                                }
                             }
                         }
                     }
