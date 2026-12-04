@@ -175,7 +175,16 @@ def sheet_panel_text(frame):
             if dark[offset:offset + text.width].count(255) > minimum_ink]
     if not rows or rows[0] == 0 or rows[-1] + text.width == len(dark):
         return None
-    return top + rows[0] // text.width, dark[rows[0]:rows[-1] + text.width]
+
+    # A fractional vertical position changes which antialiased edge pixels pass
+    # the ink threshold. Expand each row horizontally by one pixel for matching
+    # the landmark while retaining its original vertical position and pixel diff.
+    ink = bytearray()
+    for offset in range(rows[0], rows[-1] + text.width, text.width):
+        row = dark[offset:offset + text.width]
+        nearby = zip(row, b"\0" + row[:-1], row[1:] + b"\0")
+        ink.extend(pixel | left | right for pixel, left, right in nearby)
+    return top + rows[0] // text.width, ink
 
 
 def matching_sheet_text(reference, candidate, width):
