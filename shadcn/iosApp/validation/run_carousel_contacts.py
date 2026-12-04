@@ -235,9 +235,24 @@ def perform_session(port, session, device, bundle, output, transport_only, resul
     journal = Path(container) / "Documents" / "carousel-contact-journal.json"
     assert journal.is_file() and json.loads(journal.read_text()) == [], "Contact fixture was not freshly armed"
 
+    settings_route = f"{route}/appium/settings"
+    # WDA normally waits for animations after every action request. This
+    # session must send the next contact while the Carousel is still settling.
+    request(port, "POST", settings_route, body={"settings": {"animationCoolOffTimeout": 0}})
+    settings = request(port, "GET", settings_route)
+    assert settings["animationCoolOffTimeout"] == 0, "WDA still waits for animations after input"
+    save(output / "actions-settings.json", {"animationCoolOffTimeout": settings["animationCoolOffTimeout"]})
+
     def act():
-        request(port, "POST", f"{route}/actions", body=payload, timeout=22)
-        save(output / "actions-result.json", {"status": "accepted"})
+        receipts = {}
+        try:
+            for stage in ("seed", "overlap"):
+                receipt = {"status": "submitted", "submittedMonotonicNs": time.monotonic_ns()}
+                receipts[stage] = receipt
+                request(port, "POST", f"{route}/actions", body=payload[stage], timeout=22)
+                receipt.update(status="accepted", acceptedMonotonicNs=time.monotonic_ns())
+        finally:
+            save(output / "actions-result.json", receipts)
 
     video = output / "contacts.mov"
     try:

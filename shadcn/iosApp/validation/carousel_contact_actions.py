@@ -2,8 +2,8 @@
 
 Supply portrait logical screen coordinates from the audit app. Place the
 secondary point in the same window, outside the Carousel and off any control.
-The optional external WebDriverAgent receives the JSON as a single /actions
-request. This script does not start or install a driver.
+Send the named seed and overlap payloads to the external WebDriverAgent's
+/actions route in that order. This script does not start or install a driver.
 
 At x=12 and y=window midY+8, the video marker is magenta, cyan, yellow,
 green, red, then blue for the six expected phases. Compare slide exposure
@@ -30,12 +30,23 @@ def touch_source(name, actions):
 def build_actions(seed_start, seed_end, hold, secondary):
     down = {"type": "pointerDown", "button": 0}
     up = {"type": "pointerUp", "button": 0}
-    return {"actions": [
-        touch_source("seed", [move(seed_start), down, move(seed_end, 340), up]),
-        # WDA starts contact at its first positioning move, so put the delay before that move.
-        touch_source("primary", [pause(385), move(hold), down, pause(455), up]),
-        touch_source("secondary", [pause(535), move(secondary), down, pause(140), up]),
-    ]}
+    return {
+        "seed": {"actions": [
+            touch_source("seed", [move(seed_start), down, move(seed_end, 340), up]),
+        ]},
+        "overlap": {"actions": [
+            # WDA 17.2.0 advances each source independently and starts contact
+            # at its first positioning move. Both sources have the same tick
+            # durations, and the secondary waits before its first move.
+            # Appium drops the zero-duration alignment pauses before forwarding.
+            touch_source("primary", [
+                move(hold), down, pause(150), pause(0), pause(0), pause(140), pause(0), pause(165), up,
+            ]),
+            touch_source("secondary", [
+                pause(0), pause(0), pause(150), move(secondary), down, pause(140), up, pause(165), pause(0),
+            ]),
+        ]},
+    }
 
 
 def verify_journal(events):
