@@ -353,7 +353,6 @@ struct CarouselInteractionFixture: View {
     @Environment(\.shadcnTheme) private var theme
     @State private var selection = 0
     @State private var activated = 0
-    @State private var rowHeight: CGFloat = 0
 
     private var heights: [CGFloat] { [132, 184, navigation == .sides ? 84 : 154] }
     private let colors: [Color] = [
@@ -388,19 +387,9 @@ struct CarouselInteractionFixture: View {
                 .shadcnTheme(nova ? Theme(preset: .nova) : theme)
                 .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
                 .disabled(disabled)
-                .background(Group {
-                    if navigation == .sides {
-                        GeometryReader { geometry in
-                            Color.clear.preference(key: CarouselAuditRowHeight.self, value: geometry.size.height)
-                        }
-                        .accessibilityHidden(true)
-                    }
-                })
-                .onPreferenceChange(CarouselAuditRowHeight.self) { [height = $rowHeight] value in
-                    height.wrappedValue = value
-                }
                 if navigation == .sides {
-                    Text("Carousel row height: \(Int(rowHeight.rounded()))")
+                    // The native AX audit measures the space from Bound selection to this sibling.
+                    Text("Carousel row end")
                 }
                 Text("Activated slide: \(activated)")
                 Button("Jump to last slide") { selection = heights.count - 1 }
@@ -408,14 +397,6 @@ struct CarouselInteractionFixture: View {
             }
             .padding(24)
         }
-    }
-}
-
-private struct CarouselAuditRowHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = nextValue()
     }
 }
 

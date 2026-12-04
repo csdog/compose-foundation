@@ -79,9 +79,11 @@ def verify_side_status(client, args):
         status = f"Page {page} of 3"
         label = f"Slide {page}"
         action = f"Activate slide {page}"
+        before_row = f"Bound selection: {page}"
+        after_row = "Carousel row end"
         expected_height = {1: 132, 2: 184, 3: 132}[page]
         rows = expect(
-            status, label, action, f"Bound selection: {page}", f"Carousel row height: {expected_height}",
+            status, label, action, before_row, after_row,
             "Previous", "Next",
             absent=tuple(
                 name for other in (1, 2, 3) if other != page
@@ -105,10 +107,19 @@ def verify_side_status(client, args):
         assert frame["y"] + frame["height"] <= rows["Previous"]["frame"]["y"] + 0.1, (
             "Page status must sit above Previous"
         )
-        previous = rows["Previous"]["frame"]
-        row_mid_y = previous["y"] + previous["height"] / 2
-        row_top = row_mid_y - expected_height / 2
-        row_bottom = row_mid_y + expected_height / 2
+        # Both markers are independent siblings of the row in the fixture's 12 pt VStack.
+        stack_spacing = 12
+        top_marker = rows[before_row]["frame"]
+        row_top = top_marker["y"] + top_marker["height"] + stack_spacing
+        row_bottom = rows[after_row]["frame"]["y"] - stack_spacing
+        measured_height = row_bottom - row_top
+        print(f"Side page {page}: measured {measured_height:.2f} pt from native AX siblings", flush=True)
+        assert abs(measured_height - expected_height) <= 0.1, (
+            f"Expected a {expected_height} pt row, measured {measured_height:.2f} pt"
+        )
+        assert abs(center(rows["Previous"], "y") - (row_top + row_bottom) / 2) <= 1, (
+            "Side arrows must remain centered in the row"
+        )
         for name in (status, "Previous", "Next", label, action):
             other = rows[name]["frame"]
             assert row_top - 0.1 <= other["y"] and other["y"] + other["height"] <= row_bottom + 0.1, (
