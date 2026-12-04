@@ -191,6 +191,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
         let outputDirectory = try prepareOutputDirectory()
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
+        let calendarCases = try names.contains("calendar") ? loadCalendarCases() : []
         var count = 0
         for name in names.sorted() {
             if name == "popover", !popoverCases.isEmpty {
@@ -204,19 +205,25 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 continue
             }
             guard let fixture = fixtures[name] else { continue }
-            for dark in [false, true] {
+            let cases: [CalendarAuditCase?] = name == "calendar" && !calendarCases.isEmpty
+                ? calendarCases.map(Optional.some) : [nil]
+            for (calendarCase, dark) in cases.flatMap({ item in [false, true].map { (item, $0) } }) {
                 let scheme: ColorScheme = dark ? .dark : .light
                 let palette = Theme().palette(for: scheme)
                 window.overrideUserInterfaceStyle = dark ? .dark : .light
                 let useComparisonViewport = name == "tabs" || name == "button"
                 let content: AnyView
-                switch name {
-                case "tabs": content = AnyView(TabsInitialScreenshotFixture())
-                case "button": content = AnyView(ButtonInitialScreenshotFixture())
-                default:
-                    content = AnyView(fixture().padding(16)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(palette.background))
+                if let calendarCase {
+                    content = AnyView(CalendarScreenshotFixture(example: calendarCase.variant))
+                } else {
+                    switch name {
+                    case "tabs": content = AnyView(TabsInitialScreenshotFixture())
+                    case "button": content = AnyView(ButtonInitialScreenshotFixture())
+                    default:
+                        content = AnyView(fixture().padding(16)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(palette.background))
+                    }
                 }
                 let host = UIHostingController(rootView: content
                     .environment(\.colorScheme, scheme)
@@ -230,7 +237,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let format = UIGraphicsImageRendererFormat()
                 format.scale = 1
                 var bounds = root.view.bounds
-                if useComparisonViewport {
+                if let calendarCase {
+                    let viewport = calendarCase.viewport
+                    guard viewport.count == 2, viewport[0] > 0, viewport[1] > 0,
+                          CGFloat(viewport[0]) <= bounds.width, CGFloat(viewport[1]) <= bounds.height else {
+                        throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Unexpected Calendar viewport"])
+                    }
+                    bounds.size = CGSize(width: CGFloat(viewport[0]), height: CGFloat(viewport[1]))
+                    format.preferredRange = .standard
+                    format.opaque = true
+                } else if useComparisonViewport {
                     // Compare the shared viewport at one pixel per layout point.
                     bounds.size.height = min(bounds.height, 520)
                     format.preferredRange = .standard
@@ -244,7 +260,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
                 }
                 let appearance = dark ? "dark" : "light"
-                try data.write(to: outputDirectory.appendingPathComponent("\(name)-\(appearance).png"))
+                let filename = calendarCase.map { "calendar-\($0.variant.rawValue)-initial" } ?? name
+                try data.write(to: outputDirectory.appendingPathComponent("\(filename)-\(appearance).png"))
                 host.willMove(toParent: nil)
                 host.view.removeFromSuperview()
                 host.removeFromParent()
@@ -253,6 +270,21 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
         window.rootViewController = UIHostingController(rootView: Text("Rendered \(count) audit fixtures"))
         return count
+    }
+
+    private func loadCalendarCases() throws -> [CalendarAuditCase] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        struct Plan: Decodable {
+            struct Component: Decodable { let platformCases: [String: [CalendarAuditCase]]? }
+            let components: [String: Component]
+        }
+        let plan = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: manifest))
+        guard let calendar = plan.components["calendar"] else { return [] }
+        guard let cases = calendar.platformCases?["swiftui-ios"], !cases.isEmpty,
+              cases.allSatisfy({ $0.status == "initial" }) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return cases
     }
 
     private func loadPopoverCases() throws -> [PopoverAuditCase] {
@@ -330,6 +362,65 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
         }
         try data.write(to: outputDirectory.appendingPathComponent(name + ".png"))
+    }
+}
+
+private struct CalendarAuditCase: Decodable {
+    let variant: CalendarScreenshotFixture.Example
+    let status: String
+    let viewport: [Int]
+}
+
+private struct CalendarScreenshotFixture: View {
+    enum Example: String, Decodable { case `default`, basic, caption, range, rtl }
+
+    private static var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = TimeZone(secondsFromGMT: 0)!
+        value.firstWeekday = 1
+        return value
+    }
+
+    private static func date(_ month: Int, _ day: Int) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: Date?
+    @State private var range: CalendarRange? = .init(start: Self.date(1, 12), end: Self.date(2, 11))
+    let example: Example
+
+    init(example: Example) {
+        self.example = example
+        _selection = State(initialValue: example == .default || example == .rtl ? Self.date(11, 27) : nil)
+    }
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        light.primary = .black
+        let theme = Theme(preset: .nova, light: light)
+        let rightToLeft = example == .rtl
+        return calendarView
+            .frame(width: 324)
+            .environment(\.calendar, Self.calendar)
+            .environment(\.locale, Locale(identifier: rightToLeft ? "ar_SA@numbers=latn" : "en_US"))
+            .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+            .shadcnTheme(theme)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private var calendarView: some View {
+        if example == .range {
+            Shadcn.Calendar(range: $range, initialMonth: Self.date(1, 1), numberOfMonths: 2)
+        } else {
+            Shadcn.Calendar(selection: $selection, captionLayout: example == .basic ? .label : .dropdown,
+                               referenceDate: Self.date(11, 27))
+        }
     }
 }
 
