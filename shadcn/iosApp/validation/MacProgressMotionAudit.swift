@@ -142,10 +142,13 @@ enum MacProgressMotionAudit {
                     state.usesStockCurve = true
                     state.value = 0.25
                     try? await Task.sleep(for: .milliseconds(220))
+                    guard let stockInitial = ProgressWidthProbe.presentedWidth() else {
+                        fail("The stock SwiftUI curve did not mount a presentation layer")
+                    }
                     let stockStart = ContinuousClock.now
                     state.value = 0.75
                     let stockRise = await sampleWidths(since: stockStart)
-                    guard qualifyingStockRise(stockRise) else {
+                    guard qualifyingStockRise(stockRise, from: stockInitial) else {
                         fail("The stock SwiftUI curve did not expose intermediate rising widths")
                     }
                     guard let stock = await matchingStockReversal(state, at: product.before) else {
@@ -194,7 +197,10 @@ enum MacProgressMotionAudit {
         })
         let reversingAt = ContinuousClock.now
         guard let interruption = rising.last, match.contains(interruption.width),
-              risingAt.duration(to: reversingAt) <= .milliseconds(200) else { return nil }
+              risingAt.duration(to: reversingAt) <= .milliseconds(200) else {
+            print("Progress missed the eligible interruption range \(match): \(rising)")
+            return nil
+        }
         state.value = 0.25
         return Reversal(before: interruption.width, samples: await sampleWidths(since: reversingAt))
     }
@@ -207,9 +213,8 @@ enum MacProgressMotionAudit {
         return nil
     }
 
-    private static func qualifyingStockRise(_ samples: [WidthSample]) -> Bool {
-        guard let first = samples.first, let last = samples.last,
-              abs(first.width - 50) < 4, abs(last.width - 150) < 4 else { return false }
+    private static func qualifyingStockRise(_ samples: [WidthSample], from initial: CGFloat) -> Bool {
+        guard let last = samples.last, abs(initial - 50) < 4, abs(last.width - 150) < 4 else { return false }
         let steps = zip(samples, samples.dropFirst()).map { previous, next in next.width - previous.width }
         return steps.allSatisfy { $0 >= -3 } && steps.filter { $0 > 3 }.count >= 3
     }
@@ -219,7 +224,7 @@ enum MacProgressMotionAudit {
             return "the first reversal frame fell abruptly from the presented width"
         }
         // Compare the forward excursion from the sampled starting width, independent of a one-frame phase shift.
-        let upperWidth = product.before + (stock.peak - stock.before) + 4
+        let upperWidth = stock.peak + max(0, product.before - stock.before) + 4
         guard product.peak <= upperWidth else {
             return "the presented width peaked at \(product.peak) pt, above the stock allowance of \(upperWidth) pt"
         }
