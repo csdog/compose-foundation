@@ -318,6 +318,8 @@ struct ThemePresetSample: View {
     @ViewBuilder
     private var editor: some View {
         let input = Input("Display name", text: $name)
+            // Give the editor the same accessible name as its visible form label.
+            .accessibilityLabel(Text("Display name"))
         if let inputGeometrySize {
             input.environment(\.sizeCategory, inputGeometrySize).background(Color.black)
         } else {
