@@ -6,6 +6,8 @@ from pathlib import Path
 import subprocess
 import time
 
+from simulator_ax_startup import wait_for_initial_ax
+
 
 def query_simulator(command, *, timeout=10):
     try:
@@ -41,8 +43,11 @@ def verify_side_status(client, args):
         else:
             prefix.with_suffix(".xctest.json").write_bytes(snapshot)
 
-    def snapshot():
-        result = query_simulator(describe_side)
+    def snapshot(startup_timeout=None):
+        if startup_timeout is None:
+            result = query_simulator(describe_side)
+        else:
+            result = subprocess.run(describe_side, capture_output=True, timeout=startup_timeout)
         if result.returncode and b"no frontmost application" in result.stderr:
             return b'{"elements":[]}', [], {}
         result.check_returncode()
@@ -53,9 +58,17 @@ def verify_side_status(client, args):
 
     def expect(*present, absent=(), ax_stage=None):
         deadline = time.monotonic() + 4
+
+        def matches(rows):
+            return set(present) <= rows.keys() and not rows.keys() & absent
+
+        first_page = args.initial_ax_warmup and ax_stage == "page-1"
         while True:
-            raw, labels, rows = snapshot()
-            if set(present) <= rows.keys() and not rows.keys() & absent:
+            if first_page:
+                raw, labels, rows = wait_for_initial_ax(snapshot, lambda result: matches(result[2]), "Carousel side page 1")
+            else:
+                raw, labels, rows = snapshot()
+            if matches(rows):
                 if ax_stage:
                     save_ax(ax_stage, raw)
                     assert all(labels.count(label) == 1 for label in present), "Expected distinct AX elements"
@@ -154,9 +167,10 @@ def main():
     parser.add_argument("--capture-drag")
     parser.add_argument("--side-status", action="store_true", help="Check side layout accessibility and row dimensions")
     parser.add_argument("--ax-output", type=Path, help="Save complete side-layout AX snapshots")
+    parser.add_argument("--initial-ax-warmup", action="store_true", help="Wait once for side page one after launch")
     args = parser.parse_args()
-    if args.ax_output is not None and not args.side_status:
-        parser.error("--ax-output requires --side-status")
+    if (args.ax_output is not None or args.initial_ax_warmup) and not args.side_status:
+        parser.error("--ax-output and --initial-ax-warmup require --side-status")
     client = [args.idb, "--companion", args.companion]
     if args.side_status:
         verify_side_status(client, args)
