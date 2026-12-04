@@ -113,6 +113,11 @@ def is_green(rgb):
     return g > 185 and max(r, b) < 80
 
 
+def is_red(rgb):
+    r, g, b = rgb
+    return r > 185 and max(g, b) < 80
+
+
 def crop_origin(path):
     with Image.open(path) as source:
         if source.size != (1206, 2622):
@@ -157,8 +162,11 @@ def frames_and_times(directory, x, ruler_y, movie="recording.mov", *, report_dir
         ruler = offset + (above + 4) * STRIP_WIDTH * 3
         flag = ruler + 18 * 3
         center = ruler + STRIP_WIDTH // 2 * 3
-        if not is_green(data[flag:flag + 3]) or not is_cyan(data[center:center + 3]):
-            yield (timestamp, False, None, None)
+        marker = data[flag:flag + 3]
+        ruler_visible = is_cyan(data[center:center + 3])
+        if not ruler_visible or not is_green(marker):
+            state = "ready" if ruler_visible and is_red(marker) else "unavailable"
+            yield (timestamp, state, None, None)
             continue
         gray = offset + (crop_height - 1) * STRIP_WIDTH * 3
         # Compare the measured strip with a plain gray patch drawn in the same
@@ -171,7 +179,7 @@ def frames_and_times(directory, x, ruler_y, movie="recording.mov", *, report_dir
         used = [(2 + i, value) for i, value in enumerate(contrast) if value >= max(5, peak * 0.65)]
         center_pt = (sum(x * value for x, value in used) / sum(value for _, value in used)
                      if len(used) >= 6 else None)
-        yield (timestamp, True, center_pt, max(map(abs, contrast)))
+        yield (timestamp, "active", center_pt, max(map(abs, contrast)))
 
 
 def direction_evidence(points, sign):
@@ -192,12 +200,15 @@ def direction_evidence(points, sign):
     return largest
 
 
-def verify(directory, x, y, direction, reduced, movie="recording.mov", *, report_dir=None):
+def verify(directory, x, y, direction, reduced, movie="recording.mov", *, report_dir=None, require_activation=False):
     samples = list(frames_and_times(directory, x, y, movie, report_dir=report_dir))
-    start = next((i for i, sample in enumerate(samples) if sample[1]), None)
+    start = next((i for i, sample in enumerate(samples) if sample[1] == "active"), None)
     if start is None:
         raise AssertionError("No active Shimmer marker in the recording")
     first = samples[start][0]
+    if require_activation and (start == 0 or samples[start - 1][1] != "ready"
+                               or first - samples[start - 1][0] > MAX_FRAME_GAP_MS):
+        raise CaptureUnavailable("The original recording missed the red-to-green Shimmer activation")
     end = next((i for i in range(start + 1, len(samples)) if samples[i][0] - first >= SAMPLE_WINDOW_MS), None)
     if end is None:
         raise AssertionError("Recording did not retain the active Shimmer page for a full cycle")
@@ -208,6 +219,8 @@ def verify(directory, x, y, direction, reduced, movie="recording.mov", *, report
         "frames": [{"ms": round(t - first, 3), "center_pt": center, "contrast": contrast}
                    for t, _, center, contrast in observed],
     }
+    if require_activation:
+        summary["activation_gap_ms"] = round(first - samples[start - 1][0], 3)
     sign = 1 if direction == "ltr" else -1
     count, span = direction_evidence(observed, sign)
     reverse_count, reverse_span = direction_evidence(observed, -sign)
@@ -216,7 +229,7 @@ def verify(directory, x, y, direction, reduced, movie="recording.mov", *, report
     ((report_dir or directory) / "motion.json").write_text(json.dumps(summary, indent=2) + "\n")
     if max(gaps) > MAX_FRAME_GAP_MS:
         raise CaptureUnavailable(f"Shimmer cadence gap {max(gaps):.1f} ms exceeded {MAX_FRAME_GAP_MS} ms")
-    if not all(item[1] for item in observed):
+    if not all(item[1] == "active" for item in observed):
         raise AssertionError("The active Shimmer marker was lost during the measurement window")
     if reduced:
         if any(center is not None or abs(contrast) > 3 for _, _, center, contrast in observed):
@@ -233,7 +246,9 @@ def main():
     native_arguments = ("device", "bundle", "idb", "companion")
     for argument in native_arguments:
         parser.add_argument(f"--{argument}")
-    parser.add_argument("--replay", type=Path, help="Replay an existing returned .mp4 or .mov recording")
+    parser.add_argument("--replay", type=Path, help="Replay an existing .mp4 or .mov recording")
+    parser.add_argument("--replay-first-activation", action="store_true",
+                        help="Require the filmed ready-to-active edge when replaying a first-run recording")
     parser.add_argument("--replay-origin", type=Path,
                         help="Directory with inactive.png and settings.json (default: beside the recording)")
     parser.add_argument("--replay-output", type=Path, help="New directory for replay verification JSON")
@@ -252,12 +267,13 @@ def main():
                 raise AssertionError("Replay requires recorded LTR or RTL settings with system Reduce Motion off")
             x, y = crop_origin(origin / "inactive.png")
             args.replay_output.mkdir(parents=True)
-            verify(args.replay.parent, x, y, direction, False, args.replay.name, report_dir=args.replay_output)
+            verify(args.replay.parent, x, y, direction, False, args.replay.name, report_dir=args.replay_output,
+                   require_activation=args.replay_first_activation)
         except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
             raise SystemExit(f"FAIL {args.replay.parent.name}: {error}") from error
         return
-    if args.replay_origin or args.replay_output:
-        parser.error("--replay-origin and --replay-output require --replay")
+    if args.replay_origin or args.replay_output or args.replay_first_activation:
+        parser.error("Replay options require --replay")
     missing = [f"--{argument}" for argument in native_arguments if getattr(args, argument) is None]
     if missing:
         parser.error("the following arguments are required: " + ", ".join(missing))
@@ -267,7 +283,10 @@ def main():
     client = [*companion, "ui"]
     returned_idb_scope = os.environ.get("SHIMMER_RETURNED_IDB_ONLY")
     returned_idb_only = returned_idb_scope in ("1", "ltr")
-    idb_recorder = [*companion, "record-video"] if returned_idb_only else None
+    first_idb_only = os.environ.get("SHIMMER_FIRST_IDB_LTR") == "1"
+    if returned_idb_only and first_idb_only:
+        parser.error("Select either the first-run or returned idb recording")
+    idb_recorder = [*companion, "record-video"] if first_idb_only or returned_idb_only else None
 
     def launch(direction, reduced):
         documents = Path(run(*sim, "get_app_container", args.device, args.bundle, "data")) / "Documents"
@@ -320,7 +339,7 @@ def main():
                 trigger()
             # idb logs the start request, not when the companion emits its first frame.
             # The report still requires 2.1 seconds of original motion evidence.
-            time.sleep(4.25 if returned_idb_only else 3.25)
+            time.sleep(4.25 if idb_recorder else 3.25)
 
     failures = []
     origins = {}
@@ -331,8 +350,9 @@ def main():
             case.mkdir(parents=True, exist_ok=True)
             try:
                 origin = prepare(case)
-                movie = "recording.mp4" if returned_idb_only else "recording.mov"
-                verify(case, *crop_origin(origin / "inactive.png"), direction, reduced, movie)
+                movie = "recording.mp4" if idb_recorder else "recording.mov"
+                verify(case, *crop_origin(origin / "inactive.png"), direction, reduced, movie,
+                       require_activation=first_idb_only)
                 return
             except (AssertionError, OSError, ValueError, subprocess.SubprocessError) as error:
                 (case / "failure.txt").write_text(f"{error}\n")
@@ -344,6 +364,8 @@ def main():
 
     def record_first(case, direction, reduced):
         command, settings = launch(direction, reduced)
+        if first_idb_only:
+            wait_label("Shimmer ready")
         try:
             record_case(case, command.touch, settings=settings)
         finally:
@@ -378,10 +400,13 @@ def main():
             raise AssertionError("The one-shot activation command was not consumed")
         return record_return(case, direction)
 
-    if returned_idb_only:
-        returned_directions = ("ltr",) if returned_idb_scope == "ltr" else ("ltr", "rtl")
-        for direction in returned_directions:
-            check_case(f"{direction}-returned", lambda case: just_record_return(case, direction), direction, False)
+    if first_idb_only or returned_idb_only:
+        if first_idb_only:
+            check_case("ltr-first", lambda case: record_first(case, "ltr", False), "ltr", False)
+        else:
+            returned_directions = ("ltr",) if returned_idb_scope == "ltr" else ("ltr", "rtl")
+            for direction in returned_directions:
+                check_case(f"{direction}-returned", lambda case: just_record_return(case, direction), direction, False)
         if failures:
             raise SystemExit(f"Shimmer cases without verified evidence: {', '.join(failures)}")
         return
