@@ -167,7 +167,9 @@ def sheet_panel_text(frame):
     # Use its central ink as a landmark, away from the rounded corners and footer.
     top = frame.height // 3
     text = frame.crop((frame.width // 4, top, frame.width * 3 // 4, frame.height * 2 // 3))
-    dark = text.convert("L").point(lambda value: 255 if value < 112 else 0).tobytes()
+    # The 50% linear-light midpoint encodes as 188 in sRGB. Include antialiased
+    # pixels darker than that midpoint so the landmark survives subpixel motion.
+    dark = text.convert("L").point(lambda value: 255 if value < 188 else 0).tobytes()
     minimum_ink = text.width // 40
     if not dark:
         return None
@@ -175,16 +177,7 @@ def sheet_panel_text(frame):
             if dark[offset:offset + text.width].count(255) > minimum_ink]
     if not rows or rows[0] == 0 or rows[-1] + text.width == len(dark):
         return None
-
-    # A fractional vertical position changes which antialiased edge pixels pass
-    # the ink threshold. Expand each row horizontally by one pixel for matching
-    # the landmark while retaining its original vertical position and pixel diff.
-    ink = bytearray()
-    for offset in range(rows[0], rows[-1] + text.width, text.width):
-        row = dark[offset:offset + text.width]
-        nearby = zip(row, b"\0" + row[:-1], row[1:] + b"\0")
-        ink.extend(pixel | left | right for pixel, left, right in nearby)
-    return top + rows[0] // text.width, ink
+    return top + rows[0] // text.width, dark[rows[0]:rows[-1] + text.width]
 
 
 def matching_sheet_text(reference, candidate, width):
