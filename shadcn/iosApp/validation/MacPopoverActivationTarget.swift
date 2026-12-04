@@ -24,10 +24,9 @@ private final class MacPopoverActivationTarget: NSObject, NSApplicationDelegate 
             exit(1)
         }
         let app = NSApplication.shared
-        guard app.setActivationPolicy(.regular) else {
-            target.log("INCONCLUSIVE: AppKit declined the target's regular activation policy")
-            exit(1)
-        }
+        let startupPolicy = app.activationPolicy()
+        let requestedRegularPolicy = startupPolicy == .regular || app.setActivationPolicy(.regular)
+        target.log("TRACE: helper policy at entry=\(startupPolicy.rawValue), accepted=\(requestedRegularPolicy), current=\(app.activationPolicy().rawValue)")
         app.delegate = target
         withExtendedLifetime(target) { app.run() }
     }
@@ -40,6 +39,12 @@ private final class MacPopoverActivationTarget: NSObject, NSApplicationDelegate 
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let app = NSApplication.shared
+        // LaunchServices can establish the policy later than NSApplication.shared.
+        // Its setter result is not evidence of foreground activation.
+        if app.activationPolicy() != .regular {
+            let requestedRegularPolicy = app.setActivationPolicy(.regular)
+            log("TRACE: helper policy after launch accepted=\(requestedRegularPolicy), current=\(app.activationPolicy().rawValue)")
+        }
         let stop = channel.appendingPathComponent("stop")
         let stopped = channel.appendingPathComponent("stopped")
         let request = channel.appendingPathComponent("request")
