@@ -106,15 +106,7 @@ class CreateChartColorTest {
         rule.onNodeWithText("Base Color").performClick()
         rule.onNodeWithText("Olive").performClick()
         assertBar(TwColors.olive500)
-        rule.onNode(hasText("Menu") and !hasText("Default / Solid")).performClick()
-        rule.onNode(hasText("Reset") and hasText("⇧R")).performClick()
-        rule.onNodeWithText("Reset to defaults?").assertIsDisplayed()
-        rule.onNode(hasText("Cancel") and isFocused()).performClick()
-        assertBar(TwColors.olive500)
-        rule.onNode(hasText("Menu") and !hasText("Default / Solid")).performClick()
-        rule.onNode(hasText("Reset") and hasText("⇧R")).performClick()
-        rule.onNode(hasText("Reset") and hasAnySibling(hasText("Cancel") and isFocused())).performClick()
-        assertBar(TwColors.neutral500)
+        cancelAndConfirmReset()
         rule.runOnIdle {
             assertEquals(BaseColor.Neutral, base)
             assertEquals(Accent.Base, accent)
@@ -124,6 +116,18 @@ class CreateChartColorTest {
             .requestFocus()
             .performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Z) } }
         assertBar(TwColors.olive500)
+    }
+
+    private fun cancelAndConfirmReset() {
+        rule.onNode(hasText("Menu") and !hasText("Default / Solid")).performClick()
+        rule.onNode(hasText("Reset") and hasText("⇧R")).performClick()
+        rule.onNodeWithText("Reset to defaults?").assertIsDisplayed()
+        rule.onNode(hasText("Cancel") and isFocused()).performClick()
+        assertBar(TwColors.olive500)
+        rule.onNode(hasText("Menu") and !hasText("Default / Solid")).performClick()
+        rule.onNode(hasText("Reset") and hasText("⇧R")).performClick()
+        rule.onNode(hasText("Reset") and hasAnySibling(hasText("Cancel") and isFocused())).performClick()
+        assertBar(TwColors.neutral500)
     }
 
     @Test fun contributionChartUsesSixOfficialValuesAndProportionalGeometry() {

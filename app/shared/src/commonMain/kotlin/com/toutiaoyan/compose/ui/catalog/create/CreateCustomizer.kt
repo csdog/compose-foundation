@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,29 +29,16 @@ import androidx.compose.foundation.style.fillWidth
 import androidx.compose.foundation.style.styleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -60,9 +46,6 @@ import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lock
 import com.composables.icons.lucide.LockOpen
 import com.composables.icons.lucide.Lucide
-import com.composables.icons.lucide.Menu
-import com.composables.icons.lucide.Redo
-import com.composables.icons.lucide.Undo
 import com.toutiaoyan.compose.tailwind.core.TwColors
 import com.toutiaoyan.compose.tailwind.core.twSpacing
 import com.toutiaoyan.compose.tailwind.style.ringShadow
@@ -70,14 +53,6 @@ import com.toutiaoyan.compose.ui.catalog.docs.CopyLabel
 import com.toutiaoyan.compose.ui.catalog.docs.CREATE_PROFILE_FILENAME
 import com.toutiaoyan.compose.ui.catalog.docs.DocIcon
 import com.toutiaoyan.compose.ui.catalog.docs.sourceInstallations
-import com.toutiaoyan.compose.ui.components.alertdialog.AlertDialog
-import com.toutiaoyan.compose.ui.components.alertdialog.AlertDialogAction
-import com.toutiaoyan.compose.ui.components.alertdialog.AlertDialogCancel
-import com.toutiaoyan.compose.ui.components.alertdialog.AlertDialogContent
-import com.toutiaoyan.compose.ui.components.alertdialog.AlertDialogDescription
-import com.toutiaoyan.compose.ui.components.alertdialog.AlertDialogFooter
-import com.toutiaoyan.compose.ui.components.alertdialog.AlertDialogHeader
-import com.toutiaoyan.compose.ui.components.alertdialog.AlertDialogTitle
 import com.toutiaoyan.compose.ui.components.button.Button
 import com.toutiaoyan.compose.ui.components.button.ButtonSize
 import com.toutiaoyan.compose.ui.components.button.ButtonVariant
@@ -89,7 +64,6 @@ import com.toutiaoyan.compose.ui.components.dialog.DialogContent
 import com.toutiaoyan.compose.ui.components.dialog.DialogDescription
 import com.toutiaoyan.compose.ui.components.dialog.DialogFooter
 import com.toutiaoyan.compose.ui.components.dialog.DialogHeader
-import com.toutiaoyan.compose.ui.components.dialog.DialogSize
 import com.toutiaoyan.compose.ui.components.dialog.DialogTitle
 import com.toutiaoyan.compose.ui.components.field.Field
 import com.toutiaoyan.compose.ui.components.field.FieldError
@@ -127,8 +101,7 @@ internal fun CreateCustomizer(
     lockedFields: Set<CreateShuffleField>,
     onToggleLock: (CreateShuffleField) -> Unit,
     onShuffle: () -> Unit,
-    onUndo: (() -> Unit)?,
-    onRedo: (() -> Unit)?,
+    historyActions: CreateHistoryActions,
     dialog: CreateDialog?,
     onDialogChange: (CreateDialog?) -> Unit,
     onToggleTheme: () -> Unit,
@@ -155,21 +128,7 @@ internal fun CreateCustomizer(
     val presetCopy = rememberCopyToClipboard(presetCode)
     val codeCopy = rememberCopyToClipboard(snippet)
     val requestReset = { onDialogChange(CreateDialog.Reset) }
-    val settingsModifier = modifier.onKeyEvent { event ->
-        // Only the settings card handles these shortcuts. Its preview and dialogs
-        // are separate focus roots, so editors retain their own undo and typing.
-        if (event.type != KeyEventType.KeyDown || event.isAltPressed || dialog != null) return@onKeyEvent false
-        val accelerator = event.isCtrlPressed || event.isMetaPressed
-        val action =
-            when {
-                accelerator && event.key == Key.Z -> if (event.isShiftPressed) onRedo else onUndo
-                event.isCtrlPressed && event.key == Key.Y -> onRedo
-                !accelerator && event.isShiftPressed && event.key == Key.R -> requestReset
-                else -> null
-            }
-        action?.invoke()
-        action != null
-    }
+    val settingsModifier = modifier.createSettingsShortcuts(dialog != null, historyActions, requestReset)
 
     Theme(
         preset = configuration.style,
@@ -269,94 +228,7 @@ internal fun CreateCustomizer(
                             .padding(twSpacing.md),
                     verticalArrangement = Arrangement.spacedBy(twSpacing.sm),
                 ) {
-                    // main-menu.tsx in CardHeader with border-b
-                    var menuOpen by remember { mutableStateOf(false) }
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = twSpacing.sm),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(Modifier.weight(1f)) {
-                                Row(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .border(
-                                                1.dp,
-                                                currentTheme.colors.foreground.copy(alpha = 0.10f),
-                                                RoundedCornerShape(8.dp),
-                                            )
-                                            .clickable(
-                                                indication = null,
-                                                interactionSource = remember { MutableInteractionSource() },
-                                            ) { menuOpen = true }
-                                            .padding(horizontal = 7.dp, vertical = twSpacing.sm),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(variant = TextVariant.TitleSmall) { "Menu" }
-                                    DocIcon(Lucide.Menu)
-                                }
-                                AnchoredPopup(open = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                    CreateSettingsPanel(Modifier.widthIn(min = 200.dp, max = 260.dp)) {
-                                        MainMenuItem("Navigate...", "⌘P") {
-                                            menuOpen = false
-                                            onDialogChange(CreateDialog.Commands)
-                                        }
-                                        MainMenuItem("Open Preset...", "O") {
-                                            menuOpen = false
-                                            onDialogChange(CreateDialog.OpenPreset)
-                                        }
-                                        MainMenuItem("Shuffle", "R") {
-                                            menuOpen = false
-                                            onShuffle()
-                                        }
-                                        MainMenuItem("Light/Dark", "D") {
-                                            menuOpen = false
-                                            onToggleTheme()
-                                        }
-                                        FieldSeparator()
-                                        MainMenuItem("Undo", "Ctrl/⌘Z", enabled = onUndo != null) {
-                                            menuOpen = false
-                                            onUndo?.invoke()
-                                        }
-                                        MainMenuItem("Redo", "Ctrl/⌘⇧Z", enabled = onRedo != null) {
-                                            menuOpen = false
-                                            onRedo?.invoke()
-                                        }
-                                        FieldSeparator()
-                                        MainMenuItem("Reset", "⇧R") {
-                                            menuOpen = false
-                                            requestReset()
-                                        }
-                                    }
-                                }
-                            }
-                            Button(
-                                onClick = { onUndo?.invoke() },
-                                enabled = onUndo != null,
-                                variant = ButtonVariant.Ghost,
-                                size = ButtonSize.IconSm,
-                            ) {
-                                Icon(Lucide.Undo, contentDescription = "Undo")
-                            }
-                            Button(
-                                onClick = { onRedo?.invoke() },
-                                enabled = onRedo != null,
-                                variant = ButtonVariant.Ghost,
-                                size = ButtonSize.IconSm,
-                            ) {
-                                Icon(Lucide.Redo, contentDescription = "Redo")
-                            }
-                        }
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(1.dp)
-                                    .background(currentTheme.colors.border),
-                        )
-                    }
+                    CreateMenuHeader(historyActions, onShuffle, onToggleTheme, onDialogChange)
 
                     CreateCustomizerPickers(
                         configuration = configuration,
@@ -432,25 +304,9 @@ internal fun CreateCustomizer(
         }
     }
 
-    AlertDialog(open = dialog == CreateDialog.Reset, onOpenChange = { if (!it) onDialogChange(null) }) {
-        AlertDialogContent(size = DialogSize.Sm) {
-            val cancelFocus = remember { FocusRequester() }
-            AlertDialogHeader {
-                AlertDialogTitle("Reset to defaults?")
-                AlertDialogDescription("This will reset the customization options to their default values.")
-            }
-            AlertDialogFooter {
-                AlertDialogCancel("Cancel", modifier = Modifier.focusRequester(cancelFocus))
-                AlertDialogAction(
-                    "Reset",
-                    onClick = {
-                        onConfigurationChange(configuration.resetDesign())
-                        webProject = webProject.copy(template = CreateWebTemplate.Next, monorepo = false)
-                    },
-                )
-            }
-            LaunchedEffect(Unit) { cancelFocus.requestFocus() }
-        }
+    CreateResetConfirmation(open = dialog == CreateDialog.Reset, onDismiss = { onDialogChange(null) }) {
+        onConfigurationChange(configuration.resetDesign())
+        webProject = webProject.copy(template = CreateWebTemplate.Next, monorepo = false)
     }
 
     Dialog(
@@ -956,7 +812,12 @@ private fun <T> PresetSelectorRow(
             }
         }
 
-        AnchoredPopup(open = open && enabled, onDismissRequest = { open = false }, placement = placement, align = align) {
+        AnchoredPopup(
+            open = open && enabled,
+            onDismissRequest = { open = false },
+            placement = placement,
+            align = align,
+        ) {
             CreateSettingsPanel(
                 Modifier.widthIn(min = 140.dp, max = 280.dp).heightIn(max = CreatePickerMaxHeight).selectableGroup(),
             ) {
@@ -1002,7 +863,7 @@ private fun <T> PresetSelectorRow(
 }
 
 @Composable
-private fun CreateSettingsPanel(
+internal fun CreateSettingsPanel(
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -1024,32 +885,4 @@ private fun CreateSettingsPanel(
                 .verticalScroll(rememberScrollState())
                 .padding(6.dp),
     ) { content() }
-}
-
-@Composable
-private fun MainMenuItem(
-    label: String,
-    shortcut: String,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clickable(
-                    enabled = enabled,
-                    role = Role.Button,
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
-                    onClick = onClick,
-                )
-                .padding(horizontal = twSpacing.sm, vertical = twSpacing.xs),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val labelStyle = if (enabled) TextStyle.Default else TextColors.Muted
-        Text(variant = TextVariant.BodyMedium, textStyle = labelStyle) { label }
-        Text(variant = TextVariant.BodySmall, textStyle = TextColors.Muted) { shortcut }
-    }
 }

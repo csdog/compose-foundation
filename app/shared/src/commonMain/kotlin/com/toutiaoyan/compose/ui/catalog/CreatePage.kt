@@ -30,6 +30,7 @@ import com.toutiaoyan.compose.ui.catalog.create.CreateCustomizer
 import com.toutiaoyan.compose.ui.catalog.create.CreateDialog
 import com.toutiaoyan.compose.ui.catalog.create.CreatePreviewCanvas
 import com.toutiaoyan.compose.ui.catalog.create.CreatePreviewTheme
+import com.toutiaoyan.compose.ui.catalog.create.CreateHistoryActions
 import com.toutiaoyan.compose.ui.catalog.create.CreateSettingsHistory
 import com.toutiaoyan.compose.ui.catalog.create.CreateShuffleField
 import com.toutiaoyan.compose.ui.catalog.create.CreateWelcomeDialog
@@ -92,6 +93,7 @@ fun CreatePage(
         history = history.record(latestConfiguration(), next)
         applyConfiguration(next)
     }
+
     fun applyHistory(change: CreateSettingsHistory.Change?) {
         if (change != null) {
             history = change.history
@@ -99,8 +101,11 @@ fun CreatePage(
         }
     }
 
-    val undo = if (history.canUndo) ({ applyHistory(history.undo(latestConfiguration())) }) else null
-    val redo = if (history.canRedo) ({ applyHistory(history.redo(latestConfiguration())) }) else null
+    val actions =
+        CreateHistoryActions(
+            undo = ({ applyHistory(history.undo(latestConfiguration())) }).takeIf { history.canUndo },
+            redo = ({ applyHistory(history.redo(latestConfiguration())) }).takeIf { history.canRedo },
+        )
     val shuffle = { updateConfiguration(latestConfiguration().shuffled(lockedFields)) }
     LaunchedEffect(getCodeRequest) {
         if (getCodeRequest > 0) dialog = CreateDialog.GetCode
@@ -132,8 +137,7 @@ fun CreatePage(
                         lockedFields = if (field in lockedFields) lockedFields - field else lockedFields + field
                     },
                     onShuffle = shuffle,
-                    onUndo = undo,
-                    onRedo = redo,
+                    historyActions = actions,
                     dialog = dialog,
                     onDialogChange = { dialog = it },
                     onToggleTheme = onToggleTheme,
@@ -188,57 +192,69 @@ fun CreatePage(
             onDismissRequest = { welcomeOpen = false },
         )
 
-        Dialog(open = dialog == CreateDialog.Commands, onOpenChange = { if (!it) dialog = null }) {
-            DialogContent(showCloseButton = false) {
-                Command(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = 480.dp),
-                ) {
-                    // action-menu.tsx CommandInput placeholder
-                    CommandInput(placeholder = "Search")
-                    CommandList {
-                        CommandGroup(heading = "Previews") {
-                            listOf("Preview 01", "Preview 02").forEachIndexed { index, label ->
-                                CommandItem(
-                                    label,
-                                    onSelect = {
-                                        previewIndex = index
-                                        dialog = null
-                                    },
-                                )
-                            }
+        CreateCommands(dialog, { dialog = it }, { previewIndex = it }, shuffle, actions)
+    }
+}
+
+@Composable
+private fun CreateCommands(
+    dialog: CreateDialog?,
+    onDialogChange: (CreateDialog?) -> Unit,
+    onPreviewChange: (Int) -> Unit,
+    onShuffle: () -> Unit,
+    historyActions: CreateHistoryActions,
+) {
+    val (undo, redo) = historyActions
+    Dialog(open = dialog == CreateDialog.Commands, onOpenChange = { if (!it) onDialogChange(null) }) {
+        DialogContent(showCloseButton = false) {
+            Command(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 480.dp),
+            ) {
+                // action-menu.tsx CommandInput placeholder
+                CommandInput(placeholder = "Search")
+                CommandList {
+                    CommandGroup(heading = "Previews") {
+                        listOf("Preview 01", "Preview 02").forEachIndexed { index, label ->
+                            CommandItem(
+                                label,
+                                onSelect = {
+                                    onPreviewChange(index)
+                                    onDialogChange(null)
+                                },
+                            )
                         }
-                        CommandSeparator()
-                        CommandGroup(heading = "Actions") {
-                            CommandItem(
-                                "Shuffle",
-                                onSelect = {
-                                    shuffle()
-                                    dialog = null
-                                },
-                            )
-                            CommandItem(
-                                "Undo",
-                                enabled = undo != null,
-                                onSelect = {
-                                    undo?.invoke()
-                                    dialog = null
-                                },
-                            )
-                            CommandItem(
-                                "Redo",
-                                enabled = redo != null,
-                                onSelect = {
-                                    redo?.invoke()
-                                    dialog = null
-                                },
-                            )
-                            CommandItem("Reset", onSelect = { dialog = CreateDialog.Reset })
-                            CommandItem("Open Preset", onSelect = { dialog = CreateDialog.OpenPreset })
-                            CommandItem("Get Code", onSelect = { dialog = CreateDialog.GetCode })
-                        }
+                    }
+                    CommandSeparator()
+                    CommandGroup(heading = "Actions") {
+                        CommandItem(
+                            "Shuffle",
+                            onSelect = {
+                                onShuffle()
+                                onDialogChange(null)
+                            },
+                        )
+                        CommandItem(
+                            "Undo",
+                            enabled = undo != null,
+                            onSelect = {
+                                undo?.invoke()
+                                onDialogChange(null)
+                            },
+                        )
+                        CommandItem(
+                            "Redo",
+                            enabled = redo != null,
+                            onSelect = {
+                                redo?.invoke()
+                                onDialogChange(null)
+                            },
+                        )
+                        CommandItem("Reset", onSelect = { onDialogChange(CreateDialog.Reset) })
+                        CommandItem("Open Preset", onSelect = { onDialogChange(CreateDialog.OpenPreset) })
+                        CommandItem("Get Code", onSelect = { onDialogChange(CreateDialog.GetCode) })
                     }
                 }
             }
