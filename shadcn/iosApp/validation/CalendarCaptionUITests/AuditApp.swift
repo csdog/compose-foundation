@@ -203,6 +203,9 @@ private final class CalendarCaptionTestDelegate: NSObject, NSApplicationDelegate
 
     @objc private func sampleFocus() {
         guard let window else { return }
+        if diagnosticNextButton == nil, let content = window.contentView {
+            diagnosticNextButton = calendarNextButton(in: content)
+        }
         let selector = NSSelectorFromString("accessibilityFocusedUIElement")
         let focused: NSObject?
         if window.isKeyWindow {

@@ -1,4 +1,4 @@
-name: Calendar macOS AppKit focus and resize diagnostic
+name: Calendar macOS keyboard entry and resize diagnostic
 on: workflow_dispatch
 permissions:
   contents: read
@@ -7,8 +7,8 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 35
     env:
-      CALENDAR_XCUITEST_AFTER_REVISION: 0164dd614845fcbd19faff61f9ae786053336364
-      CALENDAR_XCUITEST_RESIZE_ENTRY: appkit
+      CALENDAR_XCUITEST_AFTER_REVISION: f147396bb21c6ca4ea2785f769640962eac6b0ca
+      CALENDAR_XCUITEST_RESIZE_ENTRY: keyboard
     steps:
       - uses: actions/checkout@v5
         with:

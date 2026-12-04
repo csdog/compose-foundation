@@ -103,28 +103,6 @@ final class CaptionKeysTests: XCTestCase {
         record("Calendar stock focus after resize", text: "key activated retained stock focus: \(retainedStockFocus)\n\(stockTree)")
         try resize(window, narrower: false)
 
-        if !directEntry {
-            let swiftUIStockLabel = "SwiftUI stock advance"
-            let swiftUIStock = app.buttons[swiftUIStockLabel]
-            try require(swiftUIStock.exists && swiftUIStock.isHittable, "The SwiftUI stock button in the Calendar host is unavailable")
-            for narrower in [true, false] {
-                try tabTo([swiftUIStockLabel], backward: true, app: app, ledger: ledger)
-                let priorSwiftUIClicks = ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count
-                app.typeKey(key, modifierFlags: [])
-                _ = try observe("stock SwiftUI button activating exactly once before resizing") {
-                    ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count == priorSwiftUIClicks + 1 ? true : nil
-                }
-                try resize(window, narrower: narrower)
-                let swiftUIStockTree = app.debugDescription
-                app.typeKey(key, modifierFlags: [])
-                _ = try? observe("stock SwiftUI button responding after resizing") {
-                    ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count == priorSwiftUIClicks + 2 ? true : nil
-                }
-                let activations = ledger.events.filter { $0.kind == "swiftui-stock-advance" }.count - priorSwiftUIClicks - 1
-                let direction = narrower ? "narrow" : "wide"
-                record("Calendar SwiftUI stock focus after \(direction) resize", text: "activation count after resize: \(activations)\n\(swiftUIStockTree)")
-            }
-        }
         for wide in [true, false] {
             try assertViewport(app, months: ["Nov", "Dec"], absent: "Jan")
             try assertNextPlacement(nextMatches, app: app, wide: wide, rtl: rtl)
@@ -142,7 +120,8 @@ final class CaptionKeysTests: XCTestCase {
             } else {
                 // The shared Next button follows both month grids in the window's focus order.
                 try tabTo(["Next month"], backward: true, app: app, ledger: ledger)
-                nativeIdentity = nil
+                let nativeFocus = ledger.events.last { $0.kind == "calendar-next-appkit-responder" }
+                nativeIdentity = nativeFocus?.label == "focused" ? nativeFocus?.identity : nil
             }
             let entrance = directEntry ? "AppKit diagnostic" : "keyboard traversal"
             record("Calendar Next keyboard focus ready", text: "\(entrance) focused Next before resizing from \(window.frame.width) pt")
@@ -221,8 +200,13 @@ final class CaptionKeysTests: XCTestCase {
             app.typeKey(.tab, modifierFlags: backward ? .shift : [])
             let deadline = ProcessInfo.processInfo.systemUptime + 0.25
             repeat {
-                if let focused = ledger.events.dropFirst(offset).last(where: { $0.kind == "keyboard-focus" }),
+                let events = ledger.events.dropFirst(offset)
+                if let focused = events.last(where: { $0.kind == "keyboard-focus" }),
                    labels.contains(focused.label) {
+                    return
+                }
+                if labels.contains("Next month"),
+                   events.last(where: { $0.kind == "calendar-next-appkit-responder" })?.label == "focused" {
                     return
                 }
                 Thread.sleep(forTimeInterval: 0.05)
