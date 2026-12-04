@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -37,6 +38,7 @@ import com.toutiaoyan.compose.ui.theme.currentTheme
 import com.toutiaoyan.compose.tailwind.core.twSpacing
 
 private const val GITHUB_URL = "https://github.com/ronjunevaldoz/shadcn-compose"
+internal val LocalCatalogOpenInV0 = compositionLocalOf<(() -> Unit)?> { null }
 
 /**
  * App chrome matching [site-header.tsx](https://github.com/shadcn-ui/ui/blob/main/apps/v4/components/site-header.tsx).
@@ -57,7 +59,6 @@ fun CatalogTopBar(
     onOpenNavigation: () -> Unit = {},
     onSearch: () -> Unit = {},
     searchButtonModifier: Modifier = Modifier,
-    onOpenInV0: (() -> Unit)? = null,
 ) {
     val uriHandler = LocalUriHandler.current
     val compactCreate = isCompact && isOnCreateRoute
@@ -116,20 +117,7 @@ fun CatalogTopBar(
             horizontalArrangement = Arrangement.spacedBy(if (compactCreate) 0.dp else twSpacing.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Button(
-                onClick = onSearch,
-                modifier = searchButtonModifier.then(if (isCompact) Modifier else Modifier.width(160.dp)),
-                variant = if (isCompact) ButtonVariant.Ghost else ButtonVariant.Secondary,
-                size = if (isCompact) ButtonSize.IconSm else ButtonSize.Md,
-                label = "Search documentation",
-                style =
-                    Style {
-                        shape(RoundedCornerShape(8.dp))
-                        if (!isCompact) fillWidth()
-                    },
-            ) {
-                if (isCompact) DocIcon(Lucide.Search) else Text { "Search..." }
-            }
+            CatalogSearchButton(isCompact, onSearch, searchButtonModifier)
             // Link to the actual project; do not invent a star count.
             Button(
                 onClick = { uriHandler.openUri(GITHUB_URL) },
@@ -161,28 +149,7 @@ fun CatalogTopBar(
             if (!compactCreate) HeaderSeparator()
 
             if (isOnCreateRoute) {
-                // DesignerActions: V0 outline + Get Code default (site-header + v0-button.tsx).
-                Button(
-                    onClick = { onOpenInV0?.invoke() },
-                    enabled = onOpenInV0 != null,
-                    variant = ButtonVariant.Outline,
-                    size = if (compactCreate) ButtonSize.IconSm else ButtonSize.Sm,
-                    label = if (onOpenInV0 == null) "Open in v0 unavailable for this preset" else "Open in v0",
-                ) {
-                    Text { if (compactCreate) "v0" else "Open in v0" }
-                }
-                Button(
-                    onClick = onGetCode,
-                    variant = ButtonVariant.Default,
-                    size = if (compactCreate) ButtonSize.IconSm else ButtonSize.Sm,
-                    label = if (compactCreate) "Get Code" else null,
-                ) {
-                    if (compactCreate) {
-                        DocIcon(Lucide.Code, tint = currentTheme.colors.primaryForeground)
-                    } else {
-                        Text { "Get Code" }
-                    }
-                }
+                CreateHeaderActions(compactCreate, onGetCode)
             } else {
                 // Non-designer: New → /create (site-header).
                 Button(
@@ -204,6 +171,58 @@ fun CatalogTopBar(
                 .height(1.dp)
                 .background(currentTheme.colors.border),
     )
+}
+
+@Composable
+private fun CatalogSearchButton(
+    isCompact: Boolean,
+    onSearch: () -> Unit,
+    modifier: Modifier,
+) {
+    Button(
+        onClick = onSearch,
+        modifier = modifier.then(if (isCompact) Modifier else Modifier.width(160.dp)),
+        variant = if (isCompact) ButtonVariant.Ghost else ButtonVariant.Secondary,
+        size = if (isCompact) ButtonSize.IconSm else ButtonSize.Md,
+        label = "Search documentation",
+        style =
+            Style {
+                shape(RoundedCornerShape(8.dp))
+                if (!isCompact) fillWidth()
+            },
+    ) {
+        if (isCompact) DocIcon(Lucide.Search) else Text { "Search..." }
+    }
+}
+
+@Composable
+private fun CreateHeaderActions(
+    isCompact: Boolean,
+    onGetCode: () -> Unit,
+) {
+    val onOpenInV0 = LocalCatalogOpenInV0.current
+    val size = if (isCompact) ButtonSize.IconSm else ButtonSize.Sm
+    Button(
+        onClick = { onOpenInV0?.invoke() },
+        enabled = onOpenInV0 != null,
+        variant = ButtonVariant.Outline,
+        size = size,
+        label = if (onOpenInV0 == null) "Open in v0 unavailable for this preset" else "Open in v0",
+    ) {
+        Text { if (isCompact) "v0" else "Open in v0" }
+    }
+    Button(
+        onClick = onGetCode,
+        variant = ButtonVariant.Default,
+        size = size,
+        label = if (isCompact) "Get Code" else null,
+    ) {
+        if (isCompact) {
+            DocIcon(Lucide.Code, tint = currentTheme.colors.primaryForeground)
+        } else {
+            Text { "Get Code" }
+        }
+    }
 }
 
 @Composable

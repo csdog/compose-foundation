@@ -5,8 +5,7 @@ import com.toutiaoyan.compose.ui.catalog.docs.CREATE_CLI_VERSION
 internal fun CreateConfiguration.openInV0Url(): String? {
     val base = shadcnBaseId
     // The shadcn v0 registry endpoint currently cannot serve this base.
-    if (base == "ui-sdk") return null
-    val code = toOfficialPresetCode() ?: return null
+    val code = base.takeUnless { it == "ui-sdk" }?.let { toOfficialPresetCode() } ?: return null
     // The nested URL uses encoded separators. Preset codes and base/style IDs are URL-safe.
     val source = "https%3A%2F%2Fui.shadcn.com%2Finit%2Fv0%3Fpreset%3D$code%26base%3D$base"
     val title = "New%20$base-${style.name.lowercase()}%20project"

@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import com.toutiaoyan.compose.ui.catalog.LocalDocumentScrollHost
 import com.toutiaoyan.compose.ui.catalog.LocalDocNavigation
 import com.toutiaoyan.compose.ui.catalog.LocalCatalogViewportWidth
+import com.toutiaoyan.compose.ui.catalog.LocalCatalogOpenInV0
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
@@ -39,6 +40,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -189,22 +191,22 @@ fun CatalogNavDisplay(
         val isCompact = (LocalCatalogViewportWidth.current ?: maxWidth) < COMPACT_BREAKPOINT
 
         Column(modifier = Modifier.fillMaxSize()) {
-            CatalogTopBar(
-                isDarkMode = isDarkMode,
-                onToggleDarkMode = onToggleDarkMode,
-                isOnCreateRoute = isOnCreateRoute,
-                onNavigateHome = { appRouter.replaceAll(RouteKey.Introduction) },
-                onNavigateToComponents = {
-                    navigateTo(RouteKey.ComponentDetail("button"))
-                },
-                onNavigateToCreate = ::navigateToCreate,
-                onGetCode = { createGetCodeRequest++ },
-                onOpenInV0 = createOpenInV0Url?.let { url -> { uriHandler.openUri(url) } },
-                isCompact = isCompact,
-                onOpenNavigation = { drawerOpen = true },
-                onSearch = { searchOpen = true },
-                searchButtonModifier = Modifier.focusRequester(searchFocus),
-            )
+            val openInV0 = createOpenInV0Url?.let { url -> { uriHandler.openUri(url) } }
+            CompositionLocalProvider(LocalCatalogOpenInV0 provides openInV0) {
+                CatalogTopBar(
+                    isDarkMode = isDarkMode,
+                    onToggleDarkMode = onToggleDarkMode,
+                    isOnCreateRoute = isOnCreateRoute,
+                    onNavigateHome = { appRouter.replaceAll(RouteKey.Introduction) },
+                    onNavigateToComponents = { navigateTo(RouteKey.ComponentDetail("button")) },
+                    onNavigateToCreate = ::navigateToCreate,
+                    onGetCode = { createGetCodeRequest++ },
+                    isCompact = isCompact,
+                    onOpenNavigation = { drawerOpen = true },
+                    onSearch = { searchOpen = true },
+                    searchButtonModifier = Modifier.focusRequester(searchFocus),
+                )
+            }
 
             // Preview tokens apply below the top bar; light/dark and the bundled
             // documentation font are shared with the outer chrome theme.
