@@ -529,8 +529,9 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
         func windowDidResignKey(_ notification: Notification) {
             if let press = triggerPress, let currentEvent = NSApplication.shared.currentEvent,
                let parent = triggerAnchor?.window, currentEvent.window === parent,
-               (currentEvent.type == .leftMouseUp || (currentEvent.type == .leftMouseDown &&
+               (isRelease(currentEvent, of: press) || (currentEvent.type == .leftMouseDown &&
                    currentEvent.eventNumber == press.eventNumber && currentEvent.timestamp == press.timestamp)) {
+                observeTrackedRelease(of: press.id)
                 return
             }
             dismiss()
@@ -538,7 +539,8 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
 
         private func handleMouse(_ event: NSEvent, popover: PopoverPanel) {
             if event.type == .leftMouseUp {
-                if let press = triggerPress {
+                if let press = triggerPress, isRelease(event, of: press) {
+                    traceTriggerRelease("local-up", id: press.id, event: event)
                     DispatchQueue.main.async { [weak self] in self?.finishTriggerPress(press.id) }
                 }
                 return
@@ -553,6 +555,41 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
             }
 
             triggerPress = TriggerPress(eventNumber: event.eventNumber, timestamp: event.timestamp)
+        }
+
+        private func isRelease(_ event: NSEvent, of press: TriggerPress) -> Bool {
+            guard let parent = triggerAnchor?.window else { return false }
+            return event.type == .leftMouseUp && event.window === parent && event.timestamp >= press.timestamp
+        }
+
+        private func observeTrackedRelease(of id: UUID) {
+            traceTriggerRelease("deferred", id: id, event: NSApplication.shared.currentEvent)
+            // Native controls may retrieve mouse-up while tracking without redispatching it through the local monitor.
+            RunLoop.main.perform(inModes: [.default]) { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.finishTrackedRelease(of: id)
+                }
+            }
+        }
+
+        private func finishTrackedRelease(of id: UUID) {
+            let event = NSApplication.shared.currentEvent
+            traceTriggerRelease("default-mode", id: id, event: event)
+            guard let press = triggerPress, press.id == id, let event, isRelease(event, of: press) else { return }
+            traceTriggerRelease("tracked-up", id: id, event: event)
+            finishTriggerPress(id)
+        }
+
+        private func traceTriggerRelease(_ stage: String, id: UUID, event: NSEvent?) {
+            #if POPOVER_TRACKING_AUDIT
+            let app = NSApplication.shared
+            let message = "POPOVER TRACKING \(stage) press=\(id) pending=\(triggerPress?.id == id) "
+                + "event=\(event?.type.rawValue ?? 0) number=\(event?.eventNumber ?? -1) "
+                + "timestamp=\(event?.timestamp ?? -1) window=\(event?.windowNumber ?? -1) "
+                + "key=\(app.keyWindow?.windowNumber ?? -1) panel=\(popover?.windowNumber ?? -1) "
+                + "active=\(app.isActive) presented=\(configuration?.isStillPresented() == true)\n"
+            FileHandle.standardError.write(Data(message.utf8))
+            #endif
         }
 
         private func finishTriggerPress(_ id: UUID) {
