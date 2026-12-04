@@ -8,6 +8,8 @@ Add --isolated-stock-app to build only the same UIKit window and contact journal
 The isolated mode keeps the existing transport and touch acceptance.
 Use --fresh-stock-simulator with the isolated app to create a separate simulator
 and record install failure evidence before cleaning up that simulator.
+Use --require-preprovisioned-stock-simulator to require an existing matching
+device and remove only this audit's random bundle after the run.
 """
 
 import argparse
@@ -649,7 +651,8 @@ def capture_failed_install(device, bundle, output, trace):
 
 
 def audit(scratch, output, transport_only, result, *,
-          allow_unrecorded_transport=False, host_mode=None, isolated_stock_app=False, fresh_stock_simulator=False):
+          allow_unrecorded_transport=False, host_mode=None, isolated_stock_app=False, fresh_stock_simulator=False,
+          require_preprovisioned_stock_simulator=False):
     env = dict(os.environ, NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost")
     env.pop("APPIUM_HOME", None)
     run(["xcodebuild", "-version"], output / "xcode.log", 15)
@@ -676,7 +679,13 @@ def audit(scratch, output, transport_only, result, *,
     if fresh_stock_simulator:
         trace = result["simulatorTrace"] = {}
         result["simulator"] = {"requested": "fresh", "ownership": "created"}
-    device = None if fresh_stock_simulator else provisioned_device(output)
+    elif require_preprovisioned_stock_simulator:
+        trace = result["simulatorTrace"] = {}
+        result["simulator"] = {"requested": "preprovisioned"}
+    with observe_simulator_stage(trace if require_preprovisioned_stock_simulator else None, "selectProvisioned"):
+        device = None if fresh_stock_simulator else provisioned_device(output)
+        if require_preprovisioned_stock_simulator and device is None:
+            raise RuntimeError(f"No available preprovisioned simulator matches {DEVICE} on {RUNTIME}; see devices.json")
     owned = device is None
     installed_bundle = None
     try:
@@ -698,7 +707,7 @@ def audit(scratch, output, transport_only, result, *,
             with observe_simulator_stage(trace, "install"):
                 run([*SIMCTL, "install", device, app], output / "install.log", 60)
         except (OSError, RuntimeError, subprocess.SubprocessError):
-            if fresh_stock_simulator:
+            if trace is not None:
                 capture_failed_install(device, bundle, output, trace)
             raise
         if isolated_stock_app:
@@ -778,11 +787,16 @@ def main():
                         help="Calibrate the experimental macOS host digitizer on stock UIKit, then optionally verify Carousel")
     parser.add_argument("--isolated-stock-app", action="store_true",
                         help="Build the same UIKit contact observer without the SwiftUI catalog; requires --host-hid stock")
-    parser.add_argument("--fresh-stock-simulator", action="store_true",
-                        help="Use a newly created iPhone simulator; requires --isolated-stock-app")
+    simulator = parser.add_mutually_exclusive_group()
+    simulator.add_argument("--fresh-stock-simulator", action="store_true",
+                           help="Use a newly created iPhone simulator; requires --isolated-stock-app")
+    simulator.add_argument("--require-preprovisioned-stock-simulator", action="store_true",
+                           help="Use an existing matching iPhone simulator; requires --isolated-stock-app")
     args = parser.parse_args()
     if args.fresh_stock_simulator and not args.isolated_stock_app:
         parser.error("--fresh-stock-simulator requires --isolated-stock-app")
+    if args.require_preprovisioned_stock_simulator and not args.isolated_stock_app:
+        parser.error("--require-preprovisioned-stock-simulator requires --isolated-stock-app")
     if args.isolated_stock_app and args.host_hid != "stock":
         parser.error("--isolated-stock-app requires --host-hid stock")
     if platform.system() != "Darwin":
@@ -801,7 +815,8 @@ def main():
         with tempfile.TemporaryDirectory(prefix="carousel-contacts-") as temp:
             audit(Path(temp), output, args.transport_only, result,
                   allow_unrecorded_transport=args.allow_unrecorded_transport, host_mode=args.host_hid,
-                  isolated_stock_app=args.isolated_stock_app, fresh_stock_simulator=args.fresh_stock_simulator)
+                  isolated_stock_app=args.isolated_stock_app, fresh_stock_simulator=args.fresh_stock_simulator,
+                  require_preprovisioned_stock_simulator=args.require_preprovisioned_stock_simulator)
     except (AssertionError, IndexError, KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
         result["error"] = str(error)
         print(f"FAIL: {error}", flush=True)
