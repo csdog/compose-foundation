@@ -75,8 +75,8 @@ def main():
     step = 0
     layout = "regular" if args.device_class == "ipad" else "compact"
 
-    def rows():
-        return json.loads(subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=10))
+    def rows(timeout=10):
+        return json.loads(subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=timeout))
 
     def snapshot(name):
         nonlocal step
@@ -146,9 +146,28 @@ def main():
             time.sleep(0.5)
         raise AssertionError(f"Settings could not locate {names}")
 
+    def wait_for_iphone_settings():
+        deadline = time.monotonic() + 45
+        applications = []
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                entries = rows(timeout=min(18, remaining))
+            except (ValueError, subprocess.SubprocessError) as error:
+                print(f"Waiting for native Settings AX ({type(error).__name__})", flush=True)
+            else:
+                applications = [row.get("AXLabel") for row in entries if row.get("type") == "Application"]
+                if applications == ["Settings"]:
+                    print("SETTINGS: verified the foreground Settings application", flush=True)
+                    return
+            time.sleep(0.35)
+        raise AssertionError(f"Could not verify foreground Settings. AX applications: {applications}")
+
     def enable_full_keyboard_access():
         subprocess.run([*sim, "launch", args.device, "com.apple.Preferences", *language], check=True, timeout=60)
-        wait_for("Settings", timeout=30)
+        if args.device_class == "iphone":
+            wait_for_iphone_settings()
+        else:
+            wait_for("Settings", timeout=30)
         # The compact Settings list may open below Accessibility.
         accessibility = settings_row(("Accessibility",), scroll=True, scroll_from=("Settings", "General"),
                                      sidebar=True, backtrack=args.device_class == "iphone")
