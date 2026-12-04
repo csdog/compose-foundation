@@ -183,7 +183,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "collapsible", "table"].contains(name),
+        guard ["accordion", "collapsible", "table", "textarea"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit {
             // The Table comparison viewport requires the tablet selected by the capture plan.
@@ -207,6 +207,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 else { throw invalidCase }
                 return ("table-\(item.caseName)", item.viewport, {
                     AnyView(TableScreenshotFixture(example: example))
+                })
+            }
+            if name == "textarea" {
+                guard item.status == "initial",
+                      let variant = TextareaScreenshotFixture.Example(rawValue: item.variant) else { throw invalidCase }
+                return ("textarea-\(item.caseName)", item.viewport, {
+                    AnyView(TextareaScreenshotFixture(example: variant))
                 })
             }
             guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
@@ -779,6 +786,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let table: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
+        case "textarea":
+            struct Components: Decodable { let textarea: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.textarea?.platformCases?.swiftUIiOS ?? []
         default:
             return []
         }
@@ -892,6 +903,74 @@ private struct ProgressScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
+    }
+}
+
+private struct TextareaScreenshotFixture: View {
+    enum Example: String { case `default`, field, disabled, invalid, rtl }
+
+    let example: Example
+    @State private var value = ""
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        return VStack(alignment: .leading, spacing: 0) {
+            switch example {
+            case .default:
+                Textarea("Message", text: $value, placeholder: "Type your message here.")
+                    .font(fieldFont)
+                    .frame(height: 64)
+            case .field:
+                fieldLabel("Message")
+                description("Enter your message below.", palette: palette)
+                    .padding(.top, 5)
+                Textarea("Message", text: $value, placeholder: "Type your message here.")
+                    .font(fieldFont)
+                    .frame(height: 64)
+                    .padding(.top, 8)
+            case .disabled, .invalid, .rtl:
+                let rtl = example == .rtl
+                let disabled = example == .disabled
+                let invalid = example == .invalid
+                let title = rtl ? "التعليقات" : "Message"
+                fieldLabel(title)
+                    .foregroundColor(invalid ? palette.destructive : palette.foreground)
+                    .opacity(disabled ? 0.5 : 1)
+                Textarea(title, text: $value,
+                                   placeholder: rtl ? "تعليقاتك تساعدنا على التحسين..." : "Type your message here.",
+                                   invalid: invalid)
+                    .font(fieldFont)
+                    .frame(height: 64)
+                    .disabled(disabled)
+                    .padding(.top, 8)
+                if rtl || invalid {
+                    description(rtl ? "شاركنا أفكارك حول خدمتنا." : "Please enter a valid message.", palette: palette)
+                        .padding(.top, 7)
+                }
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .foregroundColor(palette.foreground)
+        .shadcnTheme(theme)
+        .frame(width: example == .rtl ? 320 : 672, alignment: .leading)
+        .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+        .padding(.leading, 24)
+        .padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func fieldLabel(_ title: String) -> some View {
+        Text(title).font(.custom("Geist-Medium", size: 14)).frame(height: 19)
+    }
+
+    private var fieldFont: Font { .custom("Geist-Regular", size: 16) }
+
+    private func description(_ text: String, palette: Palette) -> some View {
+        Text(text).foregroundColor(palette.mutedForeground).frame(height: 20)
     }
 }
 
