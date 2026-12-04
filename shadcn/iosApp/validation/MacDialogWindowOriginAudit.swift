@@ -80,10 +80,13 @@ private enum MacDialogWindowOriginAudit {
         destination.title = "Unrelated field editor"
         let root = EditingWindowContent(frame: NSRect(x: 0, y: 0, width: 300, height: 150))
         let field = NSTextField(frame: NSRect(x: 30, y: 62, width: 240, height: 24))
+        field.isEditable = true
+        field.isSelectable = true
+        field.isEnabled = true
         field.delegate = probe
         root.addSubview(field)
         destination.contentView = root
-        destination.initialFirstResponder = field
+        destination.initialFirstResponder = root
         probe.destination = destination
 
         let origin = PassiveDialogPanel(
@@ -100,28 +103,30 @@ private enum MacDialogWindowOriginAudit {
             app.activate()
             NSRunningApplication.current.activate(options: [.activateAllWindows])
             destination.makeKeyAndOrderFront(nil)
-            guard await wait({ app.isActive && app.keyWindow === destination }) else {
-                inconclusive("The field window could not become the one key window")
+            guard await wait({ app.isRunning && app.isActive && app.keyWindow === destination
+                && destination.isVisible && field.window === destination }) else {
+                inconclusive("The application event loop or mounted key field window did not become ready")
+            }
+            traceEditor("window ready", field: field, in: destination, probe: probe)
+
+            let preflightEditor = await openEditor("preflight", field: field, in: destination, probe: probe)
+            key(7, "x", in: destination)
+            let typed = await wait({ preflightEditor.string == "preflightx" })
+            traceEditor("preflight native X", field: field, in: destination, probe: probe)
+            guard typed, destination.firstResponder === preflightEditor, probe.editingEnds == 0 else {
+                inconclusive("Preflight native X did not edit the active field editor")
+            }
+            let replaced = destination.makeFirstResponder(root)
+            let ended = await wait({ destination.firstResponder === root && field.currentEditor() == nil
+                && probe.editingEnds == 1 && field.stringValue == "preflightx" })
+            traceEditor("preflight responder replacement accepted=\(replaced)", field: field, in: destination, probe: probe)
+            guard replaced, ended else {
+                inconclusive("Preflight responder replacement did not end and commit the edited field exactly once")
             }
 
-            field.stringValue = "preflight"
-            field.selectText(nil)
-            guard let preflightEditor = field.currentEditor() as? NSTextView, preflightEditor.isFieldEditor,
-                  destination.firstResponder === preflightEditor,
-                  destination.makeFirstResponder(root), destination.firstResponder === root,
-                  field.currentEditor() == nil, probe.editingEnds == 1 else {
-                inconclusive("The unrelated AppKit field did not prove that responder replacement ends editing")
-            }
-            print("TRACE: AppKit preflight responder replacement ended the unrelated field editing session")
             probe.editingEnds = 0
-            field.stringValue = "seed"
-            field.selectText(nil)
-            guard let editor = field.currentEditor() as? NSTextView, editor.isFieldEditor,
-                  destination.firstResponder === editor else {
-                inconclusive("The unrelated AppKit field did not open a second editing session")
-            }
+            let editor = await openEditor("seed", field: field, in: destination, probe: probe)
             probe.editor = editor
-            editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
             origin.orderFrontRegardless()
             guard await wait({ origin.isVisible && probe.mounted }), !origin.isKeyWindow,
                   app.keyWindow === destination, destination.firstResponder === editor else {
@@ -166,6 +171,29 @@ private enum MacDialogWindowOriginAudit {
         app.run()
     }
 
+    private static func openEditor(_ value: String, field: NSTextField, in window: NSWindow,
+                                   probe: DialogOriginProbe) async -> NSTextView {
+        field.stringValue = value
+        let center = NSPoint(x: field.bounds.midX, y: field.bounds.midY)
+        click(field.convert(center, to: nil), in: window)
+        let focused = await wait({
+            guard let editor = field.currentEditor() as? NSTextView else { return false }
+            return editor.isFieldEditor && window.firstResponder === editor && editor.string == value
+        })
+        traceEditor("\(value) native click", field: field, in: window, probe: probe)
+        guard focused, let editor = field.currentEditor() as? NSTextView else {
+            inconclusive("A native field click did not start the \(value) editor session")
+        }
+        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+        return editor
+    }
+
+    private static func traceEditor(_ phase: String, field: NSTextField, in window: NSWindow, probe: DialogOriginProbe) {
+        let editor = field.currentEditor() as? NSTextView
+        let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
+        print("TRACE: \(phase) key=\(window.isKeyWindow) editable=\(field.isEditable) selectable=\(field.isSelectable) enabled=\(field.isEnabled) responder=\(responder) fieldEditor=\(editor?.isFieldEditor == true) activeEditor=\(editor != nil && window.firstResponder === editor) endNotifications=\(probe.editingEnds) value=\(field.stringValue) editorText=\(editor?.string ?? "nil")")
+    }
+
     private static func click(_ point: NSPoint, in window: NSWindow) {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(
@@ -188,7 +216,7 @@ private enum MacDialogWindowOriginAudit {
         }
     }
 
-    private static func wait(_ fulfilled: () -> Bool) async -> Bool {
+    private static func wait(_ fulfilled: @MainActor () -> Bool) async -> Bool {
         let deadline = ContinuousClock.now + .seconds(4)
         while !fulfilled(), ContinuousClock.now < deadline {
             try? await Task.sleep(for: .milliseconds(25))
