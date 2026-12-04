@@ -251,6 +251,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     }
                     .onAppear {
                         recordSwiftUICoverAudit("presented")
+                        if auditsStableFirstMount {
+                            recordSwiftUICoverBinding("stable first-mount content appeared caller=\(isPresented)")
+                        }
                         if isPresented {
                             withAnimation(edgeAnimation) { stableCoverAudit.hostAppeared(wantsPresentation: true) }
                         } else {
@@ -285,6 +288,18 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 withTransaction(stableCoverHostTransaction) { stableCoverAudit.commitExit(token) }
             })
         }
+        if auditsStableFirstMount && stableCoverAudit.awaitingHostAppearance {
+            recordSwiftUICoverBinding("stable first-mount observed desired=\(desired)")
+            // Let SwiftUI finish this update before the fixture writes its caller binding.
+            DispatchQueue.main.async {
+                guard stableCoverAudit.awaitingHostAppearance, isPresented == desired else { return }
+                NotificationCenter.default.post(name: .sheetStableCoverMounting, object: desired)
+            }
+        }
+    }
+
+    private var auditsStableFirstMount: Bool {
+        ProcessInfo.processInfo.arguments.contains("--sheet-stable-cover-first-mount")
     }
 
     private var stableCoverHostTransaction: Transaction {
@@ -740,6 +755,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
 #if os(iOS) && SHEET_NATIVE_OWNER_AUDIT
 extension Notification.Name {
+    static let sheetStableCoverMounting = Self("ComposeFoundationSheetStableCoverMounting")
     static let sheetStableCoverVisualExitFrame = Self("ComposeFoundationSheetStableCoverVisualExitFrame")
 }
 
@@ -753,6 +769,7 @@ private struct SheetStableCoverAuditState {
 
     var hostPresented: Bool { phase != .idle && phase != .closing }
     var panelVisible: Bool { phase == .visible }
+    var awaitingHostAppearance: Bool { phase == .mounting }
     // Keep the initial cover request alive until SwiftUI can dismiss an appeared host.
     var canStartExit: Bool { phase == .visible }
 

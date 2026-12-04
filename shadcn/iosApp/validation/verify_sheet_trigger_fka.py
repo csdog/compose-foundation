@@ -157,6 +157,8 @@ def main():
                         help="Run the calibrated stock D shortcut and both reversal controls only.")
     parser.add_argument("--verify-swiftui-stable-cover", action="store_true",
                         help="Test native dismiss and visual reversal in the independently mounted cover.")
+    parser.add_argument("--verify-swiftui-stable-cover-first-mount", action="store_true",
+                        help="Test early close and reassertion before the stable cover content appears.")
     args = parser.parse_args()
     if args.edge_sheet and args.device_class != "ipad":
         parser.error("--edge-sheet requires --device-class ipad")
@@ -178,6 +180,8 @@ def main():
         parser.error("--verify-swiftui-cover-epoch requires --edge-sheet")
     if args.verify_swiftui_stable_cover and not args.edge_sheet:
         parser.error("--verify-swiftui-stable-cover requires --edge-sheet")
+    if args.verify_swiftui_stable_cover_first_mount and not args.edge_sheet:
+        parser.error("--verify-swiftui-stable-cover-first-mount requires --edge-sheet")
     client = [args.idb, "--companion", args.companion, "ui"]
     sim = ["xcrun", "simctl"]
     settings_bundle = "com.apple.Preferences"
@@ -469,6 +473,8 @@ def main():
             mode_args.append("--sheet-cover-filter-accepted-writeback")
         if stable_cover:
             mode_args.append("--sheet-stable-cover")
+            if programmatic in ("mount-close", "mount-reassert"):
+                mode_args.append("--sheet-stable-cover-first-mount")
         if programmatic:
             mode_args.append(f"--sheet-cover-programmatic={programmatic.removesuffix('-generation')}")
         if generation_guard:
@@ -896,6 +902,91 @@ def main():
                 print("PASS: caller reopen reversed the observed animated exit with no stale write-back or dismissal",
                       flush=True)
 
+    def cover_first_mount_probe(*, reassert):
+        scenario = "mount-reassert" if reassert else "mount-close"
+        name = f"{stable_prefix}{scenario}"
+        trace_path = output / f"{name}-app-stderr.log"
+        action = "Close after first-mount probe"
+        native = "Cover native presentation: active"
+        panel = ("Sheet focus audit", "Close", "Sheet audit content", "Panel layout: regular",
+                 "Cover environment: caller", action)
+        host = ("Target", "Neighbor", "Layout: regular", "Neighbor actions: 0", "Host close requests: 0")
+        presented = "SWIFTUI EDGE COVER: presented"
+        dismissed = "SWIFTUI EDGE COVER: dismissed"
+        appearance = "stable first-mount content appeared caller="
+
+        def verify_open(callbacks):
+            wait_for(*panel, native, "Panel close requests: 0", f"Panel dismissal callbacks: {callbacks}",
+                     "Cover programmatic actions: 0", absent=host)
+
+        def verify_closed(callbacks):
+            wait_for(*host, f"Sheet dismissals: {callbacks}", absent=(*panel, native))
+
+        launch(name, "Host close requests: 0", "Sheet dismissals: 0")
+        tab_to_target(f"{name}-trigger")
+        key(44, f"{name}-open-space")
+        deadline = time.monotonic() + 8
+        trace = trace_path.read_text()
+        while appearance not in trace and time.monotonic() < deadline:
+            time.sleep(0.1)
+            trace = trace_path.read_text()
+        snapshot(f"{name}-initial-outcome")
+
+        # Search only the real first launch. Later opens cannot retroactively qualify the race.
+        before_appearance = trace.split(appearance, 1)[0]
+        expected = ("caller setter request=true current=false",
+                    "stable first-mount observed desired=true",
+                    "first-mount caller direct close",
+                    "stable first-mount observed desired=false")
+        if reassert:
+            expected += ("first-mount caller reasserted true", "stable first-mount observed desired=true")
+        previous = 0
+        for marker in expected:
+            index = before_appearance.find(marker, previous)
+            if index < 0:
+                message = f"INCONCLUSIVE: {scenario} did not reach {marker!r} before actual cover appearance"
+                print(message, flush=True)
+                raise AssertionError(message)
+            previous = index + len(marker)
+
+        assert f"{appearance}{str(reassert).lower()}" in trace, (
+            f"{scenario} reached mounting and processed the caller state, but the content did not appear in that state"
+        )
+        assert "stable visual exit began" not in trace, "The first-mount probe scheduled an exit for an unseen panel"
+        if reassert:
+            verify_open(0)
+            time.sleep(1)
+            verify_open(0)
+            require_owner_trace(name, [presented])
+            assert " onDismiss callbacks=" not in trace_path.read_text(), "First-mount reassertion dismissed the host"
+            initial_owner_events = [presented]
+            final_callbacks = 1
+        else:
+            verify_closed(1)
+            require_owner_trace(name, [presented, dismissed])
+            key(44, f"{name}-reopen-space-without-tab")
+            verify_open(1)
+            initial_owner_events = [presented, dismissed, presented]
+            final_callbacks = 2
+
+        _, entries = snapshot(f"{name}-open-before-cleanup")
+        targets = [row["frame"] for row in entries if row.get("AXLabel") == action and row.get("frame")]
+        assert len(targets) == 1, f"Expected one visible cleanup action, got {targets}"
+        tap(targets[0])
+        verify_closed(final_callbacks)
+        snapshot(f"{name}-finished")
+        require_owner_trace(name, [*initial_owner_events, dismissed])
+        final_trace = trace_path.read_text()
+        assert final_trace.count(" onDismiss callbacks=") == final_callbacks, final_trace
+        assert final_trace.count("stable visual exit began") == 1, final_trace
+        assert final_trace.count("stable visual exit committed") == 1, final_trace
+        assert "stable unexpected native dismissal" not in final_trace, final_trace
+        if reassert:
+            print("PASS: reasserted true before appearance, preserved the first native cover and ran no early callback",
+                  flush=True)
+        else:
+            print("PASS: closed once before panel entry, then direct hardware Space reopened without Tab", flush=True)
+
     def stock_system_dismiss(*, by_key, calibrate=False):
         name = "stock-system-dismiss-key" if by_key else "stock-system-dismiss-touch"
         trace_path = output / f"{name}-app-stderr.log"
@@ -980,14 +1071,21 @@ def main():
               "the same public SheetTrigger with Space and no Tab", flush=True)
 
     def compare_sheet_hosts():
-        if args.verify_swiftui_stable_cover:
-            verify_sheet_hosts((
-                ("stock system Sheet DismissAction touch and direct Space", lambda: stock_system_dismiss(by_key=False)),
-                ("stable SwiftUI host native DismissAction veto and direct Space", lambda: cover_programmatic_probe(
-                    "native-dismiss", "Run native dismiss", stable=True)),
-                ("stable SwiftUI host app-owned visual reversal", lambda: cover_programmatic_probe(
-                    "visual-reversal", "Reverse during visual exit", stable=True)),
-            ))
+        if args.verify_swiftui_stable_cover or args.verify_swiftui_stable_cover_first_mount:
+            hosts = [("stock system Sheet DismissAction touch and direct Space", lambda: stock_system_dismiss(by_key=False))]
+            if args.verify_swiftui_stable_cover:
+                hosts.extend((
+                    ("stable SwiftUI host native DismissAction veto and direct Space", lambda: cover_programmatic_probe(
+                        "native-dismiss", "Run native dismiss", stable=True)),
+                    ("stable SwiftUI host app-owned visual reversal", lambda: cover_programmatic_probe(
+                        "visual-reversal", "Reverse during visual exit", stable=True)),
+                ))
+            if args.verify_swiftui_stable_cover_first_mount:
+                hosts.extend((
+                    ("stable cover close before first appearance", lambda: cover_first_mount_probe(reassert=False)),
+                    ("stable cover false then true before first appearance", lambda: cover_first_mount_probe(reassert=True)),
+                ))
+            verify_sheet_hosts(hosts)
             return
         if args.verify_swiftui_cover_epoch:
             verify_sheet_hosts((
@@ -1099,7 +1197,7 @@ def main():
         combobox_trigger()
     elif (args.compare_system_sheet or args.compare_edge_without_trigger_focus
           or args.verify_uikit_edge_binding_veto or args.verify_swiftui_cover or args.verify_swiftui_cover_epoch
-          or args.verify_swiftui_stable_cover):
+          or args.verify_swiftui_stable_cover or args.verify_swiftui_stable_cover_first_mount):
         compare_sheet_hosts()
     elif args.edge_sheet:
         edge_sheet_trigger()

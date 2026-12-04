@@ -802,6 +802,10 @@ struct SheetTriggerFKAFixture: View {
         case external, reversal
         case nativeDismiss = "native-dismiss"
         case visualReversal = "visual-reversal"
+        case mountClose = "mount-close"
+        case mountReassert = "mount-reassert"
+
+        var isFirstMountProbe: Bool { self == .mountClose || self == .mountReassert }
 
         var action: String {
             switch self {
@@ -809,6 +813,7 @@ struct SheetTriggerFKAFixture: View {
             case .reversal: return "Reverse after native exit starts"
             case .nativeDismiss: return "Run native dismiss"
             case .visualReversal: return "Reverse during visual exit"
+            case .mountClose, .mountReassert: return "Close after first-mount probe"
             }
         }
     }
@@ -836,13 +841,22 @@ struct SheetTriggerFKAFixture: View {
                     }
                 }
                 Text("Cover programmatic actions: \(audit.programActions)")
+                if scenario.isFirstMountProbe {
+                    Text(nativePresented ? "Cover native presentation: active" : "Cover native presentation: inactive")
+                }
             }
             #if SHEET_NATIVE_OWNER_AUDIT
-            controls.onReceive(NotificationCenter.default.publisher(for: .sheetStableCoverVisualExitFrame)) { _ in
-                guard scenario == .visualReversal, audit.programActions == 1 else { return }
-                record("inside visual exit caller=\(callerToken) sameObject=\(callerAudit === audit) native=\(nativePresented) requests=\(callerAudit.requests) callbacks=\(callerAudit.completions)")
-                reverseVisualExit()
-            }
+            controls
+                .onAppear {
+                    if scenario.isFirstMountProbe {
+                        record("first-mount panel environment native=\(nativePresented) caller=\(callerToken) sameObject=\(callerAudit === audit)")
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: .sheetStableCoverVisualExitFrame)) { _ in
+                    guard scenario == .visualReversal, audit.programActions == 1 else { return }
+                    record("inside visual exit caller=\(callerToken) sameObject=\(callerAudit === audit) native=\(nativePresented) requests=\(callerAudit.requests) callbacks=\(callerAudit.completions)")
+                    reverseVisualExit()
+                }
             #else
             controls
             #endif
@@ -898,6 +912,10 @@ struct SheetTriggerFKAFixture: View {
     @State private var dismissals = 0
     @State private var systemCancelActivations = 0
     @State private var waitsToReverseCoverExit = false
+    #if SHEET_NATIVE_OWNER_AUDIT
+    @State private var firstMountRequestedClose = false
+    @State private var firstMountReasserted = false
+    #endif
     @State private var stockSystemDismissActions = 0
     @StateObject private var dismissalAudit = DismissalAudit()
 
@@ -927,7 +945,7 @@ struct SheetTriggerFKAFixture: View {
                 }
             }
         } else if usesSheetTrigger && usesEdgeSheet {
-            controls
+            firstMountControls
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(auditsSwiftUICover ? Color(red: 0.25, green: 0.45, blue: 0.65) : .clear)
                 .modifier(Sheet(isPresented: edgePresentation, title: "Sheet focus audit", side: .trailing, onDismiss: {
@@ -986,6 +1004,30 @@ struct SheetTriggerFKAFixture: View {
         } else {
             controls
         }
+    }
+
+    @ViewBuilder
+    private var firstMountControls: some View {
+        #if SHEET_NATIVE_OWNER_AUDIT
+        if let scenario = coverProgrammaticCase, scenario.isFirstMountProbe {
+            controls.onReceive(NotificationCenter.default.publisher(for: .sheetStableCoverMounting)) { notification in
+                guard let desired = notification.object as? Bool, presented == desired else { return }
+                if desired && !firstMountRequestedClose {
+                    firstMountRequestedClose = true
+                    traceDismissalAudit("first-mount caller direct close")
+                    presented = false
+                } else if !desired && scenario == .mountReassert && !firstMountReasserted {
+                    firstMountReasserted = true
+                    traceDismissalAudit("first-mount caller reasserted true")
+                    presented = true
+                }
+            }
+        } else {
+            controls
+        }
+        #else
+        controls
+        #endif
     }
 
     private var edgePresentation: Binding<Bool> {
