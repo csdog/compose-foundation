@@ -946,3 +946,5 @@
 | Accordion 收起修复候选 | `1e39324e` 关闭期间保留同一内容参与动画布局，立即停止点击并从辅助功能树隐藏。快速重开取消卸载，减少动态效果即时移除。 | 最低版本 Swift 语法与静态检查已通过。待 macOS 复核正常关闭、反转和减少动态效果。 |
 | Accordion 双模式 Mac 复验排队 | 候选 `51d65200` 使用同一 AppKit 邻接视图和已有反转及输入检查，单一 runner 分别验证默认动效与减少动态效果。 | 等待原生运行。 [复验](https://github.com/csdog/compose-foundation/actions/runs/47282512556) |
 | #105 定向重跑 iOS Sheet 动画 | 独立逐文件对照确认启动标记、动画夹具和采集脚本与此前通过版本相同。第一次在录制前超时，未留下就绪图或进程日志可判定原因。 | 相同 `0fd72751` 只重跑 SwiftUI iOS 动画采集及依赖汇总。 [尝试二](https://github.com/csdog/compose-foundation/actions/runs/47279091687/attempts/2) |
+| Accordion 收起修复通过 Mac 双模式复验 | `51d65200` 中 AppKit 相邻视图正常开、合各记录 12 个不同位置，最终分别停在 195 pt、155 pt；减少动态效果只记录两个端点。正常反转、绑定和关闭输入检查也通过。 | 独立评审建议把当前人工核对的 AppKit 相邻帧纳入自动断言。 [作业](https://github.com/csdog/compose-foundation/actions/runs/47282512556) · [原始采样](https://github.com/csdog/compose-foundation/actions/runs/47282512556/artifacts/15816408674) |
+| iOS Sheet 标记超时的备用诊断 | `09f8aaeb` 本地候选在标记失败时保留最近成功解码的 PNG、启动 PID 是否仍为审计应用和至多 2 KiB 截图错误。三条模拟路径通过，标记颜色、30 次探测、录制路径不改。 | 正式尝试二仍等待，保留无额外 runner 的诊断候选。 |
