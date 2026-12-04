@@ -22,6 +22,7 @@ FIRST_AX_READ_TIMEOUT = 18
 # The fixture polls for the activation command for about 30 s after appearing.
 FIRST_COMMAND_DEADLINE = 25
 FIRST_RECORDING_RESERVE = 6
+FIRST_IDB_READY_HOLD = 2.5
 
 
 def run(*args, timeout=30):
@@ -102,7 +103,7 @@ def finish_recording(recorder, log, movie, *, uses_idb):
 
 
 @contextmanager
-def recording(device, destination, *, idb_record_command=None):
+def recording(device, destination, *, idb_record_command=None, ready_hold=0.5):
     destination.mkdir(parents=True, exist_ok=True)
     log = destination / "recording.log"
     uses_idb = idb_record_command is not None
@@ -125,7 +126,7 @@ def recording(device, destination, *, idb_record_command=None):
                 raise CaptureUnavailable(str(error)) from error
             if recorder.poll() is not None:
                 raise CaptureUnavailable("The iPhone recorder exited before the capture")
-            time.sleep(0.5)
+            time.sleep(ready_hold)
             yield
         except BaseException:
             try:
@@ -185,7 +186,8 @@ def frames_and_times(directory, x, ruler_y, movie="recording.mov", *, report_dir
     data = subprocess.check_output(
         ["ffmpeg", "-nostdin", "-v", "error", "-i", str(video),
          "-vf", f"format=rgb24,crop={STRIP_WIDTH}:{crop_height}:{x}:{ruler_y - above}",
-         "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+         # Preserve the input time base for the raw output, which carries only pixel bytes.
+         "-fps_mode", "passthrough", "-enc_time_base:v", "-1", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
         timeout=40,
     )
     stride = STRIP_WIDTH * crop_height * 3
@@ -237,12 +239,27 @@ def direction_evidence(points, sign):
 def verify(directory, x, y, direction, reduced, movie="recording.mov", *, report_dir=None, require_activation=False):
     samples = list(frames_and_times(directory, x, y, movie, report_dir=report_dir))
     start = next((i for i, sample in enumerate(samples) if sample[1] == "active"), None)
+    if require_activation:
+        previous = samples[start - 1] if start else None
+        first_active = samples[start][0] if start is not None else None
+        gap = first_active - previous[0] if previous is not None else None
+        activation = {
+            "ready_frames": sum(state == "ready" for _, state, _, _ in samples),
+            "active_frames": sum(state == "active" for _, state, _, _ in samples),
+            "first_active_pts_ms": first_active,
+            "previous_frame": {"pts_ms": previous[0], "marker": previous[1]} if previous else None,
+            "activation_gap_ms": gap,
+        }
+        ((report_dir or directory) / "activation.json").write_text(json.dumps(activation, indent=2) + "\n")
+        if start is not None:
+            if previous is None or previous[1] != "ready":
+                raise CaptureUnavailable("The original recording did not contain a red frame immediately before activation")
+            if gap > MAX_FRAME_GAP_MS:
+                raise CaptureUnavailable(f"The filmed red-to-green activation gap {gap:.1f} ms "
+                                         f"exceeded {MAX_FRAME_GAP_MS} ms")
     if start is None:
         raise AssertionError("No active Shimmer marker in the recording")
     first = samples[start][0]
-    if require_activation and (start == 0 or samples[start - 1][1] != "ready"
-                               or first - samples[start - 1][0] > MAX_FRAME_GAP_MS):
-        raise CaptureUnavailable("The original recording missed the red-to-green Shimmer activation")
     end = next((i for i in range(start + 1, len(samples)) if samples[i][0] - first >= SAMPLE_WINDOW_MS), None)
     if end is None:
         raise AssertionError("Recording did not retain the active Shimmer page for a full cycle")
@@ -375,7 +392,9 @@ def main():
         directory.mkdir(parents=True, exist_ok=True)
         if settings is not None:
             save_inactive(directory, settings)
-        with recording(args.device, directory, idb_record_command=idb_recorder):
+        # The idb notification is a request acknowledgement, which can precede actual video frames.
+        ready_hold = FIRST_IDB_READY_HOLD if first_idb_only else 0.5
+        with recording(args.device, directory, idb_record_command=idb_recorder, ready_hold=ready_hold):
             if trigger is not None:
                 trigger()
             # idb logs the start request, not when the companion emits its first frame.
