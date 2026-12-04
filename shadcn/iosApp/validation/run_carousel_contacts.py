@@ -14,7 +14,6 @@ import os
 from pathlib import Path
 import platform
 import plistlib
-import re
 import shutil
 import signal
 import socket
@@ -33,7 +32,6 @@ DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
 IOS_VERSION = "26.2"
 RUNTIME = f"com.apple.CoreSimulator.SimRuntime.iOS-{IOS_VERSION.replace('.', '-')}"
 BUNDLE = "com.toutiaoyan.compose.foundation.audit"
-SETTINGS = "com.apple.Preferences"
 WDA_BUILD_TIMEOUT_SECONDS = 360
 WDA_LAUNCH_TIMEOUT_MS = 180_000
 APPIUM_SESSION_TIMEOUT_SECONDS = 360
@@ -215,7 +213,7 @@ def build_app(scratch, output, bundle):
     return app
 
 
-def perform_session(port, session, device, bundle, output, transport_only, result):
+def perform_session(port, session, device, container, output, transport_only, result):
     route = f"/session/{session}"
 
     def visible(expected, absent=()):
@@ -231,9 +229,9 @@ def perform_session(port, session, device, bundle, output, transport_only, resul
     screen = tuple(int(bounds[key]) for key in ("x", "y", "width", "height"))
     payload, sample_y, viewport = coordinates(screen, rows)
     save(output / "actions.json", payload)
-    container = run([*SIMCTL, "get_app_container", device, bundle, "data"], output / "container.log", 12)
-    journal = Path(container) / "Documents" / "carousel-contact-journal.json"
+    journal = container / "Documents" / "carousel-contact-journal.json"
     assert journal.is_file() and json.loads(journal.read_text()) == [], "Contact fixture was not freshly armed"
+    result["nativeReadiness"] = "Carousel accessibility, window geometry and empty UIKit journal verified"
 
     settings_route = f"{route}/appium/settings"
     # WDA normally waits for animations after every action request. This
@@ -366,15 +364,6 @@ def create_device(name, output):
         raise
 
 
-def prepare_device(device, output):
-    run([*SIMCTL, "bootstatus", device, "-b"], output / "boot-ready.log", 180)
-    settings = run([*SIMCTL, "launch", device, SETTINGS], output / "settings-ready.log", 70)
-    match = re.search(rf"^{re.escape(SETTINGS)}:\s+([1-9]\d*)$", settings, re.MULTILINE)
-    if not match:
-        raise RuntimeError("Stock Settings launch did not report a process ID; see settings-ready.log")
-    return int(match.group(1))
-
-
 def clean_device(device, name, owned, installed_bundle, output):
     if owned and device is None:
         try:
@@ -449,11 +438,16 @@ def audit(scratch, output, transport_only, result):
             device = create_device(name, output)
         result["simulator"] = {"udid": device, "ownership": "created" if owned else "provisioned"}
         print(f"Simulator {device} ({result['simulator']['ownership']})", flush=True)
-        result["simulator"]["settingsPID"] = prepare_device(device, output)
+        run([*SIMCTL, "bootstatus", device, "-b"], output / "boot-ready.log", 180)
+        result["simulator"]["bootStatus"] = "ready"
         install_appium(scratch, output, env)
         app = build_app(scratch, output, bundle)
         installed_bundle = bundle
         run([*SIMCTL, "install", device, app], output / "install.log", 60)
+        container = Path(run([*SIMCTL, "get_app_container", device, bundle, "data"], output / "container.log", 12))
+        if not container.is_absolute() or not container.is_dir():
+            raise RuntimeError("The installed Carousel audit app has no data container; see container.log")
+        result["auditApp"] = {"bundleId": bundle, "containerVerified": True}
         wda = result["webdriverAgent"] = {"build": "started", "session": "unverified"}
         derived = build_wda(scratch, output, env, device)
         wda["build"] = "passed"
@@ -491,7 +485,7 @@ def audit(scratch, output, transport_only, result):
             wda["session"] = "created"
             try:
                 verify_loopback({"Appium": appium_port, "WDA": wda_port, "MJPEG": mjpeg_port}, output / "listeners.log")
-                perform_session(appium_port, session, device, bundle, output, transport_only, result)
+                perform_session(appium_port, session, device, container, output, transport_only, result)
             finally:
                 try:
                     request(appium_port, "DELETE", f"/session/{session}", timeout=12)
