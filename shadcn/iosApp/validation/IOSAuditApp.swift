@@ -506,10 +506,7 @@ private struct CalendarScreenshotFixture: View {
     }
 
     var body: some View {
-        var light = Palette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = Theme(preset: .nova, light: light)
+        let theme = Theme(preset: .nova)
         let rightToLeft = example == .rtl
         return calendarView
             .frame(width: 324)
