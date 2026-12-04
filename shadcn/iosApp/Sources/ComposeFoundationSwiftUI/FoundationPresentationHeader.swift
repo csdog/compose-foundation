@@ -8,6 +8,7 @@ struct FoundationPresentationHeader<Close: View>: View {
     let alignment: VerticalAlignment
     let close: Close
     let dismiss: () -> Void
+    var initiallyFocusClose = true
 
     var body: some View {
         let heading = Text(title)
@@ -18,7 +19,7 @@ struct FoundationPresentationHeader<Close: View>: View {
         if #available(iOS 17, macOS 14, *) {
             FoundationFocusedPresentationHeader(
                 heading: heading, description: description, alignment: alignment, close: dismissButton,
-                onActivate: dismiss
+                onActivate: dismiss, initiallyFocusClose: initiallyFocusClose
             )
         } else {
             FoundationPresentationHeaderRow(
@@ -39,6 +40,7 @@ private struct FoundationFocusedPresentationHeader<Heading: View, Close: View>: 
     let alignment: VerticalAlignment
     let close: Close
     let onActivate: () -> Void
+    let initiallyFocusClose: Bool
 
     private var closeFocusInteractions: FocusInteractions {
         #if os(macOS)
@@ -64,13 +66,13 @@ private struct FoundationFocusedPresentationHeader<Heading: View, Close: View>: 
                     return .handled
                 }
         )
-        .defaultFocus($closeFocused, !voiceOverEnabled)
+        .defaultFocus($closeFocused, initiallyFocusClose && !voiceOverEnabled)
         .task {
             await Task.yield()
             guard !Task.isCancelled else { return }
             if voiceOverEnabled {
                 headingFocused = true
-            } else {
+            } else if initiallyFocusClose {
                 closeFocused = true
             }
         }
