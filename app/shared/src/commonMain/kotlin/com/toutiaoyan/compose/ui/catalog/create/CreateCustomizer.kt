@@ -482,7 +482,7 @@ private fun CreateWebProjectExport(
             label = "Template",
             value = project.template.label,
             options = CreateWebTemplate.entries,
-            onValueChange = { onChange(project.copy(template = it)) },
+            onValueChange = { onChange(project.changeTemplate(it)) },
             optionLabel = { it.label },
             swatch = {},
             lockable = false,

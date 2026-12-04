@@ -24,6 +24,7 @@ private val radiusValues =
 internal val RADII = radiusValues.keys.toList()
 private const val PRESET_VERSION = "cf1"
 private const val MAX_PRESET_INPUT_LENGTH = 4096
+private val presetFlag = Regex("""^--preset\s+(.+)$""", RegexOption.IGNORE_CASE)
 internal val MENU_COLORS =
     listOf(
         "Default / Solid",
@@ -142,7 +143,8 @@ internal data class CreateConfiguration(
             currentBase: String = COMPONENT_BASES.first(),
         ): CreateConfiguration? {
             if (input.length > MAX_PRESET_INPUT_LENGTH) return null
-            val code = input.trim().removePrefix("--preset ").trim()
+            val trimmed = input.trim()
+            val code = presetFlag.matchEntire(trimmed)?.groupValues?.get(1)?.trim() ?: trimmed
             if (!code.startsWith("$PRESET_VERSION~")) {
                 return CreateShadcnPreset.decode(code)?.normalized()?.toConfiguration(currentBase)
             }

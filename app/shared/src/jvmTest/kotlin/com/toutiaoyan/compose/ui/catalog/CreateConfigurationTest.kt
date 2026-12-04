@@ -111,6 +111,7 @@ class CreateConfigurationTest {
         assertEquals("Inherit", design.headingFont)
         assertEquals("UI SDK", design.componentBase)
         assertEquals(code, design.toOfficialPresetCode())
+        assertEquals(design, CreateConfiguration.fromPresetCode("--PRESET\t$code", currentBase = "UI SDK"))
         assertNull(design.copy(bodyFont = "System").toOfficialPresetCode())
     }
 
@@ -121,6 +122,7 @@ class CreateConfigurationTest {
         val command = "pnpm dlx shadcn@4.24.1 init --preset b2D0wqNxT --base ui-sdk --template "
         assertEquals(command + "vite --monorepo --rtl --pointer", project.command(design))
         assertEquals(command + "laravel --rtl --pointer", project.copy(template = CreateWebTemplate.Laravel).command(design))
+        assertFalse(project.changeTemplate(CreateWebTemplate.Laravel).changeTemplate(CreateWebTemplate.Vite).monorepo)
     }
 
     @Test
