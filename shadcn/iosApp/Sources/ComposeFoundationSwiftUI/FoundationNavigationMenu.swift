@@ -15,14 +15,27 @@ public struct NavigationMenu<Items: View>: View {
         let palette = theme.palette(for: colorScheme)
         let nova = theme.preset == .nova
 
+        Group {
+            #if os(iOS)
+            ScrollViewReader { scroll in
+                triggerScrollView(nova: nova)
+                    .environment(\.foundationNavigationTriggerScroll, scroll)
+            }
+            #else
+            triggerScrollView(nova: nova)
+            #endif
+        }
+        .foregroundColor(palette.foreground)
+        .accentColor(palette.primary)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func triggerScrollView(nova: Bool) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: nova ? 0 : 16) { items }
                 .font(nova ? .system(size: novaFontSize, weight: .medium) : .subheadline.weight(.medium))
                 .padding(.horizontal, nova ? 0 : 8)
         }
-        .foregroundColor(palette.foreground)
-        .accentColor(palette.primary)
-        .accessibilityElement(children: .contain)
     }
 }
 
