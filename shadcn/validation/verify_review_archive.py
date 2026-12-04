@@ -9,14 +9,44 @@ from zipfile import BadZipFile, ZipFile
 from report import differences, screenshot_cases
 
 
-def verify_archive(archive, platform, components, require_shadcn, plan):
+def verify_archive(archive, platform, components, require_shadcn, plan, *, require_planned_cases=False):
+    if require_planned_cases:
+        if not components:
+            raise ValueError("--require-planned-cases needs at least one --component")
+        unknown = components - plan["components"].keys()
+        if unknown:
+            raise ValueError(f"Unknown planned components: {', '.join(sorted(unknown))}")
+        if "platforms" in plan and platform not in plan["platforms"]:
+            raise ValueError(f"Unknown capture platform: {platform}")
+        plan = {**plan, "components": {component: plan["components"][component] for component in components}}
+
     plan_cases = {}
+    planned_layouts = {}
     for component, case, theme, reference, capture in screenshot_cases(plan, platform):
         config = plan["components"][component]
         viewport = case.get("viewport", config.get("shadcnComparisonViewport", {}).get(platform, ()))
         origin = case.get("referenceOrigin", config.get("shadcnComparisonOrigin", {}).get(platform, (0, 0)))
-        plan_cases[PurePosixPath(capture.as_posix())] = PurePosixPath(reference.as_posix()), viewport, origin
+        capture = PurePosixPath(capture.as_posix())
+        if require_planned_cases:
+            if capture in plan_cases:
+                raise ValueError(f"Duplicate planned capture: {capture}")
+            layouts = [capture]
+            if case["variant"] == "default":
+                # Older archives could omit the explicit default variant. The
+                # status still has to name the exact planned case.
+                directory = (component, case["status"]) if len(capture.parts) == 4 else (component, "default", case["status"])
+                layouts.append(PurePosixPath(*directory, f"{theme}.png"))
+            for layout in layouts:
+                if planned_layouts.setdefault(layout, capture) != capture:
+                    raise ValueError(f"Ambiguous planned capture layout: {layout}")
+        plan_cases[capture] = PurePosixPath(reference.as_posix()), viewport, origin
+    if require_planned_cases:
+        unsupported = components - {capture.parts[0] for capture in plan_cases}
+        if unsupported:
+            raise ValueError(f"No planned {platform} cases for: {', '.join(sorted(unsupported))}")
+
     captures = {"actual": {}, "repeat": {}}
+    seen_layouts = {"actual": {}, "repeat": {}}
     members = {}
     for member in archive.infolist():
         path = PurePosixPath(member.filename)
@@ -37,8 +67,16 @@ def verify_archive(archive, platform, components, require_shadcn, plan):
             continue
         if relative.name not in {"light.png", "dark.png"}:
             raise ValueError(f"Unexpected screenshot appearance: {path}")
+        phase = parts[offset]
+        if require_planned_cases:
+            if relative not in planned_layouts:
+                raise ValueError(f"Unplanned {platform} screenshot: {path}")
+            relative = planned_layouts[relative]
+            previous = seen_layouts[phase].setdefault(relative, path)
+            if previous != path:
+                raise ValueError(f"Duplicate {phase} layouts for {relative}: {previous}, {path}")
         case = PurePosixPath(*parts[:offset]), relative
-        captures[parts[offset]][case] = member
+        captures[phase][case] = member
 
     actual, repeat = captures["actual"], captures["repeat"]
     if not actual:
@@ -48,6 +86,9 @@ def verify_archive(archive, platform, components, require_shadcn, plan):
         raise ValueError(f"Missing components: {', '.join(sorted(missing_components))}")
 
     failures = []
+    if require_planned_cases:
+        missing = plan_cases.keys() - seen_layouts["actual"].keys() - seen_layouts["repeat"].keys()
+        failures.extend(f"Missing both planned captures for {relative}" for relative in sorted(missing))
     for case in sorted(actual.keys() | repeat.keys()):
         root, relative = case
         label = relative.as_posix()
@@ -89,6 +130,8 @@ def main():
     parser.add_argument("--platform", default="swiftui-ios")
     parser.add_argument("--component", action="append", default=[])
     parser.add_argument("--require-shadcn", action="store_true")
+    parser.add_argument("--require-planned-cases", action="store_true",
+                        help="require both captures for every planned case of each selected component")
     parser.add_argument("--plan", type=Path, default=Path(__file__).with_name("plan.json"),
                         help="capture plan from the reviewed source revision")
     args = parser.parse_args()
@@ -96,7 +139,8 @@ def main():
     try:
         plan = json.loads(args.plan.read_text(encoding="utf-8"))
         with ZipFile(args.archive) as archive:
-            pairs, failures = verify_archive(archive, args.platform, set(args.component), args.require_shadcn, plan)
+            pairs, failures = verify_archive(archive, args.platform, set(args.component), args.require_shadcn, plan,
+                                             require_planned_cases=args.require_planned_cases)
     except (BadZipFile, KeyError, OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1
