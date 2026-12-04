@@ -60,18 +60,12 @@ private struct AccordionProbe: View {
     static let ancestorFont = Font.system(size: 22, weight: .semibold, design: .monospaced)
 
     var body: some View {
-        Group {
-            if CommandLine.arguments.contains("--trace-neighbor-layout") {
-                VStack(spacing: 0) {
-                    accordion
-                    AccordionLayoutMarker(result: result)
-                        .frame(height: 1)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            } else {
-                accordion
-            }
+        VStack(spacing: 0) {
+            accordion
+            AccordionLayoutMarker(result: result)
+                .frame(height: 1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .padding(20)
         .frame(width: 320, height: 280, alignment: .topLeading)
@@ -271,22 +265,29 @@ enum MacAccordionInteractionAudit {
         result.isEnabled = true
         result.expanded = []
         try? await Task.sleep(for: .milliseconds(300))
-        guard let closed = result.heights.last?.height else { require(false, "Missing closed geometry"); return }
+        guard let closed = result.heights.last?.height, let neighborClosed = neighborTopOffset(result) else {
+            require(false, "Missing closed SwiftUI height or AppKit position")
+            return
+        }
         let motionStart = result.heights.count
         let openedAt = ProcessInfo.processInfo.systemUptime
         result.expanded = [1]
-        await settleEndpoint(result, since: openedAt, label: "open")
+        let openFrames = await settleEndpoint(result, since: openedAt, label: "open")
         let opened = result.heights.last?.height ?? closed
         require(abs(opened - closed - 40) < 1, "The 30-point test panel and its padding must fit at full height")
 
         verifyEndpoint(opened, opposite: closed, samples: result.heights.dropFirst(motionStart),
                        since: openedAt, reducedMotion: reducedMotion, label: "open")
+        verifyNeighborEndpoint(neighborClosed + 40, opposite: neighborClosed, samples: openFrames,
+                               since: openedAt, reducedMotion: reducedMotion, label: "open")
         let closeStart = result.heights.count
         let closedAt = ProcessInfo.processInfo.systemUptime
         result.expanded = []
-        await settleEndpoint(result, since: closedAt, label: "close")
+        let closeFrames = await settleEndpoint(result, since: closedAt, label: "close")
         verifyEndpoint(closed, opposite: opened, samples: result.heights.dropFirst(closeStart),
                        since: closedAt, reducedMotion: reducedMotion, label: "close")
+        verifyNeighborEndpoint(neighborClosed, opposite: neighborClosed + 40, samples: closeFrames,
+                               since: closedAt, reducedMotion: reducedMotion, label: "close")
 
         if !reducedMotion {
             await verifyReversal(result, startsOpen: false, closed: closed, opened: opened)
@@ -299,23 +300,70 @@ enum MacAccordionInteractionAudit {
         print("TRACE: Accordion height, reversal when animated, and binding checks passed with Reduce Motion=\(reducedMotion)")
     }
 
+    private static func neighborTopOffset(_ result: AccordionResult) -> CGFloat? {
+        guard let marker = result.layoutMarker, let window = marker.window else { return nil }
+        return window.contentLayoutRect.maxY - marker.convert(NSPoint.zero, to: nil).y
+    }
+
     /// Poll the actual AppKit sibling frame without forcing layout or relying on SwiftUI's change notifications.
-    private static func settleEndpoint(_ result: AccordionResult, since start: TimeInterval, label: String) async {
-        guard CommandLine.arguments.contains("--trace-neighbor-layout") else {
-            try? await Task.sleep(for: .milliseconds(300))
-            return
-        }
-        guard let marker = result.layoutMarker, let window = marker.window else {
-            require(false, "Missing AppKit layout marker")
-            return
-        }
+    private static func settleEndpoint(_ result: AccordionResult, since start: TimeInterval,
+                                       label: String) async -> [AccordionHeightSample] {
         var frames: [AccordionHeightSample] = []
         while ProcessInfo.processInfo.systemUptime - start < 0.30 {
-            let topOffset = window.contentLayoutRect.maxY - marker.convert(NSPoint.zero, to: nil).y
+            guard let topOffset = neighborTopOffset(result) else {
+                require(false, "Missing AppKit layout marker")
+                return frames
+            }
             frames.append(AccordionHeightSample(height: topOffset, time: ProcessInfo.processInfo.systemUptime))
             try? await Task.sleep(for: .milliseconds(8))
         }
-        trace("\(label) AppKit sibling top offset", samples: frames[...], since: start)
+        if CommandLine.arguments.contains("--trace-neighbor-layout") {
+            trace("\(label) AppKit sibling top offset", samples: frames[...], since: start)
+        }
+        return frames
+    }
+
+    private static func verifyNeighborEndpoint(_ endpoint: CGFloat, opposite: CGFloat,
+                                               samples: [AccordionHeightSample], since time: TimeInterval,
+                                               reducedMotion: Bool, label: String) {
+        if let failure = neighborEndpointFailure(endpoint, opposite: opposite, samples: samples,
+                                                 since: time, reducedMotion: reducedMotion) {
+            require(false, "\(label) AppKit sibling: \(failure)")
+        }
+    }
+
+    private static func neighborEndpointFailure(_ endpoint: CGFloat, opposite: CGFloat,
+                                                samples: [AccordionHeightSample], since time: TimeInterval,
+                                                reducedMotion: Bool) -> String? {
+        let tolerance: CGFloat = 1
+        guard let first = samples.first, let last = samples.last, first.time - time <= 0.035 else {
+            return "missing initial position sample"
+        }
+        let pending = samples.lastIndex { abs($0.height - endpoint) > tolerance }
+        let settled = pending.map { $0 + 1 } ?? samples.startIndex
+        guard samples.indices.contains(settled), last.time - samples[settled].time >= 0.024 else {
+            return "the position did not settle at \(endpoint)"
+        }
+        guard let firstAtEndpoint = samples.firstIndex(where: { abs($0.height - endpoint) <= tolerance }) else {
+            return "the position did not reach \(endpoint)"
+        }
+        let lower = min(opposite, endpoint) + tolerance
+        let upper = max(opposite, endpoint) - tolerance
+        let hasIntermediate = samples[..<firstAtEndpoint].contains { $0.height > lower && $0.height < upper }
+        if reducedMotion {
+            guard firstAtEndpoint == settled, samples.allSatisfy({
+                abs($0.height - opposite) <= tolerance || abs($0.height - endpoint) <= tolerance
+            }) else { return "observed motion with Reduce Motion enabled" }
+            if settled != samples.startIndex {
+                let previous = samples[settled - 1]
+                let reached = samples[settled]
+                guard reached.time - previous.time <= 0.035 else { return "missing samples across the position change" }
+            }
+            guard samples[settled].time - time <= 0.065 else { return "did not move promptly with Reduce Motion enabled" }
+        } else if !hasIntermediate {
+            return "no intermediate position was observed"
+        }
+        return nil
     }
 
     private static func verifyMotionSetting(_ result: AccordionResult, expected: Bool) {
