@@ -23,6 +23,21 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           xcodebuild -version
 
+      - name: Verify Switch compiles for the supported minimum targets
+        if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          sources=shadcn/iosApp/Sources/ComposeFoundationSwiftUI
+          architecture="$(uname -m)"
+          xcrun swiftc -swift-version 6 -parse-as-library -typecheck \
+            -target "$architecture-apple-macos11.0" \
+            "$sources/FoundationTheme.swift" "$sources/FoundationSwitchStyle.swift"
+          sdk="$(xcrun --sdk iphonesimulator --show-sdk-path)"
+          xcrun --sdk iphonesimulator swiftc -swift-version 6 -parse-as-library -typecheck \
+            -sdk "$sdk" -target "$architecture-apple-ios14.0-simulator" \
+            "$sources/FoundationTheme.swift" "$sources/FoundationSwitchStyle.swift"
+
       - name: Verify Table separators, viewport and wheel travel in LTR and RTL
         id: table
         if: ${{ !cancelled() && steps.xcode.outcome == 'success' }}
@@ -39,8 +54,8 @@ jobs:
           git rev-parse HEAD > "$output/revision.txt"
           git ls-tree HEAD -- "$sources/FoundationTheme.swift" "$sources/FoundationTable.swift" \
             "$swiftui/validation/MacTableWidthAudit.swift" >> "$output/revision.txt"
-          # This is the Swift source tree from PR #112 at 075c5d3f.
-          expected_sources=1f74996949d80e4f0ac26f2c2f5156355055226a
+          # This is the Swift source tree from PR #112 at 3c589f8a.
+          expected_sources=59603846128b6a4b0dc3195813a698fd738d2910
           actual_sources="$(git rev-parse "HEAD:$sources")"
           printf 'Swift sources: %s\n' "$actual_sources" | tee -a "$output/revision.txt"
           if [[ "$actual_sources" != "$expected_sources" ]]; then
