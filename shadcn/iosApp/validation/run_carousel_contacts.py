@@ -307,11 +307,29 @@ def prepare_stock_xctest(scratch, output, bundle):
     return project / "CarouselStockAudit.xcodeproj"
 
 
-def simulator_container(device, bundle, output):
-    container = Path(run([*SIMCTL, "get_app_container", device, bundle, "data"], output, 8))
-    if not container.is_absolute() or not container.is_dir():
-        raise StockXCTestUnavailable(f"No data container for {bundle}; see {output.name}")
-    return container
+def stock_simulator_app_containers(device, inventory_path):
+    inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+    matches = [row for row in model_devices(inventory) if row["udid"] == device]
+    if len(matches) != 1:
+        raise StockXCTestUnavailable(f"No unique stock simulator in {inventory_path.name} for {device}")
+    data = Path(matches[0]["dataPath"])
+    if not data.is_absolute() or data.parent.name.upper() != device.upper() or data.name != "data":
+        raise StockXCTestUnavailable("The stock simulator data path does not match the selected device")
+    return data / "Containers" / "Data" / "Application"
+
+
+def find_stock_app_container(root, bundle):
+    matches = []
+    for metadata in root.glob("*/.com.apple.mobile_container_manager.metadata.plist"):
+        try:
+            container = plistlib.loads(metadata.read_bytes())
+        except (OSError, ValueError, plistlib.InvalidFileException):
+            continue
+        if container.get("MCMMetadataIdentifier") == bundle and metadata.parent.resolve().parent == root.resolve():
+            matches.append(metadata.parent)
+    if len(matches) > 1:
+        raise StockXCTestUnavailable(f"Multiple simulator data containers for {bundle}")
+    return matches[0] if matches else None
 
 
 def calibrate_stock_with_xctest(project, host, device, bundle, runner_bundle, output, result):
@@ -319,6 +337,8 @@ def calibrate_stock_with_xctest(project, host, device, bundle, runner_bundle, ou
     log = output / "stock-xctest.log"
     bundle_path = scratch / "stock.xcresult"
     evidence = result["stockXCTest"] = {"device": device, "runnerBundleId": runner_bundle, "foreground": "unverified"}
+    # CoreSimulator may be busy launching the test while these containers become available.
+    app_containers = stock_simulator_app_containers(device, output / "devices.json")
     command = ["xcodebuild", "test", "-project", project, "-scheme", "CarouselStockAudit",
                "-destination", f"platform=iOS Simulator,id={device}", "-derivedDataPath", scratch / "build",
                "-parallel-testing-enabled", "NO", "-test-timeouts-enabled", "YES",
@@ -336,10 +356,12 @@ def calibrate_stock_with_xctest(project, host, device, bundle, runner_bundle, ou
                     return "testStockContactForegroundLease]' started." in contents.read()
 
             wait_for(test_started, 330, "the Apple stock install and XCTest start")
-            runner = simulator_container(device, runner_bundle, output / "stock-xctest-runner-container.log")
+            runner = wait_for(lambda: find_stock_app_container(app_containers, runner_bundle), 20,
+                              "the installed XCTest runner data container")
             receipt = runner / "Documents" / "stock-carousel-foreground.json"
             wait_for(receipt.is_file, 45, "the XCTest foreground window")
-            data = simulator_container(device, bundle, output / "stock-xctest-app-container.log")
+            data = wait_for(lambda: find_stock_app_container(app_containers, bundle), 8,
+                            "the installed stock app data container")
             evidence["installed"] = True
             result["isolatedStockApp"].update(build="passed", install="passed")
             initial = json.loads(receipt.read_text())
