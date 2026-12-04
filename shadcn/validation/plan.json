@@ -39,7 +39,7 @@
       "status": "initial",
       "platforms": ["swiftui-ios"],
       "reference": "apps/v4/examples/base/code-block-demo.tsx",
-      "visual": "capture the language label and numbered Swift snippet; upstream reference is Base Rhea",
+      "visual": "capture the route label and numbered TypeScript snippet in Base Rhea; compare header actions and syntax styling separately",
       "behavior": "check scrolling of a long snippet separately",
       "accessibility": "readable language and code",
       "motion": "static settled frame"
@@ -70,7 +70,7 @@
       "status": "initial",
       "platforms": ["swiftui-ios"],
       "reference": "apps/v4/examples/base/marker-separator.tsx",
-      "visual": "capture the marker label and separator lines; upstream reference is Base Rhea",
+      "visual": "capture the three labels and their separator lines from the Base Rhea example",
       "behavior": "display the supplied marker label",
       "accessibility": "readable label with decorative lines",
       "motion": "static settled frame"
@@ -81,7 +81,7 @@
       "status": "initial",
       "platforms": ["swiftui-ios"],
       "reference": "apps/v4/examples/base/questionnaire-demo.tsx",
-      "visual": "capture one question and its initial selected answer",
+      "visual": "capture the first of three Base Nova questions and its initially unselected choices; compare support for freeform alternatives separately",
       "behavior": "verify changing the selected answer and submitting separately",
       "accessibility": "question, answer labels and selection",
       "motion": "static settled frame"
