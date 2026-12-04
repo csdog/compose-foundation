@@ -1,0 +1,14 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "compose-foundation-preset",
+  "type": "registry:item",
+  "title": "Compose Foundation Preset",
+  "files": [
+    {
+      "path": "ComposeFoundationPreset.swift",
+      "type": "registry:file",
+      "target": "~/Sources/ComposeFoundationSwiftUI/ComposeFoundationPreset.swift",
+      "content": "import SwiftUI\n\npublic extension Theme {\n    static var createPreset: Self {\n        var light = Palette.neutralLight\n        light.foreground = Color(.sRGB, red: 9.0 / 255, green: 9.0 / 255, blue: 11.0 / 255, opacity: 255.0 / 255)\n        light.primary = Color(.sRGB, red: 20.0 / 255, green: 71.0 / 255, blue: 230.0 / 255, opacity: 255.0 / 255)\n        light.primaryForeground = Color(.sRGB, red: 239.0 / 255, green: 246.0 / 255, blue: 255.0 / 255, opacity: 255.0 / 255)\n        light.secondary = Color(.sRGB, red: 244.0 / 255, green: 244.0 / 255, blue: 245.0 / 255, opacity: 255.0 / 255)\n        light.secondaryForeground = Color(.sRGB, red: 24.0 / 255, green: 24.0 / 255, blue: 27.0 / 255, opacity: 255.0 / 255)\n        light.muted = Color(.sRGB, red: 244.0 / 255, green: 244.0 / 255, blue: 245.0 / 255, opacity: 255.0 / 255)\n        light.mutedForeground = Color(.sRGB, red: 113.0 / 255, green: 113.0 / 255, blue: 123.0 / 255, opacity: 255.0 / 255)\n        light.border = Color(.sRGB, red: 228.0 / 255, green: 228.0 / 255, blue: 231.0 / 255, opacity: 255.0 / 255)\n        light.input = Color(.sRGB, red: 228.0 / 255, green: 228.0 / 255, blue: 231.0 / 255, opacity: 255.0 / 255)\n        light.ring = Color(.sRGB, red: 159.0 / 255, green: 159.0 / 255, blue: 169.0 / 255, opacity: 255.0 / 255)\n        var dark = Palette.neutralDark\n        dark.background = Color(.sRGB, red: 9.0 / 255, green: 9.0 / 255, blue: 11.0 / 255, opacity: 255.0 / 255)\n        dark.primary = Color(.sRGB, red: 25.0 / 255, green: 60.0 / 255, blue: 184.0 / 255, opacity: 255.0 / 255)\n        dark.primaryForeground = Color(.sRGB, red: 239.0 / 255, green: 246.0 / 255, blue: 255.0 / 255, opacity: 255.0 / 255)\n        dark.secondary = Color(.sRGB, red: 39.0 / 255, green: 39.0 / 255, blue: 42.0 / 255, opacity: 255.0 / 255)\n        dark.muted = Color(.sRGB, red: 39.0 / 255, green: 39.0 / 255, blue: 42.0 / 255, opacity: 255.0 / 255)\n        dark.mutedForeground = Color(.sRGB, red: 159.0 / 255, green: 159.0 / 255, blue: 169.0 / 255, opacity: 255.0 / 255)\n        dark.card = Color(.sRGB, red: 24.0 / 255, green: 24.0 / 255, blue: 27.0 / 255, opacity: 255.0 / 255)\n        dark.ring = Color(.sRGB, red: 113.0 / 255, green: 113.0 / 255, blue: 123.0 / 255, opacity: 255.0 / 255)\n        return Theme(preset: .mira, light: light, dark: dark, cornerRadius: 7.2)\n    }\n}\n"
+    }
+  ]
+}
