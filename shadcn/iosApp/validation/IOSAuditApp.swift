@@ -174,9 +174,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         try result.write(to: outputDirectory.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
     }
 
-    private typealias DisclosureCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
+    private typealias ViewportCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
-    private func loadDisclosureCaptures(_ name: String, explicit: Bool) throws -> [DisclosureCapture] {
+    private func loadDisclosureCaptures(_ name: String, explicit: Bool) throws -> [ViewportCapture] {
         guard name == "accordion" || name == "collapsible",
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && ["geist_regular", "geist_medium"].contains(where: {
@@ -200,8 +200,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
     }
 
-    private func captureDisclosure(
-        _ item: DisclosureCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    private func captureViewport(
+        _ item: ViewportCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
     ) async throws {
         let scheme: ColorScheme = dark ? .dark : .light
         window.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -277,7 +277,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 if !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in disclosureCaptures {
                     for dark in [false, true] {
-                        try await captureDisclosure(item, dark: dark, root: root, window: window,
+                        try await captureViewport(item, dark: dark, root: root, window: window,
                                                     outputDirectory: outputDirectory)
                         count += 1
                     }
@@ -298,9 +298,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             if !formCases.isEmpty {
                 if !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in formCases {
+                    let capture: ViewportCapture = (item.example.filename, item.viewport, {
+                        AnyView(item.fixture.environment(\.layoutDirection, .leftToRight))
+                    })
                     for dark in [false, true] {
-                        try await captureFormComparison(item, dark: dark, root: root, window: window,
-                                                        outputDirectory: outputDirectory)
+                        try await captureViewport(capture, dark: dark, root: root, window: window,
+                                                  outputDirectory: outputDirectory)
                         count += 1
                     }
                 }
@@ -459,47 +462,6 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         return try FormComparisonCase.load(component, from: Data(contentsOf: manifest))
     }
 
-    private func captureFormComparison(
-        _ item: FormComparisonCase, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
-    ) async throws {
-        let appearance = dark ? "dark" : "light"
-        let name = "\(item.example.filename)-\(appearance)"
-        let scheme: ColorScheme = dark ? .dark : .light
-        window.overrideUserInterfaceStyle = dark ? .dark : .light
-        let host = UIHostingController(rootView: item.fixture
-            .environment(\.colorScheme, scheme)
-            .environment(\.layoutDirection, .leftToRight)
-            .environment(\.locale, Locale(identifier: "en_US")))
-        root.addChild(host)
-        host.view.frame = root.view.bounds
-        root.view.addSubview(host.view)
-        host.didMove(toParent: root)
-        defer {
-            host.willMove(toParent: nil)
-            host.view.removeFromSuperview()
-            host.removeFromParent()
-        }
-        root.view.layoutIfNeeded()
-        try await Task.sleep(nanoseconds: 32_000_000)
-
-        var bounds = root.view.bounds
-        guard CGFloat(item.viewport[0]) == bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
-            throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Unexpected viewport for \(name)"])
-        }
-        bounds.size.height = CGFloat(item.viewport[1])
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.preferredRange = .standard
-        format.opaque = true
-        var captureSucceeded = false
-        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
-            captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
-        }
-        guard captureSucceeded, let data = image.pngData() else {
-            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
-        }
-        try data.write(to: outputDirectory.appendingPathComponent("\(name).png"))
-    }
 }
 
 @MainActor
