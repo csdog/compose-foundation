@@ -760,6 +760,7 @@ private fun CreateCustomizerPickers(
 
 private data class PickerLock(val locked: Boolean, val toggle: () -> Unit)
 
+@Suppress("LongMethod", "LongParameterList")
 @Composable
 private fun <T> PresetSelectorRow(
     label: String,

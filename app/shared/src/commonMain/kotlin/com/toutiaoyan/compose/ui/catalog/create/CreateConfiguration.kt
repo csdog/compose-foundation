@@ -106,9 +106,10 @@ internal data class CreateConfiguration(
         (listOf(PRESET_VERSION) + presetFields().map { (key, value) -> "$key=$value" }).joinToString("~")
 
     fun toOfficialPresetCode(): String? {
-        val bodyFontId = CREATE_FONT_IDS[bodyFont] ?: return null
+        val bodyFontId = CREATE_FONT_IDS[bodyFont]
         val headingFontId =
-            if (headingFont == INHERIT_HEADING_FONT) "inherit" else CREATE_FONT_IDS[headingFont] ?: return null
+            if (headingFont == INHERIT_HEADING_FONT) "inherit" else CREATE_FONT_IDS[headingFont]
+        if (bodyFontId == null || headingFontId == null) return null
         return CreateShadcnPreset(
             style = style.name.lowercase(),
             baseColor = baseColor.name.lowercase(),
@@ -197,10 +198,15 @@ internal data class CreateConfiguration(
             if (input.length > MAX_PRESET_INPUT_LENGTH) return null
             val trimmed = input.trim()
             val code = presetFlag.matchEntire(trimmed)?.groupValues?.get(1)?.trim() ?: trimmed
-            if (!code.startsWith("$PRESET_VERSION~")) {
-                return CreateShadcnPreset.decode(code)?.normalized()?.toConfiguration(currentBase)
+            return if (code.startsWith("$PRESET_VERSION~")) {
+                fromLegacyPresetCode(code)
+            } else {
+                CreateShadcnPreset.decode(code)?.normalized()?.toConfiguration(currentBase)
             }
-            return runCatching {
+        }
+
+        private fun fromLegacyPresetCode(code: String): CreateConfiguration? =
+            runCatching {
                 val parts = code.split('~')
                 require(parts.first() == PRESET_VERSION)
                 val values = parts.drop(1).associate { it.substringBefore('=') to it.substringAfter('=', "") }
@@ -223,7 +229,6 @@ internal data class CreateConfiguration(
                 require(preset.presetFields().keys == values.keys)
                 preset
             }.getOrNull()
-        }
     }
 }
 

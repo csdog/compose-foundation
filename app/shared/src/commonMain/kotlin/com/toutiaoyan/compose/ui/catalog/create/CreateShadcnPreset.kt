@@ -4,6 +4,7 @@ private const val PRESET_V1 = 'a'
 private const val PRESET_V2 = 'b'
 private const val BASE62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 private const val BASE62_RADIX = 62
+private const val MAX_CODE_LENGTH = 10
 
 // Wire order from shadcn-ui/ui a3ba5d44947e53034ac124f728e20b3b5b20e53f.
 // The option order and field widths are part of the preset format.
@@ -32,6 +33,7 @@ private val v1ChartColors =
         "taupe" to "cyan",
     )
 
+@Suppress("MagicNumber") // Field widths are fixed by the upstream wire format.
 private enum class PresetField(
     val width: Int,
     val options: List<String>,
@@ -98,21 +100,20 @@ internal data class CreateShadcnPreset(
     companion object {
         fun decode(code: String): CreateShadcnPreset? {
             // The upstream URL matcher caps the payload at nine base62 digits.
-            if (code.length !in 2..10) return null
-            val fields =
-                when (code.first()) {
-                    PRESET_V1 -> PresetField.entries.take(PresetField.ChartColor.ordinal)
-                    PRESET_V2 -> PresetField.entries
-                    else -> return null
-                }
-            var value = 0L
-            for (index in 1 until code.length) {
-                val digit = BASE62.indexOf(code[index])
-                if (digit < 0) return null
-                value = value * BASE62_RADIX + digit
+            if (code.length !in 2..MAX_CODE_LENGTH) return null
+            return when (code.first()) {
+                PRESET_V1 -> decodeFields(code.substring(1), PresetField.entries.take(PresetField.ChartColor.ordinal))
+                PRESET_V2 -> decodeFields(code.substring(1), PresetField.entries)
+                else -> null
             }
+        }
+
+        private fun decodeFields(
+            payload: String,
+            fields: List<PresetField>,
+        ): CreateShadcnPreset? {
             val width = fields.sumOf(PresetField::width)
-            if (value >= (1L shl width)) return null
+            var value = readBase62(payload)?.takeIf { it < (1L shl width) } ?: return null
 
             val options = mutableMapOf<PresetField, String>()
             for (field in fields) {
@@ -132,6 +133,16 @@ internal data class CreateShadcnPreset(
                 menuAccent = options.getValue(PresetField.MenuAccent),
                 menuColor = options.getValue(PresetField.MenuColor),
             )
+        }
+
+        private fun readBase62(payload: String): Long? {
+            var value = 0L
+            for (character in payload) {
+                val digit = BASE62.indexOf(character)
+                if (digit < 0) return null
+                value = value * BASE62_RADIX + digit
+            }
+            return value
         }
     }
 }
