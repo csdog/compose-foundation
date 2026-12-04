@@ -63,6 +63,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--attachment-group-interaction") {
+            window.rootViewController = UIHostingController(rootView: RheaAttachmentStatesFixture(grouped: true))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--combobox-interaction") {
             window.rootViewController = UIHostingController(rootView: ComboboxInteractionFixture())
             window.makeKeyAndVisible()
@@ -394,6 +400,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 switch name {
                 case "tabs": comparisonCases = [(name, AnyView(TabsInitialScreenshotFixture()))]
                 case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()))]
+                case "attachment", "bubble", "message": comparisonCases = [(name, fixture())]
                 case "progress" where hasComparisonPlan:
                     comparisonCases = ProgressScreenshotFixture.Example.allCases.map { example in
                         ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)))
@@ -403,7 +410,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(palette.background)))]
                 }
-                let useComparisonViewport = ["tabs", "button"].contains(name)
+                let useComparisonViewport = ["tabs", "button", "attachment", "bubble", "message"].contains(name)
                     || (name == "progress" && hasComparisonPlan)
                 for (key, content) in comparisonCases {
                     let host = UIHostingController(rootView: content
