@@ -4,6 +4,7 @@ public struct Input: View {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
+    @ScaledMetric(relativeTo: .subheadline) private var scaledFieldHeight: CGFloat = 32
     @State private var isEditing = false
     @Binding private var text: String
 
@@ -22,25 +23,33 @@ public struct Input: View {
         let shape = RoundedRectangle(cornerRadius: radius)
         let border = invalid ? palette.destructive : (isEditing ? palette.ring : palette.input)
         let underlined = theme.preset == .sera
+        let fieldHeight = theme.preset.map { preset in
+            let height = preset.metrics.inputHeight
+            return max(height, scaledFieldHeight * height / 32)
+        }
 
         TextField(title, text: $text, onEditingChanged: { isEditing = $0 })
             .textFieldStyle(.plain)
             .font(theme.font(.body))
             .foregroundColor(palette.foreground)
             .padding(.horizontal, theme.preset?.metrics.inputPadding ?? 12)
-            .padding(.vertical, 6)
-            .frame(minHeight: 44)
-            .background(shape.fill(underlined ? Color.clear : palette.card))
+            .padding(.vertical, fieldHeight == nil ? 6 : 0)
+            .frame(minHeight: max(44, fieldHeight ?? 0))
+            .contentShape(Rectangle())
+            .background(shape.fill(underlined ? Color.clear : palette.card).frame(height: fieldHeight))
             .overlay(
                 Group {
                     if underlined {
-                        Rectangle().fill(border).frame(height: isEditing ? 2 : 1)
+                        Rectangle().fill(border)
+                            .frame(height: isEditing ? 2 : 1)
+                            .frame(height: fieldHeight, alignment: .bottom)
                     } else {
                         shape.strokeBorder(border, lineWidth: isEditing ? 2 : 1)
+                            .frame(height: fieldHeight)
                     }
                 }
                 .allowsHitTesting(false),
-                alignment: .bottom
+                alignment: fieldHeight == nil ? .bottom : .center
             )
             .opacity(isEnabled ? 1 : 0.5)
     }
