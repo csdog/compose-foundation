@@ -23,6 +23,42 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "combobox": {
+      "title": "Combobox",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "reference": "apps/v4/examples/base/combobox-demo.tsx",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "groups", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "visual": "compare the closed, unselected framework and grouped timezone triggers",
+      "behavior": "verify grouped search, popup and multiple selections with actual input separately",
+      "accessibility": "verify trigger name, focus and selected value with actual input",
+      "motion": "static settled frames"
+    },
+    "select": {
+      "title": "Select",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "reference": "apps/v4/examples/base/select-demo.tsx",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "groups", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "visual": "compare the closed, unselected fruit triggers for one group and for fruit and vegetable groups",
+      "behavior": "verify selection and grouped native menus with actual input separately",
+      "accessibility": "verify trigger name, focus and selected value with actual input",
+      "motion": "static settled frames"
+    },
     "progress": {
       "title": "Progress",
       "variant": "default",

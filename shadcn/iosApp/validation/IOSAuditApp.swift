@@ -203,6 +203,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let popoverCases = try comparisonCapture && names.contains("popover") ? loadPopoverCases() : []
         let fieldReview = try comparisonCapture && !names.isDisjoint(with: ["field", "label"])
             ? loadFieldReviewPlan() : nil
+        let choiceReview = try comparisonCapture && !names.isDisjoint(with: ["combobox", "select"])
+            ? loadChoiceReviewPlan() : nil
         let progressComparison = names.contains("progress")
             && Bundle.main.url(forResource: "parity-plan", withExtension: "json") != nil
         if fieldReview != nil || !popoverCases.isEmpty || progressComparison { try registerComparisonFonts() }
@@ -219,6 +221,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 continue
             }
             guard let fixture = fixtures[name] else { continue }
+            let choiceComponent = ChoiceScreenshotFixture.Component(rawValue: name)
+            let choiceConfiguration = choiceComponent.flatMap { choiceReview?.configuration(for: $0) }
             let captures: [(filename: String, viewport: [Int]?, comparison: (() -> AnyView)?)]
             switch name {
             case "tabs": captures = [(name, nil, { AnyView(TabsInitialScreenshotFixture()) })]
@@ -242,6 +246,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                      { AnyView(LabelFieldScreenshotFixture(example: item.variant)) })
                 }
                 guard !captures.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            case "combobox", "select":
+                if let choiceComponent, let choiceConfiguration {
+                    guard let cases = choiceConfiguration.platformCases?.swiftUIiOS, !cases.isEmpty else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    captures = cases.map { item in
+                        ("\(name)-\(item.variant.rawValue)-\(item.status.rawValue)", item.viewport,
+                         { AnyView(ChoiceScreenshotFixture(component: choiceComponent, variant: item.variant)) })
+                    }
+                } else {
+                    captures = [(name, nil, nil)]
+                }
             default: captures = [(name, nil, nil)]
             }
             for (filename, viewport, comparison) in captures {
@@ -255,8 +271,19 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     let host = UIHostingController(rootView: content
                         .environment(\.colorScheme, scheme)
                         .environment(\.locale, Locale(identifier: "en_US")))
+                    let choiceViewport = choiceConfiguration == nil ? nil : viewport
+                    var hostingFrame = root.view.bounds
+                    if let choiceViewport {
+                        guard choiceViewport.count == 2, choiceViewport[0] > 0, choiceViewport[1] > 0,
+                              CGFloat(choiceViewport[0]) <= hostingFrame.width, CGFloat(choiceViewport[1]) <= hostingFrame.height else {
+                            throw CocoaError(.fileWriteUnknown, userInfo: [
+                                NSLocalizedDescriptionKey: "Viewport \(choiceViewport) does not fit \(hostingFrame.size) for \(filename)"
+                            ])
+                        }
+                        hostingFrame.size = CGSize(width: choiceViewport[0], height: choiceViewport[1])
+                    }
                     root.addChild(host)
-                    host.view.frame = root.view.bounds
+                    host.view.frame = hostingFrame
                     root.view.addSubview(host.view)
                     host.didMove(toParent: root)
                     root.view.layoutIfNeeded()
@@ -266,7 +293,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     var bounds = root.view.bounds
                     if comparison != nil {
                         // Compare the shared viewport at one pixel per layout point.
-                        if let viewport {
+                        if choiceViewport != nil {
+                            bounds.size = hostingFrame.size
+                        } else if let viewport {
                             guard viewport.count == 2, viewport[0] > 0, viewport[1] > 0,
                                   CGFloat(viewport[0]) == bounds.width, CGFloat(viewport[1]) <= bounds.height else {
                                 throw CocoaError(.fileWriteUnknown, userInfo: [
@@ -342,6 +371,45 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             throw CocoaError(.fileNoSuchFile)
         }
         return try JSONDecoder().decode(FieldReviewPlan.self, from: Data(contentsOf: manifest))
+    }
+
+    private struct ChoiceReviewPlan: Decodable {
+        struct Component: Decodable {
+            struct Case: Decodable {
+                enum Status: String, Decodable { case initial }
+
+                let variant: ChoiceScreenshotFixture.Variant
+                let status: Status
+                let viewport: [Int]
+            }
+
+            struct PlatformCases: Decodable {
+                let swiftUIiOS: [Case]?
+
+                enum CodingKeys: String, CodingKey { case swiftUIiOS = "swiftui-ios" }
+            }
+
+            let platformCases: PlatformCases?
+        }
+
+        struct Components: Decodable {
+            let combobox: Component?
+            let select: Component?
+        }
+
+        let components: Components
+
+        func configuration(for component: ChoiceScreenshotFixture.Component) -> Component? {
+            switch component {
+            case .combobox: components.combobox
+            case .select: components.select
+            }
+        }
+    }
+
+    private func loadChoiceReviewPlan() throws -> ChoiceReviewPlan? {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return nil }
+        return try JSONDecoder().decode(ChoiceReviewPlan.self, from: Data(contentsOf: manifest))
     }
 
     private func loadPopoverCases() throws -> [PopoverAuditCase] {
@@ -599,6 +667,56 @@ private struct ProgressAccessibilityFixture: View {
         }
         .padding(24)
         .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
+private struct ChoiceScreenshotFixture: View {
+    enum Component: String { case combobox, select }
+    enum Variant: String, Decodable { case `default`, groups }
+
+    @Environment(\.colorScheme) private var scheme
+    let component: Component
+    let variant: Variant
+
+    private static let frameworks = choices(["Next.js", "SvelteKit", "Nuxt.js", "Remix", "Astro"])
+    private static let timezones: [ChoiceGroup<String>] = [
+        ChoiceGroup("Americas", choices: choices(["(GMT-5) New York", "(GMT-8) Los Angeles", "(GMT-6) Chicago",
+                                                   "(GMT-5) Toronto", "(GMT-8) Vancouver", "(GMT-3) São Paulo"])),
+        ChoiceGroup("Europe", choices: choices(["(GMT+0) London", "(GMT+1) Paris", "(GMT+1) Berlin",
+                                                  "(GMT+1) Rome", "(GMT+1) Madrid", "(GMT+1) Amsterdam"])),
+        ChoiceGroup("Asia/Pacific", choices: choices(["(GMT+9) Tokyo", "(GMT+8) Shanghai", "(GMT+8) Singapore",
+                                                        "(GMT+4) Dubai", "(GMT+11) Sydney", "(GMT+9) Seoul"]))
+    ]
+    private static let fruits = choices(["Apple", "Banana", "Blueberry"])
+    private static let vegetables = choices(["Carrot", "Broccoli", "Spinach"])
+
+    private static func choices(_ titles: [String]) -> [Choice<String>] {
+        titles.map { Choice($0, value: $0) }
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let emptySelection = Binding<String?>.constant(nil)
+        Group {
+            switch component {
+            case .combobox:
+                switch variant {
+                case .default: Combobox("Select a framework", choices: Self.frameworks, selection: emptySelection)
+                case .groups: Combobox("Select a timezone", groups: Self.timezones, selection: emptySelection)
+                }
+            case .select:
+                let groups = variant == .groups
+                    ? [ChoiceGroup("Fruits", choices: Self.fruits), ChoiceGroup("Vegetables", choices: Self.vegetables)]
+                    : [ChoiceGroup("Fruits", choices: Self.fruits + Self.choices(["Grapes", "Pineapple"]))]
+                Select("Select a fruit", groups: groups, selection: emptySelection)
+                    .frame(maxWidth: 192)
+            }
+        }
+        .shadcnTheme(theme)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
     }
 }
 
