@@ -5,6 +5,11 @@ public struct InputOTP: View {
         case digits, alphanumeric
     }
 
+    private enum LegacyElement: Hashable {
+        case slot(Int)
+        case separator(Int)
+    }
+
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
@@ -69,17 +74,17 @@ public struct InputOTP: View {
             ZStack {
                 field
                 HStack(spacing: 5) {
-                    ForEach(groups, id: \.lowerBound) { group in
-                        if group.lowerBound > 0 { separator(palette: palette) }
-                        HStack(spacing: 5) {
-                            ForEach(group, id: \.self) { index in
-                                Text(index < characters.count ? String(characters[index]) : " ")
-                                    .font(.body.monospacedDigit())
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .foregroundColor(palette.foreground)
-                                    .background(shape.fill(palette.card))
-                                    .overlay(shape.strokeBorder(index == characters.count ? palette.ring : palette.border))
-                            }
+                    ForEach(legacyElements, id: \.self) { element in
+                        switch element {
+                        case .slot(let index):
+                            Text(index < characters.count ? String(characters[index]) : " ")
+                                .font(.body.monospacedDigit())
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .foregroundColor(palette.foreground)
+                                .background(shape.fill(palette.card))
+                                .overlay(shape.strokeBorder(index == characters.count ? palette.ring : palette.border))
+                        case .separator:
+                            separator(palette: palette)
                         }
                     }
                 }
@@ -92,6 +97,13 @@ public struct InputOTP: View {
     private var groups: [Range<Int>] {
         let boundaries = [0] + groupBreaks + [length]
         return zip(boundaries, boundaries.dropFirst()).map { $0..<$1 }
+    }
+
+    private var legacyElements: [LegacyElement] {
+        groups.flatMap { group in
+            let separator: [LegacyElement] = group.lowerBound == 0 ? [] : [.separator(group.lowerBound)]
+            return separator + group.map(LegacyElement.slot)
+        }
     }
 
     private func separator(palette: Palette) -> some View {

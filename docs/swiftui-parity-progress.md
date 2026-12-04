@@ -86,6 +86,12 @@
 
 更新进度时记录状态、验证范围、对应的源码提交或 PR，以及 Actions 日志或产物链接。若 Review 产物过期，链接仍可指向运行，重要结论和复现条件保留在逐项审计里。
 
+### InputOTP 直连 main
+
+移植 `bbe429ab895bc61a3b7a1fd6ce12f0a4d808a0a5` 的分组与字母数字模式，保留默认数字过滤和原初始化器。非 Nova 模式让所有格在同一行分配宽度，分隔符仍占 16 pt，每格高度至少 44 pt。历史 iPhone 测试分别覆盖实际键入和首尾焦点环。新候选待复验。 [字母数字键入](https://github.com/csdog/compose-foundation/actions/runs/46130067740/job/140933103602) · [数字输入与焦点环](https://github.com/csdog/compose-foundation/actions/runs/46806480941/job/143205692220)
+
+在 320 pt 的原生托管视图中用测试色标记格底与分隔符，测量非 Nova 无分组及 2+4 两种布局。断言六格宽度相差不超过一个设备像素、高度至少 44 pt，普通格间距为 5 pt，跨分隔符间距为 26 pt。分别核对 LTR、RTL 的分隔位置，以及 Nova 3+3 的焦点环。过滤断言覆盖数字归一化、ASCII 大小写与截断。实际剪贴板粘贴、短信验证码自动填充、禁用时阻止写入和 VoiceOver 待验收。
+
 ## SwiftUI 动画
 
 基准仓库已有浅色 Sheet 开启帧。当时的 #61 草稿 的采集成功，离线复现 160、320、480 ms 关键帧比对失败，旧工具报告候选和基准稳定时间为 704 ms 和 560 ms。按录屏原始呈现时间戳纠正候选触发时间后，320 和 480 ms 的差异消失，候选稳定时间变成 624 ms，160 ms 的差异仍能复现。两次采集的 Sheet 产品源码一致，参考录屏在触发后的前 95 ms 没有中间采样。 [固定 iOS 动画帧](https://github.com/csdog/compose-foundation-baselines/tree/2a915c196e0bf69ab65c00f736c96e3727655210/animations/swiftui-ios/sheet-open) · [当时的 #61 草稿](https://github.com/csdog/compose-foundation/pull/61) · [比对运行](https://github.com/csdog/compose-foundation/actions/runs/46149775654/job/140993718028)
