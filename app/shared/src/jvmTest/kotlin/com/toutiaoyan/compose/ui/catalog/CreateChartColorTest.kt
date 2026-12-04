@@ -113,7 +113,7 @@ class CreateChartColorTest {
         assertBar(TwColors.olive500)
         rule.onNode(hasText("Menu") and !hasText("Default / Solid")).performClick()
         rule.onNode(hasText("Reset") and hasText("⇧R")).performClick()
-        rule.onNode(hasText("Reset") and hasAnySibling(hasText("Cancel"))).performClick()
+        rule.onNode(hasText("Reset") and hasAnySibling(hasText("Cancel") and isFocused())).performClick()
         assertBar(TwColors.neutral500)
         rule.runOnIdle {
             assertEquals(BaseColor.Neutral, base)
