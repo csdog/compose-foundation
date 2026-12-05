@@ -2,7 +2,7 @@
 
 核对基准是本仓库 `/r/registry.json` 的 69 个条目，以及 `shadcn/shared` 中对应的 Compose 实现。三份 registry 使用相同的条目名。下表记录 SwiftUI 源码具有的行为，以及与 Compose 版有实质区别的能力。Apple 原生控件的样式、键盘行为和系统弹层适配由运行系统决定。
 
-本轮使用 shadcn CLI 4.23.0 从本地 HTTP 安装三个目录各自的全部条目，并核对各目录的名称和安装文件。已安装的 Swift Package 通过 macOS 构建，并逐项通过 iOS 14 模拟器目标类型检查。在 macOS 和 iOS 26.2 的 iPhone 17 Pro 模拟器上，各渲染 69 个条目的深浅两种外观，共 276 张非空截图。
+本轮使用 shadcn CLI 4.23.0 从本地 HTTP 安装三个目录各自的全部条目，并核对各目录的名称和安装文件。已安装的 Swift Package 通过 macOS 构建，并逐项通过 iOS 14 模拟器目标类型检查。历史审计曾在 macOS 和 iPhone 17 Pro 模拟器上各渲染 69 个条目的深浅两种外观。当前截图验收使用 iOS。Create 与 CodeBlock 组合快照在 iPhone 17 Pro／iOS 26.2 采齐 138 张深浅色截图，同产品快照的 69 项独立安装通过 Apple SDK 的 iOS 14／macOS 11 部署目标类型检查。 [当前 iOS 原图](https://github.com/csdog/compose-foundation/actions/runs/47452985696/artifacts/15903971930) · [Apple SDK 日志](https://github.com/csdog/compose-foundation/actions/runs/47451800384/job/145455189421)
 
 在 Pixel 模拟器上打开成品 APK 的安装页，确认 Jetpack Compose 和 SwiftUI 命令可见。验证了状态栏在深浅色下的前景与背景，以及键盘打开时文档搜索输入框仍保持可见和焦点。
 
@@ -17,7 +17,7 @@ Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生�
 | accordion | macOS 实测连续开合、过程中反转及受控值。正常动效中，下方 AppKit 视图开合各有 12 个实测位置。减少动态效果时仅观察到两端。 [原始帧采样](https://github.com/csdog/compose-foundation/actions/runs/47282512556/artifacts/15816408674) | 当前基准 Review 和 iOS 原生触控。 |
 | collapsible | 同一产品源码在 macOS 验证原生触发器、自定义内容、受控改值、禁用以及收起后的点击隔离。 [原生用例](https://github.com/csdog/compose-foundation/actions/runs/47267863902/job/144822866088) | #107 当前 iOS 截图和原生触控。 |
 | alert | iPad 普通与破坏性变体的四张深浅色截图与复拍逐字节一致，各有固定 shadcn 对照及差异图。 [Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15817221509) | 当前产品的触控及 VoiceOver 行为。 |
-| card | iPhone 默认和小型卡片的四张深浅色截图与复拍逐字节一致，各有固定 shadcn 对照及差异图。 [Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15817221509) | 登录卡片的可编辑和可激活内容。 |
+| card | #99 与 #109 的合并快照在 iPhone 采集默认和小型 Card 四张深浅色图，实拍、复拍、候选逐字节相同。小型两图匹配已发布基准。 [合并 Review](https://github.com/csdog/compose-foundation/actions/runs/47451378242/artifacts/15902918237) | 默认两张候选待审核；登录卡片的可编辑和可激活内容需单独验收。 |
 | sheet | macOS 验证否决与单次关闭、首次 Space 激活以及 Escape 归焦。#105 `d761ed09` 在 iPhone 17 Pro 模拟器验证先否决关闭、随后关闭且只回调一次，以及从原触发器复开。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47279798268/artifacts/15815856840) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47362930488) | 边缘 Sheet 在 iPad 上的关闭后首枚 Space 与真机 VoiceOver。 |
 | radio-group | macOS 真实方向键在 LTR／RTL 验证选中、跳过禁用项和 Tab 离开。iPhone 的默认、紧凑和首项禁用三态在深浅色下共六对，复拍逐字节相同。 [AppKit 键盘](https://github.com/csdog/compose-foundation/actions/runs/47269822324/artifacts/15810952279) · [iOS Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15818005319) | 当前 iOS 硬件键盘、触控和 VoiceOver。 |
 | resizable | macOS 原生通过水平 LTR、水平 RTL、竖直三个键盘和分隔线拖动用例，含位置边界。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 当前源码的 iOS 真拖动。 |
