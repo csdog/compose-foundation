@@ -14,7 +14,7 @@ Add --stock-xctest-install to let Xcode install and launch the isolated app.
 """
 
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import http.client
 from itertools import groupby
 import json
@@ -73,9 +73,9 @@ def stop(process, first=signal.SIGTERM):
 
 
 @contextmanager
-def background(command, log, *, cwd=None, env=None, shutdown=signal.SIGTERM):
+def background(command, log, *, cwd=None, env=None, stdin=None, shutdown=signal.SIGTERM):
     with log.open("wb") as stream:
-        process = subprocess.Popen(command, stdout=stream, stderr=subprocess.STDOUT, cwd=cwd, env=env,
+        process = subprocess.Popen(command, stdin=stdin, stdout=stream, stderr=subprocess.STDOUT, cwd=cwd, env=env,
                                    start_new_session=True)
         try:
             yield process
@@ -347,7 +347,21 @@ def calibrate_stock_with_xctest(project, host, device, bundle, runner_bundle, ou
                "-resultBundlePath", bundle_path, "CODE_SIGNING_ALLOWED=NO"]
     contact_error = None
     try:
-        with background(command, log) as process:
+        with ExitStack() as processes:
+            dispatch_log = output / "stock-host-dispatch.log"
+            dispatcher = processes.enter_context(
+                background(host.command(device, "-"), dispatch_log, stdin=subprocess.PIPE)
+            )
+
+            def transport_ready():
+                if dispatcher.poll() is not None:
+                    raise StockXCTestUnavailable("Indigo exited before its readiness receipt; see stock-host-dispatch.log")
+                return "TRACE: Indigo client ready for timeline" in dispatch_log.read_text(encoding="utf-8")
+
+            wait_for(transport_ready, 30, "the preconnected Indigo client")
+            evidence["transportReadyBeforeXCTest"] = True
+            process = processes.enter_context(background(command, log))
+
             def test_started():
                 if process.poll() is not None:
                     raise StockXCTestUnavailable("XCTest ended before the stock UIKit app could be qualified; see stock-xctest.log")
@@ -370,7 +384,9 @@ def calibrate_stock_with_xctest(project, host, device, bundle, runner_bundle, ou
                 raise StockXCTestUnavailable("XCTest did not have sufficient foreground time left for the one stock contact sequence")
             try:
                 dispatch_start = time.time()
-                handoff, _ = calibrate_host_contacts(host, device, bundle, data, output, xctest_foreground=True)
+                handoff, _ = calibrate_host_contacts(
+                    host, device, bundle, data, output, xctest_foreground=True, dispatcher=dispatcher,
+                )
                 dispatch_end = time.time()
             except (AssertionError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
                 contact_error = error
@@ -410,7 +426,7 @@ def calibrate_stock_with_xctest(project, host, device, bundle, runner_bundle, ou
     return handoff
 
 
-def calibrate_host_contacts(host, device, bundle, container, output, *, xctest_foreground=False):
+def calibrate_host_contacts(host, device, bundle, container, output, *, xctest_foreground=False, dispatcher=None):
     stock = output / "stock"
     stock.mkdir()
     documents = container / "Documents"
@@ -452,7 +468,16 @@ def calibrate_host_contacts(host, device, bundle, container, output, *, xctest_f
         save(timeline, build_timeline(screen, (midpoint + stride, y), (midpoint - stride, y),
                                       (midpoint, y), (midpoint, height * 0.25)))
         with observe("hostDispatch"):
-            run(host.command(device, timeline), stock / "host-dispatch.log", 10)
+            if dispatcher is None:
+                run(host.command(device, timeline), stock / "host-dispatch.log", 10)
+            else:
+                try:
+                    dispatcher.communicate(timeline.read_bytes(), timeout=10)
+                except subprocess.TimeoutExpired:
+                    stop(dispatcher)
+                    raise
+                if dispatcher.returncode:
+                    raise RuntimeError("The preconnected Indigo client failed; see stock-host-dispatch.log")
         with observe("waitForTouches"):
             wait_for(lambda: len(json.loads(journal.read_text())) >= 6, 4, "stock UIKit touch lifetimes")
         with observe("verifyTouchLifetimes"):

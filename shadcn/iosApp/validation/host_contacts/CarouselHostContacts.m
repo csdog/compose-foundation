@@ -121,11 +121,8 @@ int main(int argc, const char *argv[]) {
         if (argc != 4) return fail(@"Expected developer directory, simulator UDID and timeline JSON");
         NSString *developer = @(argv[1]);
         NSUUID *udid = [[NSUUID alloc] initWithUUIDString:@(argv[2])];
-        NSData *data = [NSData dataWithContentsOfFile:@(argv[3])];
-        id frames = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
-        if (!udid || ![frames isKindOfClass:NSArray.class] || [frames count] < 6 || [frames count] > 100) {
-            return fail(@"Invalid bounded contact timeline");
-        }
+        if (!udid) return fail(@"Invalid simulator UDID");
+        NSString *timelinePath = @(argv[3]);
         fprintf(stderr, "TRACE: loading CoreSimulator and the selected SimulatorKit\n");
         if (!dlopen("/Library/Developer/PrivateFrameworks/CoreSimulator.framework/CoreSimulator", RTLD_NOW | RTLD_GLOBAL)) {
             return fail(@"CoreSimulator unavailable");
@@ -145,6 +142,14 @@ int main(int argc, const char *argv[]) {
             fprintf(stderr, "TRACE: resolving the selected simulator's Indigo client\n");
             id client = simulatorClient(developer, udid);
             if (!client) return fail(@"The requested booted simulator did not expose its Indigo HID client");
+            fprintf(stderr, "TRACE: Indigo client ready for timeline\n");
+            NSData *data = [timelinePath isEqualToString:@"-"] ?
+                [NSFileHandle.fileHandleWithStandardInput readDataToEndOfFile] :
+                [NSData dataWithContentsOfFile:timelinePath];
+            id frames = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+            if (![frames isKindOfClass:NSArray.class] || [frames count] < 6 || [frames count] > 100) {
+                return fail(@"Invalid bounded contact timeline");
+            }
             const int priorityResult = pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
             fprintf(stderr, "TRACE: digitizer sender QoS setup=%d\n", priorityResult);
             dispatch_queue_t queue = dispatch_queue_create("composefoundation.carousel.contacts.ack", DISPATCH_QUEUE_SERIAL);
