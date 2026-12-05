@@ -452,7 +452,6 @@ private fun CreateRegistryExport(configuration: CreateConfiguration) {
             )
         }
     val profileCopy = rememberCopyToClipboard(profile)
-    val commandCopy = rememberCopyToClipboard(installation.code)
     Column(verticalArrangement = Arrangement.spacedBy(twSpacing.sm), modifier = Modifier.padding(top = twSpacing.md)) {
         PresetSelectorRow(
             label = "Registry target",
@@ -472,16 +471,11 @@ private fun CreateRegistryExport(configuration: CreateConfiguration) {
                 "Wrap your root content in ComposeFoundationPreset for style, colors and radius."
             }
         }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(twSpacing.sm),
-            verticalArrangement = Arrangement.spacedBy(twSpacing.sm),
-        ) {
-            Button(onClick = profileCopy.copy, variant = ButtonVariant.Outline) {
-                CopyLabel(profileCopy.justCopied, "Copy Registry JSON")
-            }
-            Button(onClick = commandCopy.copy, variant = ButtonVariant.Outline) {
-                CopyLabel(commandCopy.justCopied, "Copy Install Command")
-            }
+        Text(variant = TextVariant.BodySmall, textStyle = TextColors.Muted) {
+            "Online registry install commands are temporarily unavailable."
+        }
+        Button(onClick = profileCopy.copy, variant = ButtonVariant.Outline) {
+            CopyLabel(profileCopy.justCopied, "Copy Registry JSON")
         }
     }
 }
