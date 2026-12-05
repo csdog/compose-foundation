@@ -3,6 +3,22 @@ includeBuild("gradle/compose-web-ui")
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 pluginManagement {
+    resolutionStrategy {
+        eachPlugin {
+            val version = requested.version
+            if (version != null) {
+                // These markers are POM-only. Resolve their published implementations at the requested versions.
+                when (requested.id.id) {
+                    "org.jetbrains.compose" -> useModule("org.jetbrains.compose:compose-gradle-plugin:$version")
+                    "org.jetbrains.kotlin.plugin.compose" ->
+                        useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:$version")
+                    "org.jetbrains.compose.hot-reload" ->
+                        useModule("org.jetbrains.compose.hot-reload:hot-reload-gradle-plugin:$version")
+                    else -> Unit
+                }
+            }
+        }
+    }
     repositories {
         google {
             mavenContent {
