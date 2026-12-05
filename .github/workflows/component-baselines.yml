@@ -1,4 +1,4 @@
-name: SwiftUI isolated registry typecheck
+name: SwiftUI standalone registry screenshots
 
 on: workflow_dispatch
 
@@ -6,16 +6,26 @@ permissions:
   contents: read
 
 jobs:
-  typecheck:
-    runs-on: macos-15-intel
-    timeout-minutes: 30
+  swiftui-ios:
+    name: Capture the current registry initial states in light and dark
+    runs-on: macos-15
+    timeout-minutes: 23
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
-      - name: Typecheck every installed item against the minimum deployment targets
+          persist-credentials: false
+      - name: Select Xcode 26.2
         run: |
           sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
           xcodebuild -version
-          python3 shadcn/iosApp/validation/verify_registry_installations.py
+      - name: Capture and verify the SwiftUI registry
+        timeout-minutes: 18
+        run: bash shadcn/iosApp/validation/run_registry_only_capture_macos.sh "$RUNNER_TEMP/swiftui-standalone"
+      - name: Save the screenshot inventory
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-standalone-registry-proof
+          retention-days: 7
+          path: ${{ runner.temp }}/swiftui-standalone
+          if-no-files-found: error
