@@ -273,11 +273,19 @@ class CreateConfigurationTest {
 
     @Test
     fun webExportEncodesTheRadiusRenderedInThePreview() {
-        val legacy = CreateConfiguration(style = StylePreset.Lyra, radius = "Full")
-        val command = requireNotNull(CreateWebProject().command(legacy))
-        val code = command.substringAfter("--preset ").substringBefore(' ')
-        assertEquals("none", CreateShadcnPreset.decode(code)?.radius)
-        assertEquals("Full", CreateConfiguration.fromPresetCode(legacy.toPresetCode())?.radius)
+        for (style in StylePreset.entries) {
+            val legacy = CreateConfiguration(style = style, radius = "Full")
+            val restored = requireNotNull(CreateConfiguration.fromPresetCode(legacy.toPresetCode()))
+            val supported = restored.copy(radius = "Large")
+
+            assertEquals("Full", restored.radius)
+            assertFalse(restored.canChooseRadius("Full"))
+            assertEquals(supported.effectiveRadius, restored.effectiveRadius)
+            assertEquals(supported.radiusDp, restored.radiusDp)
+            val command = requireNotNull(CreateWebProject().command(restored))
+            val code = command.substringAfter("--preset ").substringBefore(' ')
+            assertEquals(restored.effectiveRadius.lowercase(), CreateShadcnPreset.decode(code)?.radius)
+        }
     }
 
     @Test

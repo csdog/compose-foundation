@@ -41,4 +41,4 @@
 
 ### Web 导出
 
-Get Code 的 shadcn Web 支持新项目命令和提示词、现有项目的完整预设／仅主题／仅字体，以及 `globals.css` 中的浅色和深色变量。现有项目使用固定版本的 shadcn CLI，CLI 的 `--only` 值分别为 `theme` 和 `font`。Theme 使用已提交的基础色、强调色、图表色、有效菜单强调和圆角。Web CSS 依照上游规则合并原始变量，Native Registry 保留原生平台的变量和安装逻辑。旧预设里的 Full 圆角和 Primary 菜单强调会保留在 CSS 导出中。项目类型支持方向键，切换导出入口或重开对话框会保留应用范围。CSS 数据及对应的 MIT 许可随资源打包。 [固定主题数据](https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/apps/v4/registry/themes.ts)
+Get Code 的 shadcn Web 支持新项目命令和提示词、现有项目的完整预设／仅主题／仅字体，以及 `globals.css` 中的浅色和深色变量。现有项目使用固定版本的 shadcn CLI，CLI 的 `--only` 值分别为 `theme` 和 `font`。Theme 使用已提交的基础色、强调色、图表色、有效菜单强调和圆角。Web CSS 依照上游规则合并原始变量，Native Registry 保留原生平台的变量和安装逻辑。Radius 使用上游的 Default、None、Small、Medium、Large。导入旧版 `cf1` 的 Full 时，预览和导出按 Large 解析，并沿用样式限制：Rhea 用 Default，Lyra 和 Sera 用 None。旧预设里的 Primary 菜单强调仍可导出到 CSS。项目类型支持方向键，切换导出入口或重开对话框会保留应用范围。CSS 数据及对应的 MIT 许可随资源打包。 [固定主题数据](https://github.com/shadcn-ui/ui/blob/a3ba5d44947e53034ac124f728e20b3b5b20e53f/apps/v4/registry/themes.ts)
