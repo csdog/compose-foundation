@@ -106,8 +106,9 @@ public struct AttachmentGroup<Content: View>: View {
         Group {
             if #available(iOS 17, macOS 14, *) {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    row.scrollTargetLayout().padding(4)
+                    row.scrollTargetLayout().padding(.vertical, 4)
                 }
+                .contentMargins(.horizontal, 4, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
