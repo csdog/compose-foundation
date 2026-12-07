@@ -18,6 +18,20 @@ class ClippedSheetAlignmentTests(unittest.TestCase):
     def test_body_crosses_the_reference_position(self):
         self.assertEqual(aligned_sheet_pixels(self.panel(300), [self.panel(312), self.panel(291)], 8), 0)
 
+    def test_crossing_survives_antialiased_text_edges(self):
+        def panel(body_top, edge):
+            frame = self.panel(body_top)
+            ink = ImageDraw.Draw(frame)
+            for left, right in ((91, 119), (128, 136), (145, 155), (164, 194)):
+                ink.rectangle((left, body_top, right, body_top + 12), fill=edge)
+                ink.rectangle((left + 1, body_top + 1, right - 1, body_top + 11), fill="black")
+            return frame
+
+        reference = panel(300, "#6e6e6e")
+        before = panel(312, "#6e6e6e")
+        after = panel(291, "#767676")
+        self.assertEqual(aligned_sheet_pixels(reference, [before, after], 8), 0)
+
     def test_body_must_cross_in_the_opening_direction(self):
         reference = self.panel(300)
         for poses in ((291, 312), (322, 312), (308, 308)):
