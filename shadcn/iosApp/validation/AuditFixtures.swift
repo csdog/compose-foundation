@@ -695,6 +695,55 @@ struct ToastInteractionFixture: View {
     }
 }
 
+#if os(iOS)
+struct DialogTouchAuditFixture: View {
+    let centered: Bool
+    @State private var presented = false
+    @State private var closeRequests = 0
+    @State private var dismissals = 0
+
+    private var controlled: Binding<Bool> {
+        Binding(get: { presented }, set: { requested in
+            if !requested {
+                closeRequests += 1
+                if closeRequests == 1 { return }
+            }
+            presented = requested
+        })
+    }
+
+    var body: some View {
+        if centered {
+            VStack(spacing: 18) {
+                DialogTrigger("Open centered dialog", isPresented: controlled)
+                Text("Centered close requests: \(closeRequests)")
+                Text("Centered dismissals: \(dismissals)")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(Dialog(isPresented: controlled, title: "Audit centered dialog", presentation: .centered,
+                             onDismiss: { dismissals += 1 }) {
+                VStack(spacing: 12) {
+                    Text("Panel close requests: \(closeRequests)")
+                    Text("Panel dismissals: \(dismissals)")
+                    DialogClose("Done editing")
+                }
+            }.showCloseButton(false))
+            .shadcnTheme(Theme(preset: .nova))
+        } else {
+            VStack(spacing: 18) {
+                Button("Open system dialog") { presented = true }
+                Text("System dismissals: \(dismissals)")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(Dialog(isPresented: $presented, title: "Audit system dialog",
+                             onDismiss: { dismissals += 1 }) {
+                Text("System dialog content")
+            })
+        }
+    }
+}
+#endif
+
 @available(iOS 17, macOS 14, *)
 struct OverlayFocusInteractionFixture: View {
     private enum Trigger: Hashable { case dialog, sheet }
