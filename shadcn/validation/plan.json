@@ -165,6 +165,44 @@
       "accessibility": "accessible name, button role and disabled state",
       "motion": "press and release with normal and reduced motion"
     },
+    "input": {
+      "title": "Input",
+      "variant": "basic",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "basic", "status": "initial", "viewport": [720, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [720, 520]},
+          {"variant": "invalid", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/input-basic.tsx",
+      "visual": "compare the standalone, disabled, and invalid text fields in light and dark with the native Nova palette",
+      "behavior": "use the native Input text binding, disabled state, and invalid border",
+      "accessibility": "keep the visible field name associated with its editor",
+      "motion": "static settled frames; verify focus through the separate input audit"
+    },
+    "radio-group": {
+      "title": "Radio Group",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPhone-17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "default", "status": "compact", "viewport": [402, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/radio-group-demo.tsx",
+      "visual": "compare all three radio rows and the selected indicator while retaining 44-point native touch targets",
+      "behavior": "select one enabled item and use arrow keys to wrap past disabled options",
+      "accessibility": "selected and disabled states, a single keyboard Tab stop, and a visible focus ring",
+      "motion": "static settled frames"
+    },
     "tabs": {
       "title": "Tabs",
       "variant": "default",
