@@ -389,7 +389,10 @@ def run_capture(args, plan):
         command.append("--update-baselines")
     command.extend(plan["components"])
     with (destination / "capture.log").open("w") as log:
-        capture = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT)
+        capture = subprocess.run(
+            command, stdout=log, stderr=subprocess.STDOUT,
+            env={**os.environ, "COMPONENT_AUDIT_PYTHON": sys.executable},
+        )
     compared = capture_results(args, plan)
     plan["platforms"] = {args.platform: plan["platforms"][args.platform]}
     reported = summarize(args, plan)
