@@ -504,39 +504,56 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
         private var suppressedKeys: Set<UIKeyboardHIDUsage> = []
 
         override func sendEvent(_ event: UIEvent) {
-            if let presses = event as? UIPressesEvent {
+            if let event = event as? UIPressesEvent {
                 // The binding may close the presentation before SwiftUI refreshes the overlay.
                 let blocksKeys = blocksKeyPresses || isPresentationOpen?() == false
-                if (blocksKeys || !suppressedKeys.isEmpty), suppressesKeyboardEvent(presses, blocksKeys: blocksKeys) {
-                    return
+                if blocksKeys || !suppressedKeys.isEmpty {
+                    let allowed = event.allPresses.filter { allows($0, blocksKeys: blocksKeys) }
+                    if allowed.count != event.allPresses.count {
+                        forward(allowed, in: event)
+                        return
+                    }
                 }
             }
             super.sendEvent(event)
         }
 
-        private func suppressesKeyboardEvent(_ event: UIPressesEvent, blocksKeys: Bool) -> Bool {
-            let keys: [(code: UIKeyboardHIDUsage, phase: UIPress.Phase)] = event.allPresses.compactMap { press in
-                press.key.map { ($0.keyCode, press.phase) }
-            }
-            let suppress = keys.contains { key in
-                switch key.phase {
-                case .began: return blocksKeys
-                case .changed: return blocksKeys || suppressedKeys.contains(key.code)
-                case .ended, .cancelled: return suppressedKeys.contains(key.code)
-                default: return false
+        private func allows(_ press: UIPress, blocksKeys: Bool) -> Bool {
+            guard let code = press.key?.keyCode else { return true }
+            switch press.phase {
+            case .began:
+                if blocksKeys {
+                    suppressedKeys.insert(code)
+                    return false
                 }
+                suppressedKeys.remove(code)
+                return true
+            case .changed:
+                return !blocksKeys && !suppressedKeys.contains(code)
+            case .ended, .cancelled:
+                return suppressedKeys.remove(code) == nil
+            default:
+                return true
             }
+        }
 
-            // UIKit dispatches the whole event. Remember any down events we drop so a later
-            // release does not reach the panel, even if the same window has reopened.
-            for key in keys {
-                switch key.phase {
-                case .began where suppress: suppressedKeys.insert(key.code)
-                case .began, .ended, .cancelled: suppressedKeys.remove(key.code)
-                default: break
+        private func forward(_ presses: Set<UIPress>, in event: UIPressesEvent) {
+            // UIKit sends the original batch as a unit. Deliver the accepted subset to
+            // each press's original responder so a blocked key cannot swallow another key's release.
+            let deliveries = presses.map { press in (responder: press.responder ?? self, press: press) }
+            for group in Dictionary(grouping: deliveries, by: { ObjectIdentifier($0.responder) }).values {
+                guard let responder = group.first?.responder else { continue }
+                for (phase, presses) in Dictionary(grouping: group.map(\.press), by: \.phase) {
+                    let subset = Set(presses)
+                    switch phase {
+                    case .began: responder.pressesBegan(subset, with: event)
+                    case .changed: responder.pressesChanged(subset, with: event)
+                    case .ended: responder.pressesEnded(subset, with: event)
+                    case .cancelled: responder.pressesCancelled(subset, with: event)
+                    default: break
+                    }
                 }
             }
-            return suppress
         }
     }
 
