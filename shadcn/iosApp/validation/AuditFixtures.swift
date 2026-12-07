@@ -14,6 +14,53 @@ enum SwiftUIAuditFixtures {
     ]
     private static let date = Date(timeIntervalSince1970: 1_750_000_000)
 
+    // The public Rhea code-block-demo uses a TypeScript route with line numbers.
+    private static let codeBlockDemo = """
+        import { streamText } from "ai"
+
+        export async function POST(request: Request) {
+          const { messages } = await request.json()
+
+          const result = streamText({
+            model: "anthropic/claude-sonnet-4.5",
+            system: "You are a helpful assistant. Answer in one short paragraph.",
+            messages,
+          })
+
+          return result.toUIMessageStreamResponse()
+        }
+        """
+
+    private static let questionnaireDemo: [Questionnaire.Question] = [
+        .init(
+            id: "direction", title: "What should the agent build next?",
+            description: "Choose a direction or describe another task.",
+            kind: .single([
+                Choice("Tool call timeline", value: "tool-calls"),
+                Choice("Approval checkpoints", value: "approvals"),
+                Choice("Sub-agent handoffs", value: "handoffs"),
+            ])
+        ),
+        .init(
+            id: "signals", title: "What should every progress update include?",
+            description: "Select all that apply, or skip this question.",
+            kind: .multiple([
+                Choice("Progress", value: "progress"), Choice("Decisions", value: "decisions"),
+                Choice("Risks", value: "risks"), Choice("Next step", value: "next-step"),
+            ]),
+            isRequired: false
+        ),
+        .init(
+            id: "timing", title: "When should work begin?",
+            description: "Choose when the agent should begin the work.",
+            kind: .single([
+                Choice("Start now", value: "now"),
+                Choice("Next development cycle", value: "next-cycle"),
+                Choice("Add it to the backlog", value: "backlog"),
+            ])
+        ),
+    ]
+
     private struct MessageScrollerInitialFixture: View {
         var body: some View {
             Card {
@@ -90,7 +137,8 @@ enum SwiftUIAuditFixtures {
                     .disabled(true)
             }) },
             "chip": { AnyView(Chip("Selected", isSelected: .constant(true))) },
-            "code-block": { AnyView(CodeBlock("let value = 1\nprint(value)", language: "swift", showLineNumbers: true)) },
+            "code-block": { AnyView(CodeBlock(codeBlockDemo, language: "app/api/chat/route.ts", showLineNumbers: true)
+                .shadcnTheme(Theme(preset: .rhea))) },
             "collapsible": { AnyView(Collapsible("Details", isExpanded: .constant(true)) { Text("Expanded") }) },
             "combobox": { AnyView(Combobox("Choose a section", choices: options, selection: .constant("advanced"))) },
             "command": { AnyView(Command(sections: [.init(id: "settings", title: "Settings", actions: options)]) { _ in }) },
@@ -116,7 +164,11 @@ enum SwiftUIAuditFixtures {
                 actions: { Button("Open") {} }) },
             "kbd": { AnyView(Kbd("⌘K")) },
             "label": { AnyView(Shadcn.Label("Name")) },
-            "marker": { AnyView(Shadcn.Marker("Today", variant: .separator)) },
+            "marker": { AnyView(VStack(spacing: 32) {
+                Shadcn.Marker("Today", variant: .separator)
+                Shadcn.Marker("Worked for 42s", variant: .separator)
+                Shadcn.Marker("Conversation compacted", variant: .separator)
+            }.frame(maxWidth: 384).shadcnTheme(Theme(preset: .rhea))) },
             "menubar": { AnyView(Menubar { Menu("File") { Button("New") {} } }) },
             "message": { AnyView(Message(alignment: .outgoing, author: "Ada", timestamp: date) { Text("Sent") }) },
             "message-scroller": { AnyView(MessageScrollerInitialFixture()) },
@@ -129,9 +181,8 @@ enum SwiftUIAuditFixtures {
                 Text("Popover body")
             })) },
             "progress": { AnyView(Shadcn.Progress(value: 0.45)) },
-            "questionnaire": { AnyView(Questionnaire([
-                .init(id: "q1", title: "Choose an option", kind: .single(options))
-            ], index: .constant(0), answers: .constant(["q1": .single("general")])) { _ in }) },
+            "questionnaire": { AnyView(Questionnaire(questionnaireDemo, index: .constant(0), answers: .constant([:])) { _ in }
+                .shadcnTheme(Theme(preset: .nova))) },
             "radio-group": { AnyView(RadioGroup(options, selection: .constant("general"))) },
             "resizable": { AnyView(ResizablePanelGroup(fraction: .constant(0.4)) { Text("First") }
                 second: { Text("Second") }.frame(height: 150)) },

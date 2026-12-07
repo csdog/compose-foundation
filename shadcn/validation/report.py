@@ -306,8 +306,11 @@ def summarize(args, plan):
     details = ["", "| 组件 | 首版上游参考与视觉审核 | 平台交互待验 | 无障碍待验 | 平台动画待验 |",
                "| --- | --- | --- | --- | --- |"]
     for component, case in plan["components"].items():
-        link = f"https://github.com/shadcn-ui/ui/blob/{plan['upstreamRevision']}/{case['reference']}"
-        details.append(f"| {component} | [源码示例]({link})，{case['visual']} | "
+        source = "无直接对应示例"
+        if reference := case.get("reference"):
+            link = f"https://github.com/shadcn-ui/ui/blob/{plan['upstreamRevision']}/{reference}"
+            source = f"[源码示例]({link})"
+        details.append(f"| {component} | {source}，{case['visual']} | "
                        f"{case['behavior']} | {case['accessibility']} | {case['motion']} |")
     details.extend(["", "差异图的透明区域表示像素一致，洋红越深表示差异越大。尺寸不同时，比较图将参考图与实拍图从左到右并排展示。设有共同视口的用例在该区域做像素比较。shadcn 比对结果供视觉审核。",
                     "各平台的设备交互、无障碍和动画仍需独立验收。", ""])
