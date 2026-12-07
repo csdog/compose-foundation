@@ -1,0 +1,137 @@
+"""Limit PR visual regression to SwiftUI when the tested merge only affects SwiftUI."""
+
+import ast
+import json
+import os
+import re
+import subprocess
+import sys
+
+PLAN = "shadcn/validation/plan.json"
+REGISTRY = "shadcn/registry/build.py"
+SWIFTUI = "swiftui-ios"
+PLATFORM_OVERRIDES = (
+    "platformCases", "platformStatus", "shadcnComparisonViewport", "shadcnComparisonOrigin",
+)
+PARITY_RECORDS = {
+    "docs/swiftui-parity-audit.md", "docs/swiftui-parity-plan.md", "docs/swiftui-parity-progress.md",
+}
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL)
+
+
+def shared_plan(plan):
+    globals_ = {key: value for key, value in plan.items() if key != "components"}
+    other_platforms = {
+        platform for platform, mode in plan["platforms"].items()
+        if platform != SWIFTUI and mode == "automated"
+    }
+    components = []
+    for slug, config in plan["components"].items():
+        if not other_platforms.intersection(config.get("platforms", other_platforms)):
+            continue
+        shared = config.copy()
+        for key in PLATFORM_OVERRIDES:
+            if key not in shared:
+                continue
+            overrides = shared[key]
+            if isinstance(overrides, dict):
+                shared[key] = {name: value for name, value in overrides.items() if name != SWIFTUI}
+                if not shared[key]:
+                    del shared[key]
+        components.append((slug, shared))
+    return globals_, components
+
+
+def registry_outside_swift_support(source):
+    """Return the source around the one static Swift support dictionary."""
+    try:
+        assignments = [
+            statement.value for statement in ast.parse(source).body
+            if isinstance(statement, ast.Assign)
+            and len(statement.targets) == 1
+            and isinstance(statement.targets[0], ast.Name)
+            and statement.targets[0].id == "SWIFT_SUPPORT_FILES"
+        ]
+        if len(assignments) != 1 or not isinstance(assignments[0], ast.Dict):
+            return None
+        dictionary = assignments[0]
+        support = ast.literal_eval(dictionary)
+    except (SyntaxError, TypeError, ValueError, RecursionError):
+        return None
+    if len(support) != len(dictionary.keys) or any(
+        not isinstance(slug, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug)
+        or not isinstance(files, tuple) or any(
+            not isinstance(file, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*\.swift", file)
+            for file in files
+        )
+        for slug, files in support.items()
+    ):
+        return None
+
+    lines = source.splitlines(keepends=True)
+    first, last = dictionary.lineno - 1, dictionary.end_lineno - 1
+    return (
+        b"".join(lines[:first]) + lines[first][:dictionary.col_offset],
+        lines[last][dictionary.end_col_offset:] + b"".join(lines[last + 1:]),
+    )
+
+
+def registry_projection(revision):
+    mode = git("ls-tree", revision, "--", REGISTRY).split(b" ", 1)[0]
+    if mode not in {b"100644", b"100755"}:
+        return None
+    shared_source = registry_outside_swift_support(git("show", f"{revision}:{REGISTRY}"))
+    if shared_source is None:
+        return None
+    return mode, shared_source
+
+
+def selected_platform(revision, base, head, github_ref=None):
+    if not revision or not base or not head:
+        return ""
+    if git("rev-parse", "HEAD").decode().strip() != revision:
+        return ""
+    parents = git("show", "-s", "--format=%P", revision).decode().split()
+    if len(parents) != 2 or parents[1] != head:
+        return ""
+    tested_base = parents[0]
+    # GitHub can refresh refs/pull/<number>/merge after the event's base SHA
+    # was recorded. Scope the actual generated merge against its first parent.
+    if tested_base != base and not re.fullmatch(r"refs/pull/[1-9][0-9]*/merge", github_ref or ""):
+        return ""
+    paths = [os.fsdecode(path) for path in git(
+        "diff", "--no-renames", "--name-only", "-z", tested_base, revision, "--",
+    ).split(b"\0") if path]
+    swiftui_changes = [path for path in paths if path.startswith("shadcn/iosApp/")]
+    allowed = PARITY_RECORDS | {PLAN, REGISTRY}
+    if any(path not in allowed and path not in swiftui_changes for path in paths):
+        return ""
+    if not swiftui_changes and not {PLAN, REGISTRY}.intersection(paths):
+        return ""
+    if REGISTRY in paths:
+        previous_registry = registry_projection(tested_base)
+        current_registry = registry_projection(revision)
+        if previous_registry is None or previous_registry != current_registry:
+            return ""
+    if PLAN in paths:
+        previous = json.loads(git("show", f"{tested_base}:{PLAN}"))
+        current = json.loads(git("show", f"{revision}:{PLAN}"))
+        if shared_plan(previous) != shared_plan(current):
+            return ""
+    return SWIFTUI
+
+
+if __name__ == "__main__":
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+        try:
+            print(selected_platform(
+                os.environ.get("GITHUB_SHA"),
+                os.environ.get("PR_BASE_SHA"),
+                os.environ.get("PR_HEAD_SHA"),
+                os.environ.get("GITHUB_REF"),
+            ))
+        except (subprocess.CalledProcessError, ValueError, KeyError, TypeError, AttributeError):
+            print("::warning::Could not verify PR visual scope. Running all platforms.", file=sys.stderr)

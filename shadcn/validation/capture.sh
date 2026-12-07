@@ -13,10 +13,35 @@ if [[ "${1:-}" == --update-baselines ]]; then
 fi
 swiftui=shadcn/iosApp
 plan=shadcn/validation/plan.json
+selection="$(python3 - "$plan" "$platform" "$@" <<'PYTHON'
+import json
+import sys
+
+path, platform, *requested = sys.argv[1:]
+with open(path) as source:
+    plan = json.load(source)
+if platform not in plan["platforms"]:
+    sys.exit(f"Unknown capture platform: {platform}")
+
+components = plan["components"]
+available = [slug for slug, config in components.items()
+             if platform in config.get("platforms", [platform])]
+unknown = [slug for slug in requested if slug not in components]
+if unknown:
+    sys.exit(f"Unknown capture components: {', '.join(unknown)}")
+unsupported = [slug for slug in requested if slug not in available]
+if unsupported:
+    sys.exit(f"Components unavailable on {platform}: {', '.join(unsupported)}")
+if not available:
+    sys.exit(f"No planned capture components on {platform}")
+
+print(*(requested or available), sep="\n")
+PYTHON
+)"
 components=()
 while IFS= read -r component; do
   components+=("$component")
-done < <(python3 -c 'import json, sys; print(*(sys.argv[2:] or json.load(open(sys.argv[1]))["components"]), sep="\n")' "$plan" "$@")
+done <<< "$selection"
 
 mkdir -p "$output"
 work="$(mktemp -d)"
@@ -185,6 +210,12 @@ import sys
 from PIL import Image
 
 directory = Path(sys.argv[1])
+for capture in directory.glob("progress-*.png"):
+    with Image.open(capture) as image:
+        pixels = image.convert("RGB")
+        if pixels.getpixel((0, 0)) != pixels.getpixel((0, pixels.height - 1)):
+            raise ValueError(f"{capture.name}: the entire comparison viewport must use the theme background")
+
 for theme in ("light", "dark"):
     initial = directory / f"popover-default-initial-{theme}.png"
     if not initial.is_file():
@@ -200,18 +231,19 @@ PYTHON
       ;;
   esac
   for component in "${components[@]}"; do
-    ios_cases=''
     if [[ "$platform" == swiftui-ios ]]; then
-      ios_cases="$(python3 -c 'import json, sys; print(*(c["variant"] + ":" + c["status"] for c in json.load(open(sys.argv[1]))["components"][sys.argv[2]].get("platformCases", {}).get("swiftui-ios", [])), sep="\n")' "$plan" "$component")"
+      keys="$(python3 -c 'import json, sys; print(*(c["variant"] + ":" + c["status"] for c in json.load(open(sys.argv[1]))["components"][sys.argv[2]].get("platformCases", {}).get("swiftui-ios", [])), sep="\n")' "$plan" "$component")"
+    else
+      keys=''
     fi
-    if [[ -n "$ios_cases" ]]; then
+    if [[ -n "$keys" ]]; then
       while IFS= read -r key; do
         for theme in light dark; do
           destination="$output/$pass/$component/${key%%:*}/${key##*:}"
           mkdir -p "$destination"
           cp "$work/$pass/$component-${key/:/-}-$theme.png" "$destination/$theme.png" || capture_status=1
         done
-      done <<< "$ios_cases"
+      done <<< "$keys"
       continue
     fi
     destination="$output/$pass/$component/initial"
