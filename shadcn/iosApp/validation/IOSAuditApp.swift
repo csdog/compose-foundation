@@ -423,6 +423,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 switch name {
                 case "tabs": comparisonCases = [(name, AnyView(TabsInitialScreenshotFixture()))]
                 case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()))]
+                case "badge": comparisonCases = [(name, AnyView(BadgeInitialScreenshotFixture()))]
+                case "separator": comparisonCases = [(name, AnyView(SeparatorInitialScreenshotFixture()))]
                 case "progress" where hasComparisonPlan:
                     comparisonCases = ProgressScreenshotFixture.Example.allCases.map { example in
                         ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)))
@@ -432,7 +434,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(palette.background)))]
                 }
-                let useComparisonViewport = ["tabs", "button"].contains(name)
+                let useComparisonViewport = ["tabs", "button", "badge", "separator"].contains(name)
                     || (name == "progress" && hasComparisonPlan)
                 for (key, content) in comparisonCases {
                     let host = UIHostingController(rootView: content
@@ -1639,6 +1641,57 @@ private struct ButtonInitialScreenshotFixture: View {
         .padding(.top, 18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct BadgeInitialScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return HStack(spacing: 8) {
+            Badge { Text("Badge") }
+            Badge(.secondary) { Text("Secondary") }
+            Badge(.destructive) { Text("Destructive") }
+            Badge(.outline) { Text("Outline") }
+        }
+        .shadcnTheme(theme)
+        .padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct SeparatorInitialScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("shadcn/ui")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(palette.foreground)
+                Text("The Foundation for your Design System")
+                    .foregroundColor(palette.mutedForeground)
+                    .frame(minHeight: 20)
+            }
+            Separator()
+            Text("A set of beautifully designed components that you can customize, extend, and build on.")
+                .foregroundColor(palette.foreground)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: 14))
+        .frame(width: 384, alignment: .leading)
+        .shadcnTheme(theme)
+        .padding(.leading, 18)
+        .padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
         .ignoresSafeArea()
     }
 }

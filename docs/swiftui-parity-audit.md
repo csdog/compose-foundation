@@ -56,6 +56,12 @@ Button 的文字尺寸由 `Size` 设定基准字号，再随 Dynamic Type 缩放
 
 iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图，两轮逐文件一致。禁用标签以半透明绘制，模拟器验证了禁用项不会切换面板。深色 Tabs 用 `input.opacity(0.3)` 合成选中填充，浅色沿用默认前景。取样值记录在 [对齐计划](swiftui-parity-plan.md)。macOS 排版检查通过，确认主题字体、显式按钮尺寸及标签自己的字体均按预期生效。
 
+### Badge 和 Separator 初始态
+
+Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整行。Separator 对照标题、分隔线和下方正文。iOS 采集计划从上游原图分别以 x=159、x=6 裁取 402 × 520 区域，完整保留所有可见内容。
+
+较早的 Geist 和调色板覆盖用例在 iPhone 17 Pro（iOS 26.2）对深浅色各拍两遍，四个用例均可复拍。当前用例使用默认 Nova 配色和原生字体。Badge 从 12 pt / medium 起按 Dynamic Type 缩放，macOS 排版回归检查祖先字号和标签自己的字体。默认 Nova 的 Badge 和 Separator 深浅色四张实拍已复拍一致。macOS 排版回归确认 Badge 组件字号不会被祖先字体覆盖，并保留标签显式字体。 [iOS 复拍](https://github.com/csdog/compose-foundation/actions/runs/46393385036/job/141761281483) · [macOS 排版](https://github.com/csdog/compose-foundation/actions/runs/46394588148/job/141783562307)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
