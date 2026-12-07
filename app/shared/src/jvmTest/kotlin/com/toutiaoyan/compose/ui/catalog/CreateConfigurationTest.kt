@@ -40,9 +40,12 @@ class CreateConfigurationTest {
 
     @Test
     fun presetRestoresEveryChoice() {
-        val code = customized.toPresetCode()
-        assertEquals(customized, CreateConfiguration.fromPresetCode(code))
-        assertEquals(customized, CreateConfiguration.fromPresetCode("  --preset $code  "))
+        for (radius in listOf("Default", "None", "Small", "Medium", "Large")) {
+            val preset = customized.copy(radius = radius)
+            val code = preset.toPresetCode()
+            assertEquals(preset, CreateConfiguration.fromPresetCode(code))
+            assertEquals(preset, CreateConfiguration.fromPresetCode("  --preset $code  "))
+        }
     }
 
     @Test
@@ -50,6 +53,7 @@ class CreateConfigurationTest {
         assertNull(CreateConfiguration.fromPresetCode(""))
         assertNull(CreateConfiguration.fromPresetCode("b2D0wqNx!"))
         assertNull(CreateConfiguration.fromPresetCode(customized.toPresetCode().replace("Serif", "unsupported")))
+        assertNull(CreateConfiguration.fromPresetCode(customized.toPresetCode().replace("radius=None", "radius=Full")))
         assertNull(CreateConfiguration.fromPresetCode(customized.toPresetCode().substringBeforeLast('~')))
         assertNull(CreateConfiguration.fromPresetCode(customized.toPresetCode() + "~style=Nova"))
         assertNull(CreateConfiguration.fromPresetCode(" ".repeat(4096) + customized.toPresetCode()))
@@ -273,11 +277,12 @@ class CreateConfigurationTest {
 
     @Test
     fun webExportEncodesTheRadiusRenderedInThePreview() {
-        val legacy = CreateConfiguration(style = StylePreset.Lyra, radius = "Full")
-        val command = requireNotNull(CreateWebProject().command(legacy))
-        val code = command.substringAfter("--preset ").substringBefore(' ')
-        assertEquals("none", CreateShadcnPreset.decode(code)?.radius)
-        assertEquals("Full", CreateConfiguration.fromPresetCode(legacy.toPresetCode())?.radius)
+        for (style in StylePreset.entries) {
+            val preset = CreateConfiguration(style = style, radius = "Large")
+            val command = requireNotNull(CreateWebProject().command(preset))
+            val code = command.substringAfter("--preset ").substringBefore(' ')
+            assertEquals(preset.effectiveRadius.lowercase(), CreateShadcnPreset.decode(code)?.radius)
+        }
     }
 
     @Test

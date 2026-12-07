@@ -41,8 +41,8 @@ class CreateWebThemeTest {
         assertFalse(css.value("accent") == css.value("primary"))
         assertContains(theme.css(config.copy(style = StylePreset.Lyra)), "--radius: 0;")
         assertContains(theme.css(config.copy(radius = "Default")), "--radius: 0.625rem;")
-        val legacy = theme.css(config.copy(radius = "Full", menuColor = "Default / Solid", menuAccent = "Primary"))
-        assertContains(legacy, "--radius: 999px;")
+        val legacy = theme.css(config.copy(radius = "Large", menuColor = "Default / Solid", menuAccent = "Primary"))
+        assertContains(legacy, "--radius: 0.875rem;")
         assertContains(legacy, "--accent: ${legacy.value("primary")};")
     }
 
