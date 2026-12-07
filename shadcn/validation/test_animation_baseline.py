@@ -2,7 +2,7 @@ import unittest
 
 from PIL import Image, ImageDraw
 
-from animation_baseline import aligned_sheet_pixels, sheet_panel_top
+from animation_baseline import aligned_sheet_pixels, matching_sheet_text, sheet_panel_top
 
 
 class ClippedSheetAlignmentTests(unittest.TestCase):
@@ -31,6 +31,25 @@ class ClippedSheetAlignmentTests(unittest.TestCase):
         before = panel(312, "#6e6e6e")
         after = panel(291, "#767676")
         self.assertEqual(aligned_sheet_pixels(reference, [before, after], 8), 0)
+
+    def test_body_crosses_while_panel_edge_moves_out_of_crop(self):
+        reference = self.panel(300)
+        before = self.panel(312)
+        ImageDraw.Draw(before).rectangle((0, 0, before.width - 1, 11), fill="#aaaaaa")
+        self.assertEqual(sheet_panel_top(before), 12)
+        after = self.panel(291)
+        self.assertEqual(aligned_sheet_pixels(reference, [before, after, self.panel(285)], 8), 0)
+        self.assertEqual(
+            aligned_sheet_pixels(reference, [before, after], 8),
+            reference.width * reference.height,
+        )
+
+    def test_antialiasing_can_add_and_remove_ink_in_the_same_sample(self):
+        reference = bytes([255] * 100 + [0] * 10)
+        same_text = bytes([0] * 6 + [255] * 100 + [0] * 4)
+        different_text = bytes([0] * 20 + [255] * 90)
+        self.assertEqual(matching_sheet_text(reference, (300, same_text), 110), 300)
+        self.assertIsNone(matching_sheet_text(reference, (300, different_text), 110))
 
     def test_body_must_cross_in_the_opening_direction(self):
         reference = self.panel(300)
