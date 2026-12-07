@@ -27,7 +27,7 @@ public struct SwitchStyle: ToggleStyle {
     @ViewBuilder
     public func makeBody(configuration: Configuration) -> some View {
         let palette = theme.palette(for: colorScheme)
-        if #available(iOS 15, macOS 12, *), theme.preset == .nova {
+        if theme.preset == .nova {
             novaSwitch(configuration, palette: palette)
         } else {
             nativeSwitch(configuration, tint: palette.primary)
@@ -41,7 +41,7 @@ public struct SwitchStyle: ToggleStyle {
         .toggleStyle(SwitchToggleStyle(tint: tint))
     }
 
-    @available(iOS 15, macOS 12, *)
+    @ViewBuilder
     private func novaSwitch(_ configuration: Configuration, palette: Palette) -> some View {
         let isOn = configuration.isOn
         let track = isOn ? palette.primary : palette.input.opacity(colorScheme == .dark ? 0.8 : 1)
@@ -50,7 +50,7 @@ public struct SwitchStyle: ToggleStyle {
             : palette.background
         let thumbOffset: CGFloat = layoutDirection == .rightToLeft ? -14 : 14
 
-        return Button {
+        let control = Button {
             guard isEnabled else { return }
             configuration.isOn.toggle()
         } label: {
@@ -74,9 +74,14 @@ public struct SwitchStyle: ToggleStyle {
             .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
-        .accessibilityRepresentation {
-            nativeSwitch(configuration, tint: palette.primary)
-                .disabled(!isEnabled)
+
+        if #available(iOS 15, macOS 12, *) {
+            control.accessibilityRepresentation {
+                nativeSwitch(configuration, tint: palette.primary)
+                    .disabled(!isEnabled)
+            }
+        } else {
+            control.accessibilityValue(isOn ? Text("On") : Text("Off"))
         }
     }
 }
