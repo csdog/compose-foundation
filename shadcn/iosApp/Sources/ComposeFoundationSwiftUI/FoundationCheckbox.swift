@@ -85,15 +85,22 @@ private struct CheckboxControl<Label: View>: View {
         let marked = state != .unchecked
         let nova = theme.preset == .nova
         let unmarkedFill = nova && colorScheme == .dark ? palette.novaDarkOutlineFill : Color.clear
+        let indicator = shape.fill(marked ? palette.primary : unmarkedFill)
+            .overlay(shape.strokeBorder(marked ? palette.primary : palette.input))
+            .overlay(markView(nova: nova, palette: palette))
 
         let control = Button(action: action) {
             HStack(alignment: nova ? .firstTextBaseline : .center, spacing: 8) {
-                shape.fill(marked ? palette.primary : unmarkedFill)
-                    .overlay(shape.strokeBorder(marked ? palette.primary : palette.input))
-                    .overlay(markView(nova: nova, palette: palette))
-                    .frame(width: 16, height: 16)
-                    .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-                    .accessibilityHidden(true)
+                Group {
+                    if nova && !isEnabled {
+                        indicator.compositingGroup()
+                    } else {
+                        indicator
+                    }
+                }
+                .frame(width: 16, height: 16)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+                .accessibilityHidden(true)
                 label
             }
             .frame(minHeight: 44)
