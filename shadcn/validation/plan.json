@@ -136,6 +136,24 @@
       "accessibility": "verify transcript order and the Jump to latest message control",
       "motion": "verify genuine user scrolling and append separately from the static capture"
     },
+    "table": {
+      "title": "Table",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "reference": "apps/v4/examples/base/table-demo.tsx",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "footer", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/examples/base/table-footer.tsx"}
+        ]
+      },
+      "visual": "compare the seven-invoice example and the three-invoice footer example in both themes",
+      "behavior": "keep the caption and total aligned with the data columns",
+      "accessibility": "column headers and invoice values remain readable",
+      "motion": "static initial frames"
+    },
     "button": {
       "title": "Button",
       "variant": "variants",
@@ -239,6 +257,24 @@
       "visual": "compare all headings, item dividers, the directional chevrons, and the expanded panel",
       "behavior": "single and multiple expansion, independent collapse, and disabled triggers",
       "accessibility": "named heading buttons with expanded, collapsed, and disabled states",
+      "motion": "static settled frames"
+    },
+    "switch": {
+      "title": "Switch",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "default", "status": "on", "viewport": [402, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/switch-demo.tsx",
+      "visual": "compare the complete labeled control in off, on, and disabled states",
+      "behavior": "activate the binding unless the switch is disabled",
+      "accessibility": "accessible name, on or off value, and enabled state",
       "motion": "static settled frames"
     },
     "collapsible": {
