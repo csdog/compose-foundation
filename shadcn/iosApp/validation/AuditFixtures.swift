@@ -502,7 +502,10 @@ struct ThemePresetsInteractionFixture: View {
 
 struct CarouselInteractionFixture: View {
     let rightToLeft: Bool
+    let nova: Bool
+    let disabled: Bool
 
+    @Environment(\.shadcnTheme) private var theme
     @State private var selection = 0
     @State private var activated = 0
 
@@ -512,6 +515,12 @@ struct CarouselInteractionFixture: View {
         Color(red: 0.14, green: 0.30, blue: 0.82),
         Color(red: 0.11, green: 0.39, blue: 0.30),
     ]
+
+    init(rightToLeft: Bool, nova: Bool = false, disabled: Bool = false) {
+        self.rightToLeft = rightToLeft
+        self.nova = nova
+        self.disabled = disabled
+    }
 
     var body: some View {
         ScrollView {
@@ -528,7 +537,9 @@ struct CarouselInteractionFixture: View {
                     }
                     .frame(height: heights[index])
                 }
+                .shadcnTheme(nova ? Theme(preset: .nova) : theme)
                 .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+                .disabled(disabled)
                 Text("Activated slide: \(activated)")
                 Button("Jump to last slide") { selection = heights.count - 1 }
                 Color.clear.frame(height: 700).accessibilityHidden(true)

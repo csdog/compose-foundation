@@ -6,13 +6,22 @@ public extension Shadcn {
         @Environment(\.locale) private var locale
         @Environment(\.shadcnTheme) private var theme
         @Environment(\.colorScheme) private var colorScheme
+        @ScaledMetric(relativeTo: .subheadline) private var cellTextSize: CGFloat = 14
+        @ScaledMetric(relativeTo: .caption) private var weekdayTextSize: CGFloat = 12
         @State private var visibleDate: Date
-        @State private var lastLocalSelection: FoundationCalendarSelection?
+        @State private var selectionWrite: SelectionWrite?
+        @State private var keyboardFocusRevision: UInt = 0
+
+        private struct SelectionWrite {
+            let id = UUID()
+            let value: FoundationCalendarSelection
+        }
 
         private let selection: FoundationCalendarBinding
         private let bounds: ClosedRange<Date>?
         private let numberOfMonths: Int
         private let captionLayout: CalendarCaptionLayout
+        private let referenceDate: Date?
 
         public init(selection: Binding<Date?>, in bounds: ClosedRange<Date>? = nil) {
             self.init(selection: selection, in: bounds, numberOfMonths: 1)
@@ -37,6 +46,15 @@ public extension Shadcn {
             self.init(selection: .range(range), bounds: bounds, numberOfMonths: numberOfMonths, captionLayout: captionLayout)
         }
 
+        /// Opens at `initialMonth` while retaining the bound selection.
+        public init(
+            range: Binding<CalendarRange?>, initialMonth: Date, in bounds: ClosedRange<Date>? = nil,
+            numberOfMonths: Int = 1, captionLayout: CalendarCaptionLayout = .label
+        ) {
+            self.init(selection: .range(range), bounds: bounds, numberOfMonths: numberOfMonths,
+                      captionLayout: captionLayout, initialMonth: initialMonth)
+        }
+
         /// Activating an already selected day removes it from the selection.
         public init(selectedDates: Binding<Set<Date>>, in bounds: ClosedRange<Date>? = nil) {
             self.init(selectedDates: selectedDates, in: bounds, numberOfMonths: 1)
@@ -49,62 +67,125 @@ public extension Shadcn {
             self.init(selection: .multiple(selectedDates), bounds: bounds, numberOfMonths: numberOfMonths, captionLayout: captionLayout)
         }
 
+        init(selection: Binding<Date?>, captionLayout: CalendarCaptionLayout, referenceDate: Date) {
+            self.init(selection: .single(selection), bounds: nil, numberOfMonths: 1,
+                      captionLayout: captionLayout, referenceDate: referenceDate)
+        }
+
         private init(
             selection: FoundationCalendarBinding, bounds: ClosedRange<Date>?,
-            numberOfMonths: Int, captionLayout: CalendarCaptionLayout
+            numberOfMonths: Int, captionLayout: CalendarCaptionLayout,
+            initialMonth: Date? = nil, referenceDate: Date? = nil
         ) {
             self.selection = selection
-            self._visibleDate = State(initialValue: selection.value.navigationDate ?? Date())
+            self._visibleDate = State(initialValue: initialMonth ?? selection.value.navigationDate ?? referenceDate ?? Date())
             self.bounds = bounds
             self.numberOfMonths = max(1, numberOfMonths)
             self.captionLayout = captionLayout
+            self.referenceDate = referenceDate
         }
 
         public var body: some View {
             let palette = theme.palette(for: colorScheme)
             let months = navigation.visibleMonths(from: visibleDate)
             let selected = selection.value
+            let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
 
             Group {
-                if months.count == 1, let month = months.first {
-                    monthView(month, offset: 0, last: true, selection: selected, palette: palette)
-                } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 264), spacing: 16)], alignment: .leading, spacing: 16) {
-                        ForEach(months.indices, id: \.self) { index in
-                            monthView(months[index], offset: index, last: index == months.count - 1,
-                                      selection: selected, palette: palette)
+                if #available(iOS 17, macOS 14, *) {
+                    let entry = navigation.focusEntry(in: months, selected: selected.navigationDate,
+                                                      today: referenceDate ?? Date())
+                    FoundationCalendarKeyboardGrid(entry: entry, revision: { keyboardFocusRevision }, acceptsFocus: { date in
+                        months.contains { calendar.isDate($0, equalTo: date, toGranularity: .month) }
+                            && FoundationCalendarSelection.isSelectable(date, calendar: calendar, bounds: bounds)
+                    }) { focus, tabStop, requestFocus, keyboardDate, cancelFocus in
+                        monthGrid(months, selection: selected, palette: palette) { date, enabled in
+                            FoundationCalendarKeyboardDay(date: date, enabled: enabled, focus: focus,
+                                                          isTabStop: date == tabStop,
+                                                          ring: isNova ? palette.ring : nil, ringSize: dayHighlightSize,
+                                                          cornerRadius: max(0, theme.cornerRadius - 2),
+                                                          keyboardDate: keyboardDate, cancelFocus: cancelFocus,
+                                                          activate: activate) { source, move in
+                                guard let destination = navigation.focusDestination(from: source, move: move) else { return }
+                                visibleDate = navigation.anchor(containing: destination, from: visibleDate)
+                                requestFocus(destination)
+                            }
                         }
                     }
-                    .frame(maxWidth: CGFloat(months.count) * 344 - 16)
+                } else {
+                    monthGrid(months, selection: selected, palette: palette) { _, _ in
+                        EmptyModifier()
+                    }
                 }
             }
             .foregroundColor(palette.foreground)
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.card))
+            .padding(isNova ? 8 : 10)
+            .background(shape.fill(isNova ? palette.background : palette.card))
+            .overlay(shape.strokeBorder(isNova ? palette.border : Color.clear).allowsHitTesting(false))
             .foundationOnChange(of: selected) { value in
-                let initiatedHere = value == lastLocalSelection
-                lastLocalSelection = nil
-                if !initiatedHere, let date = value.navigationDate {
-                    visibleDate = navigation.anchor(for: date)
+                let initiatedHere = value == selectionWrite?.value
+                selectionWrite = nil
+                if !initiatedHere {
+                    keyboardFocusRevision &+= 1
+                    if let date = value.navigationDate { visibleDate = navigation.anchor(for: date) }
                 }
             }
-            .foundationOnChange(of: bounds) { _ in visibleDate = navigation.anchor(for: visibleDate) }
+            .foundationOnChange(of: selectionWrite?.id) { request in
+                guard let request else { return }
+                // A controlled binding may reject the write. Keep its expected echo only through this update.
+                DispatchQueue.main.async {
+                    if selectionWrite?.id == request { selectionWrite = nil }
+                }
+            }
+            .foundationOnChange(of: bounds) { _ in showMonth(navigation.anchor(for: visibleDate)) }
         }
+
+        private func showMonth(_ date: Date) {
+            keyboardFocusRevision &+= 1
+            visibleDate = date
+        }
+
+        private var isNova: Bool { theme.preset == .nova }
+
+        private var dayHighlightSize: CGFloat? { isNova ? max(28, cellTextSize * 2) : nil }
+
+        private var dayRowHeight: CGFloat { max(44, dayHighlightSize ?? 0) }
 
         private var navigation: FoundationCalendarNavigation {
             FoundationCalendarNavigation(calendar: calendar, bounds: bounds, numberOfMonths: numberOfMonths)
         }
 
-        private func monthView(
-            _ month: Date, offset: Int, last: Bool, selection: FoundationCalendarSelection, palette: Palette
+        @ViewBuilder
+        private func monthGrid<Day: ViewModifier>(
+            _ months: [Date], selection: FoundationCalendarSelection, palette: Palette,
+            decorate: @escaping (Date, Bool) -> Day
+        ) -> some View {
+            if months.count == 1, let month = months.first {
+                monthView(month, offset: 0, last: true, visibleMonths: months,
+                          selection: selection, palette: palette, decorate: decorate)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 264), spacing: 16)], alignment: .leading, spacing: 16) {
+                    ForEach(months.indices, id: \.self) { index in
+                        monthView(months[index], offset: index, last: index == months.count - 1, visibleMonths: months,
+                                  selection: selection, palette: palette, decorate: decorate)
+                    }
+                }
+                .frame(maxWidth: CGFloat(months.count) * 344 - 16)
+            }
+        }
+
+        private func monthView<Day: ViewModifier>(
+            _ month: Date, offset: Int, last: Bool, visibleMonths: [Date],
+            selection: FoundationCalendarSelection, palette: Palette,
+            decorate: @escaping (Date, Bool) -> Day
         ) -> some View {
             let weekdays = weekdayNames
-            let days = gridDays(for: month)
+            let days = navigation.gridDays(in: month, includesOutsideDays: isNova)
             let dayNumbers = formatter(template: "d")
             let dayLabels = formatter(template: "yMMMMd")
-            let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
+            let columns = Array(repeating: GridItem(.flexible(), spacing: isNova ? 0 : 2), count: 7)
 
-            return VStack(spacing: 8) {
+            return VStack(spacing: isNova ? 12 : 8) {
                 HStack {
                     if offset == 0 {
                         monthButton("chevron.backward", label: "Previous month", offset: -1)
@@ -122,23 +203,43 @@ public extension Shadcn {
                 }
                 LazyVGrid(columns: columns, spacing: 2) {
                     ForEach(weekdays.indices, id: \.self) { index in
-                        SwiftUI.Text(weekdays[index]).font(.caption).foregroundColor(palette.mutedForeground)
+                        SwiftUI.Text(weekdays[index])
+                            .font(isNova ? .system(size: weekdayTextSize) : .caption)
+                            .foregroundColor(palette.mutedForeground)
+                            .frame(minHeight: isNova ? 18 : nil)
                     }
                     ForEach(days.indices, id: \.self) { index in
                         if let date = days[index] {
-                            dayButton(
-                                date,
-                                title: dayNumbers.string(from: date),
-                                accessibilityLabel: dayLabels.string(from: date),
-                                selection: selection,
-                                palette: palette
+                            let isOutside = !calendar.isDate(date, equalTo: month, toGranularity: .month)
+                            let focusDay = calendar.startOfDay(for: date)
+                            let enabled = FoundationCalendarSelection.isSelectable(date, calendar: calendar, bounds: bounds)
+                            let presentation = selection.presentation(of: date, calendar: calendar)
+                            let connection = isNova
+                                ? selection.endpointConnection(for: presentation, at: index, in: days, calendar: calendar)
+                                : nil
+                            let button = dayButton(
+                                date, title: dayNumbers.string(from: date), accessibilityLabel: dayLabels.string(from: date),
+                                presentation: presentation, connection: connection, palette: palette,
+                                enabled: enabled, isOutside: isOutside
                             )
+                            if isOutside {
+                                // Reserve the roving focus ID and accessibility entry for an in-month copy.
+                                let hasCanonicalCell = visibleMonths.contains { calendar.isDate($0, equalTo: date, toGranularity: .month) }
+                                button
+                                    .modifier(decorate(focusDay, false))
+                                    .accessibilityHidden(hasCanonicalCell)
+                            } else {
+                                button
+                                    .modifier(decorate(focusDay, enabled))
+                                    .id(focusDay)
+                            }
                         } else {
-                            Color.clear.frame(height: 44).accessibilityHidden(true)
+                            Color.clear.frame(height: dayRowHeight).accessibilityHidden(true)
                         }
                     }
                 }
             }
+            .frame(maxWidth: isNova ? 308 : nil)
         }
 
         @ViewBuilder
@@ -146,7 +247,7 @@ public extension Shadcn {
             let title = formatter(template: "yMMMM").string(from: month)
             if captionLayout == .label {
                 SwiftUI.Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(isNova ? .system(size: cellTextSize, weight: .medium) : .subheadline.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
             } else {
                 let monthText = formatter(template: "MMM")
@@ -155,27 +256,35 @@ public extension Shadcn {
                 let yearFirst = pattern.first(where: { "yYuML".contains($0) }).map { "yYu".contains($0) } ?? false
                 let chooseMonth = captionLayout.selectsMonth
                 let chooseYear = captionLayout.selectsYear
-                let monthControl = captionControl(
-                    monthText.string(from: month), label: SwiftUI.Text("Month for \(title)"), isMenu: chooseMonth
-                ) {
-                    ForEach(navigation.months(inYearOf: month), id: \.self) { destination in
-                        SwiftUI.Button(monthText.string(from: destination)) {
-                            visibleDate = navigation.anchor(showing: destination, at: offset)
+                let monthSelection = Binding(
+                    get: { month },
+                    set: { showMonth(navigation.anchor(showing: $0, at: offset)) }
+                )
+                let yearSelection = Binding(
+                    get: { calendar.dateInterval(of: .year, for: month)?.start ?? month },
+                    set: { year in
+                        if let destination = navigation.month(inYearOf: year, matching: month, at: offset) {
+                            showMonth(navigation.anchor(showing: destination, at: offset))
                         }
+                    }
+                )
+                let monthControl = captionControl(
+                    monthText.string(from: month), label: SwiftUI.Text("Month for \(title)"), isMenu: chooseMonth,
+                    selection: monthSelection
+                ) {
+                    ForEach(navigation.months(inYearOf: month, at: offset), id: \.self) { destination in
+                        SwiftUI.Text(monthText.string(from: destination)).tag(destination)
                     }
                 }
                 let yearControl = captionControl(
-                    yearText.string(from: month), label: SwiftUI.Text("Year for \(title)"), isMenu: chooseYear
+                    yearText.string(from: month), label: SwiftUI.Text("Year for \(title)"), isMenu: chooseYear,
+                    selection: yearSelection
                 ) {
-                    ForEach(navigation.yearOptions(including: month), id: \.self) { year in
-                        SwiftUI.Button(yearText.string(from: year)) {
-                            if let destination = navigation.month(inYearOf: year, matching: month) {
-                                visibleDate = navigation.anchor(showing: destination, at: offset)
-                            }
-                        }
+                    ForEach(navigation.yearOptions(including: month, at: offset), id: \.self) { year in
+                        SwiftUI.Text(yearText.string(from: year)).tag(year)
                     }
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: isNova ? 6 : 8) {
                     if yearFirst {
                         yearControl
                         monthControl
@@ -184,20 +293,28 @@ public extension Shadcn {
                         yearControl
                     }
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(isNova ? .system(size: cellTextSize, weight: .medium) : .subheadline.weight(.semibold))
             }
         }
 
         @ViewBuilder
         private func captionControl<Options: View>(
-            _ title: String, label: SwiftUI.Text, isMenu: Bool, @ViewBuilder options: () -> Options
+            _ title: String, label: SwiftUI.Text, isMenu: Bool, selection: Binding<Date>,
+            @ViewBuilder options: () -> Options
         ) -> some View {
             if isMenu {
-                Menu(content: options) {
+                Menu {
+                    Picker(selection: selection, content: options) { label }
+                        .pickerStyle(InlinePickerStyle())
+                } label: {
                     HStack(spacing: 4) {
                         SwiftUI.Text(title)
-                        #if !os(macOS)
-                        Image(systemName: "chevron.down").font(.caption2).accessibilityHidden(true)
+                        #if os(iOS)
+                        Image(systemName: "chevron.down")
+                            .font(isNova ? .system(size: 10, weight: .medium) : .caption2)
+                            .foregroundColor(isNova ? theme.palette(for: colorScheme).mutedForeground : nil)
+                            .frame(width: isNova ? 14 : nil)
+                            .accessibilityHidden(true)
                         #endif
                     }
                     .frame(minHeight: 44)
@@ -217,23 +334,19 @@ public extension Shadcn {
             let names = dateFormatter.shortStandaloneWeekdaySymbols ?? []
             guard !names.isEmpty else { return [] }
             let first = (calendar.firstWeekday - 1) % names.count
-            return Array(names[first...]) + Array(names[..<first])
-        }
-
-        private func gridDays(for month: Date) -> [Date?] {
-            let weekday = calendar.component(.weekday, from: month)
-            let leading = (weekday - calendar.firstWeekday + 7) % 7
-            let count = calendar.range(of: .day, in: .month, for: month)?.count ?? 0
-            return Array(repeating: nil, count: leading)
-                + (0..<count).map { calendar.date(byAdding: .day, value: $0, to: month) }
+            let ordered = Array(names[first...]) + Array(names[..<first])
+            return isNova && locale.languageCode == "en" ? ordered.map { String($0.prefix(2)) } : ordered
         }
 
         private func monthButton(_ symbol: String, label: String, offset: Int) -> some View {
             let destination = navigation.step(from: visibleDate, by: offset)
             return SwiftUI.Button {
-                if let destination { visibleDate = destination }
+                if let destination { showMonth(destination) }
             } label: {
-                Image(systemName: symbol).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                Image(systemName: symbol)
+                    .font(isNova ? .system(size: 12, weight: .medium) : nil)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PlainButtonStyle())
             .accessibilityLabel(SwiftUI.Text(label))
@@ -245,40 +358,63 @@ public extension Shadcn {
             _ date: Date,
             title: String,
             accessibilityLabel: String,
-            selection value: FoundationCalendarSelection,
-            palette: Palette
+            presentation: FoundationCalendarSelection.DayPresentation,
+            connection: FoundationCalendarSelection.RangeConnection?,
+            palette: Palette,
+            enabled: Bool,
+            isOutside: Bool
         ) -> some View {
-            let presentation = value.presentation(of: date, calendar: calendar)
-            let enabled = FoundationCalendarSelection.isSelectable(date, calendar: calendar, bounds: bounds)
+            let today = isNova && !isOutside && calendar.isDate(date, inSameDayAs: referenceDate ?? Date())
+            let foreground = isOutside ? palette.mutedForeground : palette.foreground
 
             return SwiftUI.Button {
-                let previous = selection.value
-                let next = previous.selecting(date, calendar: calendar, bounds: bounds)
-                if next != previous {
-                    selection.write(next)
-                    lastLocalSelection = selection.value == next ? next : nil
-                }
+                activate(date)
             } label: {
                 SwiftUI.Text(title)
-                    .font(.subheadline)
-                    .foregroundColor(presentation.hasPrimaryFill ? palette.primaryForeground : palette.foreground)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(dayBackground(presentation, palette: palette))
+                    .font(isNova ? .system(size: cellTextSize) : .subheadline)
+                    .foregroundColor(presentation.hasPrimaryFill ? palette.primaryForeground : foreground)
+                    .frame(maxWidth: .infinity, minHeight: dayRowHeight)
+                    .background(dayBackground(presentation, connection: connection, today: today, palette: palette))
                     .contentShape(Rectangle())
             }
             .buttonStyle(PlainButtonStyle())
             .disabled(!enabled)
-            .opacity(enabled ? 1 : 0.4)
+            .opacity(enabled || isOutside ? 1 : 0.4)
             .accessibilityLabel(SwiftUI.Text(accessibilityLabel))
             .accessibilityAddTraits(presentation != .ordinary ? .isSelected : [])
         }
 
+        private func activate(_ date: Date) {
+            let previous = selection.value
+            let next = previous.selecting(date, calendar: calendar, bounds: bounds)
+            if next != previous {
+                // SwiftUI can acknowledge a binding write in the next render.
+                selectionWrite = SelectionWrite(value: next)
+                selection.write(next)
+            }
+        }
+
         @ViewBuilder
-        private func dayBackground(_ presentation: FoundationCalendarSelection.DayPresentation, palette: Palette) -> some View {
+        private func dayBackground(
+            _ presentation: FoundationCalendarSelection.DayPresentation,
+            connection: FoundationCalendarSelection.RangeConnection?, today: Bool, palette: Palette
+        ) -> some View {
             if presentation == .rangeInterior {
-                Rectangle().fill(palette.secondary)
-            } else if presentation.hasPrimaryFill {
-                RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.primary)
+                Rectangle().fill(palette.secondary).frame(height: dayHighlightSize)
+            } else if presentation.hasPrimaryFill || today {
+                ZStack {
+                    if let connection {
+                        HStack(spacing: 0) {
+                            if connection == .next { Color.clear }
+                            palette.secondary
+                            if connection == .previous { Color.clear }
+                        }
+                        .frame(height: dayHighlightSize)
+                    }
+                    RoundedRectangle(cornerRadius: isNova ? max(0, theme.cornerRadius - 2) : theme.cornerRadius)
+                        .fill(presentation.hasPrimaryFill ? palette.primary : palette.secondary)
+                        .frame(maxWidth: dayHighlightSize, maxHeight: dayHighlightSize)
+                }
             }
         }
 
@@ -290,5 +426,132 @@ public extension Shadcn {
             formatter.setLocalizedDateFormatFromTemplate(template)
             return formatter
         }
+    }
+}
+
+@available(iOS 17, macOS 14, *)
+private struct FoundationCalendarKeyboardGrid<Content: View>: View {
+    @Environment(\.isEnabled) private var isEnabled
+    @FocusState private var focused: Date?
+    @State private var cursor: Date?
+    @State private var pendingFocus: FocusRequest?
+    @State private var keyboardEnabled = true
+    let entry: Date?
+    let revision: () -> UInt
+    let acceptsFocus: (Date) -> Bool
+    let content: (
+        FocusState<Date?>.Binding, Date?, @escaping (Date) -> Void, @escaping (Date) -> Date?, @escaping () -> Void
+    ) -> Content
+
+    private struct FocusRequest: Equatable {
+        let date: Date
+        let revision: UInt
+    }
+
+    var body: some View {
+        let currentRevision = revision()
+        let target = cursor.flatMap { acceptsFocus($0) ? $0 : nil } ?? entry
+        let eligibleRequest = pendingFocus.flatMap {
+            $0.date == target && $0.revision == currentRevision ? $0 : nil
+        }
+        content($focused, target, requestFocus, keyboardDate, { pendingFocus = nil })
+            .defaultFocus($focused, target)
+            .task(id: eligibleRequest) {
+                guard let eligibleRequest else { return }
+                await Task.yield()
+                guard !Task.isCancelled, keyboardEnabled, isEnabled,
+                      pendingFocus == eligibleRequest, eligibleRequest.revision == revision() else { return }
+                focused = eligibleRequest.date
+            }
+            .onChange(of: isEnabled, initial: true) { _, enabled in
+                keyboardEnabled = enabled
+                if !enabled { pendingFocus = nil }
+            }
+            .onChange(of: currentRevision) { _, revision in
+                if pendingFocus?.revision != revision { pendingFocus = nil }
+            }
+            .onChange(of: focused) { _, date in
+                if date == pendingFocus?.date { pendingFocus = nil }
+            }
+    }
+
+    private func requestFocus(_ date: Date) {
+        cursor = date
+        pendingFocus = FocusRequest(date: date, revision: revision())
+    }
+
+    private func keyboardDate(_ responder: Date) -> Date? {
+        guard keyboardEnabled, isEnabled else { return nil }
+        // A key can reach the former responder before the destination acquires native focus.
+        if let pendingFocus, pendingFocus.revision == revision() { return pendingFocus.date }
+        return focused ?? responder
+    }
+}
+
+@available(iOS 17, macOS 14, *)
+private struct FoundationCalendarKeyboardDay: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.layoutDirection) private var layoutDirection
+    let date: Date
+    let enabled: Bool
+    let focus: FocusState<Date?>.Binding
+    let isTabStop: Bool
+    let ring: Color?
+    let ringSize: CGFloat?
+    let cornerRadius: CGFloat
+    let keyboardDate: (Date) -> Date?
+    let cancelFocus: () -> Void
+    let activate: (Date) -> Void
+    let move: (Date, FoundationCalendarNavigation.FocusMove) -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled && isEnabled && isTabStop {
+            content
+                .focusable()
+                .focused(focus, equals: date)
+                .focusEffectDisabled(ring != nil)
+                .overlay {
+                    if let ring, focus.wrappedValue == date {
+                        RoundedRectangle(cornerRadius: cornerRadius)
+                            .strokeBorder(ring.opacity(0.55), lineWidth: 3)
+                            .frame(width: ringSize, height: ringSize)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end,
+                                  .pageUp, .pageDown, .return, .space, .tab], phases: [.down, .repeat], action: handle)
+        } else {
+            content.focusable(false)
+        }
+    }
+
+    private func handle(_ key: KeyPress) -> KeyPress.Result {
+        guard enabled, isEnabled, key.modifiers.intersection([.command, .control, .option]).isEmpty else {
+            return .ignored
+        }
+        if key.key == .tab {
+            cancelFocus()
+            return .ignored
+        }
+        guard let source = keyboardDate(date) else { return .handled }
+        let shift = key.modifiers.contains(.shift)
+        switch key.key {
+        case .leftArrow, .rightArrow:
+            let forward = (key.key == .rightArrow) == (layoutDirection == .leftToRight)
+            move(source, .offset(shift ? .month : .day, forward ? 1 : -1))
+        case .upArrow, .downArrow:
+            move(source, .offset(shift ? .year : .weekOfYear, key.key == .downArrow ? 1 : -1))
+        case .pageUp, .pageDown:
+            move(source, .offset(shift ? .year : .month, key.key == .pageDown ? 1 : -1))
+        case .home, .end:
+            move(source, .weekEdge(last: key.key == .end))
+        case .return, .space:
+            if key.phase == .down { activate(source) }
+        default:
+            return .ignored
+        }
+        return .handled
     }
 }
