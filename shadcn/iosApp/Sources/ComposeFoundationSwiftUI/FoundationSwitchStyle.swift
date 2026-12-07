@@ -51,6 +51,7 @@ public struct SwitchStyle: ToggleStyle {
         let thumbOffset: CGFloat = layoutDirection == .rightToLeft ? -14 : 14
 
         let control = Button {
+            guard isEnabled else { return }
             configuration.isOn.toggle()
         } label: {
             HStack(spacing: 8) {

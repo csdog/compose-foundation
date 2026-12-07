@@ -2,15 +2,48 @@
 
 核对基准是本仓库 `/r/registry.json` 的 69 个条目，以及 `shadcn/shared` 中对应的 Compose 实现。三份 registry 使用相同的条目名。下表记录 SwiftUI 源码具有的行为，以及与 Compose 版有实质区别的能力。Apple 原生控件的样式、键盘行为和系统弹层适配由运行系统决定。
 
-本轮使用 shadcn CLI 4.23.0 从本地 HTTP 安装三个目录各自的全部条目，并核对各目录的名称和安装文件。已安装的 Swift Package 通过 macOS 构建，并逐项通过 iOS 14 模拟器目标类型检查。在 macOS 和 iOS 26.2 的 iPhone 17 Pro 模拟器上，各渲染 69 个条目的深浅两种外观，共 276 张非空截图。
+本轮使用 shadcn CLI 4.23.0 从本地 HTTP 安装三个目录各自的全部条目，并核对各目录的名称和安装文件。已安装的 Swift Package 通过 macOS 构建，并逐项通过 iOS 14 模拟器目标类型检查。历史审计曾在 macOS 和 iPhone 17 Pro 模拟器上各渲染 69 个条目的深浅两种外观。当前截图验收使用 iOS。Create 与 CodeBlock 组合快照在 iPhone 17 Pro／iOS 26.2 采齐 138 张深浅色截图，同产品快照的 69 项独立安装通过 Apple SDK 的 iOS 14／macOS 11 部署目标类型检查。 [当前 iOS 原图](https://github.com/csdog/compose-foundation/actions/runs/47452985696/artifacts/15903971930) · [Apple SDK 日志](https://github.com/csdog/compose-foundation/actions/runs/47451800384/job/145455189421)
 
 在 Pixel 模拟器上打开成品 APK 的安装页，确认 Jetpack Compose 和 SwiftUI 命令可见。验证了状态栏在深浅色下的前景与背景，以及键盘打开时文档搜索输入框仍保持可见和焦点。
 
 Web 兼容分发在 Chromium 的 Wasm 路径和 JS 回退路径均显示原生安装选项。实际点击复制按钮核对了两端命令。Date Picker 的 Copy Page 同时包含 Calendar 和 Popover。两项 JVM 文档回归测试通过。
 
+## 当前候选的原生交互复核
+
+下列结果绑定到对应的候选或审计夹具与 Apple 运行记录。辅助功能中的可见焦点和控件树单独记录，VoiceOver 操作与朗读仍按对齐计划验收。
+
+| 条目 | 原生结果 | 待核对 |
+| --- | --- | --- |
+| accordion | macOS 实测连续开合、过程中反转及受控值。正常动效中，下方 AppKit 视图开合各有 12 个实测位置。减少动态效果时仅观察到两端。 [原始帧采样](https://github.com/csdog/compose-foundation/actions/runs/47282512556/artifacts/15816408674) | 当前基准 Review 和 iOS 原生触控。 |
+| collapsible | 同一产品源码在 macOS 验证原生触发器、自定义内容、受控改值、禁用以及收起后的点击隔离。 [原生用例](https://github.com/csdog/compose-foundation/actions/runs/47267863902/job/144822866088) | #107 当前 iOS 截图和原生触控。 |
+| alert | iPad 普通与破坏性变体的四张深浅色截图与复拍逐字节一致，各有固定 shadcn 对照及差异图。 [Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15817221509) | 当前产品的触控及 VoiceOver 行为。 |
+| card | #99 与 #109 的合并快照在 iPhone 采集默认和小型 Card 四张深浅色图，实拍、复拍、候选逐字节相同。小型两图匹配已发布基准。 [合并 Review](https://github.com/csdog/compose-foundation/actions/runs/47451378242/artifacts/15902918237) | 默认两张候选待审核；登录卡片的可编辑和可激活内容需单独验收。 |
+| sheet | macOS 验证否决与单次关闭、首次 Space 激活以及 Escape 归焦。#105 `d761ed09` 在 iPhone 17 Pro 模拟器验证先否决关闭、随后关闭且只回调一次，以及从原触发器复开。 [macOS](https://github.com/csdog/compose-foundation/actions/runs/47279798268/artifacts/15815856840) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47362930488) | 边缘 Sheet 在 iPad 上的关闭后首枚 Space 与真机 VoiceOver。 |
+| radio-group | macOS 真实方向键在 LTR／RTL 验证选中、跳过禁用项和 Tab 离开。iPhone 的默认、紧凑和首项禁用三态在深浅色下共六对，复拍逐字节相同。 [AppKit 键盘](https://github.com/csdog/compose-foundation/actions/runs/47269822324/artifacts/15810952279) · [iOS Review](https://github.com/csdog/compose-foundation/actions/runs/47272244423/artifacts/15818005319) | 当前 iOS 硬件键盘、触控和 VoiceOver。 |
+| resizable | macOS 原生通过水平 LTR、水平 RTL、竖直三个键盘和分隔线拖动用例，含位置边界。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 当前源码的 iOS 真拖动。 |
+| sidebar | macOS 验证了逻辑起止边、宽窄窗口、LTR／RTL、受控开关与快捷键，共八组。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 紧凑弹层后台键盘隔离、归焦和 iOS 真触控。 |
+| breadcrumb | macOS 的祖先链接实际激活，路径分隔符和当前页保持不可操作。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | iOS 当前省略菜单的触控和截图。 |
+| carousel | iPhone 模拟器真实记录首拖与多触点。WDA 产生了额外触点，首拖松手后 518.63 ms 才收到主触点，要求为至多 100 ms。录像缺中间阶段，双触点结果待验。 [触点和录屏](https://github.com/csdog/compose-foundation/actions/runs/47279861366/artifacts/15816194529) | 同一 UIKit 原始记录先校准输入时序，再验收主触点保留及释放后的吸附。 |
+| calendar | macOS 原生月份、年份菜单通过键盘打开、选择与 Escape。LTR 缩窗后 Next 失焦，Space 未翻月；RTL 最新夹具在缩窗前未遍历到 Next。同宿主普通 SwiftUI 按钮也在缩窗后失焦。 [原生菜单](https://github.com/csdog/compose-foundation/actions/runs/47388538735/artifacts/15878743471) · [同宿主对照](https://github.com/csdog/compose-foundation/actions/runs/47409756826/artifacts/15882523343) | macOS AppKit Next 候选的缩窗与放宽归焦、iOS 交互复验。 |
+| combobox | 与 main `e9dd260a` 的产品源码一致。iPad mini 点按打开分组，保存深浅色的初始和展开截图，展开状态在采图前后均由无障碍树确认。 [iPad 分组](https://github.com/csdog/compose-foundation/actions/runs/47382213098/artifacts/15878840744) | 真机 VoiceOver 的组标题、选择和标签移除。 |
+| select | 与 main `e9dd260a` 的产品源码一致。iPad mini 点按打开分组并核对深浅色，展开状态在采图前后均由无障碍树确认。 [iPad 分组](https://github.com/csdog/compose-foundation/actions/runs/47382213098/artifacts/15878840744) | 真机 VoiceOver 的组标题、当前值与激活。 |
+| context-menu | `6c371db4` 通过 iPhone 模拟器空白描边区域长按、禁用项无回调、子菜单激活与外点关闭。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47395917543/artifacts/15881105946) | 对照普通 SwiftUI 控件的 UIKit 视图层级诊断；真机 VoiceOver。 |
+| dropdown-menu | `6c371db4` 通过 iPhone 模拟器点按、禁用项无回调、子菜单及外点关闭。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47395917543/artifacts/15881105946) | 对照普通 SwiftUI 控件的 UIKit 视图层级诊断；真机 VoiceOver。 |
+| command | `6c371db4` 的内联候选通过搜索、方向键跨组并跳过禁用项、触控激活、加载和空结果下的页脚，以及搜索持焦时的快捷键。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47395917543/artifacts/15881105946) | Command Dialog 归焦及真机 VoiceOver 独立验收。 |
+| textarea | `6c371db4` 在 iPhone 模拟器通过聚焦、多行输入绑定、禁用不写入与 RTL 编辑。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47395917543/artifacts/15881105946) | 新候选的真机 VoiceOver 与 iOS 深浅色 Review。 |
+| switch | #112 `3c589f8a` 对应的 AppKit 复验中，Space 切换一次，禁用时不写入。Tab 离开后，重新启用可用 Shift-Tab 归焦并再次切换。 [键盘记录](https://github.com/csdog/compose-foundation/actions/runs/47390389197/artifacts/15877673170) | iOS 触控与真机 VoiceOver。 |
+| table | #112 `3c589f8a` 对应的 AppKit 复验覆盖 LTR／RTL 分隔线、页脚与列对齐、长短标题及缩窗后的滚轮往返。 [原始测量](https://github.com/csdog/compose-foundation/actions/runs/47390389197/artifacts/15877943024) | 行内菜单、排序后激活及真实辅助技术遍历。 |
+| tooltip | `f72a1565` 在 iPhone 17 Pro 模拟器通过短按保持关闭、长按后自动关闭及禁用长按保持关闭。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47382213098/artifacts/15877848879) | 真机 VoiceOver 和完整动画时间轴。 |
+
 ## shadcn 视觉对齐范围
 
 SwiftUI registry 当前有 69 个条目。基准仓库为其中 63 个条目提供 shadcn 截图。chip、emoji-text、icon、stepper、text、theme 缺少直接参考截图，现有原生样例继续用各自功能验收。各条目的视觉审核按变体、状态和主题记录。[shadcn 基准索引](https://github.com/csdog/compose-foundation-baselines/blob/b19fcbf62f182422a5f26d7b8ce3dd8006695858/shadcn/Index.md)
+
+日常 iOS 截图的采集范围由当前分支的 [Actions 采集配置](../shadcn/validation/plan.json) 决定。主线 `e9dd260a` 选择 Accordion、Alert、Button、Card、Collapsible、Message Scroller、Popover、Progress 和 Tabs，共 9 个条目。#109 `5885bd3b` 另有 Input 和 Radio Group，共 11 个条目。#115 `91bca584` 另有 Chip、Code Block、Emoji Text、Icon、Marker、Questionnaire、Stepper 和 Text，共 17 个条目。运行以下命令可核对 69 项各有一行审计记录，并列出所检出提交的截图范围。 [主线配置](https://github.com/csdog/compose-foundation/blob/e9dd260a/shadcn/validation/plan.json) · [#115 单次回归](https://github.com/csdog/compose-foundation/actions/runs/47381069577/job/145209398600)
+
+```sh
+python3 scripts/verify_swiftui_parity_audit.py --show-ios-ci-scope
+```
 
 ### Tabs 和 Button 初始态
 
@@ -106,20 +139,20 @@ Nova 在 iOS 16、macOS 13 起使用同一种原生文字布局绘制占位与�
 | chart | 支持柱形、折线、面积、多序列和选点摘要。Compose 的独立图例、工具提示、序列主题配置和 indicator 选项未移植。 |
 | checkbox | 支持未选中、已选中和部分选中。部分选中使用减号、独立无障碍值和点按转全选。Nova 使用 16 pt 标记、深色未选中底色和首行文字对齐。Bool ToggleStyle 和 SwiftUI 混合状态均受支持。 |
 | chip | 可切换选中状态，支持内容标签和选中语义。缺少 Compose 的独立 chip 样式变体。 |
-| code-block | 支持横向滚动、语言标签和行号。缺少复制按钮、行状态、页脚和操作栏。 |
+| code-block | 主线支持横向滚动、语言标签和行号。草稿 #117 增加与 Compose 同名的 `CodeBlockCopyButton`，可放入调用者的操作区。iPhone 原生测试已验证 Unicode 和空白逐字节复制、禁用时保留剪贴板，以及内容替换后的反馈复位。macOS 原生窗口也通过字节复制、内容替换和禁用断言。行状态和独立页脚、操作栏 slot 继续跟踪。 [#117](https://github.com/csdog/compose-foundation/pull/117) · [iPhone 测试](https://github.com/csdog/compose-foundation/actions/runs/47442965300/artifacts/15898689307) · [AppKit 测试](https://github.com/csdog/compose-foundation/actions/runs/47446061582/artifacts/15900536776) |
 | collapsible | 原生 DisclosureGroup 与展开绑定。Compose 的自定义 trigger slot、状态联动与展开动画参数未移植。 |
 | combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。iOS 模拟器和 macOS 已验证方向键跨组、跳过禁用项、Return 选择、Escape 关闭、多选、移除 chips 和搜索隐藏空分组。iOS 平铺模式此前还验证了软键盘提交和 VoiceOver 朗读。 |
 | command | 支持分组过滤、空态、禁用项和回车选择首个可用结果。缺少对话框、加载状态、footer 和逐项快捷键。 |
 | context-menu | 使用系统右键或长按菜单。调用方可传入系统菜单视图，Compose 的位置、portal、子菜单和条目 DSL 有独立 API。 |
 | dialog | 原生 sheet 显示标题、说明、内容和关闭按钮。iOS 模拟器与 macOS 已验证 Return、Escape 和关闭后的触发器焦点。Compose 另有遮罩、portal、尺寸与页脚控制。 |
-| drawer | 支持底部面板、遮罩点击、拖动关闭、减少动态效果和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和键盘关闭后归还焦点。macOS 已验证向下拖动关闭和向上拖动边界。Compose 另有多方向、吸附点和背景缩进。 |
+| drawer | 支持底部面板、遮罩点击、拖动关闭、减少动态效果和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和键盘关闭后归还焦点。macOS 已验证向下拖动关闭和向上拖动边界。Nova 原生窗口还覆盖同轮程序化关闭、退场按键拦截、反向期间松键配对和归还焦点后的直接复开。Compose 另有多方向、吸附点和背景缩进。 |
 | dropdown-menu | 自定义外部触发器外观，菜单内容走 SwiftUI Menu。Compose 可控制菜单锚点、portal、焦点和自定义条目状态。 |
 | emoji-text | Apple 系统彩色 emoji，可保留 ZWJ 等 Unicode 序列。Compose 使用自己的 emoji 图形与替换逻辑。 |
 | empty | 支持符号、标题、说明和操作 slot。缺少 Compose 的默认/虚线框变体和说明换行策略。 |
 | field | 纵向显示标题、说明、错误及任意输入。缺少 FieldSet/Legend、横向/响应式排列及 Compose 的分组语义。 |
 | hover-card | 触发器和卡片有延迟打开、指针离开后延迟关闭，并支持触摸长按。Compose 另有共享 provider、位置和更完整的指针过渡控制。 |
 | icon | 支持 SF Symbols、动态字号和可选无障碍标签。Compose 可传入任意 ImageVector 并选择图标变体。 |
-| input | 原生单行输入支持独立占位文字、SecureField、错误和禁用状态。Nova 边框视觉高 32 pt，字段布局至少高 44 pt。数字等专用类型与 Compose 样式变体仍有差异。 |
+| input | 原生单行输入，支持错误、禁用和编辑时的边框反馈。预设控制绘制高度并随 Dynamic Type 放大，整体最小高度为 44 pt。iOS 15 起，未绘制的上下触控区域也能聚焦。iPhone 已验证 Mira 外缘输入、中心点击和外部 `.focused` 聚焦及清除。密码、数字等内建类型和其余 Compose 输入样式另见待验能力。 [iPhone 焦点 A/B](https://github.com/csdog/compose-foundation/actions/runs/47258720411/artifacts/15806273572) · [几何与字号](https://github.com/csdog/compose-foundation/actions/runs/47261720590/artifacts/15806858467) |
 | input-group | 横向 leading/content/trailing slots。Compose 还支持上下 addon、组合焦点及明确的 input/textarea/button slots。 |
 | input-otp | 数字规整、定长槽位、iOS 自动填码。缺少 Compose 的字母数字输入类型、分组分隔符和逐槽状态控制。 |
 | item | 支持媒体、标题、说明、操作。Compose 有尺寸、变体、群组和独立 header/footer。 |
@@ -128,11 +161,11 @@ Nova 在 iOS 16、macOS 13 起使用同一种原生文字布局绘制占位与�
 | marker | plain、separator、border 三种文本标记。缺少 Compose 的独立图标和内容 slots。 |
 | menubar | 分组入口支持共享打开状态、键盘移动、跳过禁用项、Return 执行和 Escape 关闭。iOS 26.2 模拟器已验证打开后的项目导航及跨菜单切换。Compose 另有子菜单和独立 radio/checkbox 条目。 |
 | message | 收发对齐、作者、时间和内容。没有 Compose 的头像、消息组、独立 header/footer slots。 |
-| message-scroller | 内容更新时跟随末尾、触摸拖动暂停、恢复跟随和到达顶部回调。缺少 Compose 的任意锚点寻址、可见 ID，以及对桌面滚轮的完整跟随判定。 |
-| navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。iOS 26.2 模拟器已验证打开后通过方向键切换导航组和以 Return 执行操作。Compose 另有独立 viewport 和 indicator API。 |
+| message-scroller | 保留末尾跳转、顶部回调和绑定接口。iPhone 实际滑动和 macOS AppKit 滚轮均验证离开末尾时暂停、追加时保留阅读位置以及回到末尾后继续跟随。iPhone 同时验证跳转按钮路径。Base Rhea 状态示例的深浅色截图在同一模拟器复拍一致。上游状态覆盖层、任意锚点及可见 ID 尚未对齐。 [macOS A/B](https://github.com/csdog/compose-foundation/actions/runs/46847493922/job/143343410313) · [iPhone 截图与触控](https://github.com/csdog/compose-foundation/actions/runs/46849373921) |
+| navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。Compose 另有独立 viewport 和 indicator API。#102 的 macOS 两种键盘模式通过 LTR／RTL 和混排链接。紧凑 iPhone 触控打开后，LTR／RTL 均通过真实硬件键从空分组切换到全禁用和可选分组，验证 Escape 归焦、直接复开及单次有效选择。#102 最新候选的 250 pt 视口已通过两向实际复验，Escape 后屏幕外的 Edit 滚回可见区，首个 Return 直接重开。冷启动的纯键盘入焦继续跟踪。 [溢出原型](https://github.com/csdog/compose-foundation/actions/runs/47440891246/artifacts/15898084535) · [正式复验](https://github.com/csdog/compose-foundation/actions/runs/47444954263/artifacts/15901990461) [macOS](https://github.com/csdog/compose-foundation/actions/runs/47231477082) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47414763990/artifacts/15891877397) |
 | pagination | 前后按钮、页码窗口、省略和当前页绑定。Compose 另有专门的首末按钮和内容 slots。 |
 | popover | iOS 和 macOS 使用锚定的无箭头圆角面板，默认居中显示在触发器下方，间距 4 pt，并根据可用空间翻转或调整位置。`arrowEdge` 指定首选方向，`onDismiss` 在窗口关闭后调用。iOS 模拟器已验证面板内键盘焦点、Return、Escape、触控关闭和跨窗口还原触发器焦点。 |
-| progress | 支持范围归一化、动画、减少动态效果与百分比无障碍语义。Compose 可插入 label、value、track 和 indicator。 |
+| progress | 支持范围归一化、动画、减少动态效果与百分比无障碍语义。可显示标题和自定义值，英文和阿拉伯语 RTL 与纯轨道共六张 iPhone 17 Pro Max 截图复拍通过。同次原生 AX 树确认三个进度控件分别只出现一次，英文和阿拉伯语值为 66%、56%、٥٦%。当前 iPhone 17 Pro 录屏中，LTR 和 RTL 从 50 pt 增至 150 pt 均耗时约 143 ms。反转两侧的可见宽度均为 95 pt，随后平滑回到 50 pt。macOS 呈现层专项验证了双向填充、中途反转和减少动态效果，当前提交 `71e4b403` 的原生动效回归通过。实际 VoiceOver 与自定义 Track、Indicator slot 待验收。 [iOS Review](https://github.com/csdog/compose-foundation/actions/runs/46807886954/artifacts/15575912996) · [AX 证据](https://github.com/csdog/compose-foundation/actions/runs/46807886954/artifacts/15575543644) · [iPhone 动效录屏](https://github.com/csdog/compose-foundation/actions/runs/47024890737/artifacts/15680854449) · [macOS 呈现层专项](https://github.com/csdog/compose-foundation/actions/runs/47051023172/job/144062696420) · [当前 macOS 复验](https://github.com/csdog/compose-foundation/actions/runs/47051681884/job/144064991090) |
 | questionnaire | 单选、多选、文本题、验证、回退、跳过及提交可用。缺少 Compose 的快捷键、题定义 slots、重置与部分进度状态 API。 |
 | radio-group | 支持纵向单选和禁用。Nova 使用 16 pt 圆形控件、8 pt 选中圆点和深色未选中底色。iOS 每项至少保留 44 × 44 pt 点按区域。横向布局、键盘方向键导航和其他示例仍待验收。 |
 | resizable | 支持双窗格纵向/横向比例、拖动限制、RTL 和无障碍增减。拖动读取全局坐标，避免手柄移动改变手势参考点。Compose 另有专门的状态与面板 slots。 |
@@ -152,7 +185,7 @@ Nova 在 iOS 16、macOS 13 起使用同一种原生文字布局绘制占位与�
 | tabs | 支持选择绑定、禁用、横向 tabs 与内容切换。iOS 17 / macOS 14 起提供左右键、Home / End、禁用项跳过，以及自动或手动激活。iOS 26.2 模拟器已验证 LTR、RTL、跨组 Tab、长列表滚动、自动激活及手动模式的独立焦点与提交。macOS 15.6.1 已验证自动模式跳过禁用项、跨组 Tab 和手动激活。Compose 另有纵向、list variant 和独立焦点移动 API。 |
 | text | 支持标题、headline、正文、caption 和 muted 文本。Compose 有更多主题字体角色及自定义内容和样式参数。 |
 | textarea | 原生 TextEditor 支持多行绑定、独立占位文字及错误边框。Nova 最小高 64 pt，iOS 16 和 macOS 13 起隐藏系统滚动背景。自动增高和自定义焦点样式仍待补齐。 |
-| theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、卡片和 Popover 间距、部分字体和动效提供默认值。Compose 的配色集合、图表色及各组件状态样式仍有差别。 |
+| theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、输入框绘制高度、卡片和 Popover 间距、部分字体和动效提供默认值。iPhone 已验证八套预设在深浅色下保留编辑和保存状态，并验证默认主题 → Mira → 默认主题时原编辑器、已输入文字和调用方焦点持续有效。Compose 的配色集合、图表色及各组件状态样式仍有差别。 [原生切换记录](https://github.com/csdog/compose-foundation/actions/runs/47273083592/artifacts/15814732157) |
 | toast | 支持原有单条通知和 `ToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。面板目前纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 |
 | toggle | 可绑定选中、禁用及 slot 内容。Compose 还提供多种样式、尺寸和图标位置。 |
 | toggle-group | 支持单选、多选、是否允许空选择、禁用。Compose 另有方向、附加状态与样式变体。 |
@@ -179,7 +212,31 @@ SwiftUI iOS 的计划包含默认态的收起、展开、键盘聚焦和键盘�
 
 在 iPhone 17 Pro（iOS 26.2）上，两轮各 24 张 PNG 逐文件一致。展开图同时保留触发器、背景和完整面板。当时的候选图使用固定深色填充。当前描边触发器使用 `input.opacity(0.3)`，与 shadcn 的 `input/30` 配方一致。Web 和 iOS 的文字光栅化、圆角与阴影仍有像素差异，逐项差异图收录在审核附件。macOS Swift Package 构建通过。[验证运行](https://github.com/csdog/compose-foundation/actions/runs/45988767609) · [24 张实拍与 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/45988767609/artifacts/15192533031)
 
+### SwiftUI `PopoverTrigger` 入口
+
+将同一个绑定传给 `PopoverTrigger` 和 `Popover`，并把 modifier 应用到触发器以定位面板。触发器使用原生按钮，向辅助技术报告 Expanded 或 Collapsed。
+
+```swift
+import ComposeFoundationSwiftUI
+import SwiftUI
+
+struct PopoverExample: View {
+    @State private var opened = false
+
+    var body: some View {
+        PopoverTrigger("Open popover", isPresented: $opened)
+            .modifier(Popover(isPresented: $opened) {
+                Button("Close popover") { opened = false }
+            })
+    }
+}
+```
+
+在 iPhone 17 Pro（iOS 26.2）上使用 `--popover-focus --popover-trigger` 入口，确认点按打开、Escape 与点按关闭、收起状态和再次点按打开。在 macOS 的完整键盘导航中，原生 Button 对照和 `PopoverTrigger` 均通过 Escape 后第一次 Space 复开，并各回调一次。同一 iPhone 的完全键盘控制专项也通过 Space 打开、Escape 关闭与首次 Space 复开。真机 VoiceOver 和 macOS 跟踪期间的真实应用失活待验。 [硬件键原始记录](https://github.com/csdog/compose-foundation/actions/runs/47251869507/artifacts/15802983992) [iPhone 报告](https://github.com/csdog/compose-foundation/actions/runs/47247519270/artifacts/15795505883) · [macOS 原生日志](https://github.com/csdog/compose-foundation/actions/runs/47248400773/job/144757473908)
+
 ## 复现
+
+运行 `python3 scripts/verify_swiftui_parity_audit.py` 可在 Linux 或 macOS 核对逐项表和生成的 SwiftUI registry。脚本报告缺项、多项及重复条目。原生验收结果见各条目的运行记录。
 
 ```sh
 python3 shadcn/registry/build.py
@@ -368,3 +425,18 @@ xcrun swiftc -parse-as-library -target arm64-apple-macos11.0 -swift-version 6 \
   shadcn/iosApp/validation/SelectionAudit.swift -o /tmp/compose-foundation-selection-audit
 /tmp/compose-foundation-selection-audit
 ```
+
+### Message Scroller 的 iPhone 触控
+
+在 Apple Silicon macOS 上选定已启动、已安装 iOS 审计应用的模拟器。在模拟器的辅助功能设置中关闭减少动态效果，以便覆盖动画跳转。HID 驱动会重启审计应用并打开 Message Scroller 测试页。
+
+```sh
+bash shadcn/iosApp/validation/with_simulator_hid.sh "$simulator_udid" \
+  build/shadcn-audit/message-scroller-touch \
+  shadcn/iosApp/validation/verify_message_scroller_touch.py \
+  com.toutiaoyan.compose.foundation.audit
+```
+
+脚本先验证滑向旧消息后暂停跟随、追加时保留可见行的位置，以及滑回底部后恢复跟随。随后在持续追加时暂停，停止后测试长记录中的“跳到最新”。末条消息必须完整出现在视口内并保持可见。日志保存在 `verification.log`，设备驱动诊断保存在 `companion.log`。
+
+iPhone 17 Pro／iOS 26.2 实测暂停跟随时，第 44 条消息保持在 y=502.8 pt。继续追加期间可以暂停。停止后点击“跳到最新”，第 1,364 条消息完整可见并恢复跟随。 [iPhone 实测日志](https://github.com/csdog/compose-foundation/actions/runs/47025365829/artifacts/15682285093)
