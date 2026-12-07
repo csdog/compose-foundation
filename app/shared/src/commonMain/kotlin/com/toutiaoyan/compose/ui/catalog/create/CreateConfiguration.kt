@@ -12,7 +12,6 @@ internal val ICON_LIBRARIES = listOf("Lucide", "Hugeicons", "Tabler", "Phosphor"
 private const val DEFAULT_RADIUS = 10f
 private const val SMALL_RADIUS = 7.2f
 private const val LARGE_RADIUS = 14f
-private const val LEGACY_FULL_RADIUS = "Full"
 private val radiusValues =
     mapOf(
         "Default" to DEFAULT_RADIUS,
@@ -78,14 +77,12 @@ internal data class CreateConfiguration(
 ) {
     val isRadiusFixed: Boolean get() = style == StylePreset.Lyra || style == StylePreset.Sera
     val effectiveRadius: String
-        get() {
-            val selected = if (radius == LEGACY_FULL_RADIUS) "Large" else radius
-            return when {
+        get() =
+            when {
                 isRadiusFixed -> "None"
-                style == StylePreset.Rhea && selected == "Large" -> "Default"
-                else -> selected
+                style == StylePreset.Rhea && radius == "Large" -> "Default"
+                else -> radius
             }
-        }
     val radiusDp: Float get() = radiusValues.getValue(effectiveRadius)
     val resolvedHeadingFont: String get() = if (headingFont == INHERIT_HEADING_FONT) bodyFont else headingFont
     val hasTranslucentMenu: Boolean get() = menuColor.endsWith(" / Translucent")
@@ -225,7 +222,7 @@ internal data class CreateConfiguration(
                         headingFont = values.option("headingFont", HEADING_FONTS),
                         bodyFont = values.option("bodyFont", BODY_FONTS),
                         iconLibrary = values.option("iconLibrary", ICON_LIBRARIES),
-                        radius = values.option("radius", RADII + LEGACY_FULL_RADIUS),
+                        radius = values.option("radius", RADII),
                         menuColor = values.option("menuColor", MENU_COLORS),
                         menuAccent = values.option("menuAccent", MENU_ACCENTS),
                         componentBase = values.option("componentBase", COMPONENT_BASES),
