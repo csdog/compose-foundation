@@ -213,9 +213,14 @@ public extension Shadcn {
                             let isOutside = !calendar.isDate(date, equalTo: month, toGranularity: .month)
                             let focusDay = calendar.startOfDay(for: date)
                             let enabled = FoundationCalendarSelection.isSelectable(date, calendar: calendar, bounds: bounds)
+                            let presentation = selection.presentation(of: date, calendar: calendar)
+                            let connection = isNova
+                                ? selection.endpointConnection(for: presentation, at: index, in: days, calendar: calendar)
+                                : nil
                             let button = dayButton(
                                 date, title: dayNumbers.string(from: date), accessibilityLabel: dayLabels.string(from: date),
-                                column: index % 7, selection: selection, palette: palette, enabled: enabled, isOutside: isOutside
+                                presentation: presentation, connection: connection, palette: palette,
+                                enabled: enabled, isOutside: isOutside
                             )
                             if isOutside {
                                 // Reserve the roving focus ID and accessibility entry for an in-month copy.
@@ -353,14 +358,12 @@ public extension Shadcn {
             _ date: Date,
             title: String,
             accessibilityLabel: String,
-            column: Int,
-            selection value: FoundationCalendarSelection,
+            presentation: FoundationCalendarSelection.DayPresentation,
+            connection: FoundationCalendarSelection.RangeConnection?,
             palette: Palette,
             enabled: Bool,
             isOutside: Bool
         ) -> some View {
-            let presentation = value.presentation(of: date, calendar: calendar)
-            let connection = isNova ? value.endpointConnection(for: presentation, on: date, column: column, calendar: calendar) : nil
             let today = isNova && !isOutside && calendar.isDate(date, inSameDayAs: referenceDate ?? Date())
             let foreground = isOutside ? palette.mutedForeground : palette.foreground
 
