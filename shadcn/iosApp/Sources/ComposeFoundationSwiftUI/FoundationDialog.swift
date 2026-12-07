@@ -352,7 +352,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
                     ScrollView { content }
                 }
             } else {
-                ScrollView { content }
+                LegacyDialogScroll(content: content)
             }
 
             if let footer {
@@ -410,6 +410,32 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         }
     }
     #endif
+}
+
+private struct LegacyDialogScroll<Content: View>: View {
+    let content: Content
+    @State private var contentHeight: CGFloat?
+
+    var body: some View {
+        ScrollView {
+            content
+                .background(GeometryReader { geometry in
+                    Color.clear.preference(key: LegacyDialogContentHeight.self, value: geometry.size.height)
+                })
+        }
+        .frame(maxHeight: contentHeight)
+        .onPreferenceChange(LegacyDialogContentHeight.self) { [height = $contentHeight] measured in
+            height.wrappedValue = measured
+        }
+    }
+}
+
+private struct LegacyDialogContentHeight: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) {
+        if let measured = nextValue() { value = measured }
+    }
 }
 
 private struct HiddenDialogCancelButton: View {
