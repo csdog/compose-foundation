@@ -16,17 +16,27 @@ def main():
     simctl = ["xcrun", "simctl"]
     client = [args.idb, "--companion", args.companion]
     subprocess.run(
-        [*simctl, "terminate", args.device, args.bundle],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15,
-    )
-    subprocess.run(
-        [*simctl, "launch", args.device, args.bundle, "--message-scroller-interaction"],
+        [*simctl, "launch", "--terminate-running-process", args.device, args.bundle,
+         "--message-scroller-interaction"],
         check=True, timeout=30,
     )
 
-    def elements():
-        output = subprocess.check_output([*client, "ui", "describe-all", "--api", "ax"], timeout=10)
-        return {row["AXLabel"]: row["frame"] for row in json.loads(output) if row.get("AXLabel") and row.get("frame")}
+    def elements(waiting_for_app=False):
+        command = [*client, "ui", "describe-all", "--api", "ax"]
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            # A busy simulator can stall one AX query while the scroll settles.
+            # Retry the read without repeating or changing the touch input.
+            print("Simulator accessibility query timed out once; retrying the read", flush=True)
+            result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+        if result.returncode:
+            diagnostic = result.stderr + result.stdout
+            if waiting_for_app and "accessibility service named no frontmost application" in diagnostic:
+                print("Waiting for the audit app to become frontmost in the accessibility service", flush=True)
+                return {}
+            raise RuntimeError(f"Could not read the simulator accessibility tree: {diagnostic.strip()}")
+        return {row["AXLabel"]: row["frame"] for row in json.loads(result.stdout) if row.get("AXLabel") and row.get("frame")}
 
     def center(frame, axis):
         size = "width" if axis == "x" else "height"
@@ -47,12 +57,13 @@ def main():
             and frame["height"] > 0 and frame["y"] >= top - 1 and frame["y"] + frame["height"] <= bottom + 1
         }
 
-    def expect(description, predicate, stable_for=0, position=None):
-        deadline = time.monotonic() + 8
+    def expect(description, predicate, stable_for=0, position=None, waiting_for_app=False):
+        # The first accessibility query can spend several seconds loading the platform service.
+        deadline = time.monotonic() + (30 if waiting_for_app else 8)
         stable_since = None
         previous_position = None
         while True:
-            rows = elements()
+            rows = elements(waiting_for_app)
             now = time.monotonic()
             if predicate(rows):
                 current_position = position(rows) if position else None
@@ -106,7 +117,10 @@ def main():
             position=lambda rows: {label: round(y) for label, y in visible_messages(rows).items()},
         )
 
-    rows = expect("Initial layout did not follow the latest message", lambda rows: latest(rows, 50))
+    rows = expect(
+        "Audit app did not expose its initial latest-message layout",
+        lambda rows: latest(rows, 50), waiting_for_app=True,
+    )
     rows = pause(rows, 50)
     visible = visible_messages(rows)
     top, bottom = viewport(rows)
@@ -141,6 +155,52 @@ def main():
     tap(rows, append)
     expect("Appending after the jump did not reveal Message 62", lambda rows: latest(rows, 62), stable_for=0.35)
     print("PASS: MessageScroller touch pauses following, preserves the row position, and follows new messages after both swipe and jump")
+    rows = elements()
+    tap(rows, "Start streaming messages")
+
+    def message_count(rows):
+        return max((int(label.partition(": ")[2]) for label in rows
+                    if label.startswith("Message count: ")), default=0)
+
+    rows = expect("Incoming messages paused following before any input",
+                  lambda rows: "Stop streaming messages" in rows and "Following latest" in rows
+                  and message_count(rows) >= 68)
+    count_before_probe = message_count(rows)
+    top, bottom = viewport(rows)
+    x = round(center(rows["Viewport start"], "x"))
+    y = round((top + bottom) / 2)
+    input_event("swipe", x + 70, y, x - 70, y, "--duration", "0.35", "--delta", "4")
+    rows = expect("A horizontal touch paused following without leaving the tail",
+                  lambda rows: "Stop streaming messages" in rows and "Following latest" in rows
+                  and jump not in rows and message_count(rows) > count_before_probe, stable_for=0.25)
+    print("PASS: A horizontal touch during streaming preserves following", flush=True)
+    initial_count = message_count(rows)
+    swipe(rows, toward_latest=False)
+    rows = expect(
+        "Touch did not pause following while messages were arriving",
+        lambda rows: "Stop streaming messages" in rows and "Reading history" in rows
+        and jump in rows and message_count(rows) >= initial_count + 5
+        and bool(visible_messages(rows)) and f"Message {message_count(rows)}" not in visible_messages(rows),
+    )
+    reading_count = message_count(rows)
+    print(f"TRACE touch paused while messages streamed, count {initial_count} → {reading_count}", flush=True)
+    tap(rows, "Stop streaming messages")
+    rows = expect("Stopping the stream did not preserve history and the jump control",
+                  lambda rows: "Start streaming messages" in rows and "Reading history" in rows and jump in rows)
+    final_count = message_count(rows)
+    if final_count < 900:
+        # Cover the long jump independently of simulator speed while messages were streaming.
+        final_count += 900
+        tap(rows, "Append 900 messages")
+        rows = expect(
+            "Adding a long transcript did not preserve history",
+            lambda rows: message_count(rows) == final_count and "Reading history" in rows and jump in rows,
+        )
+    print(f"TRACE tapping Jump to latest for Message {final_count}", flush=True)
+    tap(rows, jump)
+    expect("Jump after streaming did not reveal its last message",
+           lambda rows: latest(rows, final_count), stable_for=0.35)
+    print("PASS: MessageScroller can pause and resume following during incoming revisions")
 
 
 if __name__ == "__main__":

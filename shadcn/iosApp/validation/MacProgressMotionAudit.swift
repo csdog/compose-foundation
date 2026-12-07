@@ -25,6 +25,7 @@ struct ProgressWidthProbe: NSViewRepresentable {
 private final class ProgressMotionState: ObservableObject {
     @Published var value = 0.25
     @Published var direction: LayoutDirection = .leftToRight
+    @Published var usesStockCurve = false
     var reduceMotion: Bool?
 }
 
@@ -40,7 +41,7 @@ private struct ProgressMotionFixture: View {
         palette.muted = Color(red: 1, green: 0.75, blue: 0.25)
 
         return Group {
-            if control {
+            if control || state.usesStockCurve {
                 ZStack(alignment: .leading) {
                     Capsule().fill(palette.muted)
                     Rectangle().fill(palette.primary)
@@ -49,7 +50,10 @@ private struct ProgressMotionFixture: View {
                 }
                 .frame(height: 4)
                 .clipShape(Capsule())
-                .animation(.linear(duration: 0.5), value: state.value)
+                .animation(
+                    control ? .linear(duration: 0.5) : .timingCurve(0.4, 0, 0.2, 1, duration: 0.15),
+                    value: state.value
+                )
             } else {
                 Shadcn.Progress(value: state.value)
                     .shadcnTheme(Theme(preset: .nova, light: palette))
@@ -132,32 +136,36 @@ enum MacProgressMotionAudit {
                           (.milliseconds(80)...(.milliseconds(200))).contains(settled.elapsed) else {
                         fail("Progress must rise continuously and settle near the Nova duration in \(direction): \(increase)")
                     }
+                    guard let product = await captureReversal(state) else {
+                        fail("Progress did not present an interruptible width in \(direction)")
+                    }
+                    state.usesStockCurve = true
                     state.value = 0.25
                     try? await Task.sleep(for: .milliseconds(220))
-                    let interruptible: ClosedRange<CGFloat> = 65...130
-                    let interruptionTimeout = 200
-                    let risingAgainAt = ContinuousClock.now
+                    guard let stockInitial = ProgressWidthProbe.presentedWidth() else {
+                        fail("The stock SwiftUI curve did not mount a presentation layer")
+                    }
+                    let stockStart = ContinuousClock.now
                     state.value = 0.75
-                    let interruptionSamples = await sampleWidths(
-                        since: risingAgainAt, through: interruptionTimeout,
-                        stopWhen: { interruptible.contains($0) }
-                    )
-                    let reversingAt = ContinuousClock.now
-                    guard let interruption = interruptionSamples.last, interruptible.contains(interruption.width),
-                          risingAgainAt.duration(to: reversingAt) <= .milliseconds(interruptionTimeout) else {
-                        fail("Progress did not present an interruptible width in \(direction): \(interruptionSamples)")
+                    let stockRise = await sampleWidths(since: stockStart)
+                    guard qualifyingStockRise(stockRise, from: stockInitial) else {
+                        fail("The stock SwiftUI curve did not expose intermediate rising widths")
                     }
-                    let before = interruption.width
-                    state.value = 0.25
-                    let reversal = await sampleWidths(since: reversingAt)
-                    print("Progress reversal \(direction) at width \(before) after \(interruption.elapsed): \(reversal)")
-                    let reversalWidths = reversal.map { $0.width }
-                    guard let first = reversalWidths.first, abs(first - before) < 30,
-                          reversalWidths.dropFirst().contains(where: { $0 > 54 && $0 < first - 4 }),
-                          zip(reversalWidths.dropFirst(), reversalWidths.dropFirst(2)).allSatisfy({ $1 <= $0 + 3 }),
-                          let end = reversalWidths.last, abs(end - 50) < 4 else {
-                        fail("Progress must reverse from the presented width in \(direction): \(before) → \(reversal)")
+                    guard let stock = await matchingStockReversal(state, at: product.before) else {
+                        fail("The stock SwiftUI reversal did not start near \(product.before) pt in \(direction)")
                     }
+                    print("Progress stock reversal \(direction) at width \(stock.before): \(stock.samples)")
+                    print("Progress reversal \(direction) at width \(product.before): \(product.samples)")
+                    if let problem = reversalFailure(stock) {
+                        fail("Stock SwiftUI reversal in \(direction): \(problem)")
+                    }
+                    if let problem = reversalFailure(product) {
+                        fail("Progress reversal in \(direction): \(problem)")
+                    }
+                    if let problem = jumpFailure(product, reference: stock) {
+                        fail("Progress reversal in \(direction): \(problem)")
+                    }
+                    state.usesStockCurve = false
                 }
             }
             print("PASS: Nova Progress width, LTR and RTL anchoring, and \(CommandLine.arguments[1]) motion")
@@ -166,11 +174,105 @@ enum MacProgressMotionAudit {
         app.run()
     }
 
+    private typealias WidthSample = (elapsed: Duration, width: CGFloat)
+
+    private struct Reversal {
+        let before: CGFloat
+        let samples: [WidthSample]
+
+        var peak: CGFloat { max(before, samples.map(\.width).max() ?? before) }
+    }
+
+    private static func captureReversal(
+        _ state: ProgressMotionState, at target: CGFloat? = nil
+    ) async -> Reversal? {
+        state.value = 0.25
+        try? await Task.sleep(for: .milliseconds(220))
+        let interruptible: ClosedRange<CGFloat> = 65...130
+        let match = target.map { ($0 - 4)...($0 + 4) } ?? interruptible
+        let risingAt = ContinuousClock.now
+        state.value = 0.75
+        let rising = await sampleWidths(since: risingAt, through: 200, stopWhen: { width in
+            match.contains(width) || width > match.upperBound
+        })
+        let reversingAt = ContinuousClock.now
+        guard let interruption = rising.last, match.contains(interruption.width),
+              risingAt.duration(to: reversingAt) <= .milliseconds(200) else {
+            print("Progress missed the eligible interruption range \(match): \(rising)")
+            return nil
+        }
+        state.value = 0.25
+        return Reversal(before: interruption.width, samples: await sampleWidths(since: reversingAt))
+    }
+
+    private static func matchingStockReversal(_ state: ProgressMotionState, at width: CGFloat) async -> Reversal? {
+        // Retry if the presentation layer advances past the matching width between reads.
+        for _ in 0..<4 {
+            if let reversal = await captureReversal(state, at: width) { return reversal }
+        }
+        return nil
+    }
+
+    private static func qualifyingStockRise(_ samples: [WidthSample], from initial: CGFloat) -> Bool {
+        guard let last = samples.last, abs(initial - 50) < 4, abs(last.width - 150) < 4 else { return false }
+        let steps = zip(samples, samples.dropFirst()).map { previous, next in next.width - previous.width }
+        return steps.allSatisfy { $0 >= -3 } && steps.filter { $0 > 3 }.count >= 3
+    }
+
+    private static func jumpFailure(_ product: Reversal, reference stock: Reversal) -> String? {
+        guard let first = product.samples.first, first.width > product.before - 30 else {
+            return "the first reversal frame fell abruptly from the presented width"
+        }
+        // Compare the forward excursion from the sampled starting width, independent of a one-frame phase shift.
+        let upperWidth = stock.peak + max(0, product.before - stock.before) + 4
+        guard product.peak <= upperWidth else {
+            return "the presented width peaked at \(product.peak) pt, above the stock allowance of \(upperWidth) pt"
+        }
+        return nil
+    }
+
+    private static func reversalFailure(_ reversal: Reversal) -> String? {
+        let samples = reversal.samples
+        let target: CGFloat = 50
+        let abandonedTarget: CGFloat = 150
+        let endpointTolerance: CGFloat = 4
+        let directionTolerance: CGFloat = 3
+        guard let first = samples.first, let last = samples.last, first.elapsed > .zero,
+              zip(samples, samples.dropFirst()).allSatisfy({ $0.elapsed < $1.elapsed }),
+              samples.allSatisfy({ $0.width.isFinite && $0.width >= target - endpointTolerance
+                  && $0.width < abandonedTarget - endpointTolerance }) else {
+            return "invalid samples or a flash at the abandoned target"
+        }
+        var peak = reversal.before
+        guard let turn = samples.firstIndex(where: { sample in
+            if sample.width < peak - directionTolerance { return true }
+            peak = max(peak, sample.width)
+            return false
+        }), samples[turn].elapsed <= .milliseconds(80) else {
+            return "the presented width did not start falling within 80 ms"
+        }
+        var lowest = peak
+        for sample in samples[turn...] {
+            guard sample.width <= lowest + directionTolerance else { return "the width rebounded after the turn" }
+            lowest = min(lowest, sample.width)
+        }
+        guard samples[turn...].contains(where: { $0.width > target + endpointTolerance
+            && $0.width < peak - endpointTolerance }) else {
+            return "no intermediate falling width was observed"
+        }
+        guard let lastUnsettled = samples.lastIndex(where: { abs($0.width - target) >= endpointTolerance }),
+              lastUnsettled + 1 < samples.endIndex, samples[lastUnsettled + 1].elapsed <= .milliseconds(200),
+              last.elapsed >= .milliseconds(230) else {
+            return "the width did not settle within 200 ms and stay there through the observation tail"
+        }
+        return nil
+    }
+
     private static func sampleWidths(
         since start: ContinuousClock.Instant,
         through duration: Int = 240, stopWhen: (CGFloat) -> Bool = { _ in false }
-    ) async -> [(elapsed: Duration, width: CGFloat)] {
-        var samples: [(elapsed: Duration, width: CGFloat)] = []
+    ) async -> [WidthSample] {
+        var samples: [WidthSample] = []
         let clock = ContinuousClock()
         for millisecond in stride(from: 16, through: duration, by: 16) {
             try? await clock.sleep(until: start.advanced(by: .milliseconds(millisecond)))
