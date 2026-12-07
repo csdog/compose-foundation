@@ -527,6 +527,24 @@ jobs:
             "$swiftui/validation/MacControlTypographyAudit.swift" -o "$RUNNER_TEMP/control-typography"
           "$RUNNER_TEMP/control-typography"
 
+      - name: Verify SwiftUI Kbd typography, muted surfaces, and static Spinner
+        if: >-
+          contains(needs.baseline.outputs.matrix, '"kbd"') ||
+          contains(needs.baseline.outputs.matrix, '"skeleton"') ||
+          contains(needs.baseline.outputs.matrix, '"spinner"')
+        run: |
+          swiftui=shadcn/iosApp
+          xcrun swiftc -swift-version 6 -parse-as-library \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/*.swift \
+            "$swiftui/validation/MacStatusControlsAudit.swift" -o "$RUNNER_TEMP/status-controls-audit"
+          "$RUNNER_TEMP/status-controls-audit"
+
+      - name: Verify native SwiftUI Skeleton and Spinner motion
+        if: >-
+          contains(needs.baseline.outputs.matrix, '"skeleton"') ||
+          contains(needs.baseline.outputs.matrix, '"spinner"')
+        run: bash shadcn/iosApp/validation/verify_status_motion_macos.sh "$RUNNER_TEMP/status-motion"
+
   report:
     name: Component parity report
     needs: [baseline, capture, capture-animation, cmp-behavior, swift-logic, publish]

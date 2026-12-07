@@ -62,6 +62,20 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 
 较早的 Geist 和调色板覆盖用例在 iPhone 17 Pro（iOS 26.2）对深浅色各拍两遍，四个用例均可复拍。当前用例使用默认 Nova 配色和原生字体。Badge 从 12 pt / medium 起按 Dynamic Type 缩放，macOS 排版回归检查祖先字号和标签自己的字体。默认 Nova 的 Badge 和 Separator 深浅色四张实拍已复拍一致。macOS 排版回归确认 Badge 组件字号不会被祖先字体覆盖，并保留标签显式字体。 [iOS 复拍](https://github.com/csdog/compose-foundation/actions/runs/46393385036/job/141761281483) · [macOS 排版](https://github.com/csdog/compose-foundation/actions/runs/46394588148/job/141783562307)
 
+### Kbd、Skeleton 和 Spinner 初始态
+
+Kbd 覆盖四个修饰键与 Ctrl + B 两行。Skeleton 覆盖头像和两条文本占位。Spinner 覆盖静止帧以及完整的支付状态行。上一轮 Review 在 iPhone 17 Pro（iOS 26.2）的 402 × 520 共用画布各采集两轮浅色和深色，六张新图逐张一致。macOS Swift Package 构建通过。[上一轮 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/45998642997/artifacts/15197407696)
+
+Nova Kbd 按组件定义使用可缩放的 12 pt medium 字体，截图直接使用 SwiftUI 排版和默认浅色前景。Kbd、Skeleton 和支付行使用 `muted` 对应的背景算法，自定义配色可单独覆盖该表面。Kbd 和 Skeleton 分别将主题圆角乘以 `rounded-sm` 的 0.6 和 `rounded-md` 的 0.8。`MacStatusControlsAudit.swift` 验证祖先字体、自定义 `muted` 对 Nova 和旧样式的影响、自定义主题圆角，以及 Spinner 静止帧。 [Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css) · [圆角 token](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/app/globals.css#L50-L51)
+
+当前修订的深浅色需重新 Review。Spinner 还需在模拟器和适用的 macOS 中确认重复切换页面后仍旋转，切换减少动态效果后静止，并通过实际 VoiceOver 核对不定进度角色和标签。iOS 14 和 macOS 11 使用同一外观的自定义进度样式，需单独记录兼容路径的结果。
+
+### Progress 默认示例
+
+官方示例在 500 ms 后从 13% 更新到 66%，归档参考图为更新后的状态。SwiftUI Nova 对照完整的 403.2 pt 宽进度条，在 iPhone 17 Pro Max（iOS 26.2）用 440 × 520 共用画布采集。上一轮深浅色各拍两遍，PNG 逐字节一致。原有 38 张 iPhone 17 Pro 截图与上一轮逐字节一致，macOS Swift Package 构建通过。 [上一轮 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46000170133/artifacts/15198731356)
+
+Nova 轨道使用 `muted`，填充使用 `primary`。iOS 截图直接使用默认 Nova 配色。现有调用方式、非 Nova 颜色和减少动态效果设置保留。当前修订的深浅色截图、自定义配色、进度变化过程及 RTL 待验收。 [上游 Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L946-L957)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
@@ -122,7 +136,7 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 | sidebar | 可开关侧栏，宽容器并排、窄容器遮罩。Compose 另有侧栏方位、collapsible/rail 策略、菜单 slots 和键盘快捷键。 |
 | skeleton | 支持静态主题占位圆角。Compose 默认包含 pulse 动画。 |
 | slider | 包装系统 Slider，支持范围和步长。Compose 的轨道、滑块外观、纵向布局和更多手势参数未移植。 |
-| spinner | 系统不定进度控件及无障碍标签。Compose 提供原有旋转外观和 size 参数。 |
+| spinner | 系统不定进度控件及无障碍标签。Nova 使用主题 foreground 的环形指示器，macOS 验证了首次出现、重现和减少动态效果。其他预设的静止圆形指示器使用与动态状态相同的 primary 色，外形为系统活动指示器的近似。 [原生动效](https://github.com/csdog/compose-foundation/actions/runs/46796856344) |
 | stepper | 支持当前、已完成状态和点击回调。Compose 的横向排列、连接线与描述 slots 未移植。 |
 | switch | 原生 SwiftUI 开关，使用主题 tint；尺寸和交互由平台决定。Compose 提供专有 size 和轨道样式。 |
 | table | 支持标题、数据行、列宽、排序与水平滚动。Compose 有任意内容单元格、caption/footer 和独立表结构 slots。 |
