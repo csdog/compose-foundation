@@ -74,6 +74,8 @@ def browser_failures(output, component, theme, passes):
 
 def screenshot_cases(plan, platform):
     for component, config in plan["components"].items():
+        if platform not in config.get("platforms", [platform]):
+            continue
         cases = config.get("platformCases", {}).get(platform)
         if cases is None:
             cases = [{
@@ -304,8 +306,11 @@ def summarize(args, plan):
     details = ["", "| 组件 | 首版上游参考与视觉审核 | 平台交互待验 | 无障碍待验 | 平台动画待验 |",
                "| --- | --- | --- | --- | --- |"]
     for component, case in plan["components"].items():
-        link = f"https://github.com/shadcn-ui/ui/blob/{plan['upstreamRevision']}/{case['reference']}"
-        details.append(f"| {component} | [源码示例]({link})，{case['visual']} | "
+        source = "无直接对应示例"
+        if reference := case.get("reference"):
+            link = f"https://github.com/shadcn-ui/ui/blob/{plan['upstreamRevision']}/{reference}"
+            source = f"[源码示例]({link})"
+        details.append(f"| {component} | {source}，{case['visual']} | "
                        f"{case['behavior']} | {case['accessibility']} | {case['motion']} |")
     details.extend(["", "差异图的透明区域表示像素一致，洋红越深表示差异越大。尺寸不同时，比较图将参考图与实拍图从左到右并排展示。设有共同视口的用例在该区域做像素比较。shadcn 比对结果供视觉审核。",
                     "各平台的设备交互、无障碍和动画仍需独立验收。", ""])
@@ -427,6 +432,13 @@ def main():
         plan["components"] = {component: plan["components"][component] for component in args.component}
     if (args.run or args.try_candidate) and not args.platform:
         parser.error("--run and --try-candidate require --platform")
+    if args.platform in plan["platforms"]:
+        selected = {slug: config for slug, config in plan["components"].items()
+                    if args.platform in config.get("platforms", [args.platform])}
+        unsupported = plan["components"].keys() - selected.keys() if args.component else set()
+        if unsupported:
+            parser.error(f"components unavailable on {args.platform}: {', '.join(sorted(unsupported))}")
+        plan["components"] = selected
     if args.run and args.report_only:
         parser.error("--run and --report-only cannot be combined")
     if args.report_only:

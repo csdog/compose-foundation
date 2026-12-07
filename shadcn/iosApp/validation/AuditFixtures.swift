@@ -14,6 +14,79 @@ enum SwiftUIAuditFixtures {
     ]
     private static let date = Date(timeIntervalSince1970: 1_750_000_000)
 
+    // The public Rhea code-block-demo uses a TypeScript route with line numbers.
+    private static let codeBlockDemo = """
+        import { streamText } from "ai"
+
+        export async function POST(request: Request) {
+          const { messages } = await request.json()
+
+          const result = streamText({
+            model: "anthropic/claude-sonnet-4.5",
+            system: "You are a helpful assistant. Answer in one short paragraph.",
+            messages,
+          })
+
+          return result.toUIMessageStreamResponse()
+        }
+        """
+
+    private static let questionnaireDemo: [Questionnaire.Question] = [
+        .init(
+            id: "direction", title: "What should the agent build next?",
+            description: "Choose a direction or describe another task.",
+            kind: .single([
+                Choice("Tool call timeline", value: "tool-calls"),
+                Choice("Approval checkpoints", value: "approvals"),
+                Choice("Sub-agent handoffs", value: "handoffs"),
+            ])
+        ),
+        .init(
+            id: "signals", title: "What should every progress update include?",
+            description: "Select all that apply, or skip this question.",
+            kind: .multiple([
+                Choice("Progress", value: "progress"), Choice("Decisions", value: "decisions"),
+                Choice("Risks", value: "risks"), Choice("Next step", value: "next-step"),
+            ]),
+            isRequired: false
+        ),
+        .init(
+            id: "timing", title: "When should work begin?",
+            description: "Choose when the agent should begin the work.",
+            kind: .single([
+                Choice("Start now", value: "now"),
+                Choice("Next development cycle", value: "next-cycle"),
+                Choice("Add it to the backlog", value: "backlog"),
+            ])
+        ),
+    ]
+
+    private struct MessageScrollerInitialFixture: View {
+        var body: some View {
+            Card {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Scroll State").font(.headline)
+                    MessageScroller(revision: 0, followsLatest: .constant(false)) {
+                        ForEach(1...12, id: \.self) { row in
+                            let isOutgoing = row % 2 == 1
+                            Message(alignment: isOutgoing ? .outgoing : .incoming) {
+                                Bubble(isOutgoing ? .outgoing : .muted) {
+                                    if isOutgoing {
+                                        Text("Check section \(row) of the transcript.")
+                                    } else {
+                                        Text("Section \(row) is ready. Scroll state updates without rerendering the rows.")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .frame(height: 416)
+            }
+            .shadcnTheme(Theme(preset: .rhea))
+        }
+    }
+
     static var cases: [String: () -> AnyView] {
         [
             "accordion": { AnyView(Accordion(options, expanded: .constant(["general"])) { Text($0) }) },
@@ -64,7 +137,8 @@ enum SwiftUIAuditFixtures {
                     .disabled(true)
             }) },
             "chip": { AnyView(Chip("Selected", isSelected: .constant(true))) },
-            "code-block": { AnyView(CodeBlock("let value = 1\nprint(value)", language: "swift", showLineNumbers: true)) },
+            "code-block": { AnyView(CodeBlock(codeBlockDemo, language: "app/api/chat/route.ts", showLineNumbers: true)
+                .shadcnTheme(Theme(preset: .rhea))) },
             "collapsible": { AnyView(Collapsible("Details", isExpanded: .constant(true)) { Text("Expanded") }) },
             "combobox": { AnyView(Combobox("Choose a section", choices: options, selection: .constant("advanced"))) },
             "command": { AnyView(Command(sections: [.init(id: "settings", title: "Settings", actions: options)]) { _ in }) },
@@ -90,12 +164,14 @@ enum SwiftUIAuditFixtures {
                 actions: { Button("Open") {} }) },
             "kbd": { AnyView(Kbd("⌘K")) },
             "label": { AnyView(Shadcn.Label("Name")) },
-            "marker": { AnyView(Shadcn.Marker("Today", variant: .separator)) },
+            "marker": { AnyView(VStack(spacing: 32) {
+                Shadcn.Marker("Today", variant: .separator)
+                Shadcn.Marker("Worked for 42s", variant: .separator)
+                Shadcn.Marker("Conversation compacted", variant: .separator)
+            }.frame(maxWidth: 384).shadcnTheme(Theme(preset: .rhea))) },
             "menubar": { AnyView(Menubar { Menu("File") { Button("New") {} } }) },
             "message": { AnyView(Message(alignment: .outgoing, author: "Ada", timestamp: date) { Text("Sent") }) },
-            "message-scroller": { AnyView(MessageScroller(revision: 1, followsLatest: .constant(false)) {
-                ForEach(0..<6) { Text("Message \($0 + 1)") }
-            }.frame(height: 160)) },
+            "message-scroller": { AnyView(MessageScrollerInitialFixture()) },
             "navigation-menu": { AnyView(NavigationMenu {
                 Button("Home") {}
                 Button("Docs") {}
@@ -105,9 +181,8 @@ enum SwiftUIAuditFixtures {
                 Text("Popover body")
             })) },
             "progress": { AnyView(Shadcn.Progress(value: 0.45)) },
-            "questionnaire": { AnyView(Questionnaire([
-                .init(id: "q1", title: "Choose an option", kind: .single(options))
-            ], index: .constant(0), answers: .constant(["q1": .single("general")])) { _ in }) },
+            "questionnaire": { AnyView(Questionnaire(questionnaireDemo, index: .constant(0), answers: .constant([:])) { _ in }
+                .shadcnTheme(Theme(preset: .nova))) },
             "radio-group": { AnyView(RadioGroup(options, selection: .constant("general"))) },
             "resizable": { AnyView(ResizablePanelGroup(fraction: .constant(0.4)) { Text("First") }
                 second: { Text("Second") }.frame(height: 150)) },
@@ -153,35 +228,120 @@ enum SwiftUIAuditFixtures {
 }
 
 struct MenuGroupsInteractionFixture: View {
+    enum Scope { case both, menubar, navigation }
+
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @State private var result = "No action"
+    @State private var openedLinks = 0
+    var rightToLeft = false
+    var scope: Scope = .both
+    var includesOutsideInput = false
+    var showsOverflowNavigation = false
+
+    private let docsURL = URL(string: "https://ui.shadcn.com/docs")!
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            Menubar(groups: [
-                .init(id: "file", title: "File", actions: [
-                    .init(id: "new", title: "New file") { result = "New file" },
-                    .init(id: "locked", title: "Locked file", isEnabled: false) { result = "Locked file" },
-                    .init(id: "save", title: "Save file") { result = "Save file" },
-                ]),
-                .init(id: "disabled", title: "Restricted menu", isEnabled: false, actions: []),
-                .init(id: "edit", title: "Edit", actions: [
-                    .init(id: "copy", title: "Copy") { result = "Copy" },
-                    .init(id: "paste", title: "Paste") { result = "Paste" },
-                ]),
-            ])
-            NavigationMenu(groups: [
-                .init(id: "project", title: "Project", actions: [
-                    .init(id: "overview", title: "Overview") { result = "Overview" },
-                    .init(id: "settings", title: "Settings") { result = "Settings" },
-                ]),
-                .init(id: "resources", title: "Resources", actions: [
-                    .init(id: "guide", title: "User guide") { result = "User guide" },
-                ]),
-            ])
+            if scope != .navigation { menubar }
+            if scope != .menubar {
+                if showsOverflowNavigation { overflowNavigationMenu } else { navigationMenu }
+            }
+            if #available(iOS 15, macOS 12, *), includesOutsideInput {
+                MenuOutsideInputFixture()
+            }
             Text("Result: \(result)")
+            #if os(iOS)
+            switch horizontalSizeClass {
+            case .compact: Text("Layout: compact")
+            case .regular: Text("Layout: regular")
+            default: Text("Layout: unknown")
+            }
+            #endif
             Spacer()
         }
         .padding()
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+    }
+
+    private var overflowNavigationMenu: some View {
+        GeometryReader { viewport in
+            VStack(alignment: .leading) {
+                NavigationMenu(groups: [
+                    .init(id: "file", title: "File", actions: [
+                        .init(id: "new", title: "New file") { result = "New file" },
+                    ]),
+                    .init(id: "skip", title: "Restricted", isEnabled: false, actions: []),
+                    .init(id: "locked", title: "Locked", actions: [
+                        .init(id: "blocked", title: "Locked action", isEnabled: false) { result = "Locked action" },
+                        .init(id: "inspect", title: "Inspect") { result = "Inspect" },
+                    ]),
+                    .init(id: "edit", title: "Edit", actions: [
+                        .init(id: "copy", title: "Copy") { result = "Copy" },
+                    ]),
+                ])
+                .frame(width: viewport.size.width)
+                .clipped()
+                let frame = viewport.frame(in: .global)
+                Text("Viewport: \(Int(frame.minX)) \(Int(frame.maxX))")
+            }
+        }
+        .frame(width: 250, height: 68)
+    }
+
+    private var menubar: some View {
+        Menubar(groups: [
+            .init(id: "file", title: "File", actions: [
+                .init(id: "new", title: "New file") { result = "New file" },
+                .init(id: "locked", title: "Locked file", isEnabled: false) { result = "Locked file" },
+                .init(id: "save", title: "Save file") { result = "Save file" },
+            ]),
+            .init(id: "disabled", title: "Restricted menu", isEnabled: false, actions: []),
+            .init(id: "edit", title: "Edit", actions: [
+                .init(id: "copy", title: "Copy") { result = "Copy" },
+                .init(id: "paste", title: "Paste") { result = "Paste" },
+            ]),
+        ])
+    }
+
+    @ViewBuilder private var navigationMenu: some View {
+        let menu = NavigationMenu(items: [
+            .group(.init(id: "project", title: "Project", actions: [
+                .init(id: "overview", title: "Overview") { result = "Overview" },
+                .init(id: "settings", title: "Settings") { result = "Settings" },
+            ])),
+            .link(id: "restricted", title: "Restricted link", destination: docsURL.appendingPathComponent("restricted"), isEnabled: false),
+            .link(id: "docs", title: "Docs", destination: docsURL),
+            .group(.init(id: "resources", title: "Resources", actions: [
+                .init(id: "guide", title: "User guide") { result = "User guide" },
+            ])),
+        ])
+        if #available(iOS 15, macOS 12, *) {
+            menu.environment(\.openURL, OpenURLAction { destination in
+                guard destination == docsURL else { return .discarded }
+                openedLinks += 1
+                result = "Docs \(openedLinks)"
+                return .handled
+            })
+        } else {
+            menu
+        }
+    }
+}
+
+@available(iOS 15, macOS 12, *)
+private struct MenuOutsideInputFixture: View {
+    @State private var value = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField("Outside input", text: $value)
+            .textFieldStyle(.roundedBorder)
+            .accessibilityLabel("Outside input")
+            .focused($isFocused)
+        Text(isFocused ? "Outside focus: active" : "Outside focus: inactive")
+        Text("Outside value: \(value)")
     }
 }
 
@@ -210,19 +370,20 @@ struct PopoverInteractionFixture: View {
 
 @available(iOS 17, macOS 14, *)
 struct PopoverFocusInteractionFixture: View {
+    enum Entry { case legacy, slot, stock }
+
     @FocusState private var triggerFocused: Bool
     @State private var expanded = false
     @State private var dismissals = 0
+    let entry: Entry
+
+    init(entry: Entry = .legacy) {
+        self.entry = entry
+    }
 
     var body: some View {
         VStack(spacing: 16) {
-            Button("Open popover") { expanded = true }
-                .focusable(interactions: .activate)
-                .focused($triggerFocused)
-                .onKeyPress(keys: ["p"], phases: .down) { _ in
-                    expanded = true
-                    return .handled
-                }
+            trigger
                 .padding(10)
                 .modifier(Popover(isPresented: $expanded, onDismiss: {
                     dismissals += 1
@@ -236,6 +397,25 @@ struct PopoverFocusInteractionFixture: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 50)
+    }
+
+    @ViewBuilder private var trigger: some View {
+        switch entry {
+        case .legacy:
+            Button("Open popover") { expanded = true }
+                .focusable(interactions: .activate)
+                .focused($triggerFocused)
+                .onKeyPress(keys: ["p"], phases: .down) { _ in
+                    expanded = true
+                    return .handled
+                }
+        case .slot:
+            PopoverTrigger("Open popover", isPresented: $expanded)
+                .focused($triggerFocused)
+        case .stock:
+            Button("Open popover") { expanded.toggle() }
+                .focused($triggerFocused)
+        }
     }
 
     private struct Panel: View {
@@ -402,6 +582,7 @@ struct ChoiceGroupsInteractionFixture: View {
     @State private var combo: String?
     @State private var multi: Set<String> = []
     @State private var selected: String?
+    private let usesNativeSelect: Bool
 
     private let groups = [
         ChoiceGroup("Fruit", choices: [
@@ -415,17 +596,74 @@ struct ChoiceGroupsInteractionFixture: View {
         ]),
     ]
 
+    init(usesNativeSelect: Bool = false) {
+        self.usesNativeSelect = usesNativeSelect
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Combobox("Grouped Combobox", groups: groups, selection: $combo)
+        let content = VStack(alignment: .leading, spacing: 14) {
+            singleChoice
             Combobox("Grouped multi-select", groups: groups, selection: $multi)
-            Select("Grouped Select", groups: groups, selection: $selected)
+            if usesNativeSelect {
+                nativeSelect
+            } else {
+                Select("Grouped Select", groups: groups, selection: $selected)
+            }
             Text("Combobox: \(combo ?? "none")")
             Text("Select: \(selected ?? "none")")
             Spacer()
         }
         .frame(maxWidth: 320)
         .padding()
+        #if os(iOS) && CHOICE_KEY_TRACE
+        content.onChange(of: combo) { value in
+            ChoiceKeyTrace.record("fixture single choice=\(value ?? "none")")
+        }
+        #else
+        content
+        #endif
+    }
+
+    private var nativeSelect: some View {
+        Menu {
+            ForEach(groups.indices.filter { !groups[$0].choices.isEmpty }, id: \.self) { index in
+                let group = groups[index]
+                Section(header: Text(group.title ?? "")) {
+                    ForEach(group.choices) { choice in
+                        Button {
+                            selected = choice.value
+                        } label: {
+                            if selected == choice.value {
+                                SwiftUI.Label(choice.title, systemImage: "checkmark")
+                            } else {
+                                Text(choice.title)
+                            }
+                        }
+                        .disabled(!choice.isEnabled)
+                        .accessibilityAddTraits(selected == choice.value ? .isSelected : [])
+                    }
+                }
+            }
+        } label: {
+            Text(selected ?? "Grouped Select")
+                .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+        }
+        .accessibilityLabel(Text("Grouped Select"))
+        .accessibilityValue(Text(selected ?? ""))
+    }
+
+    private var singleChoice: some View {
+        let picker = Combobox("Grouped Combobox", groups: groups, selection: $combo)
+        #if os(iOS) && CHOICE_KEY_TRACE
+        return picker.background(GeometryReader { geometry in
+            Color.clear.onAppear {
+                let frame = geometry.frame(in: .global)
+                ChoiceKeyTrace.record("fixture trigger center=\(frame.midX),\(frame.midY)")
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true))
+        #else
+        return picker
+        #endif
     }
 }
 
