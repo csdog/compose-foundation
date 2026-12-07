@@ -134,6 +134,35 @@ iPhone 17 Pro（iOS 26.2）使用 402 × 520 画布采集深浅色六张新图�
 python3 shadcn/iosApp/validation/verify_input_otp.py --device "$ios_device" --companion "$idb_companion"
 ```
 
+### Slider 默认、步进、禁用和 RTL
+
+Nova 单值 Slider 的完整 320 pt 轨道对照 75、76、禁用 50 和 RTL 75。轨道高 4 pt，滑块直径 12 pt，控件交互区域高 44 pt。shadcn 参考图从 x=159 裁成 402 × 520，完整保留轨道和滑块。
+
+iPhone 17 Pro（iOS 26.2）上一轮采集深浅色八张图，复拍逐字节一致。原有 74 张图与前一轮逐字节一致。75 到 76 的滑块移动实测为 3 pt。RTL 轨道从右向左填充。上游 RTL 参考的滑块中心位于填充起点左侧约 12 CSS px，SwiftUI 的滑块中心与填充起点重合。当前示例使用默认 Nova 的 `primary`，四个用例的深浅色复拍待验。 [上一轮 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46022866497/artifacts/15212334824)
+
+macOS 窗口通过 AppKit 事件验证两种方向的点击、按住拖动、四个方向键、Home/End 和禁用阻止绑定写入。数值断言覆盖范围夹取、步长取整和极小步长。iOS 实际触控、硬件键盘和 VoiceOver 待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46022866497/job/140588878349)
+
+Nova 键盘移动先将当前值对齐到从最小值开始的步进格，再应用方向和范围夹取。范围 0–10、步长 3 时，调用方将绑定设为 7 后按上箭头得到 9。End 仍到 10，下一次按下箭头得到 6，与使用同一范围的 Base UI 一致。AppKit 回归新增这两条路径，当前提交的原生复跑待验。 [Base UI 键盘逻辑](https://github.com/mui/base-ui/blob/v1.6.0/packages/react/src/slider/thumb/SliderThumb.tsx#L377-L425) · [审查意见](https://github.com/csdog/compose-foundation/pull/16#discussion_r4721397203)
+
+iOS Nova 分开处理点击和拖动。iOS 18 起，原生手势只在横向为主时开始；iOS 17 在越过移动阈值后按起始方向处理拖动，纵向手势交给外层滚动容器。安装当前提交的审计应用并连接模拟器的 idb companion 后，运行 `python3 shadcn/iosApp/validation/verify_slider_touch.py --device "$ios_device" --companion "$idb_companion"`。脚本覆盖 LTR 和 RTL 的点击与横拖、禁用态，以及从轨道开始纵向滑动时滚动容器移动且绑定无写入。原生复跑待验。 [滚动审查意见](https://github.com/csdog/compose-foundation/pull/16#discussion_r4738039424)
+
+### Toggle 书签和 Toggle Group 格式按钮
+
+Toggle 对照完整描边书签的关闭和选中态。Toggle Group 对照 Bold、Italic、Underline 三个描边按钮，覆盖无选中和 Bold 选中。选中 Bold 后，像素变化局限于该按钮。Nova 的这两组控件保留至少 44 × 44 pt 的操作区域。
+
+iPhone 17 Pro（iOS 26.2）深浅色共八张新图，与复拍逐字节一致。原有 82 张图也与上一轮一致，外边界与 shadcn 参考相差最多 2 px。macOS 窗口通过 AppKit 鼠标事件验证单按钮切换、单选替换、多选保留、最后一项必选及单项和整组禁用。实际 iOS 触控、硬件键盘、VoiceOver 和组内方向键导航仍待验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46028364880/artifacts/15214950117) · [macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46028364880/job/140605804826)
+
+上游 Toggle 与 Toggle Group 的禁用外观共用 50% 不透明度。后续 iPadOS 26.2 键盘验证运行使用相同的 SwiftUI Toggle 实现。浅色图中，禁用 Italic 的实心字形从启用项的 `#0A0A0A` 淡为 `#848484`，轮廓从 `#E5E5E5` 淡为 `#F2F2F2`，与在白底上一层 50% 透明度的合成结果一致。Nova 沿用系统按钮样式的禁用淡化。该取样覆盖分组的禁用项，已在现有 macOS 回归中加入独立按钮、单项禁用和整组禁用取样，与同一渲染器合成的一层 50% 不透明度对照。候选仍待 Apple runner。 [上游样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/toggle.tsx#L7-L9) · [审查意见](https://github.com/csdog/compose-foundation/pull/17#discussion_r4721562267) · [iPad 实拍](https://github.com/csdog/compose-foundation/actions/runs/46127910706/artifacts/15258345325)
+
+### Button Group 三种尺寸和纵向布局
+
+SwiftUI 的普通圆角矩形和分组使用的不等半径圆角矩形默认都采用 `.continuous`，分组只改变各角半径。Web CSS 圆角与 SwiftUI 连续曲率的渲染差异仍按平台记录。 [普通圆角矩形](https://developer.apple.com/documentation/swiftui/roundedrectangle/init(cornerradius:style:)) · [不等半径圆角矩形](https://developer.apple.com/documentation/swiftui/unevenroundedrectangle/init(topleadingradius:bottomleadingradius:bottomtrailingradius:toptrailingradius:style:))
+
+
+对照 Nova 的 `button-group-size.tsx` 和 `button-group-orientation.tsx`。横向图保留 Small、Default、Large 三排共十二个按钮，纵向图保留完整的加减组。相邻按钮共用一道接缝，只有整组的外角保留圆角。SwiftUI 的组内图标按钮宽度至少 44 pt，纵向组每项高 44 pt。上游纵向示例每项为 32 CSS px。
+
+iPhone 17 Pro（iOS 26.2）以 402 × 520 画布采集四张深浅色图，复拍逐字节一致。包含独立 Button 在内的原有 90 张图与上一轮逐字节一致。macOS 窗口回归分别点按横向和纵向接缝两侧，验证只触发对应按钮，且禁用 Next 后 Back 仍可操作。iOS 实际触控、键盘、VoiceOver、RTL 和混合子控件的布局仍待验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46031332393/artifacts/15214938905) · [macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46031332393/job/140615958625)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
@@ -148,7 +177,7 @@ python3 shadcn/iosApp/validation/verify_input_otp.py --device "$ios_device" --co
 | breadcrumb | 支持水平路径、链接、当前页和分隔符。缺少可配置分隔符、ellipsis 与自定义页面 slot。 |
 | bubble | 支持 incoming、outgoing、muted 内容气泡。缺少气泡组及定位在气泡边缘的 reactions。 |
 | button | 六种颜色变体、文字和仅图标 `Size`、禁用、按压反馈和内容 slot。Compose 另有图标位置、焦点环和多种按压动画。 |
-| button-group | 支持纵向和横向布局。Compose 会合并邻接圆角、协调子项焦点层级，并提供分隔符与文本项。 |
+| button-group | 支持纵向和横向布局。iOS 18、macOS 15 起，Nova 的 FoundationButtonStyle 子项合并相邻圆角和边框。分隔符、文本项及子项焦点层级仍待对齐。 |
 | calendar | 支持本地化单月和连续多月，窄布局纵向排列，宽布局并排。支持日期单选、区间、多选、月份和年份菜单。日期上下限约束菜单和翻页，区间跨月时保留中间日期的选中样式。Compose 另有独立网格 slots。 |
 | card | 支持主题背景、边框和内容。Compose 的 header/footer/image/action slots、尺寸与卡片变体需由 SwiftUI 调用方组装。 |
 | carousel | 当前页和相邻页随横向拖动连续移动，松手后吸附到当前或相邻页。支持 RTL、前后按钮、页码无障碍调节和减少动态效果。视口高度由当前页决定。Compose 另有纵向模式、部分页宽及 dots API。 |
@@ -193,7 +222,7 @@ python3 shadcn/iosApp/validation/verify_input_otp.py --device "$ios_device" --co
 | shimmer | 支持开关、穿过内容的光带、减少动态效果。Compose 另有文本遮罩及可调颜色、宽度、方向、时序。 |
 | sidebar | 可开关侧栏，宽容器并排、窄容器遮罩。Compose 另有侧栏方位、collapsible/rail 策略、菜单 slots 和键盘快捷键。 |
 | skeleton | 支持静态主题占位圆角。Compose 默认包含 pulse 动画。 |
-| slider | 包装系统 Slider，支持范围和步长。Compose 的轨道、滑块外观、纵向布局和更多手势参数未移植。 |
+| slider | 支持单值范围和步长。iOS 17、macOS 14 起，Nova 使用 4 pt 轨道、12 pt 滑块与 RTL 方向，系统提供可调整无障碍语义。较早系统继续用原生 Slider。纵向和双滑块范围仍待补齐。 |
 | spinner | 系统不定进度控件及无障碍标签。Nova 使用主题 foreground 的环形指示器，macOS 验证了首次出现、重现和减少动态效果。其他预设的静止圆形指示器使用与动态状态相同的 primary 色，外形为系统活动指示器的近似。 [原生动效](https://github.com/csdog/compose-foundation/actions/runs/46796856344) |
 | stepper | 支持当前、已完成状态和点击回调。Compose 的横向排列、连接线与描述 slots 未移植。 |
 | switch | Nova 使用 32 × 18.4 pt 轨道、16 pt 滑块和至少 44 pt 高的触控区域。iOS 15、macOS 12 起使用系统 Toggle 提供无障碍语义，较早系统提供按钮及开关状态。其余预设使用原生 SwiftUI Switch。小尺寸和组合字段仍待对照。 |
@@ -203,8 +232,8 @@ python3 shadcn/iosApp/validation/verify_input_otp.py --device "$ios_device" --co
 | textarea | 原生 TextEditor 支持多行绑定、独立占位文字及错误边框。Nova 最小高 64 pt，iOS 16 和 macOS 13 起隐藏系统滚动背景。自动增高和自定义焦点样式仍待补齐。 |
 | theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、输入框绘制高度、卡片和 Popover 间距、部分字体和动效提供默认值。iPhone 已验证八套预设在深浅色下保留编辑和保存状态，并验证默认主题 → Mira → 默认主题时原编辑器、已输入文字和调用方焦点持续有效。Compose 的配色集合、图表色及各组件状态样式仍有差别。 [原生切换记录](https://github.com/csdog/compose-foundation/actions/runs/47273083592/artifacts/15814732157) |
 | toast | 支持原有单条通知和 `ToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。面板目前纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 |
-| toggle | 可绑定选中、禁用及 slot 内容。Compose 还提供多种样式、尺寸和图标位置。 |
-| toggle-group | 支持单选、多选、是否允许空选择、禁用。Compose 另有方向、附加状态与样式变体。 |
+| toggle | 可绑定选中、禁用及自定义标签。Nova 支持普通、描边和三个尺寸。描边书签的状态已截图。 |
+| toggle-group | 支持单选、多选、是否允许空选择、禁用以及自定义图标标签。Nova 与 Toggle 共用外观。纵向布局和组内方向键导航仍待补齐。 |
 | tooltip | macOS 使用系统 help，iOS 使用长按提示和无障碍 hint。Compose 支持 provider、延迟、位置与更广的触发策略。 |
 | trace | 支持状态、标题和可展开内容。Compose 的多行跟踪、独立图标、描述和链接 slots 未移植。 |
 
