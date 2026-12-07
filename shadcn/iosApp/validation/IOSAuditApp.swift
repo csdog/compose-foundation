@@ -90,6 +90,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--numeric-otp-interaction") {
+            window.rootViewController = UIHostingController(rootView: NumericInputOtpInteractionFixture())
+            window.makeKeyAndVisible()
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("--message-scroller-interaction") {
             window.rootViewController = UIHostingController(rootView: MessageScrollerTouchFixture())
             window.makeKeyAndVisible()
@@ -274,7 +279,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "checkbox", "collapsible", "input", "radio-group", "switch", "table", "textarea"].contains(name),
+        guard ["accordion", "checkbox", "collapsible", "input", "input-otp", "radio-group", "switch", "table", "textarea"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit {
             // These viewports require the tablet selected by the capture plan.
@@ -311,6 +316,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 }
                 return ("\(name)-\(item.caseName)", item.viewport, {
                     AnyView(TextFieldScreenshotFixture(example: example))
+                })
+            }
+            if name == "input-otp" {
+                guard let example = InputOtpScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
+                return ("input-otp-\(item.caseName)", item.viewport, {
+                    AnyView(InputOtpScreenshotFixture(example: example))
                 })
             }
             if name == "checkbox" {
@@ -969,6 +980,13 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let table: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
+        case "input-otp":
+            struct Components: Decodable {
+                let inputOtp: Component?
+                enum CodingKeys: String, CodingKey { case inputOtp = "input-otp" }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.inputOtp?.platformCases?.swiftUIiOS ?? []
         case "input":
             struct Components: Decodable { let input: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
@@ -1751,6 +1769,59 @@ private struct SeparatorInitialScreenshotFixture: View {
         .padding(.top, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct NumericInputOtpInteractionFixture: View {
+    @State private var code = ""
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.ring = Color(red: 1, green: 0, blue: 1)
+        return VStack(spacing: 16) {
+            InputOTP(code: $code, groupBreaks: [3])
+            Text("Accepted: \(code.isEmpty ? "empty" : code)")
+        }
+        .padding(24)
+        .shadcnTheme(Theme(preset: .nova, light: light))
+        .environment(\.colorScheme, .light)
+    }
+}
+
+private struct InputOtpScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case complete = "default-initial"
+        case fourDigits = "four-digits-initial"
+        case disabled = "disabled-initial"
+    }
+
+    let example: Example
+    @State private var code: String
+    @Environment(\.colorScheme) private var scheme
+
+    init(example: Example) {
+        self.example = example
+        _code = State(initialValue: example == .fourDigits ? "" : "123456")
+    }
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        let theme = Theme(preset: .nova, light: light)
+        let disabled = example == .disabled
+        return InputOTP(
+            code: $code,
+            length: example == .fourDigits ? 4 : 6,
+            groupBreaks: disabled ? [3] : []
+        )
+        .disabled(disabled)
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .padding(.horizontal, 24)
+        .padding(.top, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
 }
