@@ -7,6 +7,7 @@ public struct Attachment<Media: View>: View {
 
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let title: String
     private let detail: String?
@@ -72,11 +73,53 @@ public struct Attachment<Media: View>: View {
             }
             .accentColor(palette.primary)
         case .processing:
-            ProgressView().accessibilityLabel(Text("Processing"))
+            if reduceMotion {
+                ProgressView()
+                    .progressViewStyle(AttachmentStillProgressStyle())
+                    .accessibilityLabel(Text("Processing"))
+            } else {
+                ProgressView().accessibilityLabel(Text("Processing"))
+            }
         case let .failed(message):
             Text(message).font(.caption).foregroundColor(palette.destructive)
         case .complete:
             Label("Complete", systemImage: "checkmark.circle").font(.caption)
         }
+    }
+}
+
+private struct AttachmentStillProgressStyle: ProgressViewStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Image(systemName: "clock").font(.caption)
+    }
+}
+
+/// A content-height horizontal tray for attachments.
+public struct AttachmentGroup<Content: View>: View {
+    private let content: Content
+
+    public init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    public var body: some View {
+        Group {
+            if #available(iOS 17, macOS 14, *) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    row.scrollTargetLayout().padding(.vertical, 4)
+                }
+                .contentMargins(.horizontal, 4, for: .scrollContent)
+                .scrollTargetBehavior(.viewAligned)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    row.padding(4)
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var row: some View {
+        HStack(spacing: 12) { content }
     }
 }

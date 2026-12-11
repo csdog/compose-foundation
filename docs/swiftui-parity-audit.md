@@ -64,11 +64,11 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | alert | 标题、说明、图标、操作和 destructive 样式齐备。Compose 可用多个独立 slot 自定义排布。 |
 | alert-dialog | 原生确认框支持取消、确认和 destructive 操作。Compose 的自定义面板、媒体、页脚和叠层由系统确认框替代。 |
 | aspect-ratio | 固定宽高比、裁剪，非法比例回退到 1:1。窄容器和无界布局的精确测量规则需另行比较。 |
-| attachment | 有上传进度、处理、失败和完成状态，并支持移除。缺少 Compose 的尺寸、纵向布局、附件组与预览触发器。 |
+| attachment | 保留五种状态、原生进度及 44 pt 移除控件。AttachmentGroup 支持横向滚动，在 iOS 17／macOS 14 起按视图对齐，较旧系统自由滚动。iOS 浅深色对照 Base Rhea 的五种状态，处理中图在减少动态效果下保持静态。重试、尺寸、纵向布局和预览触发器待对齐，实际移除和读屏待验。iPhone 浅深色复拍一致。 |
 | avatar | 支持本地 `Image` 和姓名首字母回退。缺少内建异步 URL 加载、错误状态、徽标和头像组。 |
 | badge | 支持 primary、secondary、outline、destructive。缺少 Compose 的 ghost/link 样式与图标位置参数。 |
 | breadcrumb | 支持水平路径、链接、当前页和分隔符。缺少可配置分隔符、ellipsis 与自定义页面 slot。 |
-| bubble | 支持 incoming、outgoing、muted 内容气泡。缺少气泡组及定位在气泡边缘的 reactions。 |
+| bubble | 支持 incoming、outgoing、muted 内容气泡及 BubbleGroup 的逻辑前后对齐。iOS 夹具使用 Base Rhea 的分组示例。边缘 reaction 待对齐，实际 RTL 和读屏待验。iPhone 浅深色复拍一致。 |
 | button | 六种颜色变体、文字和仅图标 `Size`、禁用、按压反馈和内容 slot。Compose 另有图标位置、焦点环和多种按压动画。 |
 | button-group | 支持纵向和横向布局。Compose 会合并邻接圆角、协调子项焦点层级，并提供分隔符与文本项。 |
 | calendar | 支持本地化单月和连续多月，窄布局纵向排列，宽布局并排。支持日期单选、区间、多选、月份和年份菜单。日期上下限约束菜单和翻页，区间跨月时保留中间日期的选中样式。Compose 另有独立网格 slots。 |
@@ -98,7 +98,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | label | 主题文本，支持禁用降权。Compose 的可点击、自定义内容和关联输入行为需要用原生可访问性 API 或外部容器提供。 |
 | marker | plain、separator、border 三种文本标记。缺少 Compose 的独立图标和内容 slots。 |
 | menubar | 分组入口支持共享打开状态、键盘移动、跳过禁用项、Return 执行和 Escape 关闭。iOS 26.2 模拟器已验证打开后的项目导航及跨菜单切换。Compose 另有子菜单和独立 radio/checkbox 条目。 |
-| message | 收发对齐、作者、时间和内容。没有 Compose 的头像、消息组、独立 header/footer slots。 |
+| message | 保留收发对齐、作者、时间和内容，MessageGroup 以原生布局维持消息顺序。iOS 夹具以原生首字母头像对照 Base Rhea，装饰头像不进读屏。独立头像和 header/footer 槽以及实际 RTL、读屏待验。iPhone 浅深色复拍一致。 |
 | message-scroller | 保留末尾跳转、顶部回调和绑定接口。iPhone 实际滑动和 macOS AppKit 滚轮均验证离开末尾时暂停、追加时保留阅读位置以及回到末尾后继续跟随。iPhone 同时验证跳转按钮路径。Base Rhea 状态示例的深浅色截图在同一模拟器复拍一致。上游状态覆盖层、任意锚点及可见 ID 尚未对齐。 [macOS A/B](https://github.com/csdog/compose-foundation/actions/runs/46847493922/job/143343410313) · [iPhone 截图与触控](https://github.com/csdog/compose-foundation/actions/runs/46849373921) |
 | navigation-menu | 支持横向内容 slot、分组触发器和关联弹层。Compose 另有独立 viewport 和 indicator API。#102 的 macOS 两种键盘模式通过 LTR／RTL 和混排链接。紧凑 iPhone 触控打开后，LTR／RTL 均通过真实硬件键从空分组切换到全禁用和可选分组，验证 Escape 归焦、直接复开及单次有效选择。#102 最新候选的 250 pt 视口已通过两向实际复验，Escape 后屏幕外的 Edit 滚回可见区，首个 Return 直接重开。冷启动的纯键盘入焦继续跟踪。 [溢出原型](https://github.com/csdog/compose-foundation/actions/runs/47440891246/artifacts/15898084535) · [正式复验](https://github.com/csdog/compose-foundation/actions/runs/47444954263/artifacts/15901990461) [macOS](https://github.com/csdog/compose-foundation/actions/runs/47231477082) · [iPhone](https://github.com/csdog/compose-foundation/actions/runs/47414763990/artifacts/15891877397) |
 | pagination | 前后按钮、页码窗口、省略和当前页绑定。Compose 另有专门的首末按钮和内容 slots。 |
@@ -108,11 +108,11 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | radio-group | 纵向单选与禁用状态。Compose 另有横向布局和独立 RadioButton。 |
 | resizable | 支持双窗格纵向/横向比例、拖动限制、RTL 和无障碍增减。拖动读取全局坐标，避免手柄移动改变手势参考点。Compose 另有专门的状态与面板 slots。 |
 | scroll-area | 使用原生 ScrollView，支持滚动轴和指示器。缺少 Compose 的独立滚动条、显隐策略、lazy API 和拖动 thumb 配置。 |
-| scroll-fade | 按所选边缘和固定距离加渐变遮罩。和 Compose 的静态 overload 对应，缺少按可滚动方向和偏移量驱动的 overload。 |
+| scroll-fade | 保留固定遮罩，增加使用调用方滚动方向、逻辑偏移和最大偏移的入口。只为仍有内容的边缘逐步显示遮罩，默认深度及 96 pt 揭示曲线与 Compose 对应。iOS 静态用例对照同样十二行列表的起始视口，原生滚动、RTL 及无障碍待验。iPhone 浅深色复拍一致。 |
 | select | 原生 Menu 支持单选、占位、选中图标、禁用项和原生分区标题。iOS 模拟器及 macOS 已验证分区、禁用状态、指针选择及无障碍值。Compose 另有尺寸、变体及不同面板位置。 |
 | separator | 横纵向装饰性分隔线可用。边缘颜色和屏幕像素由 SwiftUI/theme 决定。 |
 | sheet | 原生 sheet 支持标题、内容、Done、Escape 和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和关闭后的触发器焦点。Compose 具备 top/end/bottom/start 方位与独立 header/footer/close slots。 |
-| shimmer | 支持开关、穿过内容的光带、减少动态效果。Compose 另有文本遮罩及可调颜色、宽度、方向、时序。 |
+| shimmer | SwiftUI 候选按视图边界裁剪光带，保留启用参数、2 秒扫动、RTL 路径及减少动态效果开关。iOS 夹具使用上游相同文字，关闭光带以便复拍。上游使用字形填充，这项差异待对齐。候选的动态效果和可调颜色、宽度仍待验收。iPhone 浅深色复拍一致。 |
 | sidebar | 可开关侧栏，宽容器并排、窄容器遮罩。Compose 另有侧栏方位、collapsible/rail 策略、菜单 slots 和键盘快捷键。 |
 | skeleton | 支持静态主题占位圆角。Compose 默认包含 pulse 动画。 |
 | slider | 包装系统 Slider，支持范围和步长。Compose 的轨道、滑块外观、纵向布局和更多手势参数未移植。 |
@@ -128,7 +128,7 @@ iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图�
 | toggle | 可绑定选中、禁用及 slot 内容。Compose 还提供多种样式、尺寸和图标位置。 |
 | toggle-group | 支持单选、多选、是否允许空选择、禁用。Compose 另有方向、附加状态与样式变体。 |
 | tooltip | macOS 使用系统 help，iOS 使用长按提示和无障碍 hint。Compose 支持 provider、延迟、位置与更广的触发策略。 |
-| trace | 支持状态、标题和可展开内容。Compose 的多行跟踪、独立图标、描述和链接 slots 未移植。 |
+| trace | 原可展开入口保留状态、标题及绑定。新增多行用法和 TraceLine、TraceIcon、TraceTitle，并隐藏装饰图标。iOS 夹具对照 Base Rhea 的四条状态，运行中使用静态原生符号。描述、链接及运行中动效待对齐，iPhone 浅深色复拍一致，VoiceOver 待验。 |
 
 ## Button 逐帧对比
 
