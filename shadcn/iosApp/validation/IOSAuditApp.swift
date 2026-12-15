@@ -63,6 +63,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--code-block-copy-interaction") {
+            let arguments = ProcessInfo.processInfo.arguments
+            window.rootViewController = UIHostingController(rootView: CodeBlockCopyInteractionFixture(
+                disabled: arguments.contains("--code-block-copy-disabled"),
+                keepsFeedbackDuringContentChange: arguments.contains("--code-block-copy-content-change")
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--combobox-interaction") {
             window.rootViewController = UIHostingController(rootView: ComboboxInteractionFixture())
             window.makeKeyAndVisible()

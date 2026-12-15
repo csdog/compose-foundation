@@ -1,4 +1,76 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
+
+struct CodeBlockCopyInteractionFixture: View {
+    let disabled: Bool
+    let keepsFeedbackDuringContentChange: Bool
+    @State private var usesComposedCode = false
+    @State private var clipboardStatus = ""
+    private let sentinel = "Code Block audit clipboard seed"
+
+    init(disabled: Bool, keepsFeedbackDuringContentChange: Bool) {
+        self.disabled = disabled
+        self.keepsFeedbackDuringContentChange = keepsFeedbackDuringContentChange
+    }
+
+    private var code: String {
+        let accent = usesComposedCode ? "\u{00E9}" : "e\u{0301}"
+        return "  let hello = \"你好 \(accent)\"\n\n\tprint(hello)  \n"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Copy example")
+                Spacer()
+                CodeBlockCopyButton(
+                    value: code, copyLabel: "Copy code", copiedLabel: "Code copied",
+                    feedbackDurationNanoseconds: keepsFeedbackDuringContentChange
+                        ? 30_000_000_000 : CodeBlockCopyButton.defaultFeedbackDurationNanoseconds
+                )
+                .disabled(disabled)
+                .accessibilityIdentifier("code-block-copy")
+            }
+            CodeBlock(code, language: "Swift", showLineNumbers: true)
+            Button("Switch to composed code") { usesComposedCode = true }
+            Button("Seed clipboard", action: seedClipboard)
+            Button("Inspect clipboard", action: inspectClipboard)
+            Text(clipboardStatus)
+        }
+        .frame(maxWidth: 360)
+        .padding()
+        .shadcnTheme(Theme(preset: .rhea))
+    }
+
+    private func seedClipboard() {
+        #if os(iOS)
+        UIPasteboard.general.string = sentinel
+        #elseif os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(sentinel, forType: .string)
+        #endif
+        clipboardStatus = "Clipboard seeded"
+    }
+
+    private func inspectClipboard() {
+        #if os(iOS)
+        let value = UIPasteboard.general.string
+        #elseif os(macOS)
+        let value = NSPasteboard.general.string(forType: .string)
+        #endif
+        if value?.utf8.elementsEqual(code.utf8) == true {
+            clipboardStatus = "Exact code on clipboard"
+        } else if value == sentinel {
+            clipboardStatus = "Clipboard unchanged"
+        } else {
+            clipboardStatus = "Unexpected clipboard content"
+        }
+    }
+}
 
 @MainActor
 enum SwiftUIAuditFixtures {
