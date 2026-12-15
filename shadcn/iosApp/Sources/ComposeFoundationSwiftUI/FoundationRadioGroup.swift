@@ -62,7 +62,8 @@ public struct RadioGroup<Value: Hashable>: View {
         }
         .buttonStyle(PlainButtonStyle())
         .disabled(!choice.isEnabled)
-        .opacity(nova || (isEnabled && choice.isEnabled) ? 1 : 0.5)
+        .compositingGroup()
+        .opacity(isEnabled && choice.isEnabled ? 1 : 0.5)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
