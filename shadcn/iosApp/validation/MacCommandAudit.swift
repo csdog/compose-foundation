@@ -122,10 +122,59 @@ enum MacCommandAudit {
             try? await Task.sleep(for: .milliseconds(180))
             await press(35, "p", flags: .command, in: window)
             require(state.actions.last == "help", "A shortcut executed while the command palette was disabled")
+            await verifyScrollReset(in: window)
             print("PASS: Command shortcuts respect filtering and disabled states; loading preserves results and its fixed footer")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyScrollReset(in window: NSWindow) async {
+        let state = CommandAuditState()
+        state.query = "Command"
+        let view = NSHostingView(rootView: VStack {
+            Command(sections: (0..<2).map { section in
+                .init(id: String(section), title: "Section \(section)", actions: (0..<12).map { row in
+                    .init("Command \(section)-\(row)", value: "\(section)-\(row)")
+                })
+            }, query: $state.query) { state.actions.append($0) }
+            .frame(width: 360)
+            Spacer()
+        }
+        .padding(.top, 24)
+        .frame(width: 480, height: 400)
+        .shadcnTheme(Theme(preset: .nova)))
+        window.contentView = view
+        try? await Task.sleep(for: .milliseconds(150))
+        guard let results = resultsScrollView(in: view) else {
+            require(false, "The long Command results must be scrollable")
+            return
+        }
+        let start = results.contentView.bounds.minY
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: 240, y: 351), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 1 : 0
+            ) else { continue }
+            NSApp.sendEvent(event)
+        }
+        require((window.firstResponder as? NSTextView)?.isFieldEditor == true,
+                "The long Command list search must have focus")
+        await press(126, "\u{F700}", in: window)
+        require(abs(results.contentView.bounds.minY - start) > 100, "Up wraps to the last result and scrolls")
+        state.query = ""
+        try? await Task.sleep(for: .milliseconds(180))
+        require(abs(results.contentView.bounds.minY - start) < 1, "Clearing the query restores the first section")
+    }
+
+    private static func resultsScrollView(in view: NSView) -> NSScrollView? {
+        if let scroll = view as? NSScrollView,
+           let document = scroll.documentView,
+           document.bounds.height > scroll.contentView.bounds.height {
+            return scroll
+        }
+        return view.subviews.lazy.compactMap { resultsScrollView(in: $0) }.first
     }
 
     private static func press(
