@@ -19,6 +19,13 @@ private struct RadioGroupAuditFixture: View {
     @ObservedObject var state: RadioGroupAuditState
     @FocusState private var outsideFocused: Bool
     let rightToLeft: Bool
+    let preset: StylePreset
+
+    private var theme: Theme {
+        var palette = Palette.neutralLight
+        if preset == .vega { palette.ring = Color(red: 1, green: 0, blue: 1) }
+        return Theme(preset: preset, light: palette)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -41,7 +48,8 @@ private struct RadioGroupAuditFixture: View {
         .padding(24)
         .frame(width: 300, height: 230)
         .coordinateSpace(name: "radio-audit")
-        .shadcnTheme(Theme(preset: .nova))
+        .shadcnTheme(theme)
+        .environment(\.colorScheme, .light)
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
     }
 }
@@ -52,10 +60,13 @@ enum MacRadioGroupKeyboardAudit {
         let app = NSApplication.shared
         let state = RadioGroupAuditState()
         let rightToLeft = CommandLine.arguments.contains("--rtl")
+        let preset: StylePreset = CommandLine.arguments.contains("--vega") ? .vega : .nova
         app.setActivationPolicy(.regular)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 230),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.contentView = NSHostingView(rootView: RadioGroupAuditFixture(state: state, rightToLeft: rightToLeft))
+        window.contentView = NSHostingView(rootView: RadioGroupAuditFixture(
+            state: state, rightToLeft: rightToLeft, preset: preset
+        ))
         window.center()
         window.makeKeyAndOrderFront(nil)
 
@@ -71,8 +82,18 @@ enum MacRadioGroupKeyboardAudit {
             let space: (UInt16, String) = (49, " ")
             await press(space, in: window)
             require(state.selection == "regular" && state.writes == 1, "Space selects the first enabled option")
+            let firstRing = preset == .vega ? focusRingBounds(in: window) : nil
             await press(forward, in: window)
             require(state.selection == "compact" && state.writes == 2, "Inline forward skips the disabled option")
+            if preset == .vega {
+                guard let firstRing, let lastRing = focusRingBounds(in: window) else {
+                    require(false, "Vega draws a focus ring on both the first and last option")
+                    return
+                }
+                require(firstRing.width <= 24 && firstRing.height <= 24 && lastRing.width <= 24 && lastRing.height <= 24,
+                        "Vega confines the focus ring to one radio indicator")
+                require(abs(firstRing.midY - lastRing.midY) > 44, "Vega moves the ring to the next enabled option")
+            }
             await press(forward, in: window)
             require(state.selection == "regular" && state.writes == 3, "Inline forward wraps selection")
             await press((125, "\u{F701}"), in: window)
@@ -117,6 +138,24 @@ enum MacRadioGroupKeyboardAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func focusRingBounds(in window: NSWindow) -> CGRect? {
+        guard let host = window.contentView else { return nil }
+        host.layoutSubtreeIfNeeded()
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let width = host.bounds.width / CGFloat(bitmap.pixelsWide)
+        let height = host.bounds.height / CGFloat(bitmap.pixelsHigh)
+        var ring = CGRect.null
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                      min(color.redComponent, color.blueComponent) - color.greenComponent > 0.25 else { continue }
+                ring = ring.union(CGRect(x: CGFloat(x) * width, y: CGFloat(y) * height, width: width, height: height))
+            }
+        }
+        return ring.isNull ? nil : ring
     }
 
     private static func verifyDisabledOpacity(in window: NSWindow) async {

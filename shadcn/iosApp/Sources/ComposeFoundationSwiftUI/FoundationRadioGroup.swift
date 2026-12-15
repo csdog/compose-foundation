@@ -22,8 +22,7 @@ public struct RadioGroup<Value: Hashable>: View {
 
         Group {
             if #available(iOS 17, macOS 14, *) {
-                FoundationKeyboardRadioGroup(choices: choices, selection: $selection,
-                                             usesCustomFocusEffect: nova) { choice, focused, activate in
+                FoundationKeyboardRadioGroup(choices: choices, selection: $selection) { choice, focused, activate in
                     row(choice, labelFont: labelFont, nova: nova, palette: palette, focused: focused, activate: activate)
                 }
             } else {
@@ -42,7 +41,7 @@ public struct RadioGroup<Value: Hashable>: View {
     private func row(_ choice: Choice<Value>, labelFont: Font, nova: Bool, palette: Palette,
                      focused: Bool, activate: @escaping () -> Void) -> some View {
         let selected = choice.value == selection
-        let focusVisible = nova && focused && isEnabled && choice.isEnabled
+        let focusVisible = focused && isEnabled && choice.isEnabled
         return SwiftUI.Button(action: activate) {
             HStack(spacing: nova ? 12 : 8) {
                 indicator(selected: selected, nova: nova, palette: palette, focused: focusVisible)
@@ -89,7 +88,6 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
     @State private var cursor: Value?
     let choices: [Choice<Value>]
     @Binding var selection: Value?
-    let usesCustomFocusEffect: Bool
     let row: (Choice<Value>, Bool, @escaping () -> Void) -> Row
 
     var body: some View {
@@ -108,7 +106,7 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
         }
         .focusable(target != nil)
         .focused($hasFocus)
-        .focusEffectDisabled(usesCustomFocusEffect)
+        .focusEffectDisabled()
         .defaultFocus($hasFocus, target != nil)
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .space],
                     phases: [.down, .repeat]) { key in
