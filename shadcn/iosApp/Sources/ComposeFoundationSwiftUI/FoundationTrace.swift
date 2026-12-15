@@ -1,9 +1,9 @@
 import SwiftUI
 
-public struct FoundationTrace<Content: View>: View {
+public struct Trace<Content: View>: View {
     public enum Status: Sendable { case pending, running, succeeded, failed }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var isExpanded: Bool
 
