@@ -104,27 +104,36 @@ enum MacCommandAudit {
         let view = NSHostingView(rootView: CommandScrollAuditFixture(state: state))
         window.contentView = view
         try? await Task.sleep(for: .milliseconds(150))
+        await focusSearch(in: window)
         guard let results = resultsScrollView(in: view) else {
             require(false, "The long Command results must be scrollable")
             return
         }
         let start = results.contentView.bounds.minY
-        await focusSearch(in: window)
         await press(126, "\u{F700}", in: window)
-        require(abs(results.contentView.bounds.minY - start) > 100, "Up wraps to the last result and scrolls")
+        await press(36, "\r", in: window)
+        require(state.actions == ["1-11"], "Up must select the last eligible result, got: \(state.actions)")
+        await requireScroll(in: view, "Up must scroll to the last result") { abs($0 - start) > 100 }
+
         state.query = "Comman"
-        try? await Task.sleep(for: .milliseconds(180))
-        require(abs(results.contentView.bounds.minY - start) < 1,
-                "Changing a non-empty query returns the list to its first highlighted result")
+        await requireScroll(in: view, "Changing the query must return the list to its first result") { abs($0 - start) < 1 }
         await press(126, "\u{F700}", in: window)
-        require(abs(results.contentView.bounds.minY - start) > 100, "The filtered list still supports wrapping")
+        await requireScroll(in: view, "The filtered list must still scroll when wrapping") { abs($0 - start) > 100 }
+
         state.query = ""
-        try? await Task.sleep(for: .milliseconds(180))
-        guard let restored = resultsScrollView(in: view) else {
-            require(false, "The cleared Command results must remain scrollable")
-            return
+        await requireScroll(in: view, "Clearing the query must restore the first section") { abs($0 - start) < 1 }
+    }
+
+    private static func requireScroll(
+        in view: NSView, _ message: String, matches: (CGFloat) -> Bool
+    ) async {
+        var lastOffset: CGFloat?
+        for _ in 0..<30 {
+            lastOffset = resultsScrollView(in: view)?.contentView.bounds.minY
+            if let lastOffset, matches(lastOffset) { return }
+            try? await Task.sleep(for: .milliseconds(25))
         }
-        require(abs(restored.contentView.bounds.minY - start) < 1, "Clearing the query restores the first section")
+        require(false, "\(message), last offset: \(String(describing: lastOffset))")
     }
 
     private static func focusSearch(in window: NSWindow) async {
