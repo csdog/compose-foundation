@@ -7,7 +7,6 @@ public struct Textarea: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.layoutDirection) private var layoutDirection
     @ScaledMetric(relativeTo: .body) private var novaFontSize: CGFloat = 16
-    @State private var isFocused = false
     @Binding private var text: String
 
     private let title: String
@@ -26,12 +25,22 @@ public struct Textarea: View {
     }
 
     public var body: some View {
+        let nova = theme.preset == .nova
+        if nova, #available(iOS 15, macOS 12, *) {
+            FocusedTextareaEditor { binding, focused in
+                styledEditor(alignedEditor(text: $text, nova: true).focused(binding), nova: true, isFocused: focused)
+            }
+        } else {
+            styledEditor(alignedEditor(text: $text, nova: nova), nova: nova, isFocused: false)
+        }
+    }
+
+    private func styledEditor<Editor: View>(_ editor: Editor, nova: Bool, isFocused: Bool) -> some View {
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
-        let nova = theme.preset == .nova
         let fill = nova ? novaFill(palette) : palette.card
-        let border = nova ? novaBorder(palette) : (invalid ? palette.destructive : palette.input)
-        let ring = nova ? novaRing(palette) : Color.clear
+        let border = nova ? novaBorder(palette, isFocused: isFocused) : (invalid ? palette.destructive : palette.input)
+        let ring = nova ? novaRing(palette, isFocused: isFocused) : Color.clear
         let editorFont = nova ? (font ?? .system(size: novaFontSize)) : theme.font(.body)
 
         let usesNativePlaceholder = if #available(iOS 16, macOS 13, *) {
@@ -40,7 +49,7 @@ public struct Textarea: View {
             false
         }
 
-        focusTrackedEditor(nova: nova)
+        return editor
             .background(Group {
                 if #available(iOS 16, macOS 13, *), usesNativePlaceholder, text.isEmpty, !placeholder.isEmpty {
                     // Typeset the placeholder in the same native layout, behind the editable caret.
@@ -84,12 +93,12 @@ public struct Textarea: View {
         return colorScheme == .dark ? palette.novaDarkOutlineFill : .clear
     }
 
-    private func novaBorder(_ palette: Palette) -> Color {
+    private func novaBorder(_ palette: Palette, isFocused: Bool) -> Color {
         if invalid { return palette.destructive.opacity(colorScheme == .dark ? 0.5 : 1) }
         return isEnabled && isFocused ? palette.ring : palette.input
     }
 
-    private func novaRing(_ palette: Palette) -> Color {
+    private func novaRing(_ palette: Palette, isFocused: Bool) -> Color {
         if invalid { return palette.destructive.opacity(colorScheme == .dark ? 0.4 : 0.2) }
         return isEnabled && isFocused ? palette.ring.opacity(0.5) : .clear
     }
@@ -107,15 +116,6 @@ public struct Textarea: View {
             editor
         }
         #endif
-    }
-
-    @ViewBuilder
-    private func focusTrackedEditor(nova: Bool) -> some View {
-        if nova, #available(iOS 15, macOS 12, *) {
-            FocusedTextareaEditor(editor: alignedEditor(text: $text, nova: nova), isFocused: $isFocused)
-        } else {
-            alignedEditor(text: $text, nova: nova)
-        }
     }
 
     @ViewBuilder
@@ -142,15 +142,11 @@ public struct Textarea: View {
 }
 
 @available(iOS 15, macOS 12, *)
-private struct FocusedTextareaEditor<Editor: View>: View {
-    let editor: Editor
-    @Binding var isFocused: Bool
+private struct FocusedTextareaEditor<Content: View>: View {
     @FocusState private var focused: Bool
+    let content: (FocusState<Bool>.Binding, Bool) -> Content
 
     var body: some View {
-        editor.focused($focused)
-            .onAppear { isFocused = focused }
-            .foundationOnChange(of: focused) { isFocused = $0 }
-            .onDisappear { isFocused = false }
+        content($focused, focused)
     }
 }

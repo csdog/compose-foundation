@@ -7,6 +7,7 @@ private final class TextareaAuditState: ObservableObject {
     @Published var other = ""
     @Published var invalid = false
     @Published var disabled = false
+    @Published var preset = StylePreset.nova
 }
 
 private struct TextareaAuditFixture: View {
@@ -18,7 +19,7 @@ private struct TextareaAuditFixture: View {
         light.foreground = .black
         light.input = Color(red: 0, green: 0, blue: 1)
         light.secondary = .green
-        let theme = Theme(preset: .nova, light: light)
+        let theme = Theme(preset: state.preset, light: light)
         return VStack(spacing: 24) {
             Textarea("Message", text: $state.value, placeholder: "Enter a message", invalid: state.invalid)
                 .disabled(state.disabled)
@@ -62,6 +63,14 @@ enum MacTextareaAudit {
             }
             require(state.value == "h\ni", "Native keyboard events must update the multiline binding")
 
+            state.preset = .vega
+            try? await Task.sleep(for: .milliseconds(100))
+            await click(x: 200, y: 78, in: window)
+            state.preset = .nova
+            try? await Task.sleep(for: .milliseconds(100))
+            require(ringPixels(in: host) == idle, "Returning to Nova must leave the unfocused editor without a ring")
+            await click(x: 130, y: 164, in: window)
+            require(ringPixels(in: host) > idle + 10, "Refocusing after the theme switch must restore the ring")
             await click(x: 200, y: 78, in: window)
             require(ringPixels(in: host) == idle, "Moving focus to another field must clear the ring")
             state.invalid = true
