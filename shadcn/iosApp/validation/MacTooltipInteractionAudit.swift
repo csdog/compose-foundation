@@ -41,9 +41,11 @@ private struct TooltipKeyboardFixture: View {
 private struct TooltipAuditFixture: View {
     @ObservedObject var state: TooltipAuditState
     let interaction: FoundationTooltipInteraction
+    var onlyButtonDisabled = false
 
     var body: some View {
         Button("Hover") {}
+            .disabled(onlyButtonDisabled)
             .frame(width: 64, height: 32)
             .background(TooltipPointerProbe(state: state).accessibilityHidden(true))
             .modifier(Tooltip("Add to library", presentation: $state.visible, side: .bottom,
@@ -204,6 +206,7 @@ enum MacTooltipInteractionAudit {
             try? await Task.sleep(for: .milliseconds(100))
             require(!state.visible && darkPixels(in: host) == closed,
                     "Disabling the trigger dismisses and hides its hint")
+            await verifyNativeHover(in: window, state: state, allowsHint: false)
 
             state.enabled = true
             interaction.longPressed(presented: binding)
@@ -273,6 +276,14 @@ enum MacTooltipInteractionAudit {
                     print("Tooltip arrow passed for \(direction), \(side)")
                 }
             }
+            let disabledButtonState = TooltipAuditState()
+            window.contentView = NSHostingView(rootView: TooltipAuditFixture(
+                state: disabledButtonState, interaction: FoundationTooltipInteraction(), onlyButtonDisabled: true
+            ))
+            try? await Task.sleep(for: .milliseconds(250))
+            await verifyNativeHover(in: window, state: disabledButtonState)
+            print("PASS: Tooltip remains available around a disabled button")
+
             await verifyWrapping(in: window)
             print("PASS: Tooltip preserves hover and keyboard behavior, wraps long content, and points toward its trigger in LTR and RTL")
             exit(0)
@@ -280,7 +291,9 @@ enum MacTooltipInteractionAudit {
         app.run()
     }
 
-    private static func verifyNativeHover(in window: NSWindow, state: TooltipAuditState) async {
+    private static func verifyNativeHover(
+        in window: NSWindow, state: TooltipAuditState, allowsHint: Bool = true
+    ) async {
         guard let probe = state.pointerProbe, probe.window === window, !probe.bounds.isEmpty,
               let content = window.contentView else {
             require(false, "The native tracking probe must be attached to the visible trigger")
@@ -301,8 +314,13 @@ enum MacTooltipInteractionAudit {
         movePointer(to: inside, in: window)
         try? await Task.sleep(for: .milliseconds(350))
         checkPointerDelivery(in: window, trigger: trigger, expectedInside: true, delivered: probe.entries > firstEntry)
-        require(state.visible && window.isKeyWindow,
-                "An AppKit-tracked pointer entry reveals the hint without changing windows")
+        require(state.visible == allowsHint && window.isKeyWindow,
+                "Pointer entry must show the hint only when the tooltip trigger is enabled")
+        if !allowsHint {
+            movePointer(to: outside, in: window)
+            try? await Task.sleep(for: .milliseconds(180))
+            return
+        }
 
         pressEscape(in: window)
         try? await Task.sleep(for: .milliseconds(350))

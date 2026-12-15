@@ -29,6 +29,8 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 在 macOS 验证 Nova 提示的悬停延迟、移出取消、Escape 关闭以及按键透传，并保留非 Nova 调用的系统帮助。在 iOS 核对短按、长按、超时关闭、禁用和无障碍提示，分别采集深浅色的展开与收起画面。RTL、窄窗口避让和实际 VoiceOver 分别记录结果。 [PR #34](https://github.com/csdog/compose-foundation/pull/34)
 
+对照上游禁用按钮示例，区分按钮本身和 Tooltip 触发区域的禁用状态。SwiftUI 在按钮上先应用 `.disabled(true)`，再将 Tooltip 附加到它的外层区域，悬停仍显示不可用原因。把 `.disabled(true)` 应用到整个 Tooltip 组合，则禁止提示出现。macOS 用实际指针分别核对这两种边界。 [固定上游示例](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/examples/base/tooltip-disabled.tsx)
+
 ## Sidebar 验收
 
 在紧凑和宽窗口中分别检查 LTR／RTL 的逻辑起止边。通过鼠标和默认 Command-B 核对受控状态切换，验证紧凑态 Escape 和点遮罩关闭，并保留原初始化器以及关闭快捷键的配置。iOS 采集收起态的深浅色截图。 [PR #69](https://github.com/csdog/compose-foundation/pull/69)
