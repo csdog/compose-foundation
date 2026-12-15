@@ -13,13 +13,13 @@ private struct ResizableAuditFixture: View {
     let rightToLeft: Bool
 
     var body: some View {
-        FoundationResizable(vertical ? .vertical : .horizontal, fraction: $state.fraction, limits: 0.2...0.8) {
+        ResizablePanelGroup(vertical ? .vertical : .horizontal, fraction: $state.fraction, limits: 0.2...0.8) {
             Text("First")
         } second: {
             Text("Second")
         }
         .disabled(!state.enabled)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
     }
 }

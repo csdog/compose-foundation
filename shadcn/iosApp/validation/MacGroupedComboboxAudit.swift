@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 private final class ChoiceAuditState: ObservableObject {
     @Published var selection: String?
+    @Published var longSelection: String?
+    @Published var showsNarrowTrigger = false
 }
 
 private struct ChoiceAuditFixture: View {
@@ -11,17 +13,39 @@ private struct ChoiceAuditFixture: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            FoundationCombobox("Choose produce", groups: [
-                .init("Fruit", choices: [.init("Apple", value: "apple"), .init("Apricot", value: "apricot", isEnabled: false)]),
-                .init("Empty group", choices: []),
-                .init("Vegetables", choices: [.init("Carrot", value: "carrot"), .init("Celery", value: "celery")]),
-            ], selection: $state.selection)
-            .frame(width: 280)
+            if state.showsNarrowTrigger {
+                narrowTrigger
+            } else {
+                Combobox("Choose produce", groups: [
+                    .init("Fruit", choices: [.init("Apple", value: "apple"), .init("Apricot", value: "apricot", isEnabled: false)]),
+                    .init("Empty group", choices: []),
+                    .init("Vegetables", choices: [.init("Carrot", value: "carrot"), .init("Celery", value: "celery")]),
+                ], selection: $state.selection)
+                .frame(width: 280)
+            }
             Spacer(minLength: 0)
         }
         .padding(.top, 70)
         .frame(width: 360, height: 400)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
+    }
+
+    private var narrowTrigger: some View {
+        var palette = Palette.neutralLight
+        palette.foreground = .red
+        palette.mutedForeground = .red
+        palette.input = Color(red: 0, green: 0, blue: 1)
+        return Combobox(
+            "Choose a very long value from the narrow Combobox to verify the placeholder",
+            choices: [.init("This currently selected value also needs the full width of the Combobox trigger",
+                            value: "long")],
+            selection: $state.longSelection
+        )
+        .frame(width: 144)
+        .background(Color.white)
+        .shadcnTheme(Theme(preset: .nova, light: palette))
+        .environment(\.colorScheme, .light)
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
 
@@ -59,10 +83,56 @@ enum MacGroupedComboboxAudit {
             await press(126, "\u{F700}")
             await press(36, "\r")
             require(state.selection == "celery", "Up should wrap to the last enabled choice after reopening")
-            print("PASS: Grouped Combobox skips disabled choices, selects across groups, and preserves selection on Escape")
+
+            state.showsNarrowTrigger = true
+            await verifyNarrowTrigger(in: window, label: "placeholder")
+            state.longSelection = "long"
+            await verifyNarrowTrigger(in: window, label: "selected value")
+            print("PASS: Grouped Combobox skips disabled choices, selects across groups, preserves selection on Escape, and constrains long values")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyNarrowTrigger(in window: NSWindow, label: String) async {
+        try? await Task.sleep(for: .milliseconds(180))
+        guard let host = window.contentView else {
+            require(false, "Could not capture the narrow Combobox \(label)")
+            return
+        }
+        host.layoutSubtreeIfNeeded()
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            require(false, "Could not capture the narrow Combobox \(label)")
+            return
+        }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsHigh) / host.bounds.height
+        var textRows: [Int] = []
+        var borderRows: [Int] = []
+        let center = bitmap.pixelsWide / 2
+        let radius = Int(76 * scale)
+        let textEnd = center + Int(36 * scale)
+        for row in 0..<bitmap.pixelsHigh {
+            var hasText = false
+            var hasBorder = false
+            for column in (center - radius)...(center + radius) {
+                guard let pixel = bitmap.colorAt(x: column, y: row)?.usingColorSpace(.sRGB) else { continue }
+                if column < textEnd {
+                    hasText = hasText || (pixel.redComponent > 0.6 && max(pixel.greenComponent, pixel.blueComponent) < 0.45)
+                }
+                hasBorder = hasBorder || (pixel.blueComponent > 0.6 && max(pixel.redComponent, pixel.greenComponent) < 0.45)
+            }
+            if hasText { textRows.append(row) }
+            if hasBorder { borderRows.append(row) }
+        }
+        guard let firstText = textRows.first, let lastText = textRows.last,
+              let firstBorder = borderRows.first, let lastBorder = borderRows.last else {
+            require(false, "The narrow Combobox must show its \(label) and outline")
+            return
+        }
+        require(firstBorder < firstText && lastText < lastBorder &&
+                CGFloat(lastText - firstText + 1) <= 22 * scale,
+                "The long Combobox \(label) should fit inside its outline on one line")
     }
 
     private static func openCombobox(in window: NSWindow) async {
