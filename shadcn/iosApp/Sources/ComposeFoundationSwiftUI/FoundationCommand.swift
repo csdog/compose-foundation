@@ -171,7 +171,8 @@ public struct Command<Value: Hashable>: View {
                           move: moveHighlight, submit: submitHighlighted(matching:), dismiss: dismiss)
         } else if dismiss != nil {
             LegacyCommandSearch(prompt: searchPrompt, query: search, fontSize: nova ? novaFontSize : nil,
-                                focusSearchOnOpen: focusSearchOnOpen, submit: submitHighlighted(matching:))
+                                foreground: palette.foreground, focusSearchOnOpen: focusSearchOnOpen,
+                                submit: submitHighlighted(matching:))
         } else {
             TextField(searchPrompt, text: search, onCommit: submitHighlighted)
         }
@@ -371,6 +372,7 @@ private struct LegacyCommandSearch: NSViewRepresentable {
     let prompt: String
     @Binding var query: String
     let fontSize: CGFloat?
+    let foreground: Color
     let focusSearchOnOpen: Bool
     let submit: (String) -> Void
 
@@ -392,6 +394,7 @@ private struct LegacyCommandSearch: NSViewRepresentable {
             field.stringValue = query
         }
         field.font = .systemFont(ofSize: fontSize ?? NSFont.systemFontSize)
+        field.textColor = NSColor(foreground)
         field.placeholderString = prompt
         field.setAccessibilityLabel(prompt)
         field.isEnabled = isEnabled
