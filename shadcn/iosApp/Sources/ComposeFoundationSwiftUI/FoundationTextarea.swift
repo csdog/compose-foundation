@@ -44,9 +44,8 @@ public struct Textarea: View {
             .background(Group {
                 if #available(iOS 16, macOS 13, *), usesNativePlaceholder, text.isEmpty, !placeholder.isEmpty {
                     // Typeset the placeholder in the same native layout, behind the editable caret.
-                    alignedEditor(text: .constant(placeholder), nova: nova)
+                    placeholderEditor
                         .foregroundColor(palette.mutedForeground)
-                        .disabled(true)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -93,6 +92,21 @@ public struct Textarea: View {
     private func novaRing(_ palette: Palette) -> Color {
         if invalid { return palette.destructive.opacity(colorScheme == .dark ? 0.4 : 0.2) }
         return isEnabled && isFocused ? palette.ring.opacity(0.5) : .clear
+    }
+
+    @available(iOS 16, macOS 13, *)
+    @ViewBuilder
+    private var placeholderEditor: some View {
+        let editor = alignedEditor(text: .constant(placeholder), nova: true)
+        #if os(macOS)
+        editor.focusable(false)
+        #else
+        if #available(iOS 17, *) {
+            editor.focusable(false)
+        } else {
+            editor
+        }
+        #endif
     }
 
     @ViewBuilder
