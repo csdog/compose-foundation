@@ -26,9 +26,9 @@ public struct Textarea: View {
 
     public var body: some View {
         let nova = theme.preset == .nova
-        if nova, #available(iOS 15, macOS 12, *) {
+        if #available(iOS 15, macOS 12, *) {
             FocusedTextareaEditor { binding, focused in
-                styledEditor(alignedEditor(text: $text, nova: true).focused(binding), nova: true, isFocused: focused)
+                styledEditor(alignedEditor(text: $text, nova: nova).focused(binding), nova: nova, isFocused: focused)
             }
         } else {
             styledEditor(alignedEditor(text: $text, nova: nova), nova: nova, isFocused: false)
@@ -121,8 +121,9 @@ public struct Textarea: View {
     @ViewBuilder
     private func alignedEditor(text: Binding<String>, nova: Bool) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26, macOS 26, *), nova && layoutDirection == .rightToLeft {
-            editor(text: text, hideBackground: nova).multilineTextAlignment(strategy: .layoutBased)
+        if #available(iOS 26, macOS 26, *) {
+            editor(text: text, hideBackground: nova)
+                .multilineTextAlignment(strategy: nova && layoutDirection == .rightToLeft ? .layoutBased : .default)
         } else {
             editor(text: text, hideBackground: nova)
         }
@@ -133,8 +134,8 @@ public struct Textarea: View {
 
     @ViewBuilder
     private func editor(text: Binding<String>, hideBackground: Bool) -> some View {
-        if hideBackground, #available(iOS 16, macOS 13, *) {
-            TextEditor(text: text).scrollContentBackground(.hidden)
+        if #available(iOS 16, macOS 13, *) {
+            TextEditor(text: text).scrollContentBackground(hideBackground ? .hidden : .automatic)
         } else {
             TextEditor(text: text)
         }

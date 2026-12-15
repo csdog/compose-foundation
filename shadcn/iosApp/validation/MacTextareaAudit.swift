@@ -64,19 +64,23 @@ enum MacTextareaAudit {
             require(state.value == "h\ni", "Native keyboard events must update the multiline binding")
 
             state.preset = .vega
-            try? await Task.sleep(for: .milliseconds(100))
-            await click(x: 200, y: 78, in: window)
+            try? await Task.sleep(for: .milliseconds(160))
+            press(38, "j", in: window)
+            try? await Task.sleep(for: .milliseconds(120))
+            require(state.value == "h\nij", "Switching to Vega must retain editor focus and insertion point")
+
             state.preset = .nova
-            try? await Task.sleep(for: .milliseconds(100))
-            require(ringPixels(in: host) == idle, "Returning to Nova must leave the unfocused editor without a ring")
-            await click(x: 130, y: 164, in: window)
-            require(ringPixels(in: host) > idle + 10, "Refocusing after the theme switch must restore the ring")
+            try? await Task.sleep(for: .milliseconds(160))
+            require(ringPixels(in: host) > idle + 10, "Switching back to Nova must show the retained focus")
+            press(40, "k", in: window)
+            try? await Task.sleep(for: .milliseconds(120))
+            require(state.value == "h\nijk", "Switching back to Nova must retain editor focus and insertion point")
             await click(x: 200, y: 78, in: window)
             require(ringPixels(in: host) == idle, "Moving focus to another field must clear the ring")
             state.invalid = true
             try? await Task.sleep(for: .milliseconds(160))
             require(ringPixels(in: host) > idle + 10, "The invalid ring must appear without focus")
-            require(state.value == "h\ni", "Changing validation state must preserve the text")
+            require(state.value == "h\nijk", "Changing validation state must preserve the text")
 
             state.invalid = false
             state.value = "MMMMMMMM"
@@ -92,7 +96,7 @@ enum MacTextareaAudit {
             press(0, "a", in: window)
             try? await Task.sleep(for: .milliseconds(120))
             require(state.value == "MMMMMMMM", "A disabled editor must ignore typing")
-            print("PASS: Textarea focus, multiline editing, invalid state and disabled text and input colors")
+            print("PASS: Textarea focus, theme switching, multiline editing, invalid state and disabled text and input colors")
             exit(0)
         }
         app.run()
