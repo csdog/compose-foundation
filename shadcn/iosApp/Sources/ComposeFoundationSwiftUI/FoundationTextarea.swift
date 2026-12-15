@@ -149,6 +149,8 @@ private struct FocusedTextareaEditor<Editor: View>: View {
 
     var body: some View {
         editor.focused($focused)
+            .onAppear { isFocused = focused }
             .foundationOnChange(of: focused) { isFocused = $0 }
+            .onDisappear { isFocused = false }
     }
 }
