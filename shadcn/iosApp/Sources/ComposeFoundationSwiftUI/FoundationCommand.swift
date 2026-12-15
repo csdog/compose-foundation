@@ -412,8 +412,25 @@ public struct Command<Value: Hashable>: View {
     }
 }
 
+private struct CommandSearchQuery {
+    private var lastObservedQuery: String?
+
+    mutating func needsUpdate(to query: String, editorText: String, hasMarkedText: Bool) -> Bool {
+        // Unrelated view updates can arrive before the binding reflects the current editor text.
+        guard !hasMarkedText, lastObservedQuery != query else { return false }
+        lastObservedQuery = query
+        return editorText != query
+    }
+}
+
 #if os(iOS)
 private struct CommandSearch: UIViewRepresentable {
+    final class Coordinator {
+        var query = CommandSearchQuery()
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     @Environment(\.isEnabled) private var isEnabled
     let prompt: String
     @Binding var query: String
@@ -439,7 +456,10 @@ private struct CommandSearch: UIViewRepresentable {
     }
 
     func updateUIView(_ field: FoundationSearchTextField, context: Context) {
-        if field.text != query { field.text = query }
+        if context.coordinator.query.needsUpdate(to: query, editorText: field.text ?? "",
+                                                 hasMarkedText: field.markedTextRange != nil) {
+            field.text = query
+        }
         field.font = fontSize.map { UIFont.systemFont(ofSize: $0) } ?? .preferredFont(forTextStyle: .body)
         field.adjustsFontForContentSizeCategory = fontSize == nil
         field.textColor = UIColor(foreground)
@@ -483,9 +503,11 @@ private struct LegacyCommandSearch: NSViewRepresentable {
     }
 
     func updateNSView(_ field: SearchField, context: Context) {
-        if field.stringValue != query,
-           (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
+        let editor = field.currentEditor() as? NSTextView
+        if field.queryState.needsUpdate(to: query, editorText: editor?.string ?? field.stringValue,
+                                        hasMarkedText: editor?.hasMarkedText() == true) {
             field.stringValue = query
+            if let editor, editor.string != query { editor.string = query }
         }
         field.font = .systemFont(ofSize: fontSize ?? NSFont.systemFontSize)
         field.textColor = NSColor(foreground)
@@ -499,6 +521,7 @@ private struct LegacyCommandSearch: NSViewRepresentable {
     }
 
     final class SearchField: NSTextField, NSTextFieldDelegate {
+        var queryState = CommandSearchQuery()
         var activatesOnAttach = false
         var writeQuery: ((String) -> Void)?
         var move: ((Int) -> Bool)?
@@ -539,12 +562,13 @@ private struct LegacyCommandSearch: NSViewRepresentable {
         }
 
         func controlTextDidChange(_ notification: Notification) {
-            writeQuery?(stringValue)
+            writeQuery?((currentEditor() as? NSTextView)?.string ?? stringValue)
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             guard !textView.hasMarkedText() else { return false }
-            if let event = NSApp.currentEvent, event.type == .keyDown,
+            let event = NSApp.currentEvent
+            if let event, event.type == .keyDown,
                !event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
                 return false
             }
@@ -555,6 +579,7 @@ private struct LegacyCommandSearch: NSViewRepresentable {
                 return move?(1) ?? false
             case #selector(NSResponder.insertNewline(_:)):
                 guard let submit else { return false }
+                if let event, event.type == .keyDown, event.isARepeat { return true }
                 submit(textView.string)
             case #selector(NSResponder.cancelOperation(_:)):
                 guard let dismiss else { return false }
