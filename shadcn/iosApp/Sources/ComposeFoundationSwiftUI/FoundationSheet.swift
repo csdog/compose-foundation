@@ -6,6 +6,7 @@ import AppKit
 public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
@@ -116,7 +117,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                             }
                             if isPresented {
                                 panelSurface(edge: edge, size: geometry.size, palette: palette)
+                                    .environment(\.layoutDirection, layoutDirection)
                                     .transition(panelTransition(for: edge))
+                                    .environment(\.layoutDirection, theme.preset == .nova ? .leftToRight : layoutDirection)
                                     .zIndex(2)
                                     .onDisappear(perform: finishLegacyEdgePresentation)
                             }
@@ -193,13 +196,15 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         guard theme.preset == .nova else { return .move(edge: edge) }
 
         // Nova translates by 2.5 rem at the reference root font size and fades the panel.
-        let travel: CGFloat = 40
+        let travel: CGFloat = 2.5 * 16
+        // Use physical coordinates for the transition. The panel's content keeps its reading direction.
+        let towardTrailing = layoutDirection == .rightToLeft ? -travel : travel
         let offset: CGSize
         switch edge {
         case .top: offset = CGSize(width: 0, height: -travel)
         case .bottom: offset = CGSize(width: 0, height: travel)
-        case .leading: offset = CGSize(width: -travel, height: 0)
-        case .trailing: offset = CGSize(width: travel, height: 0)
+        case .leading: offset = CGSize(width: -towardTrailing, height: 0)
+        case .trailing: offset = CGSize(width: towardTrailing, height: 0)
         }
         return .offset(offset).combined(with: .opacity)
     }
