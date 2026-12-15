@@ -1,19 +1,4 @@
 import SwiftUI
-#if os(macOS)
-import AppKit
-#endif
-
-@MainActor
-func foundationEndEditingBeforeBackdropDismissal() {
-    #if os(macOS)
-    // Return keyboard routing to the content view when ending native field editing.
-    // Making the window first responder can leave the dismissal callback unable to set SwiftUI focus.
-    if let window = NSApplication.shared.keyWindow,
-       let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
-        window.makeFirstResponder(window.contentView)
-    }
-    #endif
-}
 
 struct FoundationPresentationHeader<Close: View>: View {
     @Environment(\.shadcnTheme) private var theme
@@ -23,6 +8,7 @@ struct FoundationPresentationHeader<Close: View>: View {
     let alignment: VerticalAlignment
     let close: Close
     let dismiss: () -> Void
+    var initiallyFocusClose = true
 
     var body: some View {
         let heading = Text(title)
@@ -31,7 +17,9 @@ struct FoundationPresentationHeader<Close: View>: View {
             .accessibilityAddTraits(.isHeader)
         let dismissButton = close.keyboardShortcut(.cancelAction)
         if #available(iOS 17, macOS 14, *) {
-            FoundationPresentationFocus(heading: heading, close: dismissButton, onActivate: dismiss) { heading, close in
+            FoundationPresentationFocus(
+                heading: heading, close: dismissButton, onActivate: dismiss, initiallyFocusClose: initiallyFocusClose
+            ) { heading, close in
                 FoundationPresentationHeaderRow(
                     heading: heading, description: description, alignment: alignment, close: close
                 )
@@ -53,6 +41,7 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
     let heading: Heading
     let close: Close
     let onActivate: () -> Void
+    var initiallyFocusClose = true
     @ViewBuilder let layout: (AnyView, AnyView) -> Layout
 
     @available(iOS 17, macOS 14, *)
@@ -71,7 +60,7 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
                 guard !Task.isCancelled else { return }
                 if voiceOverEnabled {
                     headingFocused = true
-                } else {
+                } else if initiallyFocusClose {
                     closeFocused = true
                 }
             }
@@ -81,8 +70,9 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
     private var content: some View {
         let focusedHeading = AnyView(heading.accessibilityFocused($headingFocused))
         if #available(iOS 17, macOS 14, *) {
-            layout(focusedHeading, AnyView(close.focusable(interactions: closeFocusInteractions)
+            let focusTarget = close.focusable(interactions: closeFocusInteractions)
                 .focused($closeFocused)
+            layout(focusedHeading, AnyView(focusTarget
                 .onKeyPress(keys: [.return, .space], phases: .down) { press in
                     guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
                         return .ignored
@@ -90,7 +80,7 @@ struct FoundationPresentationFocus<Heading: View, Close: View, Layout: View>: Vi
                     onActivate()
                     return .handled
                 }))
-                .defaultFocus($closeFocused, !voiceOverEnabled)
+                .defaultFocus($closeFocused, initiallyFocusClose && !voiceOverEnabled)
         } else {
             layout(focusedHeading, AnyView(close.focused($closeFocused)))
         }

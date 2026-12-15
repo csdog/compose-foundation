@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.shadcnTheme) private var theme
@@ -79,8 +82,12 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         self.sheetContent = content
     }
 
-    @ViewBuilder
     public func body(content: Content) -> some View {
+        AnyView(sheetBody(content: content))
+    }
+
+    @ViewBuilder
+    private func sheetBody(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
         if let edge {
             animateEdge(content
@@ -116,21 +123,41 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     if presented { beginEdgePresentation() }
                 }
         } else {
-            content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
-                VStack(alignment: .leading, spacing: 12) {
-                    FoundationPresentationHeader(
-                        title: title, description: nil, alignment: .center,
-                        close: Button("Done", action: close), dismiss: close
-                    )
-                    sheetContent()
-                }
-                .padding(16)
-                .foregroundColor(palette.foreground)
-                .background(palette.card)
-                .accentColor(palette.primary)
-                .accessibilityAction(.escape) { close() }
-            }
+            systemSheetBody(content: content)
         }
+    }
+
+    private func systemSheetBody(content: Content) -> some View {
+        content.sheet(isPresented: nativePresentation, onDismiss: onDismiss) {
+            let palette = theme.palette(for: colorScheme)
+
+            VStack(alignment: .leading, spacing: 12) {
+                FoundationPresentationHeader(
+                    title: title, description: nil, alignment: .center,
+                    close: Button("Done", action: close), dismiss: close
+                )
+                sheetContent()
+            }
+            .padding(16)
+            .foregroundColor(palette.foreground)
+            .background(palette.card)
+            .accentColor(palette.primary)
+                .environment(\.sheetCloseAction, close)
+                .accessibilityAction(.escape) { close() }
+        }
+    }
+
+    private var nativePresentation: Binding<Bool> {
+        let presentation = $isPresented
+        return Binding(
+            get: { presentation.wrappedValue },
+            set: { requested, transaction in
+                // SwiftUI can write false again after the owner has already dismissed the sheet.
+                guard presentation.wrappedValue != requested else { return }
+                presentation.transaction(transaction).wrappedValue = requested
+            }
+        )
+        .transaction(presentation.transaction)
     }
 
     private var edgeAnimation: Animation? {
@@ -246,6 +273,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         .foregroundColor(palette.foreground)
         .accentColor(palette.primary)
         .accessibilityElement(children: .contain)
+        .environment(\.sheetCloseAction, close)
         .accessibilityAction(.escape) { close() }
     }
 
@@ -294,19 +322,29 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         if #available(macOS 14, *), let presentation = edgePresentation {
             guard isPresented, backdropDismissal != presentation else { return }
             backdropDismissal = presentation
-            foundationEndEditingBeforeBackdropDismissal()
+            endEditingBeforeBackdropDismissal()
             withAnimation(edgeAnimation, completionCriteria: .removed, { close() }, completion: {
                 notifyEdgeDismissal(of: presentation)
             })
             return
         }
         #endif
-        foundationEndEditingBeforeBackdropDismissal()
+        endEditingBeforeBackdropDismissal()
         close()
     }
 
+    @MainActor
+    private func endEditingBeforeBackdropDismissal() {
+        #if os(macOS)
+        if let window = NSApplication.shared.keyWindow,
+           let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
+            window.makeFirstResponder(window.contentView)
+        }
+        #endif
+    }
+
     private func close() {
-        isPresented = false
+        if isPresented { isPresented = false }
     }
 }
 
