@@ -27,7 +27,7 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 ## Chart 轴线验收
 
-用 iPad mini 对照六个月柱形图的水平辅助线、纵轴范围和月份缩写。未配置轴线的调用保持既有布局。选点和无障碍摘要继续使用完整月份及序列名。 [PR #73](https://github.com/csdog/compose-foundation/pull/73)
+用 iPad mini 对照六个月柱形图的五条等距水平线、纵轴范围和月份缩写。网格使用当前主题边框色的 50% 不透明度。另用 300 pt 宽度、完整月份名和大字体检查截断后的仍可读文字与刻度居中对齐，标签不会重叠或超出图表。未配置轴线的调用保持既有布局。选点和无障碍摘要继续使用完整月份及序列名。 [PR #73](https://github.com/csdog/compose-foundation/pull/73)
 
 ## Chart 图例与图内提示验收
 
@@ -42,6 +42,10 @@ iPad mini 对照图例及提示牌的深浅色、系列色和数值格式。用�
 Input 的绘制高度走每套固定 shadcn 样式的尺寸角色，并随 Dynamic Type 调整。独立验收最小 44 pt 触控范围、错误与编辑状态、切换预设后的文本及保存计数。中心点击继续由原生编辑器处理，并验证公开调用方的 `.focused` 可以在已编辑状态请求或清除焦点。iOS 15 起额外验收未绘制区域收到的触摸。保留 iOS 14 与 macOS 11 的现有安装目标。 [固定上游样式](https://github.com/shadcn-ui/ui/tree/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles)
 
 实时切换另行验证。在同一个原生编辑器内键入，保持调用方的 `.focused` 为 true，切换默认主题 → Mira → 默认主题，每次切换后继续键入。核对同一编辑器的标识、完整文本和开始／结束编辑的次数，最后显式清除焦点。先在原生 SwiftUI TextField 上确认模拟器能稳定接收带大小写的硬件键，再执行组件用例。记录 iPhone 实测、旧系统及实际辅助技术操作各自的验收结果。 [本次原生验收入口](https://github.com/csdog/compose-foundation/blob/84e16cd42f1598758b2f62ddadd6aaec85563fdb/.github/workflows/component-baselines.yml#L95-L159)
+
+## Chart 图例验收
+
+在常用宽度核对两组系列的图例位置、系列色和字号。用 160 pt 宽度、八个系列及辅助字号验证图例保持单行，可滚动查看每项，图例绘制不超出图表宽度。固定 shadcn 图例同样是单行，SwiftUI 通过原生横向滚动容纳超宽内容。 [PR #74](https://github.com/csdog/compose-foundation/pull/74)
 
 ## SwiftUI 动画对齐
 
