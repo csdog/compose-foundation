@@ -2006,9 +2006,7 @@ private struct TooltipScreenshotFixture: View {
     }
 
     var body: some View {
-        var light = Palette.neutralLight
-        light.foreground = .black
-        let theme = Theme(preset: .nova, light: light)
+        let theme = Theme(preset: .nova)
         return Button("Hover") {}
             .buttonStyle(Shadcn.ButtonStyle(.outline))
             .modifier(Tooltip("Add to library", isPresented: $isOpen, side: .bottom))
