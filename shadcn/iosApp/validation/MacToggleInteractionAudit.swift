@@ -7,6 +7,7 @@ private final class ToggleResult: ObservableObject {
     @Published var selection: Set<String> = []
     @Published var allowsMultiple = false
     @Published var isEnabled = true
+    @Published var underlineEnabled = true
     var outsideFocused = false
 }
 
@@ -50,7 +51,7 @@ private struct ToggleKeyboardProbe: View {
             ToggleGroup([
                 Choice("Bold", value: "bold"),
                 Choice("Italic", value: "italic", isEnabled: false),
-                Choice("Underline", value: "underline"),
+                Choice("Underline", value: "underline", isEnabled: result.underlineEnabled),
             ], selection: $result.selection, orientation: vertical ? .vertical : .horizontal,
                allowsMultiple: true)
                 .disabled(!result.isEnabled)
@@ -120,6 +121,10 @@ enum MacToggleInteractionAudit {
             require(result.selection == ["bold", "italic"], "Multiple selection keeps Italic")
             await click(180, 40, window: window)
             require(result.selection == ["bold"], "Removing Italic preserves Bold")
+            await click(180, 40, window: window)
+            require(result.selection == ["bold", "italic"], "Clicking Italic selects it again")
+            await press((49, " "), in: window)
+            require(result.selection == ["bold"], "Space acts on the most recently clicked item")
 
             result.isEnabled = false
             try? await Task.sleep(nanoseconds: 180_000_000)
@@ -206,6 +211,17 @@ enum MacToggleInteractionAudit {
         await press((115, "\u{F729}"), in: window)
         await press(space, in: window)
         require(result.selection.isEmpty, "Home moves to Bold and Space releases it")
+        sendKey(forward, in: window)
+        sendKey(forward, in: window)
+        await press(space, in: window)
+        require(result.selection == ["bold"], "Two rapid arrows wrap before Space activates Bold")
+        await press(space, in: window)
+        await press((119, "\u{F72B}"), in: window)
+        result.underlineEnabled = false
+        try? await Task.sleep(for: .milliseconds(180))
+        await press(space, in: window)
+        require(result.selection == ["bold"], "Disabling the focused item restores focus to Bold")
+        await press(space, in: window)
         await press((48, "\t"), in: window)
         require(result.outsideFocused, "Tab exits the group after one tab stop")
         await press((48, "\u{19}"), modifiers: .shift, in: window)
@@ -218,6 +234,11 @@ enum MacToggleInteractionAudit {
     }
 
     private static func press(_ key: (UInt16, String), modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) async {
+        sendKey(key, modifiers: modifiers, in: window)
+        try? await Task.sleep(for: .milliseconds(180))
+    }
+
+    private static func sendKey(_ key: (UInt16, String), modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             if let event = NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: modifiers,
@@ -225,7 +246,6 @@ enum MacToggleInteractionAudit {
                 characters: key.1, charactersIgnoringModifiers: key.1, isARepeat: false, keyCode: key.0
             ) { NSApp.sendEvent(event) }
         }
-        try? await Task.sleep(for: .milliseconds(180))
     }
 
     private static func require(_ condition: Bool, _ message: String) {

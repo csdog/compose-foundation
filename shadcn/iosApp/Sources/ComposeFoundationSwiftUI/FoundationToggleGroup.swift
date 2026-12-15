@@ -82,13 +82,13 @@ public struct ToggleGroup<Value: Hashable>: View {
         Group {
             if #available(iOS 17, macOS 14, *) {
                 FoundationKeyboardToggleGroup(choices: choices, orientation: orientation,
-                                               usesLegacyStyle: appearance == nil, activate: toggle) { choice in
-                    item(choice, appearance: appearance, palette: palette, shape: shape)
+                                               usesLegacyStyle: appearance == nil, activate: toggle) { choice, activate in
+                    item(choice, appearance: appearance, palette: palette, shape: shape, activate: activate)
                 }
             } else {
                 ToggleGroupLayout(orientation: orientation, usesLegacyStyle: appearance == nil) {
                     ForEach(choices) { choice in
-                        item(choice, appearance: appearance, palette: palette, shape: shape)
+                        item(choice, appearance: appearance, palette: palette, shape: shape) { toggle(choice.value) }
                     }
                 }
             }
@@ -99,13 +99,13 @@ public struct ToggleGroup<Value: Hashable>: View {
     @ViewBuilder
     private func item(
         _ choice: Choice<Value>, appearance: ToggleVariant?, palette: Palette,
-        shape: RoundedRectangle
+        shape: RoundedRectangle, activate: @escaping () -> Void
     ) -> some View {
         let selected = selection.contains(choice.value)
         if let appearance {
             let pressed = Binding(
                 get: { selection.contains(choice.value) },
-                set: { if $0 != selection.contains(choice.value) { toggle(choice.value) } }
+                set: { if $0 != selection.contains(choice.value) { activate() } }
             )
             Shadcn.Toggle(isOn: pressed, variant: appearance, size: size) {
                 if let label { label(choice) } else { Text(choice.title) }
@@ -113,9 +113,7 @@ public struct ToggleGroup<Value: Hashable>: View {
             .accessibilityLabel(Text(choice.title))
             .disabled(!choice.isEnabled)
         } else {
-            SwiftUI.Button {
-                toggle(choice.value)
-            } label: {
+            SwiftUI.Button(action: activate) {
                 Text(choice.title)
                     .font(.subheadline.weight(.medium))
                     .foregroundColor(selected ? palette.primaryForeground : palette.foreground)
@@ -173,41 +171,63 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
     @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focused: Value?
     @State private var cursor: Value?
+    @State private var pendingFocus: Value?
     let choices: [Choice<Value>]
     let orientation: Axis
     let usesLegacyStyle: Bool
     let activate: (Value) -> Void
-    let item: (Choice<Value>) -> Item
+    let item: (Choice<Value>, @escaping () -> Void) -> Item
 
     var body: some View {
         let navigation = FoundationTabsNavigation(enabledValues: isEnabled ? choices.filter(\.isEnabled).map(\.value) : [])
         let target = cursor.flatMap { navigation.entryFocus(for: $0) } ?? navigation.enabledValues.first
         ToggleGroupLayout(orientation: orientation, usesLegacyStyle: usesLegacyStyle) {
             ForEach(choices) { choice in
-                if target == choice.value {
-                    item(choice)
-                        .focusable()
-                        .focused($focused, equals: choice.value)
-                        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space],
-                                    phases: [.down, .repeat]) { key in
-                            handle(key, from: choice.value, navigation: navigation)
-                        }
-                } else {
-                    item(choice).focusable(false)
+                item(choice) {
+                    guard navigation.enabledValues.contains(choice.value) else { return }
+                    moveFocus(to: choice.value)
+                    activate(choice.value)
+                }
+                .focusable(target == choice.value)
+                .focused($focused, equals: choice.value)
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space],
+                            phases: [.down, .repeat]) { key in
+                    handle(key, from: choice.value, navigation: navigation)
                 }
             }
         }
         .defaultFocus($focused, target)
-        .task(id: cursor) {
-            guard let cursor, cursor == target else { return }
+        .onChange(of: target) { previous, next in
+            if let cursor, !navigation.enabledValues.contains(cursor) { self.cursor = next }
+            if let pendingFocus {
+                if !navigation.enabledValues.contains(pendingFocus) { self.pendingFocus = next }
+            } else if previous != nil, focused == previous {
+                pendingFocus = next
+            }
+        }
+        .onChange(of: focused) { previous, current in
+            // SwiftUI may clear focus before reporting the new tab stop.
+            if current == nil, let previous, previous != target, pendingFocus == nil {
+                pendingFocus = target
+            }
+        }
+        .task(id: pendingFocus) {
+            guard let request = pendingFocus, request == target else { return }
             await Task.yield()
-            guard !Task.isCancelled else { return }
-            focused = cursor
+            guard !Task.isCancelled, pendingFocus == request else { return }
+            focused = request
+            pendingFocus = nil
         }
     }
 
+    private func moveFocus(to value: Value) {
+        cursor = value
+        pendingFocus = value
+    }
+
     private func handle(_ key: KeyPress, from value: Value, navigation: FoundationTabsNavigation<Value>) -> KeyPress.Result {
-        guard key.modifiers.intersection([.command, .control, .option]).isEmpty else { return .ignored }
+        guard key.modifiers.intersection([.command, .control, .option]).isEmpty,
+              let current = navigation.entryFocus(for: cursor ?? value) else { return .ignored }
         let move: FoundationTabsNavigation<Value>.Move
         switch key.key {
         case .leftArrow where orientation == .horizontal, .upArrow where orientation == .vertical:
@@ -217,14 +237,14 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
         case .home: move = .first
         case .end: move = .last
         case .return, .space:
-            if key.phase == .down, navigation.enabledValues.contains(value) { activate(value) }
+            if key.phase == .down { activate(current) }
             return .handled
         default: return .ignored
         }
         let rightToLeft = orientation == .horizontal && layoutDirection == .rightToLeft
-        if let destination = navigation.destination(for: move, from: value, rightToLeft: rightToLeft),
-           destination != value {
-            cursor = destination
+        if let destination = navigation.destination(for: move, from: current, rightToLeft: rightToLeft),
+           destination != current {
+            moveFocus(to: destination)
         }
         return .handled
     }
