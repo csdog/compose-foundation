@@ -128,15 +128,20 @@ private struct PresentationProbe: View {
                 side: kind.sheetEdge, onDismiss: dismissed
             ) {
                 if kind == .sheetRTL {
-                    Input("الاسم", text: $state.name)
-                        .shadcnTheme(Theme(preset: useNova ? state.rtlPreset : .nova))
-                        .overlay {
-                            if useNova {
-                                SheetPanelMotionWitness(state: state)
-                                    .allowsHitTesting(false)
-                                    .accessibilityHidden(true)
+                    VStack(spacing: 0) {
+                        Input("الاسم", text: $state.name)
+                            .shadcnTheme(Theme(preset: useNova ? state.rtlPreset : .nova))
+                            .overlay {
+                                if useNova {
+                                    SheetPanelMotionWitness(state: state)
+                                        .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
+                                }
                             }
+                        if CommandLine.arguments.contains("--scroll-position") {
+                            Color.clear.frame(height: 800).accessibilityHidden(true)
                         }
+                    }
                 } else {
                     TextField("Name", text: $state.name)
                         .textFieldStyle(.plain)
@@ -294,6 +299,11 @@ struct MacPresentationFocusAudit {
             if let location = ProcessInfo.processInfo.environment["PRESENTATION_CAPTURE"] {
                 capture(app.keyWindow ?? window, to: location)
             }
+            if kind == .sheetRTL, useNova, CommandLine.arguments.contains("--scroll-position") {
+                await verifyRTLThemeScrollPosition(state)
+                print("PASS: The open RTL Sheet preserves its scroll position across themes")
+                exit(0)
+            }
             let rtlMotion = kind == .sheetRTL && useNova && !disablesAnimations && !state.reduceMotion
             let openPanel = rtlMotion ? state.panelSample(in: window) : nil
             if rtlMotion, openPanel == nil {
@@ -447,6 +457,33 @@ struct MacPresentationFocusAudit {
             exit(0)
         }
         app.run()
+    }
+
+    @MainActor
+    private static func verifyRTLThemeScrollPosition(_ state: PresentationResult) async {
+        guard let scroll = state.panelMotionProbe?.enclosingScrollView, let document = scroll.documentView else {
+            fail("The taller RTL Sheet did not create a native scroll view", state)
+        }
+        let clip = scroll.contentView
+        let original = clip.bounds.origin
+        let low = document.frame.minY
+        let high = document.frame.maxY - clip.bounds.height
+        guard high - low >= 180 else { fail("The RTL Sheet must have a scrollable area", state) }
+        let target = original.y < (low + high) / 2 ? original.y + 90 : original.y - 90
+        clip.scroll(to: CGPoint(x: original.x, y: target))
+        scroll.reflectScrolledClipView(clip)
+        try? await Task.sleep(for: .milliseconds(140))
+        let applied = clip.bounds.origin.y
+        guard abs(applied - original.y) > 40 else { fail("The RTL Sheet did not scroll", state) }
+        for preset in [StylePreset.vega, .nova] {
+            state.rtlPreset = preset
+            try? await Task.sleep(for: .milliseconds(160))
+            guard state.presented, state.dismissals == 1,
+                  let current = state.panelMotionProbe?.enclosingScrollView,
+                  abs(current.contentView.bounds.origin.y - applied) <= 1 else {
+                fail("Changing the open RTL Sheet theme moved its scroll position", state)
+            }
+        }
     }
 
     @MainActor
