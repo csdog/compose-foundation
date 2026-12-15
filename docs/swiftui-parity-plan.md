@@ -25,6 +25,10 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 `CodeBlockCopyButton` 使用 Compose 的 slot 名称，可放入调用方的代码块标题或操作区。用 Swift Package 和独立 SwiftUI registry 验证公开入口。保留 iOS 14、macOS 11 的部署目标。用包含空白、换行和 Unicode 的内容验证剪贴板逐字节一致。核对复制后的可访问性标签和反馈，反馈应在超时、视图离开或输入字节改变时复位。输入替换用 Unicode 规范等价但 UTF-8 字节不同的文本。禁用后激活按钮，剪贴板应保留原内容。在 iPhone 模拟器和 macOS 原生窗口分别验收适用行为。
 
+## Chart 轴线验收
+
+用 iPad mini 对照六个月柱形图的五条等距水平线、纵轴范围和月份缩写。网格使用当前主题边框色的 50% 不透明度。另用 300 pt 宽度、完整月份名和大字体检查截断后的仍可读文字与刻度居中对齐，标签不会重叠或超出图表。未配置轴线的调用保持既有布局。选点和无障碍摘要继续使用完整月份及序列名。 [PR #73](https://github.com/csdog/compose-foundation/pull/73)
+
 ## Sidebar 验收
 
 在紧凑和宽窗口中分别检查 LTR／RTL 的逻辑起止边。通过鼠标和默认 Command-B 核对受控状态切换，验证紧凑态 Escape 和点遮罩关闭，并保留原初始化器以及关闭快捷键的配置。iOS 采集收起态的深浅色截图。 [PR #69](https://github.com/csdog/compose-foundation/pull/69)
