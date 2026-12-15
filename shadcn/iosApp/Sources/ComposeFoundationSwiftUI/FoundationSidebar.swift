@@ -1,11 +1,11 @@
 import SwiftUI
 
-public enum FoundationSidebarSide: Sendable {
+public enum SidebarSide: Sendable {
     case leading, trailing
 }
 
-public struct FoundationSidebar<Sidebar: View, Main: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Sidebar<Sidebar: View, Main: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
@@ -14,7 +14,7 @@ public struct FoundationSidebar<Sidebar: View, Main: View>: View {
     private let width: CGFloat
     private let compactWidth: CGFloat
     private let title: String
-    private let side: FoundationSidebarSide
+    private let side: SidebarSide
     private let sidebar: Sidebar
     private let main: Main
 
@@ -33,7 +33,7 @@ public struct FoundationSidebar<Sidebar: View, Main: View>: View {
     public init(
         title: String = "Sidebar",
         isOpen: Binding<Bool>,
-        side: FoundationSidebarSide,
+        side: SidebarSide,
         width: CGFloat = 240,
         compactWidth: CGFloat = 680,
         @ViewBuilder sidebar: () -> Sidebar,
@@ -85,7 +85,7 @@ public struct FoundationSidebar<Sidebar: View, Main: View>: View {
         return layoutDirection == .leftToRight ? .rightToLeft : .leftToRight
     }
 
-    private func rail(width: CGFloat, palette: FoundationPalette, compact: Bool) -> some View {
+    private func rail(width: CGFloat, palette: Palette, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(title).font(.headline).accessibilityAddTraits(.isHeader)
@@ -120,7 +120,7 @@ public struct FoundationSidebar<Sidebar: View, Main: View>: View {
 }
 
 /// A visible toggle for a controlled sidebar. A nil shortcut disables the accelerator.
-public struct FoundationSidebarTrigger<Label: View>: View {
+public struct SidebarTrigger<Label: View>: View {
     @Binding private var isOpen: Bool
     private let shortcut: KeyboardShortcut?
     private let label: Label

@@ -21,7 +21,7 @@ private struct SidebarInteractionFixture: View {
     let rightToLeft: Bool
 
     var body: some View {
-        FoundationSidebar(isOpen: $state.isOpen, side: .trailing, width: 160, compactWidth: 400) {
+        Sidebar(isOpen: $state.isOpen, side: .trailing, width: 160, compactWidth: 400) {
             Text("Projects")
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background {
@@ -31,7 +31,7 @@ private struct SidebarInteractionFixture: View {
                     }
                 }
         } content: {
-            FoundationSidebarTrigger(isOpen: $state.isOpen) { Text("Toggle Sidebar") }
+            SidebarTrigger(isOpen: $state.isOpen) { Text("Toggle Sidebar") }
         }
         .frame(width: width, height: 220)
         .coordinateSpace(name: "sidebar-audit")
