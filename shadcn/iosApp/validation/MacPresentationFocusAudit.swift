@@ -6,6 +6,7 @@ import SwiftUI
 private final class PresentationResult: ObservableObject {
     @Published var presented = false
     @Published var name = "Pedro"
+    @Published var rtlPreset = StylePreset.nova
     var triggerFocused = false
     var dismissals = 0
     var vetoEdgeDismissal = false
@@ -128,7 +129,7 @@ private struct PresentationProbe: View {
             ) {
                 if kind == .sheetRTL {
                     Input("الاسم", text: $state.name)
-                        .shadcnTheme(Theme(preset: .nova))
+                        .shadcnTheme(Theme(preset: useNova ? state.rtlPreset : .nova))
                         .overlay {
                             if useNova {
                                 SheetPanelMotionWitness(state: state)
@@ -149,13 +150,19 @@ private struct PresentationProbe: View {
                         }
                 }
             }.maximumPanelHeight(kind == .sheetTop || kind == .sheetBottom ? 220 : 330))
-            .shadcnTheme(kind == .sheetTrailingNova || (kind == .sheetRTL && useNova) ? Theme(preset: .nova) : Theme())
+            .shadcnTheme(edgeTheme)
             .environment(\.layoutDirection, kind == .sheetRTL ? .rightToLeft : .leftToRight)
         case .sheet:
             trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
                 content
             })
         }
+    }
+
+    private var edgeTheme: Theme {
+        if kind == .sheetTrailingNova { return Theme(preset: .nova) }
+        if kind == .sheetRTL && useNova { return Theme(preset: state.rtlPreset) }
+        return Theme()
     }
 
     private var edgePresentation: Binding<Bool> {
@@ -335,6 +342,19 @@ struct MacPresentationFocusAudit {
                 if kind == .sheetRTL {
                     guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else {
                         fail("The RTL input did not activate its native field editor", state)
+                    }
+                    if useNova {
+                        let selection = NSRange(location: 1, length: 2)
+                        editor.setSelectedRange(selection)
+                        for preset in [StylePreset.vega, .nova] {
+                            state.rtlPreset = preset
+                            try? await Task.sleep(for: .milliseconds(140))
+                            guard state.presented, state.dismissals == 2,
+                                  window.firstResponder === editor, editor.selectedRange() == selection else {
+                                fail("Changing the open RTL Sheet theme must preserve the editor and its selection", state)
+                            }
+                        }
+                        print("PASS: The open RTL Sheet preserves its editor and selection across themes")
                     }
                     editor.setSelectedRange(NSRange(location: state.name.utf16.count, length: 0))
                     press(123, String(UnicodeScalar(NSLeftArrowFunctionKey)!), app: app)

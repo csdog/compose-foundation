@@ -111,13 +111,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
                 .animation(backdropAnimation, value: isPresented)
-                .overlay(Group {
-                    if theme.preset == .nova {
-                        novaEdgeOverlay(edge: edge, palette: palette)
-                    } else {
-                        standardEdgeOverlay(edge: edge, palette: palette)
-                    }
-                }))
+                .overlay(edgeOverlay(edge: edge, palette: palette)))
                 .onAppear {
                     if isPresented { beginEdgePresentation() }
                 }
@@ -209,25 +203,6 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
     }
 
-    private func standardEdgeOverlay(edge: Edge, palette: Palette) -> some View {
-        GeometryReader { geometry in
-            ZStack(alignment: panelAlignment(for: edge)) {
-                if isPresented {
-                    backdrop
-                        .transition(.opacity)
-                        .zIndex(1)
-                }
-                if isPresented {
-                    panelSurface(edge: edge, size: geometry.size, palette: palette)
-                        .transition(.move(edge: edge))
-                        .zIndex(2)
-                        .onDisappear(perform: finishLegacyEdgePresentation)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
     private func finishLegacyEdgePresentation() {
         if #available(iOS 17, macOS 14, *) { return }
         guard !isPresented, let presentation = edgePresentation else { return }
@@ -263,10 +238,10 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             .accessibilityHidden(true)
     }
 
-    private func novaEdgeOverlay(edge: Edge, palette: Palette) -> some View {
-        // Keep the parent present so SwiftUI can run each child's transition.
+    private func edgeOverlay(edge: Edge, palette: Palette) -> some View {
+        // Keep one panel subtree when the caller changes the theme.
         GeometryReader { geometry in
-            ZStack {
+            ZStack(alignment: panelAlignment(for: edge)) {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture {}
@@ -278,10 +253,10 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                         .zIndex(1)
                 }
                 if isPresented {
-                    positionedPanel(panelSurface(edge: edge, size: geometry.size, palette: palette), edge: edge)
+                    panelSurface(edge: edge, size: geometry.size, palette: palette)
                         .environment(\.layoutDirection, layoutDirection)
-                        .transition(novaPanelTransition(edge))
-                        .environment(\.layoutDirection, .leftToRight)
+                        .transition(edgePanelTransition(edge))
+                        .environment(\.layoutDirection, theme.preset == .nova ? .leftToRight : layoutDirection)
                         .zIndex(2)
                         .onDisappear(perform: finishLegacyEdgePresentation)
                 }
@@ -290,8 +265,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
     }
 
-    private func novaPanelTransition(_ edge: Edge) -> AnyTransition {
+    private func edgePanelTransition(_ edge: Edge) -> AnyTransition {
         guard !reduceMotion else { return .identity }
+        guard theme.preset == .nova else { return .move(edge: edge) }
         // shadcn's 2.5rem offset uses a 16 CSS px root, mapped to logical points.
         let distance: CGFloat = 2.5 * 16
         // The animation layer uses physical coordinates; the panel keeps its own reading direction.
@@ -333,10 +309,6 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             )
             .compositingGroup()
             .shadow(color: .black.opacity(0.12), radius: 8)
-    }
-
-    private func positionedPanel<Panel: View>(_ panel: Panel, edge: Edge) -> some View {
-        panel.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panelAlignment(for: edge))
     }
 
     private func panelAlignment(for edge: Edge) -> Alignment {

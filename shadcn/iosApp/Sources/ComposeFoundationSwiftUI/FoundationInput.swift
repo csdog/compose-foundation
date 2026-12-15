@@ -73,8 +73,9 @@ public struct Input: View {
     @ViewBuilder
     private func alignedField<Field: View>(_ field: Field) -> some View {
         #if compiler(>=6.2)
-        if #available(iOS 26, macOS 26, *), theme.preset == .nova, layoutDirection == .rightToLeft {
-            field.multilineTextAlignment(strategy: .layoutBased)
+        if #available(iOS 26, macOS 26, *) {
+            field.multilineTextAlignment(strategy: theme.preset == .nova && layoutDirection == .rightToLeft
+                ? .layoutBased : .default)
         } else {
             field
         }
