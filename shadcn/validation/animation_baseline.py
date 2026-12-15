@@ -153,13 +153,17 @@ def has_intermediate_frame(frames, threshold, budget):
 
 
 def sheet_panel_top(frame):
-    # The SwiftUI fixture presents a vertically moving light panel. Sample the
-    # center below the cropped system bar to avoid rounded corners and shadows.
-    center = frame.width // 2
-    band = frame.crop((center - 1, 0, center + 2, frame.height)).convert("L").tobytes()
-    backdrop = median(band[:3])
-    return next((row // 3 for row in range(3, len(band), 3)
-                 if median(band[row:row + 3]) >= backdrop + 4), None)
+    # A sheet spans the inner part of the frame, while the centered trigger can
+    # brighten a narrow row before the panel edge arrives. Skip the rounded corners.
+    columns = (frame.width // 4, frame.width // 2, frame.width * 3 // 4)
+    bands = [frame.crop((x - 1, 0, x + 2, frame.height)).convert("L").tobytes() for x in columns]
+
+    def luminance(offset):
+        return median(sample for band in bands for sample in band[offset:offset + 3])
+
+    backdrop = luminance(0)
+    return next((row for row in range(1, frame.height)
+                 if luminance(row * 3) >= backdrop + 4), None)
 
 
 def sheet_panel_text(frame):
