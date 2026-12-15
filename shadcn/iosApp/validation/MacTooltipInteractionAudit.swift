@@ -173,8 +173,20 @@ enum MacTooltipInteractionAudit {
             try? await Task.sleep(for: .milliseconds(100))
             require(!state.visible && darkPixels(in: host) > closed + 500,
                     "A long press shows a temporary bubble without changing the caller's binding")
-            try? await Task.sleep(for: .milliseconds(2000))
-            require(!state.visible && darkPixels(in: host) == closed, "A temporary bubble times out")
+            let timeout = ContinuousClock.now + .milliseconds(2400)
+            while interaction.isLongPressVisible && ContinuousClock.now < timeout {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            require(!interaction.isLongPressVisible, "The touch hint's timeout clears its visibility")
+            require(!state.visible, "The touch hint's timeout leaves the caller's binding unchanged")
+
+            let redrawDeadline = ContinuousClock.now + .milliseconds(300)
+            var pixels = darkPixels(in: host)
+            while pixels != closed && ContinuousClock.now < redrawDeadline {
+                try? await Task.sleep(for: .milliseconds(25))
+                pixels = darkPixels(in: host)
+            }
+            require(pixels == closed, "The temporary bubble disappears after timing out (pixels: \(pixels), expected: \(closed))")
 
             interaction.longPressed(presented: binding)
             state.visible = true
