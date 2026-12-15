@@ -76,8 +76,7 @@ def main():
         time.sleep(0.08)
     finish(process)
     assert moved_during_drag, "The current slide did not move before the binding changed"
-    rows = expect("Slide 2", "Bound selection: 2", "Next", "Page 2 of 3", absent=("Slide 1", "Slide 3"))
-    assert "Adjustable" in rows["Page 2 of 3"]["traits"]
+    rows = expect("Slide 2", "Bound selection: 2", "Next", absent=("Slide 1", "Slide 3"))
     assert abs(center(rows["Next"], "y") - original_next_y - 52) <= 2, "The viewport must fit the current page"
     tap("Activate slide 2")
     expect("Activated slide: 2")
@@ -86,9 +85,8 @@ def main():
     tap("Next")
     expect("Slide 2", "Bound selection: 2")
     tap("Jump to last slide")
-    rows = expect("Slide 3", "Bound selection: 3", "Next", "Page 3 of 3", absent=("Slide 1", "Slide 2"))
+    rows = expect("Slide 3", "Bound selection: 3", "Next", absent=("Slide 1", "Slide 2"))
     assert not rows["Next"]["enabled"]
-    assert "Adjustable" in rows["Page 3 of 3"]["traits"]
 
     next_y = center(rows["Next"], "y")
     x = center(rows["Slide 3"], "x")

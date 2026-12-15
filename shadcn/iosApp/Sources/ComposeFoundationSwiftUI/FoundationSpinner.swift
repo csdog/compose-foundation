@@ -1,10 +1,9 @@
 import SwiftUI
 
-public struct FoundationSpinner: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Spinner: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var rotating = false
 
     private let label: String
     private let animates: Bool
@@ -20,28 +19,102 @@ public struct FoundationSpinner: View {
 
     public var body: some View {
         let palette = theme.palette(for: colorScheme)
-        if theme.preset == .nova || !animates {
-            Circle()
-                .inset(by: 1.33)
-                .trim(from: 0, to: 0.75)
-                .stroke(palette.foreground, style: StrokeStyle(lineWidth: 1.33, lineCap: .round))
-                .frame(width: 16, height: 16)
-                .rotationEffect(.degrees(rotating ? 360 : 0))
-                .onAppear(perform: updateAnimation)
-                .onChange(of: reduceMotion) { _ in updateAnimation() }
-                .onChange(of: animates) { _ in updateAnimation() }
-                .accessibilityElement(children: .ignore)
+        if theme.preset == .nova {
+            let rotates = animates && !reduceMotion
+            if #available(iOS 15, macOS 12, *) {
+                Group {
+                    if rotates {
+                        TimelineView(.animation) { context in
+                            // The Nova ring completes one turn per second.
+                            let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
+                            Ring(color: palette.foreground).rotationEffect(.degrees(phase * 360))
+                        }
+                    } else {
+                        Ring(color: palette.foreground)
+                    }
+                }
+                .accessibilityRepresentation {
+                    ProgressView().accessibilityLabel(Text(label))
+                }
+            } else {
+                ProgressView()
+                    .progressViewStyle(LegacyRingStyle(color: palette.foreground, rotates: rotates))
+                    .accessibilityLabel(Text(label))
+            }
+        } else if animates {
+            ProgressView()
+                .progressViewStyle(CircularProgressViewStyle(tint: palette.primary))
                 .accessibilityLabel(Text(label))
         } else {
             ProgressView()
-                .progressViewStyle(CircularProgressViewStyle(tint: palette.primary))
+                .progressViewStyle(StaticActivityStyle(color: palette.primary))
                 .accessibilityLabel(Text(label))
         }
     }
 
-    private func updateAnimation() {
-        withAnimation(animates && !reduceMotion ? .linear(duration: 1).repeatForever(autoreverses: false) : nil) {
-            rotating = animates && !reduceMotion
+    private struct StaticActivityStyle: ProgressViewStyle {
+        let color: Color
+
+        func makeBody(configuration: Configuration) -> some View {
+            // The system SwiftUI style has no pause control. Keep a stationary circular activity glyph.
+            let spokes = 8
+            return ZStack {
+                ForEach(0..<spokes, id: \.self) { index in
+                    Capsule()
+                        .fill(color.opacity(Double(index + 1) / Double(spokes)))
+                        .frame(width: 2, height: 4)
+                        .offset(y: -5.5)
+                        .rotationEffect(.degrees(Double(index) * 360 / Double(spokes)))
+                }
+            }
+            .frame(width: 16, height: 16)
+        }
+    }
+
+    private struct Ring: View {
+        let color: Color
+
+        var body: some View {
+            Circle()
+                .inset(by: 1.33)
+                .trim(from: 0, to: 0.75)
+                .stroke(color, style: StrokeStyle(lineWidth: 1.33, lineCap: .round))
+                .frame(width: 16, height: 16)
+        }
+    }
+
+    private struct LegacyRingStyle: ProgressViewStyle {
+        let color: Color
+        let rotates: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            LegacyRing(color: color, rotates: rotates)
+        }
+    }
+
+    private struct LegacyRing: View {
+        let color: Color
+        let rotates: Bool
+        @State private var rotating = false
+
+        var body: some View {
+            Ring(color: color)
+                .rotationEffect(.degrees(rotating ? 360 : 0))
+                .onAppear(perform: updateAnimation)
+                .onChange(of: rotates) { _ in updateAnimation() }
+                .onDisappear(perform: stopAnimation)
+        }
+
+        private func updateAnimation() {
+            if rotates {
+                withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { rotating = true }
+            } else {
+                stopAnimation()
+            }
+        }
+
+        private func stopAnimation() {
+            withAnimation(nil) { rotating = false }
         }
     }
 }

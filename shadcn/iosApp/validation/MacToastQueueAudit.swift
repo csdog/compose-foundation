@@ -3,19 +3,19 @@ import SwiftUI
 
 @MainActor
 private final class ToastAuditState {
-    let queue = FoundationToastState()
+    let queue = ToastState()
     var undoCount = 0
 }
 
 private struct ToastAuditFixture: View {
-    let queue: FoundationToastState
+    let queue: ToastState
 
     var body: some View {
         Color.clear
             .frame(width: 540, height: 340)
-            .modifier(FoundationToaster(state: queue))
+            .modifier(Toaster(state: queue))
             .transaction { $0.disablesAnimations = true }
-            .foundationTheme(FoundationTheme(preset: .nova))
+            .shadcnTheme(Theme(preset: .nova))
     }
 }
 
@@ -29,7 +29,7 @@ enum MacToastQueueAudit {
         let second = queue.show("Second notice", variant: .info, durationMilliseconds: 0)
         let third = queue.show("Third notice", variant: .warning, durationMilliseconds: 0)
         let saved = queue.show("Saved", variant: .success, durationMilliseconds: 0,
-                               action: FoundationToastAction("Undo") { [weak state] in state?.undoCount += 1 })
+                               action: ToastAction("Undo") { [weak state] in state?.undoCount += 1 })
         require(queue.visibleMessages(limit: 3).map(\.id) == [second, third, saved], "The queue shows the latest three")
 
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 340),
@@ -72,18 +72,18 @@ enum MacToastQueueAudit {
     }
 
     private static func verifyNovaTextRoles() {
-        let queue = FoundationToastState()
+        let queue = ToastState()
         let text = "Saved successfully"
-        var palette = FoundationPalette.neutralLight
+        var palette = Palette.neutralLight
         palette.foreground = Color(red: 1, green: 0, blue: 0)
         palette.mutedForeground = Color(red: 0, green: 1, blue: 0)
-        let theme = FoundationTheme(preset: .nova, light: palette)
+        let theme = Theme(preset: .nova, light: palette)
 
         func textColors() -> (foreground: Int, muted: Int) {
             let renderer = ImageRenderer(content: Color.clear
                 .frame(width: 384, height: 120)
-                .modifier(FoundationToaster(state: queue))
-                .foundationTheme(theme)
+                .modifier(Toaster(state: queue))
+                .shadcnTheme(theme)
                 .environment(\.colorScheme, .light))
             guard let image = renderer.cgImage else {
                 require(false, "The Nova toast text roles must render")
