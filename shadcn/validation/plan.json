@@ -8,155 +8,122 @@
     "paths": {
       "cmp-web": "web",
       "cmp-android": "mobile/cmp-android",
+      "cmp-ios": "mobile/cmp-ios",
+      "cmp-desktop": "cmp-desktop",
+      "jetpack-compose": "mobile/jetpack-compose",
       "swiftui-ios": "mobile/swiftui"
     }
   },
   "platforms": {
     "cmp-web": "automated",
     "cmp-android": "automated",
-    "cmp-ios": "pending",
-    "cmp-desktop": "pending",
-    "jetpack-compose": "pending",
+    "cmp-ios": "automated",
+    "cmp-desktop": "automated",
+    "jetpack-compose": "automated",
     "swiftui-ios": "automated"
   },
   "components": {
-    "theme": {
-      "title": "Theme",
-      "variant": "nova",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "vega", "status": "initial", "viewport": [720, 520]},
-          {"variant": "nova", "status": "initial", "viewport": [720, 520]},
-          {"variant": "maia", "status": "initial", "viewport": [720, 520]},
-          {"variant": "lyra", "status": "initial", "viewport": [720, 520]},
-          {"variant": "mira", "status": "initial", "viewport": [720, 520]},
-          {"variant": "luma", "status": "initial", "viewport": [720, 520]},
-          {"variant": "sera", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rhea", "status": "initial", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/registry/styles/style-nova.css",
-      "visual": "capture the eight native presets in both themes and verify field heights against the upstream stylesheets",
-      "behavior": "change the preset and appearance while preserving form state",
-      "accessibility": "keep the 44 pt editor touch area and native text entry",
-      "motion": "static initial frames"
-    },
-    "carousel": {
-      "title": "Carousel",
+    "chip": {
+      "title": "Chip",
       "variant": "default",
       "status": "initial",
       "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/carousel-demo.tsx",
-      "visual": "compare the Nova card and side arrow controls in both directions",
-      "behavior": "track the drag before updating selection, snap on release, and stop at the boundary",
-      "accessibility": "label previous and next and retain an adjustable page announcement",
-      "motion": "static initial frames"
+      "visual": "capture the selected label and capsule fill in light and dark appearances",
+      "behavior": "verify selection using the bound value",
+      "accessibility": "accessible name and selected state",
+      "motion": "static settled frame"
     },
-    "toast": {
-      "title": "Toast",
+    "code-block": {
+      "title": "Code Block",
       "variant": "default",
       "status": "initial",
       "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "default", "status": "visible", "viewport": [720, 520]},
-          {"variant": "types", "status": "initial", "viewport": [720, 520]},
-          {"variant": "types", "status": "success", "viewport": [720, 520]},
-          {"variant": "types", "status": "error", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/toast-demo.tsx",
-      "visual": "compare the Nova notification card, action, close control and status icons",
-      "behavior": "backfill the visible queue and preserve per-toast timers and actions",
-      "accessibility": "expose the action and named dismiss controls",
-      "motion": "static settled frames"
+      "reference": "apps/v4/examples/base/code-block-demo.tsx",
+      "visual": "capture the route label and numbered TypeScript snippet in Base Rhea; compare header actions and syntax styling separately",
+      "behavior": "check scrolling of a long snippet separately",
+      "accessibility": "readable language and code",
+      "motion": "static settled frame"
     },
-    "select": {
-      "title": "Select",
+    "emoji-text": {
+      "title": "Emoji Text",
       "variant": "default",
       "status": "initial",
       "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "groups", "status": "initial", "viewport": [720, 520]},
-          {"variant": "disabled", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/select-demo.tsx",
-      "visual": "compare the Nova input outline, placeholder, disabled state, and logical chevron placement",
-      "behavior": "activate an enabled native menu choice across group sections",
-      "accessibility": "preserve native section labels and expose the selection",
-      "motion": "static initial frames"
+      "visual": "capture mixed text and emoji, including a joined emoji sequence",
+      "behavior": "verify the joined emoji remains intact when text wraps",
+      "accessibility": "spoken text and emoji order",
+      "motion": "static settled frame"
     },
-    "combobox": {
-      "title": "Combobox",
+    "icon": {
+      "title": "Icon",
       "variant": "default",
       "status": "initial",
       "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "groups", "status": "initial", "viewport": [720, 520]},
-          {"variant": "disabled", "status": "initial", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/combobox-demo.tsx",
-      "visual": "compare the Nova input outline, placeholder, trailing arrow, and disabled appearance",
-      "behavior": "skip disabled choices across groups and submit with Return",
-      "accessibility": "preserve group headings and report the selected value",
-      "motion": "static initial frames"
+      "visual": "capture the native folder symbol at the default size",
+      "behavior": "display the specified SF Symbol",
+      "accessibility": "Folder label for the meaningful symbol",
+      "motion": "static settled frame"
     },
-    "navigation-menu": {
-      "title": "Navigation Menu",
+    "marker": {
+      "title": "Marker",
+      "variant": "separator",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/marker-separator.tsx",
+      "visual": "capture the three labels and their separator lines from the Base Rhea example",
+      "behavior": "display the supplied marker label",
+      "accessibility": "readable label with decorative lines",
+      "motion": "static settled frame"
+    },
+    "questionnaire": {
+      "title": "Questionnaire",
       "variant": "default",
       "status": "initial",
       "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/navigation-menu-demo.tsx",
-      "visual": "compare Nova trigger and link typography, chevrons, and Arabic RTL order",
-      "behavior": "navigate enabled groups and items, activate with Return, and restore focus after Escape",
-      "accessibility": "expose expanded and disabled button states without decorative icons",
-      "motion": "static initial frames"
+      "reference": "apps/v4/examples/base/questionnaire-demo.tsx",
+      "visual": "capture the first of three Base Nova questions and its initially unselected choices; compare support for freeform alternatives separately",
+      "behavior": "verify changing the selected answer and submitting separately",
+      "accessibility": "question, answer labels and selection",
+      "motion": "static settled frame"
     },
-    "menubar": {
-      "title": "Menubar",
+    "stepper": {
+      "title": "Stepper",
       "variant": "default",
       "status": "initial",
       "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "visual": "capture completed, current and remaining steps",
+      "behavior": "verify the current step and disabled actions separately with a selection callback",
+      "accessibility": "step titles; enabled and disabled controls when interactive",
+      "motion": "static settled frame"
+    },
+    "text": {
+      "title": "Text",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "visual": "capture the native title typography",
+      "behavior": "verify Dynamic Type and wrapping separately",
+      "accessibility": "readable title",
+      "motion": "static settled frame"
+    },
+    "progress": {
+      "title": "Progress",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPhone-17-Pro-Max",
+      "reference": "apps/v4/examples/base/progress-demo.tsx",
       "platformCases": {
         "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
+          {"variant": "default", "status": "initial", "viewport": [440, 520]},
+          {"variant": "label", "status": "initial", "viewport": [440, 520]},
+          {"variant": "rtl", "status": "initial", "viewport": [440, 520]}
         ]
       },
-      "reference": "apps/v4/examples/base/menubar-demo.tsx",
-      "visual": "compare the Nova menubar frame, trigger typography and Arabic RTL order",
-      "behavior": "skip disabled groups or actions, use arrows and Return, and restore focus after Escape",
-      "accessibility": "expose native buttons with expanded and disabled states",
-      "motion": "static initial frames"
+      "visual": "compare the plain 403-point track and the labeled LTR and RTL examples",
+      "behavior": "read the percentage from the supplied value and mirror the progress fill in RTL",
+      "accessibility": "progress label and percentage value",
+      "motion": "static settled frame"
     },
     "calendar": {
       "title": "Calendar",
@@ -175,12 +142,12 @@
       },
       "reference": "apps/v4/examples/base/calendar-demo.tsx",
       "visual": "compare the Nova day grid, month/year captions, the two-month range, and Arabic RTL",
-      "behavior": "navigate through month and year menus without changing the date selection, and preserve navigation bounds",
+      "behavior": "navigate through reachable month and year options while preserving the selected range and bounds",
       "accessibility": "named caption controls with current values, selected menu options, and selected dates",
       "motion": "static settled frames"
     },
-    "sheet": {
-      "title": "Sheet",
+    "toast": {
+      "title": "Toast",
       "variant": "default",
       "status": "initial",
       "platforms": ["swiftui-ios"],
@@ -188,100 +155,41 @@
       "platformCases": {
         "swiftui-ios": [
           {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "default", "status": "open", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "open", "viewport": [720, 520]},
-          {"variant": "side", "status": "initial", "viewport": [720, 520]},
-          {"variant": "side", "status": "open", "viewport": [720, 520]},
-          {"variant": "side-bottom", "status": "open", "viewport": [720, 520]},
-          {"variant": "side-left", "status": "open", "viewport": [720, 520]}
+          {"variant": "default", "status": "visible", "viewport": [720, 520]},
+          {"variant": "types", "status": "initial", "viewport": [720, 520]},
+          {"variant": "types", "status": "success", "viewport": [720, 520]},
+          {"variant": "types", "status": "error", "viewport": [720, 520]}
         ]
       },
-      "reference": "apps/v4/examples/base/sheet-demo.tsx",
-      "visual": "compare the Edit profile sheet, Arabic RTL and the top, bottom and left panels",
-      "behavior": "close from Return, Escape or the backdrop and restore the triggering control",
-      "accessibility": "preserve heading and native field labels while hiding the background",
+      "reference": "apps/v4/examples/base/toast-demo.tsx",
+      "visual": "compare the Nova trigger, notification card, Undo and dismiss controls, and success and error icons",
+      "behavior": "verify queue backfill, timers and actions separately from the static captures",
+      "accessibility": "expose the action and named dismiss controls",
       "motion": "static settled frames"
     },
-    "dialog": {
-      "title": "Dialog",
+    "message-scroller": {
+      "title": "Message Scroller",
+      "variant": "state",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/message-scroller-state.tsx",
+      "visual": "compare the opening transcript at the start and the jump control; the web-only status overlay is outside this case",
+      "behavior": "verify that appending preserves the reading position and returning to the end resumes following",
+      "accessibility": "verify transcript order and the Jump to latest message control",
+      "motion": "verify genuine user scrolling and append separately from the static capture"
+    },
+    "badge": {
+      "title": "Badge",
       "variant": "default",
       "status": "initial",
       "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "default", "status": "open", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/dialog-demo.tsx",
-      "visual": "compare the Edit profile dialog, labeled native fields and footer controls",
-      "behavior": "focus the close control, dismiss from Escape or the backdrop and allow caller focus restoration",
-      "accessibility": "preserve the heading and field labels while hiding background controls",
-      "motion": "static settled frames"
-    },
-    "drawer": {
-      "title": "Drawer",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "default", "status": "open", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/drawer-demo.tsx",
-      "visual": "compare the Rhea delivery drawer, its handle, body and pinned actions",
-      "behavior": "preserve initial close focus, Escape, background dismissal and drag-to-close",
-      "accessibility": "hide obscured controls and preserve the heading and close action",
-      "motion": "static settled frames"
-    },
-    "alert-dialog": {
-      "title": "Alert Dialog",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "default", "status": "open", "viewport": [720, 520]},
-          {"variant": "small", "status": "initial", "viewport": [720, 520]},
-          {"variant": "small", "status": "open", "viewport": [720, 520]},
-          {"variant": "media", "status": "initial", "viewport": [720, 520]},
-          {"variant": "media", "status": "open", "viewport": [720, 520]},
-          {"variant": "small-media", "status": "initial", "viewport": [720, 520]},
-          {"variant": "small-media", "status": "open", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "open", "viewport": [720, 520]},
-          {"variant": "rtl-small", "status": "open", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/alert-dialog-demo.tsx",
-      "visual": "compare regular, small, media, and Arabic RTL confirmation panels and their triggers",
-      "behavior": "focus cancel, block background clicks, dismiss once per action, and let the caller restore focus",
-      "accessibility": "hide background controls while presenting and expose heading and action roles",
-      "motion": "static settled frames"
-    },
-    "tooltip": {
-      "title": "Tooltip",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520]},
-          {"variant": "default", "status": "open", "viewport": [402, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/tooltip-demo.tsx",
-      "visual": "compare the default outline trigger and settled open inverse-color hint",
-      "behavior": "open after the hover delay, cancel on exit, and support long press on iOS",
-      "accessibility": "expose the message as the native trigger hint",
-      "motion": "static settled frames"
+      "reference": "apps/v4/examples/base/badge-demo.tsx",
+      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
+      "shadcnComparisonOrigin": {"swiftui-ios": [159, 0]},
+      "visual": "review the default, secondary, destructive and outline badges",
+      "behavior": "static badge labels",
+      "accessibility": "labels are readable and do not gain an extra control role",
+      "motion": "not applicable to static labels"
     },
     "table": {
       "title": "Table",
@@ -289,223 +197,17 @@
       "status": "initial",
       "platforms": ["swiftui-ios"],
       "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "footer", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]},
-          {"variant": "actions", "status": "initial", "viewport": [720, 520]}
-        ]
-      },
       "reference": "apps/v4/examples/base/table-demo.tsx",
-      "visual": "compare the full invoice table, compact footer, Arabic RTL, and product actions in both themes",
-      "behavior": "keep sorting within the data rows and support horizontal scrolling on narrow windows",
-      "accessibility": "header traits, named sort state, combined text rows, and independently accessible row controls",
-      "motion": "static initial frames"
-    },
-    "input-group": {
-      "title": "Input Group",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPhone-17-Pro-Max",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [440, 520]},
-          {"variant": "block-start", "status": "initial", "viewport": [440, 520]},
-          {"variant": "block-end", "status": "initial", "viewport": [440, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/input-group-demo.tsx",
-      "visual": "compare inline search addons and complete above and below editor examples",
-      "behavior": "reflect editor focus in the shared border while preserving independent addon actions",
-      "accessibility": "native editor and addon controls retain their own names and roles",
-      "motion": "static initial frames"
-    },
-    "hover-card": {
-      "title": "Hover Card",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520]},
-          {"variant": "default", "status": "open", "viewport": [402, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/hover-card-demo.tsx",
-      "visual": "compare the trigger and anchored profile card in both settled states",
-      "behavior": "preserve hover transfer from trigger to card and keep the parent window focused",
-      "accessibility": "caller content and trigger maintain their native semantics",
-      "motion": "static settled frames"
-    },
-    "pagination": {
-      "title": "Pagination",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]},
-          {"variant": "simple", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]},
-          {"variant": "rtl", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/pagination-demo.tsx",
-      "visual": "compare the labeled layout, pages-only layout and Arabic RTL layout",
-      "behavior": "select a page, advance or go back, and respect first and last boundaries",
-      "accessibility": "named native buttons, selected page state and disabled boundaries",
-      "motion": "static initial frames"
-    },
-    "scroll-area": {
-      "title": "Scroll Area",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPhone-17-Pro-Max",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [440, 520]},
-          {"variant": "horizontal-demo", "status": "initial", "viewport": [440, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [440, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/scroll-area-demo.tsx",
-      "visual": "compare the default and RTL tag lists and the horizontal artwork viewport",
-      "behavior": "keep vertical and horizontal scrolling native and clip visual overflow to the bordered viewport",
-      "accessibility": "delegate scrolling to the system and retain native content semantics",
-      "motion": "static initial frames"
-    },
-    "aspect-ratio": {
-      "title": "Aspect Ratio",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPhone-17-Pro-Max",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [440, 520]},
-          {"variant": "square", "status": "initial", "viewport": [440, 520]},
-          {"variant": "portrait", "status": "initial", "viewport": [440, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/aspect-ratio-demo.tsx",
-      "visual": "compare the complete landscape, square and portrait bounds with centered cover content",
-      "behavior": "fit the proposed area, clip overflow and keep interaction inside the visible rectangle",
-      "accessibility": "supplied content owns its accessibility label and role",
-      "motion": "static reference"
-    },
-    "item": {
-      "title": "Item",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
       "platformCases": {
         "swiftui-ios": [
           {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "variant", "status": "initial", "viewport": [720, 520]},
-          {"variant": "size", "status": "initial", "viewport": [720, 520]}
+          {"variant": "footer", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/examples/base/table-footer.tsx"}
         ]
       },
-      "reference": "apps/v4/examples/base/item-demo.tsx",
-      "visual": "compare the full action rows, three surface variants, and three sizes",
-      "behavior": "preserve independent actions and logical start and end placement",
-      "accessibility": "caller controls retain their native semantics",
-      "motion": "static settled frames"
-    },
-    "avatar": {
-      "title": "Avatar",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520]},
-          {"variant": "size", "status": "initial", "viewport": [402, 520]},
-          {"variant": "badge-icon", "status": "initial", "viewport": [402, 520]},
-          {"variant": "group-count", "status": "initial", "viewport": [402, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/avatar-demo.tsx",
-      "visual": "compare the fallback initials, three diameters, status badge and overlapping count group",
-      "behavior": "show caller images or initials when an image is unavailable",
-      "accessibility": "each avatar exposes its name and optional status",
-      "motion": "static settled frames"
-    },
-    "breadcrumb": {
-      "title": "Breadcrumb",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520]},
-          {"variant": "ellipsis", "status": "initial", "viewport": [402, 520]},
-          {"variant": "separator", "status": "initial", "viewport": [402, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/breadcrumb-demo.tsx",
-      "visual": "compare the complete path with a closed menu, static ellipsis or dot separators",
-      "behavior": "activate ancestor entries and keep the current page static",
-      "accessibility": "identify the current page and omitted levels, name the system menu, and hide separators",
-      "motion": "static settled frames"
-    },
-    "empty": {
-      "title": "Empty",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "outline", "status": "initial", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/empty-demo.tsx",
-      "visual": "compare the full heading, icon, description, action rows and dashed outline",
-      "behavior": "independently activate supplied actions inside the Empty container",
-      "accessibility": "title is a heading, the decorative symbol and outline are hidden",
-      "motion": "static settled frames"
-    },
-    "collapsible": {
-      "title": "Collapsible",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520]},
-          {"variant": "default", "status": "open", "viewport": [402, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/collapsible-demo.tsx",
-      "visual": "compare the order heading, custom icon trigger, status and both expanded detail rows",
-      "behavior": "toggle the bound expansion while keeping the status visible",
-      "accessibility": "named button with expanded or collapsed value and hidden collapsed content",
-      "motion": "static settled frames"
-    },
-    "accordion": {
-      "title": "Accordion",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "default", "status": "returns-open", "viewport": [720, 520]},
-          {"variant": "disabled", "status": "initial", "viewport": [720, 520]},
-          {"variant": "multiple", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/accordion-demo.tsx",
-      "visual": "compare all headings, item dividers, the directional chevrons, and the expanded panel",
-      "behavior": "single and multiple expansion, independent collapse, and disabled triggers",
-      "accessibility": "named heading buttons with expanded, collapsed, and disabled states",
-      "motion": "static settled frames"
+      "visual": "compare the seven-invoice example and the three-invoice footer example in both themes",
+      "behavior": "keep the caption and total aligned with the data columns",
+      "accessibility": "column headers and invoice values remain readable",
+      "motion": "static initial frames"
     },
     "button": {
       "title": "Button",
@@ -529,19 +231,6 @@
       "accessibility": "selected and disabled states, panel association and traversal order",
       "motion": "selection indicator or panel transitions where present"
     },
-    "badge": {
-      "title": "Badge",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "reference": "apps/v4/examples/base/badge-demo.tsx",
-      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
-      "shadcnComparisonOrigin": {"swiftui-ios": [159, 0]},
-      "visual": "review all four badge variants in the default example",
-      "behavior": "static labels",
-      "accessibility": "each badge exposes its label",
-      "motion": "static reference"
-    },
     "separator": {
       "title": "Separator",
       "variant": "default",
@@ -550,81 +239,10 @@
       "reference": "apps/v4/examples/base/separator-demo.tsx",
       "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
       "shadcnComparisonOrigin": {"swiftui-ios": [6, 0]},
-      "visual": "review the rule and both surrounding text groups",
-      "behavior": "static divider",
-      "accessibility": "decorative separator is hidden",
-      "motion": "static reference"
-    },
-    "kbd": {
-      "title": "Kbd",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "reference": "apps/v4/examples/base/kbd-demo.tsx",
-      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
-      "shadcnComparisonOrigin": {"swiftui-ios": [159, 0]},
-      "visual": "review the modifier strip and Ctrl + B combination",
-      "behavior": "static screenshot",
-      "accessibility": "review native semantics",
-      "motion": "verify independently of static capture"
-    },
-    "skeleton": {
-      "title": "Skeleton",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "reference": "apps/v4/examples/base/skeleton-demo.tsx",
-      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
-      "shadcnComparisonOrigin": {"swiftui-ios": [0, 0]},
-      "visual": "review the avatar placeholder and both text placeholders",
-      "behavior": "static screenshot",
-      "accessibility": "review native semantics",
-      "motion": "verify independently of static capture"
-    },
-    "spinner": {
-      "title": "Spinner",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "reference": "apps/v4/examples/base/spinner-demo.tsx",
-      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
-      "shadcnComparisonOrigin": {"swiftui-ios": [0, 0]},
-      "visual": "review the progress ring and full payment row",
-      "behavior": "static screenshot",
-      "accessibility": "review native semantics",
-      "motion": "verify independently of static capture"
-    },
-    "progress": {
-      "title": "Progress",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPhone-17-Pro-Max",
-      "reference": "apps/v4/examples/base/progress-demo.tsx",
-      "shadcnComparisonViewport": {"swiftui-ios": [440, 520]},
-      "visual": "compare the complete 403-point track at 66 percent",
-      "behavior": "read the percentage from the supplied value",
-      "accessibility": "progress label and percentage value",
-      "motion": "static settled frame"
-    },
-    "input": {
-      "title": "Input",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "basic", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/input-demo.tsx",
-      "visual": "compare secure API Key fields in English and Arabic plus the standalone text field",
-      "behavior": "bind input text and use native secure entry for the API Key field",
-      "accessibility": "field label and secure entry where applicable",
-      "motion": "static settled frames"
+      "visual": "review the horizontal rule within the complete text example",
+      "behavior": "static horizontal rule",
+      "accessibility": "decorative rule is hidden from assistive technology",
+      "motion": "not applicable"
     },
     "alert": {
       "title": "Alert",
@@ -661,259 +279,6 @@
       "accessibility": "retain editor and button labels",
       "motion": "static settled frames"
     },
-    "label": {
-      "title": "Label",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "reference": "apps/v4/examples/base/label-demo.tsx",
-      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
-      "visual": "compare the complete checkbox and terms label",
-      "behavior": "the label is part of the bound native checkbox",
-      "accessibility": "a named checkbox with a checked value",
-      "motion": "static settled frames"
-    },
-    "field": {
-      "title": "Field",
-      "variant": "input",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "input", "status": "initial", "viewport": [402, 520]},
-          {"variant": "textarea", "status": "initial", "viewport": [402, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/field-input.tsx",
-      "visual": "compare both input fields and the complete feedback textarea",
-      "behavior": "support descriptions before and after content",
-      "accessibility": "named editors and readable descriptions",
-      "motion": "static settled frames"
-    },
-    "button-group": {
-      "title": "Button Group",
-      "variant": "size",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "size", "status": "initial", "viewport": [402, 520]},
-          {"variant": "orientation", "status": "initial", "viewport": [402, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/button-group-size.tsx",
-      "visual": "compare the three complete size rows and the vertical plus/minus group",
-      "behavior": "preserve each child's independent button action",
-      "accessibility": "group role, child order and independent button labels",
-      "motion": "static settled frames"
-    },
-    "toggle": {
-      "title": "Toggle",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520]},
-          {"variant": "default", "status": "pressed", "viewport": [402, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/toggle-demo.tsx",
-      "visual": "compare the complete Bookmark outline button off and on",
-      "behavior": "toggle a bound selection",
-      "accessibility": "button label and selected state",
-      "motion": "static settled frames"
-    },
-    "toggle-group": {
-      "title": "Toggle Group",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520]},
-          {"variant": "default", "status": "bold", "viewport": [402, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/toggle-group-demo.tsx",
-      "visual": "compare all three outline buttons with none or Bold selected",
-      "behavior": "preserve single and multiple selection policies",
-      "accessibility": "each item exposes its label and selection",
-      "motion": "static settled frames"
-    },
-    "slider": {
-      "title": "Slider",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]},
-          {"variant": "default", "status": "increased", "viewport": [402, 520], "referenceOrigin": [159, 0]},
-          {"variant": "disabled", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]},
-          {"variant": "rtl", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/slider-demo.tsx",
-      "visual": "compare the full track and thumb at 75, 76, disabled 50, and 75 in RTL",
-      "behavior": "bind a single value with step rounding, keyboard adjustment and logical direction",
-      "accessibility": "named adjustable control",
-      "motion": "static settled frames"
-    },
-    "input-otp": {
-      "title": "Input OTP",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520]},
-          {"variant": "four-digits", "status": "initial", "viewport": [402, 520]},
-          {"variant": "disabled", "status": "initial", "viewport": [402, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/input-otp-demo.tsx",
-      "visual": "compare six filled slots, four empty slots, and a disabled three-plus-three group",
-      "behavior": "bind one numeric code with configurable grouping",
-      "accessibility": "one editable field with code and disabled state",
-      "motion": "static settled frames"
-    },
-    "textarea": {
-      "title": "Textarea",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "field", "status": "initial", "viewport": [720, 520]},
-          {"variant": "disabled", "status": "initial", "viewport": [720, 520]},
-          {"variant": "invalid", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/textarea-demo.tsx",
-      "visual": "compare the editor, disabled surface, invalid outline, and Arabic placeholder",
-      "behavior": "bind multiline text and show and clear the focus ring",
-      "accessibility": "named multiline editor",
-      "motion": "static settled frames"
-    },
-    "command": {
-      "title": "Command",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "default", "status": "filtered", "viewport": [720, 520]},
-          {"variant": "default", "status": "empty", "viewport": [720, 520]},
-          {"variant": "default", "status": "loading", "viewport": [720, 520]},
-          {"variant": "footer", "status": "initial", "viewport": [720, 520]},
-          {"variant": "dialog", "status": "initial", "viewport": [720, 520]},
-          {"variant": "dialog", "status": "open", "viewport": [720, 520]},
-          {"variant": "shortcuts", "status": "open", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/command-demo.tsx",
-      "visual": "compare Nova search, grouped results, highlighted matches, the empty state and the Command Dialog trigger",
-      "behavior": "filter live, skip disabled rows, activate by Return or shortcut, keep the footer visible while loading or scrolling, and restore focus after dialog dismissal",
-      "accessibility": "named search, group headings, disabled buttons, and highlighted result",
-      "motion": "static settled frames"
-    },
-    "context-menu": {
-      "title": "Context Menu",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/context-menu-demo.tsx",
-      "visual": "compare the outlined 16:9 trigger and Arabic label",
-      "behavior": "long press the outline surface, choose a menu or submenu action, and skip disabled actions",
-      "accessibility": "named trigger and native menu actions",
-      "motion": "static settled frames"
-    },
-    "dropdown-menu": {
-      "title": "Dropdown Menu",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/dropdown-menu-demo.tsx",
-      "visual": "compare the collapsed Nova outline trigger and Arabic label",
-      "behavior": "use the native menu builder for groups, submenus, and disabled actions",
-      "accessibility": "native menu trigger named by its content",
-      "motion": "static settled frames"
-    },
-    "radio-group": {
-      "title": "Radio Group",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520]},
-          {"variant": "default", "status": "compact", "viewport": [402, 520]},
-          {"variant": "disabled", "status": "initial", "viewport": [402, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/radio-group-demo.tsx",
-      "visual": "compare all three radio rows and the selected indicator while retaining 44-point native touch targets",
-      "behavior": "select one enabled item and use arrow keys to wrap past disabled options",
-      "accessibility": "selected and disabled states, a single keyboard Tab stop, and a visible focus ring",
-      "motion": "static settled frames"
-    },
-    "checkbox": {
-      "title": "Checkbox",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520], "referenceOrigin": [12, 0]},
-          {"variant": "default", "status": "checked", "viewport": [402, 520], "referenceOrigin": [12, 0]},
-          {"variant": "basic", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]},
-          {"variant": "disabled", "status": "initial", "viewport": [402, 520], "referenceOrigin": [159, 0]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/checkbox-demo.tsx",
-      "visual": "compare the full four-row demo plus standalone basic and disabled fields",
-      "behavior": "toggle the bound checked value and preserve the mixed state transition",
-      "accessibility": "check state, label and disabled state",
-      "motion": "static settled frames"
-    },
-    "switch": {
-      "title": "Switch",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [402, 520]},
-          {"variant": "default", "status": "on", "viewport": [402, 520]},
-          {"variant": "disabled", "status": "initial", "viewport": [402, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/switch-demo.tsx",
-      "visual": "compare the complete labeled control in off, on, and disabled states",
-      "behavior": "activate the binding unless the switch is disabled",
-      "accessibility": "accessible name, on or off value, and enabled state",
-      "motion": "static settled frames"
-    },
     "popover": {
       "title": "Popover",
       "variant": "default",
@@ -940,6 +305,81 @@
       "behavior": "open, dismiss and return focus to the trigger",
       "accessibility": "panel content is reachable while open and absent after dismissal",
       "motion": "enter and exit with normal and reduced motion"
+    },
+    "accordion": {
+      "title": "Accordion",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [720, 520]},
+          {"variant": "default", "status": "returns-open", "viewport": [720, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [720, 520]},
+          {"variant": "multiple", "status": "initial", "viewport": [720, 520]},
+          {"variant": "rtl", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/accordion-demo.tsx",
+      "visual": "compare all headings, item dividers, the directional chevrons, and the expanded panel",
+      "behavior": "single and multiple expansion, independent collapse, and disabled triggers",
+      "accessibility": "named heading buttons with expanded, collapsed, and disabled states",
+      "motion": "static settled frames"
+    },
+    "radio-group": {
+      "title": "Radio Group",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPhone-17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "default", "status": "compact", "viewport": [402, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/radio-group-demo.tsx",
+      "visual": "compare all three radio rows and the selected indicator while retaining 44-point native touch targets",
+      "behavior": "select one enabled item and use arrow keys to wrap past disabled options",
+      "accessibility": "selected and disabled states, a single keyboard Tab stop, and a visible focus ring",
+      "motion": "static settled frames"
+    },
+    "switch": {
+      "title": "Switch",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "default", "status": "on", "viewport": [402, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/switch-demo.tsx",
+      "visual": "compare the complete labeled control in off, on, and disabled states",
+      "behavior": "activate the binding unless the switch is disabled",
+      "accessibility": "accessible name, on or off value, and enabled state",
+      "motion": "static settled frames"
+    },
+    "collapsible": {
+      "title": "Collapsible",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "default", "status": "open", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/collapsible-demo.tsx",
+      "visual": "compare the order heading, custom icon trigger, status and both expanded detail rows",
+      "behavior": "toggle the bound expansion while keeping the status visible",
+      "accessibility": "named button with expanded or collapsed value and hidden collapsed content",
+      "motion": "static settled frames"
     }
   }
 }

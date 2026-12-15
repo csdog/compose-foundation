@@ -122,6 +122,7 @@ fun CreatePreview02StyleOverviewCard(modifier: Modifier = Modifier) {
                     }
                 }
             }
+            CreatePreviewMenu()
         }
     }
 }

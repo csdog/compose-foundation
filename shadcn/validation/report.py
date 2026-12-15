@@ -74,23 +74,20 @@ def browser_failures(output, component, theme, passes):
 
 def screenshot_cases(plan, platform):
     for component, config in plan["components"].items():
-        if platform not in config.get("platforms", plan["platforms"]):
+        if platform not in config.get("platforms", [platform]):
             continue
         cases = config.get("platformCases", {}).get(platform)
-        has_case_directories = cases is not None
         if cases is None:
             cases = [{
                 "variant": config["variant"],
                 "status": config.get("platformStatus", {}).get(platform, config["status"]),
-                "viewport": config.get("shadcnComparisonViewport", {}).get(platform, ()),
-                "referenceOrigin": config.get("shadcnComparisonOrigin", {}).get(platform, (0, 0)),
             }]
         for case in cases:
             variant, status = case["variant"], case["status"]
             for theme in ("light", "dark"):
                 screenshot = Path(component, f"{component}-{variant}-{status}-{theme}.png")
                 capture = (Path(component, variant, status, f"{theme}.png")
-                           if has_case_directories else Path(component, "initial", f"{theme}.png"))
+                           if "viewport" in case else Path(component, "initial", f"{theme}.png"))
                 yield component, case, theme, screenshot, capture
 
 
@@ -289,8 +286,11 @@ def summarize(args, plan):
             columns = [platform, f"{component}/{case['variant']}/{case_status}", theme,
                        f"{labels[status]}（{safe_detail}）", reference]
             images = report_images(args.output, platform, screenshot, captured) if results else {}
+            config = plan["components"][component]
+            viewport = case.get("viewport", config.get("shadcnComparisonViewport", {}).get(platform, ()))
+            origin = case.get("referenceOrigin", config.get("shadcnComparisonOrigin", {}).get(platform, (0, 0)))
             upstream_change = shadcn_difference(args.output, artifact, screenshot, images,
-                                                case.get("viewport", ()), case.get("referenceOrigin", (0, 0)))
+                                                viewport, origin)
             overview_status = status if results is not None else "pending"
             overview_rows.append((platform, columns[1], theme, overview_status, against, baseline_source, images))
             paths = images.copy()
@@ -306,8 +306,11 @@ def summarize(args, plan):
     details = ["", "| 组件 | 首版上游参考与视觉审核 | 平台交互待验 | 无障碍待验 | 平台动画待验 |",
                "| --- | --- | --- | --- | --- |"]
     for component, case in plan["components"].items():
-        link = f"https://github.com/shadcn-ui/ui/blob/{plan['upstreamRevision']}/{case['reference']}"
-        details.append(f"| {component} | [源码示例]({link})，{case['visual']} | "
+        source = "无直接对应示例"
+        if reference := case.get("reference"):
+            link = f"https://github.com/shadcn-ui/ui/blob/{plan['upstreamRevision']}/{reference}"
+            source = f"[源码示例]({link})"
+        details.append(f"| {component} | {source}，{case['visual']} | "
                        f"{case['behavior']} | {case['accessibility']} | {case['motion']} |")
     details.extend(["", "差异图的透明区域表示像素一致，洋红越深表示差异越大。尺寸不同时，比较图将参考图与实拍图从左到右并排展示。设有共同视口的用例在该区域做像素比较。shadcn 比对结果供视觉审核。",
                     "各平台的设备交互、无障碍和动画仍需独立验收。", ""])
@@ -429,6 +432,13 @@ def main():
         plan["components"] = {component: plan["components"][component] for component in args.component}
     if (args.run or args.try_candidate) and not args.platform:
         parser.error("--run and --try-candidate require --platform")
+    if args.platform in plan["platforms"]:
+        selected = {slug: config for slug, config in plan["components"].items()
+                    if args.platform in config.get("platforms", [args.platform])}
+        unsupported = plan["components"].keys() - selected.keys() if args.component else set()
+        if unsupported:
+            parser.error(f"components unavailable on {args.platform}: {', '.join(sorted(unsupported))}")
+        plan["components"] = selected
     if args.run and args.report_only:
         parser.error("--run and --report-only cannot be combined")
     if args.report_only:
@@ -440,12 +450,6 @@ def main():
     if args.platform:
         if args.platform not in plan["platforms"] or args.baselines is None:
             parser.error("--platform requires a known platform and --baselines")
-        available = {slug for slug, _, _, _, _ in screenshot_cases(plan, args.platform)}
-        if args.component and set(args.component) - available:
-            parser.error(f"a selected component has no cases on {args.platform}")
-        plan["components"] = {slug: case for slug, case in plan["components"].items() if slug in available}
-        if not plan["components"]:
-            parser.error(f"no cases for {args.platform}")
         if args.run:
             return run_capture(args, plan)
         return capture_results(args, plan)
