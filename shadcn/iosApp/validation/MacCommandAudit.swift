@@ -165,7 +165,11 @@ enum MacCommandAudit {
         require(abs(results.contentView.bounds.minY - start) > 100, "Up wraps to the last result and scrolls")
         state.query = ""
         try? await Task.sleep(for: .milliseconds(180))
-        require(abs(results.contentView.bounds.minY - start) < 1, "Clearing the query restores the first section")
+        guard let restored = resultsScrollView(in: view) else {
+            require(false, "The cleared Command results must remain scrollable")
+            return
+        }
+        require(abs(restored.contentView.bounds.minY - start) < 1, "Clearing the query restores the first section")
     }
 
     private static func resultsScrollView(in view: NSView) -> NSScrollView? {
