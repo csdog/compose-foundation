@@ -177,6 +177,21 @@ enum MacTooltipInteractionAudit {
             require(!state.visible && darkPixels(in: host) == closed, "A temporary bubble times out")
 
             interaction.longPressed(presented: binding)
+            interaction.pointerChanged(true, presented: binding, delay: delay)
+            require(state.visible && !interaction.isLongPressVisible,
+                    "An already visible hint hands off to hover before its reveal delay")
+            interaction.pointerChanged(false, presented: binding, delay: delay)
+            require(!state.visible, "Leaving after the handoff dismisses the hover hint")
+
+            let vetoedBinding = Binding(get: { state.visible }, set: { _ in })
+            interaction.longPressed(presented: vetoedBinding)
+            interaction.pointerChanged(true, presented: vetoedBinding, delay: delay)
+            require(!state.visible && interaction.isLongPressVisible,
+                    "A rejected hover presentation leaves the temporary hint visible")
+            interaction.pointerChanged(false, presented: vetoedBinding, delay: delay)
+            require(!interaction.isLongPressVisible, "Leaving cancels the remaining touch hint")
+
+            interaction.longPressed(presented: binding)
             state.visible = true
             try? await Task.sleep(for: .milliseconds(100))
             state.visible = false
