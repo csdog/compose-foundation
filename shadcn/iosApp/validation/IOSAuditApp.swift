@@ -460,6 +460,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             case "button": captures = [(name, nil, { AnyView(ButtonInitialScreenshotFixture()) })]
             case "badge": captures = [(name, nil, { AnyView(BadgeInitialScreenshotFixture()) })]
             case "separator": captures = [(name, nil, { AnyView(SeparatorInitialScreenshotFixture()) })]
+            case "sidebar": captures = [(name, nil, { AnyView(SidebarInitialScreenshotFixture()) })]
             case "progress" where progressComparison:
                 captures = ProgressScreenshotFixture.Example.allCases.map { example in
                     ("progress-\(example.rawValue)-initial", nil,
@@ -2218,6 +2219,29 @@ private struct SeparatorInitialScreenshotFixture: View {
         .padding(.top, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct SidebarInitialScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen = false
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        Sidebar(isOpen: $isOpen) {
+            Text("Projects")
+        } content: {
+            SidebarTrigger(isOpen: $isOpen) {
+                Label("Toggle Sidebar", systemImage: "sidebar.left")
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 16, weight: .medium))
+            }
+            .buttonStyle(Shadcn.ButtonStyle(.ghost, size: .iconSmall))
+            .position(x: 50, y: 56)
+        }
+        .shadcnTheme(theme)
+        .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
 }
