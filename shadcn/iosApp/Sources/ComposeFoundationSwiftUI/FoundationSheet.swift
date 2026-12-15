@@ -15,12 +15,8 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @State private var edgePresentation: UUID?
     @State private var legacyContentHeight: CGFloat?
     #if os(macOS)
-    @State private var backdropDismissal: BackdropDismissal?
-
-    private struct BackdropDismissal: Equatable {
-        let presentation: UUID
-        let id = UUID()
-    }
+    @State private var edgeDismissalTask: Task<Void, Never>?
+    @State private var panelAttachment = EdgeSheetPanelAttachment.Tracker()
     #endif
 
     private let edgeTransitionDuration: TimeInterval = 0.20
@@ -131,7 +127,15 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     if isPresented { beginEdgePresentation() }
                 }
                 .onChange(of: isPresented) { presented in
-                    if presented { beginEdgePresentation() }
+                    if presented {
+                        beginEdgePresentation()
+                    } else {
+                        #if os(macOS)
+                        if let presentation = edgePresentation {
+                            finishEdgePresentationAfterPanelDetach(presentation)
+                        }
+                        #endif
+                    }
                 }
                 .onChange(of: edgePresentation) { presentation in
                     if presentation == nil, !isPresented { onDismiss() }
@@ -212,19 +216,20 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     private func beginEdgePresentation() {
         edgePresentation = UUID()
         #if os(macOS)
-        backdropDismissal = nil
+        edgeDismissalTask?.cancel()
+        edgeDismissalTask = nil
         #endif
     }
 
     @ViewBuilder
     private func animateEdge<Panel: View>(_ content: Panel) -> some View {
         let animated = content.animation(edgeAnimation, value: isPresented)
-        if #available(iOS 17, macOS 14, *) {
+        #if os(macOS)
+        animated
+        #else
+        if #available(iOS 17, *) {
             animated.transaction(value: isPresented) { transaction in
                 guard !isPresented, let presentation = edgePresentation else { return }
-                #if os(macOS)
-                guard backdropDismissal?.presentation != presentation else { return }
-                #endif
                 transaction.addAnimationCompletion(criteria: .removed) {
                     notifyEdgeDismissal(of: presentation)
                 }
@@ -232,26 +237,40 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         } else {
             animated
         }
+        #endif
     }
 
     private func finishLegacyEdgePresentation() {
-        if #available(iOS 17, macOS 14, *) { return }
+        #if os(iOS)
+        if #available(iOS 17, *) { return }
         guard !isPresented, let presentation = edgePresentation else { return }
         let delay = reduceMotion ? 0 : edgeTransitionDuration
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             notifyEdgeDismissal(of: presentation)
         }
+        #endif
     }
 
+    #if os(macOS)
+    private func finishEdgePresentationAfterPanelDetach(_ presentation: UUID) {
+        edgeDismissalTask?.cancel()
+        let panel = panelAttachment.view
+        edgeDismissalTask = Task { @MainActor in
+            // The binding can close without an animation completion. AppKit owns panel removal.
+            await panel?.waitUntilDetached()
+            guard !Task.isCancelled, !isPresented, edgePresentation == presentation else { return }
+            edgeDismissalTask = nil
+            edgePresentation = nil
+        }
+    }
+    #else
     private func notifyEdgeDismissal(of presentation: UUID) {
         DispatchQueue.main.async {
             guard !isPresented, edgePresentation == presentation else { return }
             edgePresentation = nil
-            #if os(macOS)
-            if backdropDismissal?.presentation == presentation { backdropDismissal = nil }
-            #endif
         }
     }
+    #endif
 
     private func panelSurface(edge: Edge, size: CGSize, palette: Palette) -> some View {
         let horizontal = edge == .leading || edge == .trailing
@@ -259,6 +278,13 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         let width = horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width
 
         return styledPanel(palette, fullHeight: horizontal)
+            #if os(macOS)
+            .background(
+                EdgeSheetPanelAttachment(tracker: panelAttachment)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            )
+            #endif
             .frame(width: max(1, width), height: horizontal ? size.height : nil)
             .background(palette.card)
             .overlay(
@@ -372,32 +398,23 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     private func closeFromBackdrop() {
+        guard isPresented else { return }
         #if os(macOS)
-        if #available(macOS 14, *), let presentation = edgePresentation {
-            guard isPresented, backdropDismissal?.presentation != presentation else { return }
-            let dismissal = BackdropDismissal(presentation: presentation)
-            withAnimation(edgeAnimation, completionCriteria: .removed, {
-                close()
-                guard !isPresented else { return }
-                backdropDismissal = dismissal
-                endEditingAfterBackdropClose()
-            }, completion: {
-                if backdropDismissal == dismissal { notifyEdgeDismissal(of: presentation) }
-            })
-            return
+        let event = NSApp.currentEvent
+        let window = event?.window ?? NSApp.keyWindow
+        let editor = window?.firstResponder as? NSTextView
+        let editorDelegate = editor?.delegate
+        let request = {
+            close()
+            // A controlled binding may decline dismissal. Keep its editor active in that case.
+            if !isPresented, let window, let editor, editor.isFieldEditor,
+               window.firstResponder === editor, editor.delegate === editorDelegate {
+                window.makeFirstResponder(window.contentView)
+            }
         }
-        #endif
+        withAnimation(edgeAnimation) { request() }
+        #else
         close()
-        if !isPresented { endEditingAfterBackdropClose() }
-    }
-
-    @MainActor
-    private func endEditingAfterBackdropClose() {
-        #if os(macOS)
-        if let window = NSApplication.shared.keyWindow,
-           let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
-            window.makeFirstResponder(window.contentView)
-        }
         #endif
     }
 
@@ -405,6 +422,47 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         if isPresented { isPresented = false }
     }
 }
+
+#if os(macOS)
+private struct EdgeSheetPanelAttachment: NSViewRepresentable {
+    @MainActor
+    final class Tracker {
+        weak var view: AttachmentView?
+    }
+
+    final class AttachmentView: NSView {
+        private var detachWaiters: [UUID: AsyncStream<Void>.Continuation] = [:]
+
+        func waitUntilDetached() async {
+            guard window != nil, !Task.isCancelled else { return }
+            let id = UUID()
+            let (stream, continuation) = AsyncStream<Void>.makeStream()
+            detachWaiters[id] = continuation
+            defer { detachWaiters.removeValue(forKey: id) }
+            var iterator = stream.makeAsyncIterator()
+            _ = await iterator.next()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil {
+                for waiter in detachWaiters.values { waiter.finish() }
+                detachWaiters.removeAll()
+            }
+        }
+    }
+
+    let tracker: Tracker
+
+    func makeNSView(context: Context) -> AttachmentView {
+        let view = AttachmentView()
+        tracker.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: AttachmentView, context: Context) {}
+}
+#endif
 
 private struct SheetContentHeight: PreferenceKey {
     static let defaultValue: CGFloat = 0
