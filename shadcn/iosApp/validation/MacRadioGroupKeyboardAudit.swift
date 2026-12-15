@@ -23,10 +23,10 @@ private struct RadioGroupAuditFixture: View {
         let descriptions = CommandLine.arguments.contains("--descriptions")
             ? ["regular": "Standard spacing", "compact": "Dense spacing"] : [:]
         VStack(alignment: .leading, spacing: 10) {
-            FoundationRadioGroup([
-                FoundationChoice("Regular", value: "regular"),
-                FoundationChoice("Restricted", value: "restricted", isEnabled: false),
-                FoundationChoice("Compact", value: "compact"),
+            RadioGroup([
+                Choice("Regular", value: "regular"),
+                Choice("Restricted", value: "restricted", isEnabled: false),
+                Choice("Compact", value: "compact"),
             ], selection: Binding(get: { state.selection }, set: { value in state.select(value) }),
                descriptions: descriptions)
                 .disabled(!state.enabled)
@@ -37,7 +37,7 @@ private struct RadioGroupAuditFixture: View {
         }
         .padding(24)
         .frame(width: 300, height: 230)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
     }
 }

@@ -8,11 +8,70 @@ final class IOSAuditApp: NSObject, UIApplicationDelegate {}
 @objc(IOSAuditSceneDelegate)
 final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     var window: UIWindow?
+    private var animationMarker: UIWindow?
+    private var comparisonFontsRegistered = false
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: windowScene)
         self.window = window
+
+        if ProcessInfo.processInfo.arguments.contains("--progress-motion") {
+            window.rootViewController = UIHostingController(rootView: IOSProgressMotionFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
+        if ProcessInfo.processInfo.arguments.contains("--progress-accessibility") {
+            window.rootViewController = UIHostingController(rootView: ProgressAccessibilityFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
+        if ProcessInfo.processInfo.arguments.contains("--sheet-animation") {
+            window.overrideUserInterfaceStyle = .light
+            let marker = UIWindow(windowScene: windowScene)
+            marker.rootViewController = UIViewController()
+            marker.windowLevel = .alert
+            marker.isUserInteractionEnabled = false
+            marker.backgroundColor = .clear
+            let signal = UIView(frame: CGRect(x: 0, y: 64, width: 16, height: 16))
+            signal.backgroundColor = .red
+            let heartbeat = UIView(frame: CGRect(x: 20, y: 64, width: 16, height: 16))
+            heartbeat.backgroundColor = .blue
+            // Keep simulator video emitting frames without changing the cropped comparison region.
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 0.2
+            pulse.toValue = 1
+            pulse.duration = 0.5
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            heartbeat.layer.add(pulse, forKey: "recordingHeartbeat")
+            marker.rootViewController?.view.backgroundColor = .clear
+            marker.rootViewController?.view.addSubview(signal)
+            marker.rootViewController?.view.addSubview(heartbeat)
+            animationMarker = marker
+            let state = SheetAnimationState {
+                signal.backgroundColor = .green
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.25) {
+                    signal.backgroundColor = .blue
+                }
+            }
+            window.rootViewController = UIHostingController(rootView: SheetAnimationFixture(state: state))
+            window.makeKeyAndVisible()
+            marker.isHidden = false
+            return
+        }
+
+        if ProcessInfo.processInfo.arguments.contains("--code-block-copy-interaction") {
+            let arguments = ProcessInfo.processInfo.arguments
+            window.rootViewController = UIHostingController(rootView: CodeBlockCopyInteractionFixture(
+                disabled: arguments.contains("--code-block-copy-disabled"),
+                keepsFeedbackDuringContentChange: arguments.contains("--code-block-copy-content-change")
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
 
         if ProcessInfo.processInfo.arguments.contains("--combobox-interaction") {
             window.rootViewController = UIHostingController(rootView: ComboboxInteractionFixture())
@@ -21,7 +80,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--choice-groups-interaction") {
-            window.rootViewController = UIHostingController(rootView: ChoiceGroupsInteractionFixture())
+            window.rootViewController = UIHostingController(rootView: ChoiceGroupsInteractionFixture(
+                usesNativeSelect: ProcessInfo.processInfo.arguments.contains("--native-select-control")
+            ))
             window.makeKeyAndVisible()
             return
         }
@@ -29,7 +90,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         if ProcessInfo.processInfo.arguments.contains("--calendar-navigation") {
             window.rootViewController = UIHostingController(rootView: ScrollView {
                 CalendarNavigationFixture()
-            }.foundationTheme(FoundationTheme(preset: .nova)))
+            }.shadcnTheme(Theme(preset: .nova)))
             window.makeKeyAndVisible()
             return
         }
@@ -41,6 +102,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--message-scroller-interaction") {
+            window.rootViewController = UIHostingController(rootView: MessageScrollerTouchFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--theme-presets") {
             window.rootViewController = UIHostingController(rootView: ThemePresetsInteractionFixture())
             window.makeKeyAndVisible()
@@ -48,37 +115,28 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
 
         if ProcessInfo.processInfo.arguments.contains("--menus-interaction") {
-            window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture())
+            let arguments = ProcessInfo.processInfo.arguments
+            let scope: MenuGroupsInteractionFixture.Scope
+            if arguments.contains("--menus-menubar-only") {
+                scope = .menubar
+            } else if arguments.contains("--menus-navigation-only") {
+                scope = .navigation
+            } else {
+                scope = .both
+            }
+            window.rootViewController = UIHostingController(rootView: MenuGroupsInteractionFixture(
+                rightToLeft: arguments.contains("--menus-rtl"), scope: scope,
+                includesOutsideInput: arguments.contains("--menus-outside-input"),
+                showsOverflowNavigation: arguments.contains("--menus-navigation-overflow")
+            ))
             window.makeKeyAndVisible()
             return
         }
 
-        if ProcessInfo.processInfo.arguments.contains("--dropdown-menu-interaction") {
-            window.rootViewController = UIHostingController(rootView: DropdownMenuInteractionFixture())
-            window.makeKeyAndVisible()
-            return
-        }
-
-        if ProcessInfo.processInfo.arguments.contains("--context-menu-interaction") {
-            window.rootViewController = UIHostingController(rootView: ContextMenuInteractionFixture())
-            window.makeKeyAndVisible()
-            return
-        }
-
-        if ProcessInfo.processInfo.arguments.contains("--command-interaction") {
-            window.rootViewController = UIHostingController(rootView: CommandInteractionFixture())
-            window.makeKeyAndVisible()
-            return
-        }
-
-        if ProcessInfo.processInfo.arguments.contains("--command-dialog-interaction") {
-            window.rootViewController = UIHostingController(rootView: CommandDialogInteractionFixture())
-            window.makeKeyAndVisible()
-            return
-        }
-
-        if ProcessInfo.processInfo.arguments.contains("--command-states-interaction") {
-            window.rootViewController = UIHostingController(rootView: CommandStatesInteractionFixture())
+        if ProcessInfo.processInfo.arguments.contains("--dialog-touch") {
+            window.rootViewController = UIHostingController(rootView: DialogTouchAuditFixture(
+                centered: ProcessInfo.processInfo.arguments.contains("--centered-dialog-touch")
+            ))
             window.makeKeyAndVisible()
             return
         }
@@ -95,8 +153,23 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--drawer-slots") {
+            window.rootViewController = UIHostingController(rootView: DrawerSlotsTouchFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--popover-focus") {
-            window.rootViewController = UIHostingController(rootView: PopoverFocusInteractionFixture())
+            let arguments = ProcessInfo.processInfo.arguments
+            let entry: PopoverFocusInteractionFixture.Entry
+            if arguments.contains("--popover-stock-trigger") {
+                entry = .stock
+            } else if arguments.contains("--popover-trigger") {
+                entry = .slot
+            } else {
+                entry = .legacy
+            }
+            window.rootViewController = UIHostingController(rootView: PopoverFocusInteractionFixture(entry: entry))
             window.makeKeyAndVisible()
             return
         }
@@ -144,9 +217,169 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         return directory
     }
 
+    private typealias AlertCardComparison = (filename: String, viewport: [Int], content: () -> AnyView)
+
+    private func loadAlertCardComparisons(_ name: String, explicit: Bool) throws -> [AlertCardComparison] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        if !explicit && ["geist_regular", "geist_medium"].contains(where: {
+            Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
+        }) {
+            return []
+        }
+        let cases = try AlertCardScreenshotCase.load(name, from: Data(contentsOf: manifest))
+        return try cases.map { item in
+            let filename = "\(name)-\(item.variant)-initial"
+            if name == "alert", let variant = AlertScreenshotFixture.Example(rawValue: item.variant) {
+                return (filename, item.viewport, { AnyView(AlertScreenshotFixture(example: variant)) })
+            }
+            if name == "card", let variant = CardScreenshotFixture.Example(rawValue: item.variant) {
+                return (filename, item.viewport, { AnyView(CardScreenshotFixture(example: variant)) })
+            }
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: filename])
+        }
+    }
+
+    private func captureAlertCardComparison(
+        _ item: AlertCardComparison, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    ) async throws {
+        let scheme: ColorScheme = dark ? .dark : .light
+        window.overrideUserInterfaceStyle = dark ? .dark : .light
+        let host = UIHostingController(rootView: item.content()
+            .environment(\.colorScheme, scheme)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        root.addChild(host)
+        host.view.frame = root.view.bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        root.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 32_000_000)
+        var bounds = root.view.bounds
+        guard CGFloat(item.viewport[0]) <= bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Viewport \(item.viewport) does not fit \(bounds.size) for \(item.filename)"
+            ])
+        }
+        bounds.size = CGSize(width: item.viewport[0], height: item.viewport[1])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        var captureSucceeded = false
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+        }
+        guard captureSucceeded, let data = image.pngData() else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: item.filename])
+        }
+        let appearance = dark ? "dark" : "light"
+        try data.write(to: outputDirectory.appendingPathComponent("\(item.filename)-\(appearance).png"))
+    }
+
     private func saveSummary(_ result: String) throws {
         let outputDirectory = try prepareOutputDirectory()
         try result.write(to: outputDirectory.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+    }
+
+    private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
+
+    private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
+        guard ["accordion", "collapsible", "radio-group", "switch", "table", "toast"].contains(name),
+              let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        if !explicit && name != "toast" {
+            // The Table comparison viewport requires the tablet selected by the capture plan.
+            if name == "table" || ["geist_regular", "geist_medium"].contains(where: {
+                Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
+            }) {
+                return []
+            }
+        }
+        let cases = try PlannedScreenshotCase.load(name, from: Data(contentsOf: manifest))
+        return try cases.map { item in
+            let invalidCase = CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(name)-\(item.caseName)"])
+            switch name {
+            case "accordion":
+                guard let example = AccordionScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
+                return ("accordion-\(item.caseName)", item.viewport, {
+                    AnyView(AccordionScreenshotFixture(example: example))
+                })
+            case "collapsible":
+                guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
+                return ("collapsible-\(item.caseName)", item.viewport, {
+                    AnyView(CollapsibleScreenshotFixture(expanded: item.status == "open"))
+                })
+            case "table":
+                guard item.status == "initial", let example = TableScreenshotFixture.Example(rawValue: item.variant)
+                else { throw invalidCase }
+                return ("table-\(item.caseName)", item.viewport, {
+                    AnyView(TableScreenshotFixture(example: example))
+                })
+            case "radio-group":
+                guard let example = RadioGroupScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
+                return ("radio-group-\(item.caseName)", item.viewport, {
+                    AnyView(RadioGroupScreenshotFixture(example: example))
+                })
+            case "switch":
+                guard let example = SwitchScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
+                return ("switch-\(item.caseName)", item.viewport, {
+                    AnyView(SwitchScreenshotFixture(example: example))
+                })
+            case "toast":
+                guard let example = ToastScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
+                let viewport = CGSize(width: item.viewport[0], height: item.viewport[1])
+                return ("toast-\(item.caseName)", item.viewport, {
+                    AnyView(ToastScreenshotFixture(example: example, viewport: viewport))
+                })
+            default:
+                throw invalidCase
+            }
+        }
+    }
+
+    private func capturePlannedScreenshot(
+        _ item: PlannedCapture, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    ) async throws {
+        let scheme: ColorScheme = dark ? .dark : .light
+        window.overrideUserInterfaceStyle = dark ? .dark : .light
+        let host = UIHostingController(rootView: item.comparison()
+            .environment(\.colorScheme, scheme)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        root.addChild(host)
+        host.view.frame = root.view.bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        root.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 32_000_000)
+
+        var bounds = root.view.bounds
+        guard CGFloat(item.viewport[0]) <= bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Viewport \(item.viewport) does not fit \(bounds.size) for \(item.filename)"
+            ])
+        }
+        bounds.size = CGSize(width: item.viewport[0], height: item.viewport[1])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        var captureSucceeded = false
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+        }
+        guard captureSucceeded, let data = image.pngData() else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: item.filename])
+        }
+        let appearance = dark ? "dark" : "light"
+        try data.write(to: outputDirectory.appendingPathComponent("\(item.filename)-\(appearance).png"))
     }
 
     private func captureFixtures(in root: UIViewController, window: UIWindow) async throws -> Int {
@@ -163,205 +396,36 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             let prefix = "--audit-component="
             return argument.hasPrefix(prefix) ? String(argument.dropFirst(prefix.count)) : nil
         }
-        let names = requested.isEmpty ? Set(fixtures.keys) : Set(requested)
+        var names = requested.isEmpty ? Set(fixtures.keys) : Set(requested)
         guard names.isSubset(of: fixtures.keys) else {
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSLocalizedDescriptionKey: "Unknown audit component"])
         }
+        let calendarCases = try names.contains("calendar") ? loadCalendarCases() : []
+        if !calendarCases.isEmpty { names.remove("calendar") }
+        if #available(iOS 16, *), names.contains("button") {
+            try ButtonTypographyProbe.verifyDynamicType()
+        }
 
         let outputDirectory = try prepareOutputDirectory()
-        let comparisonFixtures: [String: () -> AnyView] = [
-            "label": { AnyView(LabelFieldScreenshotFixture(example: .label)) },
-            "badge": { AnyView(BadgeInitialScreenshotFixture()) },
-            "button": { AnyView(ButtonInitialScreenshotFixture()) },
-            "separator": { AnyView(SeparatorInitialScreenshotFixture()) },
-            "kbd": { AnyView(StatusInitialScreenshotFixture(example: .kbd)) },
-            "skeleton": { AnyView(StatusInitialScreenshotFixture(example: .skeleton)) },
-            "spinner": { AnyView(StatusInitialScreenshotFixture(example: .spinner)) },
-            "progress": { AnyView(StatusInitialScreenshotFixture(example: .progress)) },
-            "tabs": { AnyView(TabsInitialScreenshotFixture()) },
-        ]
-        typealias Capture = (filename: String, content: (() -> AnyView)?)
-        let variantFixtures: [String: [Capture]] = [
-            "theme": FoundationStylePreset.allCases.map { preset in
-                ("theme-\(preset.rawValue)-initial", { AnyView(ThemePresetScreenshotFixture(preset: preset)) })
-            },
-            "carousel": [
-                ("carousel-default-initial", { AnyView(CarouselScreenshotFixture(rightToLeft: false)) }),
-                ("carousel-rtl-initial", { AnyView(CarouselScreenshotFixture(rightToLeft: true)) }),
-            ],
-            "toast": ToastScreenshotFixture.Example.allCases.map { example in
-                ("toast-\(example.rawValue)", { AnyView(ToastScreenshotFixture(example: example)) })
-            },
-            "select": SelectScreenshotFixture.Example.allCases.map { example in
-                ("select-\(example.rawValue)-initial", { AnyView(SelectScreenshotFixture(example: example)) })
-            },
-            "combobox": ComboboxScreenshotFixture.Example.allCases.map { example in
-                ("combobox-\(example.rawValue)-initial", { AnyView(ComboboxScreenshotFixture(example: example)) })
-            },
-            "navigation-menu": [
-                ("navigation-menu-default-initial", { AnyView(NavigationMenuScreenshotFixture(rightToLeft: false)) }),
-                ("navigation-menu-rtl-initial", { AnyView(NavigationMenuScreenshotFixture(rightToLeft: true)) }),
-            ],
-            "menubar": [
-                ("menubar-default-initial", { AnyView(MenubarScreenshotFixture(rightToLeft: false)) }),
-                ("menubar-rtl-initial", { AnyView(MenubarScreenshotFixture(rightToLeft: true)) }),
-            ],
-            "calendar": CalendarScreenshotFixture.Example.allCases.map { example in
-                ("calendar-\(example.rawValue)-initial", { AnyView(CalendarScreenshotFixture(example: example)) })
-            },
-            "sheet": [
-                ("sheet-default-initial", { AnyView(SheetScreenshotFixture(isOpen: false)) }),
-                ("sheet-default-open", { AnyView(SheetScreenshotFixture(isOpen: true)) }),
-                ("sheet-rtl-initial", { AnyView(SheetScreenshotFixture(isOpen: false, rightToLeft: true)) }),
-                ("sheet-rtl-open", { AnyView(SheetScreenshotFixture(isOpen: true, rightToLeft: true)) }),
-                ("sheet-side-initial", { AnyView(SheetSidesScreenshotFixture(open: nil)) }),
-                ("sheet-side-open", { AnyView(SheetSidesScreenshotFixture(open: .top)) }),
-                ("sheet-side-bottom-open", { AnyView(SheetSidesScreenshotFixture(open: .bottom)) }),
-                ("sheet-side-left-open", { AnyView(SheetSidesScreenshotFixture(open: .left)) }),
-            ],
-            "dialog": [
-                ("dialog-default-initial", { AnyView(DialogScreenshotFixture(isOpen: false)) }),
-                ("dialog-default-open", { AnyView(DialogScreenshotFixture(isOpen: true)) }),
-            ],
-            "drawer": [
-                ("drawer-default-initial", { AnyView(DrawerScreenshotFixture(isOpen: false)) }),
-                ("drawer-default-open", { AnyView(DrawerScreenshotFixture(isOpen: true)) }),
-            ],
-            "alert-dialog": AlertDialogScreenshotFixture.Example.allCases.flatMap { example in
-                [false, true].map { isOpen in
-                    let state = isOpen ? "open" : "initial"
-                    return ("alert-dialog-\(example.rawValue)-\(state)", {
-                        AnyView(AlertDialogScreenshotFixture(example: example, isOpen: isOpen))
-                    })
-                }
-            } + [
-                ("alert-dialog-rtl-initial", { AnyView(AlertDialogRTLScreenshotFixture(initialPanel: nil)) }),
-                ("alert-dialog-rtl-open", { AnyView(AlertDialogRTLScreenshotFixture(initialPanel: .regular)) }),
-                ("alert-dialog-rtl-small-open", { AnyView(AlertDialogRTLScreenshotFixture(initialPanel: .small)) }),
-            ],
-            "tooltip": [
-                ("tooltip-default-initial", { AnyView(TooltipScreenshotFixture(isOpen: false)) }),
-                ("tooltip-default-open", { AnyView(TooltipScreenshotFixture(isOpen: true)) }),
-            ],
-            "table": TableScreenshotFixture.Example.allCases.map { example in
-                ("table-\(example.rawValue)-initial", { AnyView(TableScreenshotFixture(example: example)) })
-            },
-            "input-group": InputGroupScreenshotFixture.Example.allCases.map { example in
-                ("input-group-\(example.rawValue)-initial", { AnyView(InputGroupScreenshotFixture(example: example)) })
-            },
-            "pagination": PaginationScreenshotFixture.Example.allCases.map { example in
-                ("pagination-\(example.rawValue)-initial", { AnyView(PaginationScreenshotFixture(example: example)) })
-            },
-            "scroll-area": ScrollAreaScreenshotFixture.Example.allCases.map { example in
-                ("scroll-area-\(example.rawValue)-initial", { AnyView(ScrollAreaScreenshotFixture(example: example)) })
-            },
-            "aspect-ratio": AspectRatioScreenshotFixture.Example.allCases.map { example in
-                ("aspect-ratio-\(example.rawValue)-initial", { AnyView(AspectRatioScreenshotFixture(example: example)) })
-            },
-            "item": ItemScreenshotFixture.Example.allCases.map { example in
-                ("item-\(example.rawValue)-initial", { AnyView(ItemScreenshotFixture(example: example)) })
-            },
-            "avatar": AvatarScreenshotFixture.Example.allCases.map { example in
-                ("avatar-\(example.rawValue)-initial", { AnyView(AvatarScreenshotFixture(example: example)) })
-            },
-            "breadcrumb": BreadcrumbScreenshotFixture.Example.allCases.map { example in
-                ("breadcrumb-\(example.rawValue)-initial", { AnyView(BreadcrumbScreenshotFixture(example: example)) })
-            },
-            "empty": [
-                ("empty-default-initial", { AnyView(EmptyScreenshotFixture(outlined: false)) }),
-                ("empty-outline-initial", { AnyView(EmptyScreenshotFixture(outlined: true)) }),
-            ],
-            "collapsible": [
-                ("collapsible-default-initial", { AnyView(CollapsibleScreenshotFixture(expanded: false)) }),
-                ("collapsible-default-open", { AnyView(CollapsibleScreenshotFixture(expanded: true)) }),
-            ],
-            "accordion": AccordionScreenshotFixture.Example.allCases.map { example in
-                ("accordion-\(example.rawValue)", { AnyView(AccordionScreenshotFixture(example: example)) })
-            },
-            "alert": [
-                ("alert-basic-initial", { AnyView(AlertScreenshotFixture(destructive: false)) }),
-                ("alert-destructive-initial", { AnyView(AlertScreenshotFixture(destructive: true)) }),
-            ],
-            "card": [
-                ("card-default-initial", { AnyView(CardScreenshotFixture(small: false)) }),
-                ("card-small-initial", { AnyView(CardScreenshotFixture(small: true)) }),
-            ],
-            "field": [
-                ("field-input-initial", { AnyView(LabelFieldScreenshotFixture(example: .input)) }),
-                ("field-textarea-initial", { AnyView(LabelFieldScreenshotFixture(example: .textarea)) }),
-            ],
-            "button-group": [
-                ("button-group-size-initial", { AnyView(ButtonGroupScreenshotFixture(vertical: false)) }),
-                ("button-group-orientation-initial", { AnyView(ButtonGroupScreenshotFixture(vertical: true)) }),
-            ],
-            "switch": SwitchScreenshotFixture.Example.allCases.map { example in
-                ("switch-\(example.rawValue)", { AnyView(SwitchScreenshotFixture(example: example)) })
-            },
-            "checkbox": CheckboxScreenshotFixture.Example.allCases.map { example in
-                ("checkbox-\(example.rawValue)", { AnyView(CheckboxScreenshotFixture(example: example)) })
-            },
-            "radio-group": RadioGroupScreenshotFixture.Example.allCases.map { example in
-                ("radio-group-\(example.rawValue)", { AnyView(RadioGroupScreenshotFixture(example: example)) })
-            },
-            "input": [
-                ("input-default-initial", { AnyView(TextFieldScreenshotFixture(example: .input)) }),
-                ("input-basic-initial", { AnyView(TextFieldScreenshotFixture(example: .basicInput)) }),
-                ("input-rtl-initial", { AnyView(TextFieldScreenshotFixture(example: .rtlInput)) }),
-            ],
-            "input-otp": InputOtpScreenshotFixture.Example.allCases.map { example in
-                ("input-otp-\(example.rawValue)", { AnyView(InputOtpScreenshotFixture(example: example)) })
-            },
-            "slider": SliderScreenshotFixture.Example.allCases.map { example in
-                ("slider-\(example.rawValue)", { AnyView(SliderScreenshotFixture(example: example)) })
-            },
-            "toggle": [
-                ("toggle-default-initial", { AnyView(ToggleScreenshotFixture(grouped: false, selected: false)) }),
-                ("toggle-default-pressed", { AnyView(ToggleScreenshotFixture(grouped: false, selected: true)) }),
-            ],
-            "toggle-group": [
-                ("toggle-group-default-initial", { AnyView(ToggleScreenshotFixture(grouped: true, selected: false)) }),
-                ("toggle-group-default-bold", { AnyView(ToggleScreenshotFixture(grouped: true, selected: true)) }),
-            ],
-            "textarea": [
-                ("textarea-default-initial", { AnyView(TextFieldScreenshotFixture(example: .textarea)) }),
-                ("textarea-field-initial", { AnyView(TextFieldScreenshotFixture(example: .textareaField)) }),
-                ("textarea-disabled-initial", { AnyView(TextFieldScreenshotFixture(example: .textareaDisabled)) }),
-                ("textarea-invalid-initial", { AnyView(TextFieldScreenshotFixture(example: .textareaInvalid)) }),
-                ("textarea-rtl-initial", { AnyView(TextFieldScreenshotFixture(example: .textareaRTL)) }),
-            ],
-            "dropdown-menu": [
-                ("dropdown-menu-default-initial", { AnyView(DropdownMenuScreenshotFixture(rtl: false)) }),
-                ("dropdown-menu-rtl-initial", { AnyView(DropdownMenuScreenshotFixture(rtl: true)) }),
-            ],
-            "context-menu": [
-                ("context-menu-default-initial", { AnyView(ContextMenuScreenshotFixture(rtl: false)) }),
-                ("context-menu-rtl-initial", { AnyView(ContextMenuScreenshotFixture(rtl: true)) }),
-            ],
-            "command": [
-                ("command-default-initial", { AnyView(CommandScreenshotFixture(query: "")) }),
-                ("command-default-filtered", { AnyView(CommandScreenshotFixture(query: "Calendar")) }),
-                ("command-default-empty", { AnyView(CommandScreenshotFixture(query: "xyz")) }),
-                ("command-default-loading", { AnyView(CommandScreenshotFixture(query: "xyz", loading: true, showsFooter: true)) }),
-                ("command-footer-initial", { AnyView(CommandScreenshotFixture(query: "", showsFooter: true)) }),
-                ("command-dialog-initial", { AnyView(CommandDialogScreenshotFixture(open: false)) }),
-                ("command-dialog-open", { AnyView(CommandDialogScreenshotFixture(open: true)) }),
-                ("command-shortcuts-open", { AnyView(CommandShortcutsScreenshotFixture()) }),
-            ],
-        ]
+        let hasComparisonPlan = Bundle.main.url(forResource: "parity-plan", withExtension: "json") != nil
+        if hasComparisonPlan, !names.isDisjoint(with: ["popover", "progress"]) {
+            try registerComparisonFonts()
+        }
         let popoverCases = try names.contains("popover") ? loadPopoverCases() : []
-        let useComparisonFixtures = (names.contains("hover-card")
-            || !names.isDisjoint(with: Set(comparisonFixtures.keys).union(variantFixtures.keys)))
-            && Bundle.main.url(forResource: "geist_medium", withExtension: "ttf") != nil
-        if useComparisonFixtures || !popoverCases.isEmpty {
-            try registerParityFonts()
-        }
-        if useComparisonFixtures, names.contains("scroll-area"),
-           !(0..<3).allSatisfy({ Bundle.main.url(forResource: "scroll_area_art_\($0)", withExtension: "jpg") != nil }) {
-            throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Scroll Area artwork is missing"])
-        }
-        let viewports = useComparisonFixtures ? try loadComparisonViewports() : [:]
         var count = 0
         for name in names.sorted() {
+            let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
+            if !plannedCaptures.isEmpty {
+                if name != "table", name != "toast", !comparisonFontsRegistered { try registerComparisonFonts() }
+                for item in plannedCaptures {
+                    for dark in [false, true] {
+                        try await capturePlannedScreenshot(item, dark: dark, root: root, window: window,
+                                                           outputDirectory: outputDirectory)
+                        count += 1
+                    }
+                }
+                continue
+            }
             if name == "popover", !popoverCases.isEmpty {
                 for item in popoverCases {
                     for dark in [false, true] {
@@ -371,37 +435,43 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     }
                 }
                 continue
-            }
-            if name == "hover-card", useComparisonFixtures {
-                for isOpen in [false, true] {
-                    let filename = "hover-card-default-\(isOpen ? "open" : "initial")"
-                    guard let viewport = viewports[filename] else { throw CocoaError(.fileReadCorruptFile) }
+            } else if name == "alert" || name == "card" {
+                let cases = try loadAlertCardComparisons(name, explicit: requested.contains(name))
+                if !cases.isEmpty {
+                    if !comparisonFontsRegistered { try registerComparisonFonts() }
                     for dark in [false, true] {
-                        try await captureFloatingPanel(filename: filename, isOpen: isOpen, viewport: viewport,
-                                                       dark: dark, root: root, window: window,
-                                                       outputDirectory: outputDirectory,
-                                                       content: HoverCardScreenshotFixture(isOpen: isOpen))
-                        count += 1
+                        for item in cases {
+                            try await captureAlertCardComparison(item, dark: dark, root: root, window: window,
+                                                                 outputDirectory: outputDirectory)
+                            count += 1
+                        }
                     }
+                    continue
                 }
-                continue
             }
             guard let fixture = fixtures[name] else { continue }
-            let captures: [Capture]
-            if useComparisonFixtures, let variants = variantFixtures[name] {
-                captures = variants
-            } else {
-                captures = [(name, useComparisonFixtures ? comparisonFixtures[name] : nil)]
-            }
-            for (filename, comparisonFixture) in captures {
-                for dark in [false, true] {
-                    let scheme: ColorScheme = dark ? .dark : .light
-                    let palette = FoundationTheme().palette(for: scheme)
-                    window.overrideUserInterfaceStyle = dark ? .dark : .light
-                    let comparison = comparisonFixture?()
-                    let content = comparison ?? AnyView(fixture().padding(16)
+            for dark in [false, true] {
+                let scheme: ColorScheme = dark ? .dark : .light
+                let palette = Theme().palette(for: scheme)
+                window.overrideUserInterfaceStyle = dark ? .dark : .light
+                let comparisonCases: [(String, AnyView)]
+                switch name {
+                case "tabs": comparisonCases = [(name, AnyView(TabsInitialScreenshotFixture()))]
+                case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()))]
+                case "badge": comparisonCases = [(name, AnyView(BadgeInitialScreenshotFixture()))]
+                case "separator": comparisonCases = [(name, AnyView(SeparatorInitialScreenshotFixture()))]
+                case "progress" where hasComparisonPlan:
+                    comparisonCases = ProgressScreenshotFixture.Example.allCases.map { example in
+                        ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)))
+                    }
+                default:
+                    comparisonCases = [(name, AnyView(fixture().padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(palette.background))
+                        .background(palette.background)))]
+                }
+                let useComparisonViewport = ["tabs", "button", "badge", "separator"].contains(name)
+                    || (name == "progress" && hasComparisonPlan)
+                for (key, content) in comparisonCases {
                     let host = UIHostingController(rootView: content
                         .environment(\.colorScheme, scheme)
                         .environment(\.locale, Locale(identifier: "en_US")))
@@ -414,18 +484,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     let format = UIGraphicsImageRendererFormat()
                     format.scale = 1
                     var bounds = root.view.bounds
-                    if comparison != nil {
-                        if let viewport = viewports[filename] {
-                            guard viewport.count == 2, viewport[0] > 0, viewport[1] > 0,
-                                  CGFloat(viewport[0]) <= bounds.width, CGFloat(viewport[1]) <= bounds.height else {
-                                throw CocoaError(.fileWriteUnknown, userInfo: [
-                                    NSLocalizedDescriptionKey: "Viewport \(viewport) does not fit \(bounds.size) for \(filename)",
-                                ])
-                            }
-                            bounds.size = CGSize(width: viewport[0], height: viewport[1])
-                        } else {
-                            bounds.size.height = min(bounds.height, 520)
-                        }
+                    if useComparisonViewport {
+                        // Compare the shared viewport at one pixel per layout point.
+                        bounds.size.height = min(bounds.height, 520)
                         format.preferredRange = .standard
                         format.opaque = true
                     }
@@ -437,7 +498,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                         throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
                     }
                     let appearance = dark ? "dark" : "light"
-                    try data.write(to: outputDirectory.appendingPathComponent("\(filename)-\(appearance).png"))
+                    try data.write(to: outputDirectory.appendingPathComponent("\(key)-\(appearance).png"))
                     host.willMove(toParent: nil)
                     host.view.removeFromSuperview()
                     host.removeFromParent()
@@ -445,46 +506,25 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 }
             }
         }
+        for dark in [false, true] {
+            for item in calendarCases {
+                try await captureCalendarComparison(item, dark: dark, root: root, window: window,
+                                                    outputDirectory: outputDirectory)
+                count += 1
+            }
+        }
         window.rootViewController = UIHostingController(rootView: Text("Rendered \(count) audit fixtures"))
         return count
     }
 
-    private func registerParityFonts() throws {
+    private func registerComparisonFonts() throws {
         for name in ["geist_regular", "geist_medium"] {
             guard let font = Bundle.main.url(forResource: name, withExtension: "ttf"),
                   CTFontManagerRegisterFontsForURL(font as CFURL, .process, nil) else {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: name])
             }
         }
-    }
-
-    private func loadComparisonViewports() throws -> [String: [Int]] {
-        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else {
-            return [:]
-        }
-        struct Plan: Decodable {
-            struct Component: Decodable {
-                struct Variant: Decodable {
-                    let variant: String
-                    let status: String
-                    let viewport: [Int]?
-                }
-                let shadcnComparisonViewport: [String: [Int]]?
-                let platformCases: [String: [Variant]]?
-            }
-            let components: [String: Component]
-        }
-        let plan = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: manifest))
-        var viewports: [String: [Int]] = [:]
-        for (component, config) in plan.components {
-            if let viewport = config.shadcnComparisonViewport?["swiftui-ios"] {
-                viewports[component] = viewport
-            }
-            for item in config.platformCases?["swiftui-ios"] ?? [] {
-                viewports["\(component)-\(item.variant)-\(item.status)"] = item.viewport
-            }
-        }
-        return viewports
+        comparisonFontsRegistered = true
     }
 
     private func loadPopoverCases() throws -> [PopoverAuditCase] {
@@ -493,35 +533,72 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         }
         struct Plan: Decodable {
             struct Components: Decodable {
-                struct Popover: Decodable { let platformCases: [String: [PopoverAuditCase]] }
-                let popover: Popover
+                struct Popover: Decodable { let platformCases: [String: [PopoverAuditCase]]? }
+                let popover: Popover?
             }
             let components: Components
         }
         let plan = try JSONDecoder().decode(Plan.self, from: Data(contentsOf: manifest))
-        guard let cases = plan.components.popover.platformCases["swiftui-ios"], !cases.isEmpty else {
+        guard let cases = plan.components.popover?.platformCases?["swiftui-ios"], !cases.isEmpty else {
             throw CocoaError(.fileReadCorruptFile)
         }
         return cases
     }
 
+    private func loadCalendarCases() throws -> [CalendarAuditCase] {
+        guard let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
+        return try CalendarAuditCase.load(from: Data(contentsOf: manifest))
+    }
+
+    private func captureCalendarComparison(
+        _ item: CalendarAuditCase, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
+    ) async throws {
+        let scheme: ColorScheme = dark ? .dark : .light
+        window.overrideUserInterfaceStyle = dark ? .dark : .light
+        let host = UIHostingController(rootView: CalendarScreenshotFixture(example: item.variant)
+            .environment(\.colorScheme, scheme)
+            .environment(\.locale, Locale(identifier: "en_US")))
+        root.addChild(host)
+        host.view.frame = root.view.bounds
+        root.view.addSubview(host.view)
+        host.didMove(toParent: root)
+        defer {
+            host.willMove(toParent: nil)
+            host.view.removeFromSuperview()
+            host.removeFromParent()
+        }
+        root.view.layoutIfNeeded()
+        try await Task.sleep(nanoseconds: 32_000_000)
+        let key = "calendar-\(item.variant.rawValue)-\(item.status)"
+        var bounds = root.view.bounds
+        guard CGFloat(item.viewport[0]) <= bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Viewport \(item.viewport) does not fit \(bounds.size) for \(key)"
+            ])
+        }
+        bounds.size = CGSize(width: item.viewport[0], height: item.viewport[1])
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = true
+        var captureSucceeded = false
+        let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
+            captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+        }
+        guard captureSucceeded, let data = image.pngData() else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: key])
+        }
+        let appearance = dark ? "dark" : "light"
+        try data.write(to: outputDirectory.appendingPathComponent("\(key)-\(appearance).png"))
+    }
+
     private func capturePopover(
         _ item: PopoverAuditCase, dark: Bool, root: UIViewController, window: UIWindow, outputDirectory: URL
     ) async throws {
-        try await captureFloatingPanel(filename: "popover-\(item.variant.rawValue)-\(item.status.rawValue)",
-                                       isOpen: item.status.isOpen, viewport: item.viewport, dark: dark,
-                                       root: root, window: window, outputDirectory: outputDirectory,
-                                       content: PopoverScreenshotFixture(item: item))
-    }
-
-    private func captureFloatingPanel<Panel: View>(
-        filename: String, isOpen: Bool, viewport: [Int], dark: Bool, root: UIViewController, window: UIWindow,
-        outputDirectory: URL, content: Panel
-    ) async throws {
-        let name = "\(filename)-\(dark ? "dark" : "light")"
+        let name = "popover-\(item.variant.rawValue)-\(item.status.rawValue)-\(dark ? "dark" : "light")"
         let scheme: ColorScheme = dark ? .dark : .light
         window.overrideUserInterfaceStyle = dark ? .dark : .light
-        let host = UIHostingController(rootView: content
+        let host = UIHostingController(rootView: PopoverScreenshotFixture(item: item)
             .environment(\.colorScheme, scheme)
             .environment(\.layoutDirection, .leftToRight)
             .environment(\.locale, Locale(identifier: "en_US"))
@@ -541,17 +618,17 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         let surfaces = window.windowScene?.windows.filter {
             $0 !== window && !$0.isHidden && $0.windowLevel.rawValue == window.windowLevel.rawValue + 1
         } ?? []
-        guard surfaces.count == (isOpen ? 1 : 0),
-              viewport.count == 2,
-              viewport[0] == Int(root.view.bounds.width),
-              viewport[1] > 0, viewport[1] <= Int(root.view.bounds.height) else {
+        guard surfaces.count == (item.status.isOpen ? 1 : 0),
+              item.viewport.count == 2,
+              item.viewport[0] == Int(root.view.bounds.width),
+              item.viewport[1] > 0, item.viewport[1] <= Int(root.view.bounds.height) else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "Unexpected viewport or panel for \(name)"])
         }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.preferredRange = .standard
         format.opaque = true
-        let size = CGSize(width: CGFloat(viewport[0]), height: CGFloat(viewport[1]))
+        let size = CGSize(width: CGFloat(item.viewport[0]), height: CGFloat(item.viewport[1]))
         var rendered = false
         let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             rendered = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
@@ -572,6 +649,669 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     }
 }
 
+@MainActor
+private struct IOSProgressMotionFixture: View {
+    @State private var value = 0.25
+    @State private var marker = Color.red
+    @State private var pulse = false
+
+    var body: some View {
+        var palette = Palette.neutralLight
+        palette.primary = .black
+        palette.muted = Color(red: 1, green: 0.75, blue: 0.25)
+        return ZStack {
+            Color.white
+            VStack(spacing: 30) {
+                marker.frame(width: 20, height: 20)
+                Shadcn.Progress(value: value).environment(\.layoutDirection, .leftToRight)
+                Shadcn.Progress(value: value).environment(\.layoutDirection, .rightToLeft)
+            }
+            .frame(width: 200)
+            .shadcnTheme(Theme(preset: .nova, light: palette))
+        }
+        .overlay(Color.gray.frame(width: 16, height: 16).opacity(pulse ? 0.2 : 1), alignment: .bottomTrailing)
+        .ignoresSafeArea()
+        .preferredColorScheme(.light)
+        .onAppear {
+            withAnimation(.linear(duration: 0.5).repeatForever(autoreverses: true)) { pulse = true }
+            waitForRecording()
+        }
+    }
+
+    private func waitForRecording() {
+        guard let directory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let start = directory.appendingPathComponent("progress-start")
+        if FileManager.default.fileExists(atPath: start.path) {
+            transition(to: 0.75, marker: Color(red: 0, green: 1, blue: 0))
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(600)) {
+                recordReversal(delays: [52, 76, 100][...])
+            }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(40)) {
+                waitForRecording()
+            }
+        }
+    }
+
+    private func recordReversal(delays: ArraySlice<Int>) {
+        guard let delay = delays.first else {
+            marker = .red
+            return
+        }
+        transition(to: 0.25, marker: .blue)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(450)) {
+            transition(to: 0.75, marker: .yellow)
+            DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(delay)) {
+                transition(to: 0.25, marker: Color(red: 1, green: 0, blue: 1))
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(450)) {
+                    recordReversal(delays: delays.dropFirst())
+                }
+            }
+        }
+    }
+
+    private func transition(to value: Double, marker: Color) {
+        self.marker = marker
+        self.value = value
+    }
+}
+
+private struct ToastScreenshotFixture: View {
+    enum Example: String {
+        case defaultInitial = "default-initial"
+        case defaultVisible = "default-visible"
+        case typesInitial = "types-initial"
+        case typesSuccess = "types-success"
+        case typesError = "types-error"
+
+        var showsTypes: Bool { self != .defaultInitial && self != .defaultVisible }
+    }
+
+    private static let successMessage = "Event has been created."
+    private static let errorMessage = "The event could not be created."
+
+    @Environment(\.colorScheme) private var scheme
+    @StateObject private var toasts: ToastState
+    let example: Example
+    let viewport: CGSize
+
+    init(example: Example, viewport: CGSize) {
+        self.example = example
+        self.viewport = viewport
+        let toasts = ToastState()
+        // Seed the same notifications as the triggers so that captures contain settled states.
+        switch example {
+        case .defaultVisible: Self.showEvent(in: toasts)
+        case .typesSuccess: Self.showType(in: toasts, message: Self.successMessage, variant: .success)
+        case .typesError: Self.showType(in: toasts, message: Self.errorMessage, variant: .error)
+        case .defaultInitial, .typesInitial: break
+        }
+        _toasts = StateObject(wrappedValue: toasts)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return Group {
+            if example.showsTypes {
+                HStack(spacing: 8) {
+                    typeButton("Default", message: Self.successMessage)
+                    typeButton("Success", message: Self.successMessage, variant: .success)
+                    typeButton("Info", message: "Arrive 10 minutes before the event.", variant: .info)
+                    typeButton("Warning", message: "The event cannot start before 8:00 AM.", variant: .warning)
+                    typeButton("Error", message: Self.errorMessage, variant: .error)
+                }
+            } else {
+                Button("Show Toast") { Self.showEvent(in: toasts) }
+                    .buttonStyle(Shadcn.ButtonStyle(.outline, size: .regular))
+            }
+        }
+        .padding(.leading, 24)
+        .padding(.top, 18)
+        .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
+        .modifier(Toaster(state: toasts))
+        .shadcnTheme(theme)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+
+    private func typeButton(_ title: String, message: String, variant: ToastVariant? = nil) -> some View {
+        Button(title) { Self.showType(in: toasts, message: message, variant: variant) }
+            .buttonStyle(Shadcn.ButtonStyle(.outline, size: .regular))
+    }
+
+    private static func showType(in toasts: ToastState, message: String, variant: ToastVariant?) {
+        toasts.show("", message: message, variant: variant, durationMilliseconds: 0)
+    }
+
+    private static func showEvent(in toasts: ToastState) {
+        toasts.show("Event created", message: "Sunday, December 3 at 9:00 AM", durationMilliseconds: 0,
+                    action: ToastAction("Undo") {})
+    }
+}
+
+private struct CalendarScreenshotFixture: View {
+    enum Example: String, Decodable { case `default`, basic, caption, range, rtl }
+
+    private static var calendar: Calendar {
+        var value = Calendar(identifier: .gregorian)
+        value.timeZone = TimeZone(secondsFromGMT: 0)!
+        value.firstWeekday = 1
+        return value
+    }
+
+    private static func date(_ month: Int, _ day: Int) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: Date?
+    @State private var range: CalendarRange? = .init(start: Self.date(1, 12), end: Self.date(2, 11))
+    let example: Example
+
+    init(example: Example) {
+        self.example = example
+        _selection = State(initialValue: example == .default || example == .rtl ? Self.date(11, 27) : nil)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let rightToLeft = example == .rtl
+        return calendarView
+            .frame(width: 324)
+            .environment(\.calendar, Self.calendar)
+            .environment(\.locale, Locale(identifier: rightToLeft ? "ar_SA@numbers=latn" : "en_US"))
+            .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+            .shadcnTheme(theme)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private var calendarView: some View {
+        if example == .range {
+            Shadcn.Calendar(range: $range, initialMonth: Self.date(1, 1), numberOfMonths: 2)
+        } else {
+            Shadcn.Calendar(selection: $selection, captionLayout: example == .basic ? .label : .dropdown,
+                               referenceDate: Self.date(11, 27))
+        }
+    }
+}
+
+private struct CalendarAuditCase: Decodable {
+    private struct Manifest: Decodable {
+        struct Components: Decodable {
+            struct Calendar: Decodable {
+                struct PlatformCases: Decodable {
+                    let swiftUIiOS: [CalendarAuditCase]?
+
+                    enum CodingKeys: String, CodingKey { case swiftUIiOS = "swiftui-ios" }
+                }
+                let platformCases: PlatformCases?
+            }
+            let calendar: Calendar?
+        }
+        let components: Components
+    }
+
+    let variant: CalendarScreenshotFixture.Example
+    let status: String
+    let viewport: [Int]
+
+    static func load(from data: Data) throws -> [Self] {
+        let manifest = try JSONDecoder().decode(Manifest.self, from: data)
+        guard let calendar = manifest.components.calendar else { return [] }
+        guard let cases = calendar.platformCases?.swiftUIiOS, !cases.isEmpty else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        var seen: Set<String> = []
+        for item in cases {
+            guard item.status == "initial", item.viewport.count == 2, item.viewport.allSatisfy({ $0 > 0 }),
+                  seen.insert(item.variant.rawValue).inserted else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "calendar-\(item.variant.rawValue)"])
+            }
+        }
+        return cases
+    }
+}
+
+private struct MessageScrollerTouchFixture: View {
+    @State private var count = 50
+    @State private var followsLatest = true
+    @State private var streaming = false
+    private let messages = Timer.publish(every: 0.020, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(followsLatest ? "Following latest" : "Reading history")
+            // The HID driver reads these fixture labels as identifiers, including four-digit counts.
+            Text(verbatim: "Message count: \(count)")
+            Button("Append four messages") { count += 4 }
+                .padding(.vertical, 8)
+            Button("Append 900 messages") { count += 900 }
+            Button(streaming ? "Stop streaming messages" : "Start streaming messages") {
+                streaming.toggle()
+            }
+            .padding(.vertical, 8)
+
+            Text("Viewport start")
+            MessageScroller(revision: count, followsLatest: $followsLatest) {
+                ForEach(1...count, id: \.self) { number in
+                    Text(verbatim: "Message \(number)")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(height: 32)
+                }
+            }
+            .frame(width: 280, height: 220)
+            Text("Viewport end")
+        }
+        .shadcnTheme(Theme(preset: .nova))
+        .onReceive(messages) { _ in
+            if streaming { count += 1 }
+        }
+    }
+}
+
+@MainActor
+private final class SheetAnimationState: ObservableObject {
+    @Published var presented = false
+    private let markTrigger: () -> Void
+    private var waiting = false
+    private var measuring = false
+    private var marked = false
+
+    init(markTrigger: @escaping () -> Void) {
+        self.markTrigger = markTrigger
+    }
+
+    func appeared() {
+        guard measuring, !marked else { return }
+        marked = true
+        markTrigger()
+    }
+
+    func waitForCapture() async {
+        guard !waiting else { return }
+        waiting = true
+        do {
+            let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                         appropriateFor: nil, create: true)
+            let warm = documents.appendingPathComponent("warm-sheet")
+            let ready = documents.appendingPathComponent("sheet-warmed")
+            let capture = documents.appendingPathComponent("open-sheet")
+            while !Task.isCancelled {
+                if FileManager.default.fileExists(atPath: warm.path) {
+                    try FileManager.default.removeItem(at: warm)
+                    presented = true
+                    try await Task.sleep(nanoseconds: 800_000_000)
+                    presented = false
+                    try await Task.sleep(nanoseconds: 800_000_000)
+                    try Data().write(to: ready, options: .atomic)
+                }
+                if FileManager.default.fileExists(atPath: capture.path) {
+                    measuring = true
+                    presented = true
+                    return
+                }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+        } catch {
+            print("Sheet animation command failed: \(error)")
+        }
+    }
+}
+
+private struct SheetAnimationFixture: View {
+    @ObservedObject var state: SheetAnimationState
+
+    var body: some View {
+        Button("Edit profile") { state.presented = true }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(Sheet(isPresented: $state.presented, title: "Profile") {
+                Text("Update your profile details.").onAppear(perform: state.appeared)
+            })
+            .onAppear { Task { await state.waitForCapture() } }
+    }
+}
+
+private struct CollapsibleScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State var expanded: Bool
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Order #4189").font(.custom("Geist-Medium", size: 14))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                CollapsibleTrigger(isExpanded: $expanded) { _ in
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12))
+                }
+                .accessibilityLabel(Text("Toggle details"))
+                .buttonStyle(Shadcn.ButtonStyle(.ghost, size: .icon))
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+
+            HStack {
+                Text("Status").foregroundColor(palette.mutedForeground)
+                Spacer()
+                Text("Shipped").font(.custom("Geist-Medium", size: 14))
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 38)
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border))
+
+            CollapsibleContent(isExpanded: expanded) {
+                VStack(spacing: 8) {
+                    detail("Shipping address", value: "100 Market St, San Francisco", palette: palette)
+                    detail("Items", value: "2x Studio Headphones", palette: palette)
+                }
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .foregroundColor(palette.foreground)
+        .shadcnTheme(theme)
+        .frame(width: 350)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func detail(_ title: String, value: String, palette: Palette) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.custom("Geist-Medium", size: 14))
+            Text(value).foregroundColor(palette.mutedForeground)
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: 58)
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border))
+    }
+}
+
+private struct RadioGroupScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case initial = "default-initial"
+        case compactSelected = "default-compact"
+        case disabled = "disabled-initial"
+        case descriptions = "description-initial"
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: String?
+    let example: Example
+
+    init(example: Example) {
+        self.example = example
+        switch example {
+        case .initial, .descriptions: _selection = State(initialValue: "comfortable")
+        case .compactSelected: _selection = State(initialValue: "compact")
+        case .disabled: _selection = State(initialValue: "option2")
+        }
+    }
+
+    var body: some View {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        light.primary = .black
+        let theme = Theme(preset: .nova, light: light)
+        let disabled = example == .disabled
+        let choices = disabled ? [
+            Choice("Disabled", value: "option1", isEnabled: false),
+            Choice("Option 2", value: "option2"),
+            Choice("Option 3", value: "option3"),
+        ] : [
+            Choice("Default", value: "default"),
+            Choice("Comfortable", value: "comfortable"),
+            Choice("Compact", value: "compact"),
+        ]
+        let descriptions = example == .descriptions ? [
+            "default": "Standard spacing for most use cases.",
+            "comfortable": "More space between elements.",
+            "compact": "Minimal spacing for dense layouts.",
+        ] : [:]
+        return RadioGroup(choices, selection: $selection, descriptions: descriptions)
+            .font(.custom(disabled ? "Geist-Regular" : "Geist-Medium", size: 14))
+            .shadcnTheme(theme)
+            .padding(.horizontal, 24)
+            .padding(.top, example == .descriptions ? 20 : (disabled ? 12 : 10))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+}
+
+private struct SwitchScreenshotFixture: View {
+    enum Example: String {
+        case off = "default-initial"
+        case on = "default-on"
+        case disabled = "disabled-initial"
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOn: Bool
+    let example: Example
+
+    init(example: Example) {
+        self.example = example
+        _isOn = State(initialValue: example == .on)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let disabled = example == .disabled
+        return Switch(isOn: $isOn) {
+            Text(disabled ? "Disabled" : "Airplane Mode")
+        }
+        .disabled(disabled)
+        .font(.custom("Geist-Medium", size: 14))
+        .shadcnTheme(theme)
+        .padding(.horizontal, 24)
+        .padding(.top, 11)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct AccordionScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case shipping = "default-initial"
+        case returns = "default-returns-open"
+        case disabled = "disabled-initial"
+        case multiple = "multiple-initial"
+        case rtl = "rtl-initial"
+    }
+
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+
+    private var headings: [String] {
+        switch example {
+        case .shipping, .returns:
+            return ["What are your shipping options?", "What is your return policy?", "How can I contact customer support?"]
+        case .disabled:
+            return ["Can I access my account history?", "Premium feature information", "How do I update my email address?"]
+        case .multiple:
+            return ["Notification Settings", "Privacy & Security", "Billing & Subscription"]
+        case .rtl:
+            return ["كيف يمكنني إعادة تعيين كلمة المرور؟", "هل يمكنني تغيير خطة الاشتراك الخاصة بي؟", "ما هي طرق الدفع التي تقبلونها؟"]
+        }
+    }
+
+    private var expanded: Set<Int> {
+        switch example {
+        case .shipping, .multiple, .rtl: return [0]
+        case .returns: return [1]
+        case .disabled: return []
+        }
+    }
+
+    private var answer: String {
+        switch example {
+        case .shipping:
+            return "We offer standard (5-7 days), express (2-3 days), and overnight shipping. Free shipping on international orders."
+        case .returns:
+            return "Returns accepted within 30 days. Items must be unused and in original packaging. Refunds processed within 5-7 business days."
+        case .disabled:
+            return ""
+        case .multiple:
+            return "Manage how you receive notifications. You can enable email alerts for updates or push notifications for mobile devices."
+        case .rtl:
+            return "انقر على 'نسيت كلمة المرور' في صفحة تسجيل الدخول، أدخل عنوان بريدك الإلكتروني، وسنرسل لك رابطًا لإعادة تعيين كلمة المرور. سينتهي صلاحية الرابط خلال 24 ساعة."
+        }
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return Accordion(
+            headings.enumerated().map { index, title in
+                Choice(title, value: index, isEnabled: example != .disabled || index != 1)
+            },
+            expanded: .constant(expanded),
+            allowsMultiple: example == .multiple
+        ) { _ in
+            Text(answer)
+                .font(example == .rtl ? .system(size: 14) : .custom("Geist-Regular", size: 14))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+        .shadcnTheme(theme)
+        .frame(width: example == .disabled ? 672 : example == .rtl ? 448 : 512)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct PlannedScreenshotCase: Decodable {
+    private struct Plan<Components: Decodable>: Decodable {
+        let components: Components
+    }
+
+    private struct Component: Decodable {
+        struct PlatformCases: Decodable {
+            let swiftUIiOS: [PlannedScreenshotCase]?
+
+            enum CodingKeys: String, CodingKey {
+                case swiftUIiOS = "swiftui-ios"
+            }
+        }
+
+        let platformCases: PlatformCases?
+    }
+
+    let variant: String
+    let status: String
+    let viewport: [Int]
+
+    var caseName: String { "\(variant)-\(status)" }
+
+    static func load(_ name: String, from data: Data) throws -> [Self] {
+        let cases: [Self]
+        switch name {
+        case "accordion":
+            struct Components: Decodable { let accordion: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.accordion?.platformCases?.swiftUIiOS ?? []
+        case "collapsible":
+            struct Components: Decodable { let collapsible: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.collapsible?.platformCases?.swiftUIiOS ?? []
+        case "table":
+            struct Components: Decodable { let table: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
+        case "radio-group":
+            struct Components: Decodable {
+                let radioGroup: Component?
+                enum CodingKeys: String, CodingKey { case radioGroup = "radio-group" }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.radioGroup?.platformCases?.swiftUIiOS ?? []
+        case "switch":
+            struct Components: Decodable {
+                let switchComponent: Component?
+
+                enum CodingKeys: String, CodingKey {
+                    case switchComponent = "switch"
+                }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.switchComponent?.platformCases?.swiftUIiOS ?? []
+        case "toast":
+            struct Components: Decodable { let toast: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.toast?.platformCases?.swiftUIiOS ?? []
+        default:
+            return []
+        }
+        var seen: Set<String> = []
+        for item in cases {
+            guard item.viewport.count == 2, item.viewport.allSatisfy({ $0 > 0 }),
+                  seen.insert(item.caseName).inserted else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(name)-\(item.caseName)"])
+            }
+        }
+        return cases
+    }
+}
+
+private struct TableScreenshotFixture: View {
+    enum Example: String { case `default`, footer }
+
+    private struct Invoice: Identifiable {
+        let id: String
+        let status: String
+        let method: String
+        let amount: String
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    private let invoices = [
+        Invoice(id: "INV001", status: "Paid", method: "Credit Card", amount: "$250.00"),
+        Invoice(id: "INV002", status: "Pending", method: "PayPal", amount: "$150.00"),
+        Invoice(id: "INV003", status: "Unpaid", method: "Bank Transfer", amount: "$350.00"),
+        Invoice(id: "INV004", status: "Paid", method: "Credit Card", amount: "$450.00"),
+        Invoice(id: "INV005", status: "Paid", method: "PayPal", amount: "$550.00"),
+        Invoice(id: "INV006", status: "Pending", method: "Bank Transfer", amount: "$200.00"),
+        Invoice(id: "INV007", status: "Unpaid", method: "Credit Card", amount: "$300.00"),
+    ]
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return Shadcn.Table(
+            columns: [
+                .init(id: "invoice", title: "Invoice", width: 84, value: \.id),
+                .init(id: "status", title: "Status", width: 134, value: \.status),
+                .init(id: "method", title: "Method", width: 204, value: \.method),
+                .init(id: "amount", title: "Amount", width: 186, alignment: .trailing, value: \.amount),
+            ],
+            rows: example == .footer ? Array(invoices.prefix(3)) : invoices,
+            caption: "A list of your recent invoices.",
+            footer: Invoice(id: "Total", status: "", method: "", amount: "$2,500.00")
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 672)
+        .shadcnTheme(theme)
+        .padding([.leading, .top], 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
 private struct PopoverAuditCase: Decodable {
     enum Variant: String, Decodable { case `default`, basic, alignments, form, rtl }
     enum Status: String, Decodable {
@@ -585,6 +1325,47 @@ private struct PopoverAuditCase: Decodable {
     let variant: Variant
     let status: Status
     let viewport: [Int]
+}
+
+private struct ProgressAccessibilityFixture: View {
+    var body: some View {
+        VStack(spacing: 24) {
+            Shadcn.Progress(value: 0.66, accessibilityLabel: "Download progress")
+            Shadcn.Progress("Upload progress", value: 56, total: 100)
+            Shadcn.Progress("تقدم الرفع", value: 56, total: 100, valueLabel: "٥٦%")
+                .environment(\.layoutDirection, .rightToLeft)
+        }
+        .padding(24)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
+private struct ProgressScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, label, rtl }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let rtl = example == .rtl
+        Group {
+            if example == .default {
+                Shadcn.Progress(value: 0.66)
+            } else {
+                Shadcn.Progress(rtl ? "تقدم الرفع" : "Upload progress", value: 56, total: 100,
+                                valueLabel: rtl ? "٥٦%" : nil)
+                    .font(rtl ? .system(size: 14) : .custom("Geist-Regular", size: 14))
+                    .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+            }
+        }
+        .frame(width: 403.2)
+        .shadcnTheme(theme)
+        .padding([.leading, .top], 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
 }
 
 private struct PopoverScreenshotFixture: View {
@@ -603,7 +1384,7 @@ private struct PopoverScreenshotFixture: View {
         _active = State(initialValue: item.status.isOpen ? first : nil)
     }
 
-    private var palette: FoundationPalette { FoundationTheme().palette(for: scheme) }
+    private var palette: Palette { Theme().palette(for: scheme) }
     private var dark: Bool { scheme == .dark }
 
     var body: some View {
@@ -643,10 +1424,10 @@ private struct PopoverScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
     }
 
-    private func aligned(_ title: String, alignment: FoundationPopoverAlignment) -> some View {
+    private func aligned(_ title: String, alignment: PopoverAlignment) -> some View {
         trigger(title, width: 160, alignment: alignment, compact: true) {
             Text("Aligned to \(title.lowercased())")
                 .font(.custom("Geist-Regular", size: 14))
@@ -663,7 +1444,7 @@ private struct PopoverScreenshotFixture: View {
     private func trigger<Panel: View>(
         _ title: String,
         width: CGFloat,
-        alignment: FoundationPopoverAlignment,
+        alignment: PopoverAlignment,
         compact: Bool = false,
         edge: Edge = .top,
         rightToLeft: Bool = false,
@@ -679,26 +1460,41 @@ private struct PopoverScreenshotFixture: View {
         let shape = RoundedRectangle(cornerRadius: radius)
         let mutedTrigger = open.wrappedValue && (item.variant != .default || item.status != .open)
         let fill = dark ? (mutedTrigger ? grey(28) : palette.novaDarkOutlineFill) : (open.wrappedValue ? grey(245) : .white)
-        return Button {
-            open.wrappedValue.toggle()
-        } label: {
-            Text(title)
-                .font(rightToLeft ? .system(size: 14) : .custom("Geist-Medium", size: compact ? 12.8 : 14))
-                .foregroundColor(dark ? palette.foreground : .black)
-                .padding(.horizontal, 11)
-                .frame(minWidth: minimumTriggerWidth)
-                .frame(height: height)
-                .background(shape.fill(fill))
-                .overlay(shape.strokeBorder(focus && !dark ? grey(161) : dark ? grey(46) : grey(229)))
-                .overlay(
-                    RoundedRectangle(cornerRadius: radius + 1.5)
-                        .strokeBorder(focus ? (dark ? grey(63) : grey(208)) : .clear, lineWidth: 3)
-                        .padding(-3).allowsHitTesting(false)
-                )
+        return Group {
+            if item.variant == .default && item.status == .initial {
+                Button {
+                    open.wrappedValue.toggle()
+                } label: {
+                    Text(title)
+                        .font(.custom("Geist-Medium", size: 14, relativeTo: .subheadline))
+                        .foregroundColor(dark ? palette.foreground : .black)
+                }
+                .buttonStyle(Shadcn.ButtonStyle(.outline))
+                // Position the visual border, centered within the 44-point hit target, at the canvas inset.
+                .padding(.top, -(44 - 32) / 2)
+            } else {
+                Button {
+                    open.wrappedValue.toggle()
+                } label: {
+                    Text(title)
+                        .font(rightToLeft ? .system(size: 14) : .custom("Geist-Medium", size: compact ? 12.8 : 14))
+                        .foregroundColor(dark ? palette.foreground : .black)
+                        .padding(.horizontal, 11)
+                        .frame(minWidth: minimumTriggerWidth)
+                        .frame(height: height)
+                        .background(shape.fill(fill))
+                        .overlay(shape.strokeBorder(focus && !dark ? grey(161) : dark ? grey(46) : grey(229)))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: radius + 1.5)
+                                .strokeBorder(focus ? (dark ? grey(63) : grey(208)) : .clear, lineWidth: 3)
+                                .padding(-3).allowsHitTesting(false)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
         .modifier(PopoverAuditTriggerFocus(requestFocus: focus))
-        .modifier(FoundationPopover(isPresented: open, arrowEdge: edge, alignment: alignment, width: width) {
+        .modifier(Popover(isPresented: open, arrowEdge: edge, alignment: alignment, width: width) {
             panel()
         })
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
@@ -829,15 +1625,14 @@ private struct TabsInitialScreenshotFixture: View {
     @State private var selection = "home"
 
     var body: some View {
-        let theme = novaTheme
-        FoundationTabs([
-            FoundationChoice("Home", value: "home"),
-            FoundationChoice("Disabled", value: "settings", isEnabled: false),
+        let theme = Theme(preset: .nova)
+        Tabs([
+            Choice("Home", value: "home"),
+            Choice("Disabled", value: "settings", isEnabled: false),
         ], selection: $selection) { _ in
             EmptyView()
         }
-        .environment(\.font, .custom("Geist-Medium", size: 14))
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .padding(.horizontal, 24)
         // The 32-point rail is centered inside its 44-point touch targets.
         .padding(.top, 18)
@@ -845,1687 +1640,18 @@ private struct TabsInitialScreenshotFixture: View {
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
-
-    private var novaTheme: FoundationTheme {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        return FoundationTheme(preset: .nova, light: light)
-    }
-}
-
-private struct ButtonInitialScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return HStack(spacing: 2) {
-            Button("Button") {}
-                .buttonStyle(FoundationButtonStyle(.outline))
-            Button {} label: {
-                Path { path in
-                    path.move(to: CGPoint(x: 8, y: 12.67))
-                    path.addLine(to: CGPoint(x: 8, y: 3.33))
-                    path.move(to: CGPoint(x: 3.33, y: 8))
-                    path.addLine(to: CGPoint(x: 8, y: 3.33))
-                    path.addLine(to: CGPoint(x: 12.67, y: 8))
-                }
-                .stroke(style: StrokeStyle(lineWidth: 1.33, lineCap: .round, lineJoin: .round))
-                .frame(width: 16, height: 16)
-            }
-            .buttonStyle(FoundationButtonStyle(.outline, size: .icon))
-            .accessibilityLabel("Arrow up")
-        }
-        .environment(\.font, .custom("Geist-Medium", size: 14))
-        .foundationTheme(theme)
-        .padding(.horizontal, 24)
-        .padding(.top, 18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
-}
-
-private struct BadgeInitialScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.primary = .black
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return HStack(spacing: 8) {
-            FoundationBadge { Text("Badge") }
-            FoundationBadge(.secondary) { Text("Secondary") }
-            FoundationBadge(.destructive) { Text("Destructive") }
-            FoundationBadge(.outline) { Text("Outline") }
-        }
-        .environment(\.font, .custom("Geist-Medium", size: 12))
-        .foundationTheme(theme)
-        .padding(.top, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
-}
-
-private struct SeparatorInitialScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        let theme = FoundationTheme(preset: .nova)
-        let palette = theme.palette(for: scheme)
-        let foreground: Color = scheme == .light ? .black : palette.foreground
-        return VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("shadcn/ui")
-                    .font(.custom("Geist-Medium", size: 14))
-                    .foregroundColor(foreground)
-                    .frame(height: 14)
-                Text("The Foundation for your Design System")
-                    .foregroundColor(palette.mutedForeground)
-                    .frame(height: 20)
-            }
-            FoundationSeparator()
-            Text("A set of beautifully designed components that you can customize, extend, and build on.")
-                .foregroundColor(foreground)
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.custom("Geist-Regular", size: 14))
-        .frame(width: 384, alignment: .leading)
-        .foundationTheme(theme)
-        .padding(.leading, 18)
-        .padding(.top, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.background)
-        .ignoresSafeArea()
-    }
-}
-
-private struct ThemePresetScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-    let preset: FoundationStylePreset
-
-    var body: some View {
-        let theme = FoundationTheme(preset: preset)
-        ThemePresetSample()
-            .frame(width: 360)
-            .foundationTheme(theme)
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(theme.palette(for: scheme).background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct CarouselScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-    @State private var selection = 0
-    let rightToLeft: Bool
-
-    private let arabicPageNumbers = ["١", "٢", "٣", "٤", "٥"]
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return FoundationCarousel(pageCount: 5, selection: $selection, navigation: .sides) { index in
-            FoundationCard {
-                Text(rightToLeft ? arabicPageNumbers[index] : String(index + 1))
-                    .font(.system(size: 36, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 312)
-            }
-            .padding(4)
-        }
-        .frame(width: 432)
-        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
-        .foundationTheme(theme)
-        .offset(x: -32)
-        .padding(.top, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
-
-}
-
-private struct ToastScreenshotFixture: View {
-    enum Example: String, CaseIterable {
-        case defaultInitial = "default-initial"
-        case defaultVisible = "default-visible"
-        case typesInitial = "types-initial"
-        case typesSuccess = "types-success"
-        case typesError = "types-error"
-
-        var showsTypes: Bool { self != .defaultInitial && self != .defaultVisible }
-    }
-
-    @Environment(\.colorScheme) private var scheme
-    @StateObject private var toasts: FoundationToastState
-    let example: Example
-
-    init(example: Example) {
-        self.example = example
-        let toasts = FoundationToastState()
-        switch example {
-        case .defaultVisible: Self.showEvent(in: toasts)
-        case .typesSuccess: toasts.show("Event has been created.", variant: .success, durationMilliseconds: 0)
-        case .typesError: toasts.show("The event could not be created.", variant: .error, durationMilliseconds: 0)
-        default: break
-        }
-        _toasts = StateObject(wrappedValue: toasts)
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return Group {
-            if example.showsTypes {
-                HStack(spacing: 8) {
-                    typeButton("Default", message: "Event has been created.")
-                    typeButton("Success", message: "Event has been created.", variant: .success)
-                    typeButton("Info", message: "Be at the area 10 minutes before the event time.", variant: .info)
-                    typeButton("Warning", message: "Event start time cannot be earlier than 8am.", variant: .warning)
-                    typeButton("Error", message: "The event could not be created.", variant: .error)
-                }
-            } else {
-                Button("Show Toast") { Self.showEvent(in: toasts) }
-                    .buttonStyle(FoundationButtonStyle(.outline, size: .regular))
-            }
-        }
-        .padding(.leading, 24)
-        .padding(.top, 18)
-        .frame(width: 720, height: 520, alignment: .topLeading)
-        .modifier(FoundationToaster(state: toasts))
-        .foundationTheme(theme)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
-
-    private func typeButton(_ title: String, message: String, variant: FoundationToastVariant? = nil) -> some View {
-        Button(title) { toasts.show(message, variant: variant, durationMilliseconds: 0) }
-            .buttonStyle(FoundationButtonStyle(.outline, size: .regular))
-    }
-
-    private static func showEvent(in toasts: FoundationToastState) {
-        toasts.show("Event created", message: "Sunday, December 3 at 9:00 AM", durationMilliseconds: 0,
-                    action: FoundationToastAction("Undo") {})
-    }
-}
-
-private struct SelectScreenshotFixture: View {
-    enum Example: String, CaseIterable { case `default`, groups, disabled, rtl }
-
-    @Environment(\.colorScheme) private var scheme
-    let example: Example
-
-    private var groups: [FoundationChoiceGroup<String>] {
-        if example == .rtl {
-            return [
-                .init("الفواكه", choices: [.init("تفاح", value: "apple"), .init("موز", value: "banana")]),
-                .init("الخضروات", choices: [.init("جزر", value: "carrot")]),
-            ]
-        }
-        let fruits = FoundationChoiceGroup("Fruits", choices: [
-            FoundationChoice("Apple", value: "apple"), FoundationChoice("Banana", value: "banana"),
-        ])
-        if example == .groups {
-            return [fruits, .init("Vegetables", choices: [.init("Carrot", value: "carrot")])]
-        }
-        return [fruits]
-    }
-
-    var body: some View {
-        let theme = FoundationTheme(preset: .nova)
-        let rightToLeft = example == .rtl
-        return FoundationSelect(rightToLeft ? "اختر فاكهة" : "Select a fruit", groups: groups,
-                                selection: .constant(nil as String?))
-            .disabled(example == .disabled)
-            .frame(width: rightToLeft ? 128 : 192)
-            .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
-            .foundationTheme(theme)
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(theme.palette(for: scheme).background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct ComboboxScreenshotFixture: View {
-    enum Example: String, CaseIterable { case `default`, groups, disabled }
-
-    @Environment(\.colorScheme) private var scheme
-    let example: Example
-
-    var body: some View {
-        let theme = FoundationTheme(preset: .nova)
-        return Group {
-            if example == .groups {
-                FoundationCombobox("Select a timezone", groups: [
-                    .init("Americas", choices: ["(GMT-5) New York", "(GMT-8) Los Angeles"].map { FoundationChoice($0, value: $0) }),
-                    .init("Europe", choices: ["(GMT+0) London", "(GMT+1) Paris"].map { FoundationChoice($0, value: $0) }),
-                    .init("Asia/Pacific", choices: ["(GMT+9) Tokyo", "(GMT+8) Shanghai"].map { FoundationChoice($0, value: $0) }),
-                ], selection: .constant(nil))
-            } else {
-                FoundationCombobox("Select a framework",
-                                   choices: ["Next.js", "SvelteKit", "Nuxt.js", "Remix", "Astro"].map {
-                                       FoundationChoice($0, value: $0)
-                                   }, selection: .constant(nil))
-                    .disabled(example == .disabled)
-            }
-        }
-        .frame(width: 672)
-        .foundationTheme(theme)
-        .padding(.horizontal, 24)
-        .padding(.top, 18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
-}
-
-private struct NavigationMenuScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-    let rightToLeft: Bool
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let groups: [FoundationMenuGroup] = [
-            .init(id: "start", title: rightToLeft ? "البدء" : "Getting started",
-                  actions: [.init(id: "intro", title: rightToLeft ? "مقدمة" : "Introduction") {}]),
-            .init(id: "icons", title: rightToLeft ? "مع أيقونة" : "With Icon",
-                  actions: [.init(id: "resources", title: rightToLeft ? "الموارد" : "Resources") {}]),
-        ]
-        return FoundationNavigationMenu {
-            FoundationMenuGroups(groups: groups, spacing: 16, novaStyle: .novaNavigation)
-            Link(destination: URL(string: "https://ui.shadcn.com/docs")!) {
-                Text(rightToLeft ? "الوثائق" : "Docs")
-                    .foregroundColor(theme.palette(for: scheme).foreground)
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PlainButtonStyle())
-        }
-        .frame(width: rightToLeft ? 216 : 320)
-        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
-        .foundationTheme(theme)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
-}
-
-private struct MenubarScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-    let rightToLeft: Bool
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let titles = rightToLeft ? ["ملف", "تعديل", "عرض", "الملفات الشخصية"] : ["File", "Edit", "View", "Profiles"]
-        let groups = titles.map { FoundationMenuGroup(id: $0, title: $0, actions: []) }
-        return FoundationMenubar {
-            FoundationMenuGroups(groups: groups, spacing: 6, novaStyle: .novaMenubar)
-                .frame(width: 282, alignment: .leading)
-        }
-        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
-        .foundationTheme(theme)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
-}
-
-private struct CalendarScreenshotFixture: View {
-    enum Example: String, CaseIterable { case `default`, basic, caption, range, rtl }
-
-    private static var calendar: Calendar {
-        var value = Calendar(identifier: .gregorian)
-        value.timeZone = TimeZone(secondsFromGMT: 0)!
-        value.firstWeekday = 1
-        return value
-    }
-
-    private static func date(_ month: Int, _ day: Int) -> Date {
-        calendar.date(from: DateComponents(year: 2026, month: month, day: day))!
-    }
-
-    @Environment(\.colorScheme) private var scheme
-    @State private var selection: Date?
-    @State private var range: FoundationCalendarRange? = .init(start: Self.date(1, 12), end: Self.date(2, 11))
-    let example: Example
-
-    init(example: Example) {
-        self.example = example
-        _selection = State(initialValue: example == .default || example == .rtl ? Self.date(11, 27) : nil)
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let rightToLeft = example == .rtl
-        return calendarView
-            .frame(width: 324)
-            .environment(\.calendar, Self.calendar)
-            .environment(\.locale, Locale(identifier: rightToLeft ? "ar_SA@numbers=latn" : "en_US"))
-            .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
-            .foundationTheme(theme)
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(theme.palette(for: scheme).background)
-            .ignoresSafeArea()
-    }
-
-    @ViewBuilder
-    private var calendarView: some View {
-        if example == .range {
-            FoundationCalendar(range: $range, initialMonth: Self.date(1, 1), numberOfMonths: 2)
-        } else {
-            FoundationCalendar(selection: $selection, captionLayout: example == .basic ? .label : .dropdown,
-                               referenceDate: Self.date(11, 27))
-        }
-    }
-}
-
-private struct SheetScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-    @State private var isOpen: Bool
-    @State private var name = "Pedro Duarte"
-    @State private var username: String
-    private let rightToLeft: Bool
-
-    init(isOpen: Bool, rightToLeft: Bool = false) {
-        self.rightToLeft = rightToLeft
-        _isOpen = State(initialValue: isOpen)
-        _username = State(initialValue: rightToLeft ? "peduarte" : "@peduarte")
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let palette = theme.palette(for: scheme)
-
-        return Button(rightToLeft ? "فتح" : "Open") { isOpen = true }
-            .buttonStyle(FoundationButtonStyle(.outline))
-            .padding(.top, 18)
-            .padding(.horizontal, 24)
-            .frame(width: 720, height: 520, alignment: .topLeading)
-            .background(palette.background)
-            .environment(\.layoutDirection, .leftToRight)
-            .modifier(FoundationSheet(
-                isPresented: $isOpen, title: rightToLeft ? "تعديل الملف الشخصي" : "Edit profile",
-                description: rightToLeft ? "قم بإجراء تغييرات على ملفك الشخصي هنا. انقر حفظ عند الانتهاء."
-                    : "Make changes to your profile here. Click save when you're done.",
-                side: .trailing
-            ) {
-                VStack(spacing: 8) {
-                    Button {
-                        isOpen = false
-                    } label: {
-                        Text(rightToLeft ? "حفظ التغييرات" : "Save changes").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(FoundationButtonStyle(.primary))
-                    Button {
-                        isOpen = false
-                    } label: {
-                        Text(rightToLeft ? "إغلاق" : "Close").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(FoundationButtonStyle(.outline))
-                }
-            } content: {
-                VStack(alignment: .leading, spacing: 24) {
-                    FoundationField(rightToLeft ? "الاسم" : "Name") {
-                        FoundationInput(rightToLeft ? "الاسم" : "Name", text: $name)
-                            .font(.custom("Geist-Regular", size: 16))
-                    }
-                    FoundationField(rightToLeft ? "اسم المستخدم" : "Username") {
-                        FoundationInput(rightToLeft ? "اسم المستخدم" : "Username", text: $username)
-                            .font(.custom("Geist-Regular", size: 16))
-                    }
-                }
-                .font(.custom("Geist-Regular", size: 14))
-            })
-            .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
-            .environment(\.locale, Locale(identifier: rightToLeft ? "ar" : "en_US"))
-            .foundationTheme(theme)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(palette.background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct SheetSidesScreenshotFixture: View {
-    enum Side: String, CaseIterable {
-        case top, right, bottom, left
-
-        var edge: Edge {
-            switch self {
-            case .top: return .top
-            case .right: return .trailing
-            case .bottom: return .bottom
-            case .left: return .leading
-            }
-        }
-    }
-
-    @Environment(\.colorScheme) private var scheme
-    @State private var selected: Side
-    @State private var isOpen: Bool
-
-    private let paragraph = """
-        Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. \
-        Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. \
-        Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. \
-        Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.
-        """
-
-    init(open: Side?) {
-        _selected = State(initialValue: open ?? .top)
-        _isOpen = State(initialValue: open != nil)
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let palette = theme.palette(for: scheme)
-
-        return HStack(spacing: 8) {
-            ForEach(Side.allCases, id: \.self) { side in
-                Button(side.rawValue.capitalized) {
-                    selected = side
-                    isOpen = true
-                }
-                .buttonStyle(FoundationButtonStyle(.outline))
-            }
-        }
-        .padding(.top, 18)
-        .padding(.horizontal, 24)
-        .frame(width: 720, height: 520, alignment: .topLeading)
-        .background(palette.background)
-        .modifier(FoundationSheet(
-            isPresented: $isOpen, title: "Edit profile",
-            description: "Make changes to your profile here. Click save when you're done.", side: selected.edge
-        ) {
-            VStack(spacing: 8) {
-                Button {
-                    isOpen = false
-                } label: {
-                    Text("Save changes").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(FoundationButtonStyle(.primary))
-                Button {
-                    isOpen = false
-                } label: {
-                    Text("Cancel").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(FoundationButtonStyle(.outline))
-            }
-        } content: {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(0..<10) { _ in
-                    Text(paragraph)
-                        .font(.custom("Geist-Regular", size: 14))
-                        .lineSpacing(4)
-                }
-            }
-        }
-        .maximumPanelHeight(selected == .top || selected == .bottom ? 260 : 520))
-        .foundationTheme(theme)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.background)
-        .ignoresSafeArea()
-    }
-}
-
-private struct DialogScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-    @State private var isOpen: Bool
-    @State private var name = "Pedro Duarte"
-    @State private var username = "@peduarte"
-
-    init(isOpen: Bool) {
-        _isOpen = State(initialValue: isOpen)
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let palette = theme.palette(for: scheme)
-
-        return Button("Open Dialog") { isOpen = true }
-            .buttonStyle(FoundationButtonStyle(.outline))
-            .padding(.top, 18)
-            .padding(.horizontal, 24)
-            .frame(width: 720, height: 520, alignment: .topLeading)
-            .background(palette.background)
-            .modifier(FoundationDialog(
-                isPresented: $isOpen, title: "Edit profile",
-                description: "Make changes to your profile here. Click save when you're done.", presentation: .centered
-            ) {
-                HStack(spacing: 8) {
-                    Button("Cancel") { isOpen = false }
-                        .buttonStyle(FoundationButtonStyle(.outline))
-                    Button("Save changes") { isOpen = false }
-                        .buttonStyle(FoundationButtonStyle(.primary))
-                }
-            } content: {
-                VStack(alignment: .leading, spacing: 16) {
-                    FoundationField("Name") {
-                        FoundationInput("Name", text: $name)
-                            .font(.custom("Geist-Regular", size: 16))
-                    }
-                    FoundationField("Username") {
-                        FoundationInput("Username", text: $username)
-                            .font(.custom("Geist-Regular", size: 16))
-                    }
-                }
-                .font(.custom("Geist-Regular", size: 14))
-            })
-            .foundationTheme(theme)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(palette.background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct DrawerScreenshotFixture: View {
-    private struct Delivery: Identifiable {
-        let id: String
-        let title: String
-        let description: String
-    }
-
-    private let deliveries = [
-        Delivery(id: "asap", title: "Standard delivery", description: "25–35 min · Driver assigned now"),
-        Delivery(id: "5-00", title: "5:00 PM – 5:15 PM", description: "Prep starts at 4:45 PM"),
-        Delivery(id: "5-30", title: "5:30 PM – 5:45 PM", description: "Good if you're heading home"),
-        Delivery(id: "6-00", title: "6:00 PM – 6:15 PM", description: "Most popular · High demand"),
-        Delivery(id: "6-30", title: "6:30 PM – 6:45 PM", description: "Last slot before kitchen closes"),
-    ]
-
-    @Environment(\.colorScheme) private var scheme
-    @State private var isOpen: Bool
-    @State private var selection = "asap"
-
-    init(isOpen: Bool) {
-        _isOpen = State(initialValue: isOpen)
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .rhea, light: light)
-        let palette = theme.palette(for: scheme)
-        return Button("Open Drawer") { isOpen = true }
-            .buttonStyle(FoundationButtonStyle(.secondary))
-            .padding(.top, 18)
-            .padding(.horizontal, 24)
-            .frame(width: 720, height: 520, alignment: .topLeading)
-            .background(palette.background)
-            .modifier(FoundationDrawer(
-                isPresented: $isOpen, title: "Pick a delivery time",
-                description: "We'll prepare your order as soon as possible.", closeTitle: "Cancel"
-            ) {
-                Button {
-                    isOpen = false
-                } label: {
-                    Text("Confirm Delivery Time").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(FoundationButtonStyle(.primary))
-            } panel: {
-                VStack(spacing: 8) {
-                    ForEach(deliveries) { delivery in
-                        deliveryRow(delivery, palette: palette)
-                    }
-                }
-            })
-            .foundationTheme(theme)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(palette.background)
-            .ignoresSafeArea()
-    }
-
-    private func deliveryRow(_ delivery: Delivery, palette: FoundationPalette) -> some View {
-        let selected = selection == delivery.id
-        let shape = RoundedRectangle(cornerRadius: 20)
-        return Button {
-            selection = delivery.id
-        } label: {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(delivery.title).font(.system(size: 14, weight: .medium))
-                        if delivery.id == "asap" {
-                            Text("Fastest")
-                                .font(.system(size: 12, weight: .medium))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(palette.secondary))
-                        }
-                    }
-                    Text(delivery.description)
-                        .font(.system(size: 14))
-                        .foregroundColor(palette.mutedForeground)
-                }
-                Spacer(minLength: 8)
-                Circle()
-                    .fill(selected ? palette.card : palette.border)
-                    .overlay(Circle().strokeBorder(selected ? palette.primary : .clear, lineWidth: 4))
-                    .frame(width: 16, height: 16)
-                    .accessibilityHidden(true)
-            }
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .padding(16)
-            .foregroundColor(palette.foreground)
-            .background(shape.fill(selected ? palette.secondary : palette.card))
-            .overlay(shape.strokeBorder(palette.border))
-            .contentShape(shape)
-        }
-        .buttonStyle(PlainButtonStyle())
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-private struct AlertDialogScreenshotFixture: View {
-    enum Example: String, CaseIterable {
-        case `default`, small, media, smallMedia = "small-media"
-
-        var size: FoundationAlertDialog.Size {
-            self == .small || self == .smallMedia ? .small : .regular
-        }
-
-        var trigger: String { self == .media ? "Share Project" : "Show Dialog" }
-
-        var title: String {
-            switch self {
-            case .default: return "Are you absolutely sure?"
-            case .small, .smallMedia: return "Allow accessory to connect?"
-            case .media: return "Share this project?"
-            }
-        }
-
-        var message: String {
-            switch self {
-            case .default: return "This action cannot be undone. This will permanently delete your account from our servers."
-            case .small, .smallMedia: return "Do you want to allow the USB accessory to connect to this device?"
-            case .media: return "Anyone with the link will be able to view and edit this project."
-            }
-        }
-
-        var confirm: String {
-            switch self {
-            case .default: return "Continue"
-            case .small, .smallMedia: return "Allow"
-            case .media: return "Share"
-            }
-        }
-
-        var cancel: String { size == .small ? "Don't allow" : "Cancel" }
-    }
-
-    @Environment(\.colorScheme) private var scheme
-    @State private var isOpen: Bool
-    let example: Example
-
-    init(example: Example, isOpen: Bool) {
-        self.example = example
-        _isOpen = State(initialValue: isOpen)
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return Button(example.trigger) { isOpen = true }
-            .buttonStyle(FoundationButtonStyle(.outline))
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
-            .frame(width: 720, height: 520, alignment: .topLeading)
-            .background(theme.palette(for: scheme).background)
-            .modifier(dialog)
-            .foundationTheme(theme)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(theme.palette(for: scheme).background)
-            .ignoresSafeArea()
-    }
-
-    private var dialog: FoundationAlertDialog {
-        switch example {
-        case .default, .small:
-            return FoundationAlertDialog(
-                isPresented: $isOpen, title: example.title, message: example.message,
-                size: example.size, confirmTitle: example.confirm, cancelTitle: example.cancel, onConfirm: {}
-            )
-        case .media, .smallMedia:
-            return FoundationAlertDialog(
-                isPresented: $isOpen, title: example.title, message: example.message,
-                size: example.size, confirmTitle: example.confirm, cancelTitle: example.cancel, onConfirm: {}
-            ) {
-                Group {
-                    if example == .media {
-                        Image(systemName: "plus.circle").font(.system(size: 24))
-                    } else {
-                        Self.bluetooth
-                    }
-                }
-                .accessibilityHidden(true)
-            }
-        }
-    }
-
-    static var bluetooth: some View {
-        Path { path in
-            path.move(to: CGPoint(x: 7, y: 7))
-            path.addLine(to: CGPoint(x: 17, y: 17))
-            path.addLine(to: CGPoint(x: 12, y: 22))
-            path.addLine(to: CGPoint(x: 12, y: 2))
-            path.addLine(to: CGPoint(x: 17, y: 7))
-            path.addLine(to: CGPoint(x: 7, y: 17))
-        }
-        .stroke(style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-        .frame(width: 24, height: 24)
-    }
-}
-
-private struct AlertDialogRTLScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-    @State private var isOpen: Bool
-    @State private var size: FoundationAlertDialog.Size
-
-    init(initialPanel: FoundationAlertDialog.Size?) {
-        _isOpen = State(initialValue: initialPanel != nil)
-        _size = State(initialValue: initialPanel ?? .regular)
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-
-        return HStack(spacing: 16) {
-            Button("إظهار الحوار") { present(.regular) }
-            Button("إظهار الحوار (صغير)") { present(.small) }
-        }
-        .buttonStyle(FoundationButtonStyle(.outline))
-        .padding(.horizontal, 24)
-        .padding(.top, 18)
-        .frame(width: 720, height: 520, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .modifier(dialog)
-        .environment(\.layoutDirection, .rightToLeft)
-        .environment(\.locale, Locale(identifier: "ar"))
-        .foundationTheme(theme)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
-
-    private var dialog: FoundationAlertDialog {
-        switch size {
-        case .regular:
-            return FoundationAlertDialog(
-                isPresented: $isOpen, title: "هل أنت متأكد تمامًا؟",
-                message: "لا يمكن التراجع عن هذا الإجراء. سيؤدي هذا إلى حذف حسابك نهائيًا من خوادمنا.",
-                size: .regular, confirmTitle: "متابعة", cancelTitle: "إلغاء", onConfirm: {}
-            )
-        case .small:
-            return FoundationAlertDialog(
-                isPresented: $isOpen, title: "السماح للملحق بالاتصال؟",
-                message: "هل تريد السماح لملحق USB بالاتصال بهذا الجهاز؟",
-                size: .small, confirmTitle: "السماح", cancelTitle: "عدم السماح", onConfirm: {}
-            ) {
-                AlertDialogScreenshotFixture.bluetooth.accessibilityHidden(true)
-            }
-        }
-    }
-
-    private func present(_ size: FoundationAlertDialog.Size) {
-        self.size = size
-        isOpen = true
-    }
-}
-
-private struct TooltipScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-    @State private var isOpen: Bool
-
-    init(isOpen: Bool) {
-        _isOpen = State(initialValue: isOpen)
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return Button("Hover") {}
-            .buttonStyle(FoundationButtonStyle(.outline))
-            .modifier(FoundationTooltip("Add to library", isPresented: $isOpen, side: .bottom))
-            .foundationTheme(theme)
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(theme.palette(for: scheme).background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct TableScreenshotFixture: View {
-    enum Example: String, CaseIterable { case `default`, footer, rtl, actions }
-
-    private enum Status: String {
-        case paid = "Paid", pending = "Pending", unpaid = "Unpaid"
-
-        var arabic: String {
-            switch self {
-            case .paid: return "مدفوع"
-            case .pending: return "قيد الانتظار"
-            case .unpaid: return "غير مدفوع"
-            }
-        }
-    }
-
-    private enum Method: String {
-        case card = "Credit Card", paypal = "PayPal", transfer = "Bank Transfer"
-
-        var arabic: String {
-            switch self {
-            case .card: return "بطاقة ائتمانية"
-            case .paypal: return "PayPal"
-            case .transfer: return "تحويل بنكي"
-            }
-        }
-    }
-
-    private struct Invoice: Identifiable {
-        let id: String
-        let status: Status?
-        let method: Method?
-        let amount: String
-    }
-
-    private struct Product: Identifiable {
-        let id: String
-        let price: String
-    }
-
-    @Environment(\.colorScheme) private var scheme
-    @State private var lastAction = ""
-    let example: Example
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return Group {
-            if example == .actions {
-                products
-            } else {
-                invoiceTable
-            }
-        }
-        .foundationTheme(theme)
-        .frame(width: 672)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
-
-    private var invoiceTable: some View {
-        let rtl = example == .rtl
-        let invoices = [
-            Invoice(id: "INV001", status: .paid, method: .card, amount: "$250.00"),
-            Invoice(id: "INV002", status: .pending, method: .paypal, amount: "$150.00"),
-            Invoice(id: "INV003", status: .unpaid, method: .transfer, amount: "$350.00"),
-            Invoice(id: "INV004", status: .paid, method: .card, amount: "$450.00"),
-            Invoice(id: "INV005", status: .paid, method: .paypal, amount: "$550.00"),
-            Invoice(id: "INV006", status: .pending, method: .transfer, amount: "$200.00"),
-            Invoice(id: "INV007", status: .unpaid, method: .card, amount: "$300.00"),
-        ]
-        let columns: [FoundationTable<Invoice>.Column] = [
-            .init(id: "invoice", title: rtl ? "الفاتورة" : "Invoice", width: 84, weight: .medium, value: { $0.id }),
-            .init(id: "status", title: rtl ? "الحالة" : "Status", width: rtl ? 159 : 134,
-                  value: { (rtl ? $0.status?.arabic : $0.status?.rawValue) ?? "" }),
-            .init(id: "method", title: rtl ? "الطريقة" : "Method", width: rtl ? 188 : 204,
-                  value: { (rtl ? $0.method?.arabic : $0.method?.rawValue) ?? "" }),
-            .init(id: "amount", title: rtl ? "المبلغ" : "Amount", width: rtl ? 177 : 186,
-                  alignment: rtl ? .leading : .trailing, value: { $0.amount }),
-        ]
-        return FoundationTable(
-            columns: columns,
-            rows: example == .footer ? Array(invoices.prefix(3)) : invoices,
-            caption: rtl ? "قائمة بفواتيرك الأخيرة." : "A list of your recent invoices.",
-            footer: Invoice(id: rtl ? "المجموع" : "Total", status: nil, method: nil, amount: "$2,500.00")
-        )
-        .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
-    }
-
-    private var products: some View {
-        let columns: [FoundationTable<Product>.Column] = [
-            .init(id: "product", title: "Product", width: 349, weight: .medium, value: { $0.id }),
-            .init(id: "price", title: "Price", width: 136, value: { $0.price }),
-            .init(id: "actions", title: "Actions", width: 139, alignment: .trailing, value: { _ in "" }) { product in
-                Menu {
-                    Button("Edit") { lastAction = "Edit \(product.id)" }
-                    Button("Duplicate") { lastAction = "Duplicate \(product.id)" }
-                    Divider()
-                    if #available(iOS 15.0, *) {
-                        Button("Delete", role: .destructive) { lastAction = "Delete \(product.id)" }
-                    } else {
-                        Button("Delete") { lastAction = "Delete \(product.id)" }
-                    }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("Open menu for \(product.id)")
-            },
-        ]
-        return FoundationTable(columns: columns, rows: [
-            Product(id: "Wireless Mouse", price: "$29.99"),
-            Product(id: "Mechanical Keyboard", price: "$129.99"),
-            Product(id: "USB-C Hub", price: "$49.99"),
-        ])
-        .overlay(Group {
-            if !lastAction.isEmpty {
-                Text(lastAction).font(.caption).padding(8)
-            }
-        }, alignment: .bottomLeading)
-    }
-}
-
-private struct InputGroupScreenshotFixture: View {
-    enum Example: String, CaseIterable { case `default`, blockStart = "block-start", blockEnd = "block-end" }
-
-    @Environment(\.colorScheme) private var scheme
-    @State private var input = ""
-    @State private var message = ""
-    let example: Example
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let palette = theme.palette(for: scheme)
-        return Group {
-            if example == .default {
-                FoundationInputGroup {
-                    textField("Search...", palette: palette)
-                } leading: {
-                    Image(systemName: "magnifyingglass").font(.system(size: 14)).accessibilityHidden(true)
-                } trailing: {
-                    Text("12 results").font(.custom("Geist-Medium", size: 14))
-                }
-                .frame(width: 320)
-                .padding(.top, 18)
-            } else {
-                blockExamples(palette: palette)
-                    .frame(width: 384)
-                    .padding(.top, 24)
-            }
-        }
-        .foregroundColor(palette.foreground)
-        .foundationTheme(theme)
-        .padding(.leading, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.background)
-        .ignoresSafeArea()
-    }
-
-    private func textField(_ placeholder: String, palette: FoundationPalette) -> some View {
-        Group {
-            if #available(iOS 15, *) {
-                TextField(placeholder, text: $input, prompt: Text(placeholder).foregroundColor(palette.mutedForeground))
-            } else {
-                TextField(placeholder, text: $input)
-            }
-        }
-        .textFieldStyle(.plain)
-        .font(.custom("Geist-Regular", size: 16))
-        .frame(minHeight: 44)
-    }
-
-    private func blockExamples(palette: FoundationPalette) -> some View {
-        let above = example == .blockStart
-        return VStack(spacing: 24) {
-            field("Input", description: "\(above ? "Header positioned above" : "Footer positioned below") the input.", palette: palette) {
-                FoundationInputGroup(axis: .vertical) {
-                    textField(above ? "Enter your name" : "Enter amount", palette: palette)
-                } leading: {
-                    if above { Text("Full Name").font(.custom("Geist-Medium", size: 14)) }
-                } trailing: {
-                    if !above { Text("USD").font(.custom("Geist-Medium", size: 14)) }
-                }
-            }
-            field("Textarea", description: "\(above ? "Header positioned above" : "Footer positioned below") the textarea.", palette: palette) {
-                FoundationInputGroup(axis: .vertical) {
-                    editor(above ? "console.log('Hello, world!');" : "Write a comment...", monospaced: above, palette: palette)
-                } leading: {
-                    if above {
-                        HStack(spacing: 8) {
-                            Image(systemName: "doc.badge.gearshape").accessibilityHidden(true)
-                            Text("script.js").font(.system(size: 14, design: .monospaced))
-                            Spacer()
-                            Button {} label: { Image(systemName: "doc.on.doc").foregroundColor(palette.mutedForeground) }
-                                .accessibilityLabel(Text("Copy"))
-                                .buttonStyle(FoundationButtonStyle(.ghost, size: .iconExtraSmall))
-                        }
-                    }
-                } trailing: {
-                    if !above {
-                        HStack(spacing: 8) {
-                            Text("0/280").font(.custom("Geist-Medium", size: 14))
-                            Spacer()
-                            Button("Post") {}
-                                .buttonStyle(FoundationButtonStyle(.primary, size: .small))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func field<Content: View>(
-        _ title: String, description: String, palette: FoundationPalette, @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.custom("Geist-Medium", size: 14))
-            content()
-            Text(description).font(.custom("Geist-Regular", size: 14)).foregroundColor(palette.mutedForeground)
-        }
-    }
-
-    private func editor(_ placeholder: String, monospaced: Bool, palette: FoundationPalette) -> some View {
-        let font: Font = monospaced ? .system(size: 14, design: .monospaced) : .custom("Geist-Regular", size: 16)
-        return Group {
-            if #available(iOS 16, *) { TextEditor(text: $message).scrollContentBackground(.hidden) }
-            else { TextEditor(text: $message) }
-        }
-        .font(font)
-        .accessibilityLabel(Text(placeholder))
-        .frame(height: 64)
-        .overlay(Group {
-            if message.isEmpty {
-                Text(placeholder).font(font).foregroundColor(palette.mutedForeground)
-                    .padding(.top, 8)
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
-            }
-        }, alignment: .topLeading)
-    }
-}
-
-private struct HoverCardScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-    let isOpen: Bool
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let palette = theme.palette(for: scheme)
-        return Button("Hover Here") {}
-            .font(.custom("Geist-Medium", size: 14))
-            .foregroundColor(palette.foreground)
-            .buttonStyle(PlainButtonStyle())
-            .frame(width: 96, height: 44)
-            .modifier(FoundationHoverCard(isPresented: .constant(isOpen)) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("@nextjs").font(.custom("Geist-Medium", size: 14))
-                        .accessibilityAddTraits(.isHeader)
-                    Text("The React Framework – created and maintained by @vercel.")
-                        .font(.custom("Geist-Regular", size: 14))
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("Joined December 2021")
-                        .font(.custom("Geist-Regular", size: 12))
-                        .foregroundColor(palette.mutedForeground)
-                        .padding(.top, 4)
-                }
-                .multilineTextAlignment(.leading)
-            })
-            .foundationTheme(theme)
-            .padding(.leading, 24)
-            .padding(.top, 18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(palette.background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct PaginationScreenshotFixture: View {
-    enum Example: String, CaseIterable { case `default`, simple, rtl }
-
-    @Environment(\.colorScheme) private var scheme
-    @State private var page = 2
-    let example: Example
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let controls: FoundationPaginationControls = switch example {
-        case .default: .labels(previous: "Previous", next: "Next")
-        case .simple: .none
-        case .rtl: .labels(previous: "السابق", next: "التالي")
-        }
-
-        return FoundationPagination(pageCount: example == .simple ? 5 : 10, page: $page,
-                                    controls: controls, window: example == .simple ? .standard : .compact)
-            .font(.custom("Geist-Medium", size: 14))
-            .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
-            .environment(\.locale, Locale(identifier: example == .rtl ? "ar@numbers=arab" : "en_US"))
-            .foundationTheme(theme)
-            .padding(.top, 18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(theme.palette(for: scheme).background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct ScrollAreaScreenshotFixture: View {
-    enum Example: String, CaseIterable { case `default`, horizontal = "horizontal-demo", rtl }
-
-    @Environment(\.colorScheme) private var scheme
-    let example: Example
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let palette = theme.palette(for: scheme)
-        return Group {
-            if example == .horizontal {
-                artwork(palette: palette)
-                    .frame(width: 384, height: 458)
-            } else {
-                tags(palette: palette)
-                    .frame(width: 192, height: 288)
-                    .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
-            }
-        }
-        .foregroundColor(palette.foreground)
-        .foundationTheme(theme)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.background)
-        .ignoresSafeArea()
-    }
-
-    private func tags(palette: FoundationPalette) -> some View {
-        FoundationScrollArea(showsBorder: true) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(example == .rtl ? "العلامات" : "Tags")
-                    .font(.custom("Geist-Medium", size: 14))
-                    .frame(height: 14)
-                    .padding(.bottom, 16)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach((1...50).reversed(), id: \.self) { tag in
-                    Text("v1.2.0-beta.\(tag)")
-                        .font(.custom("Geist-Regular", size: 14))
-                        .frame(height: 20)
-                    Rectangle().fill(palette.border)
-                        .frame(height: 1)
-                        .padding(.vertical, 8)
-                        .accessibilityHidden(true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-        }
-    }
-
-    private func artwork(palette: FoundationPalette) -> some View {
-        let artists = ["Ornella Binni", "Tom Byrom", "Vladimir Malyavko"]
-        return FoundationScrollArea(.horizontal, showsBorder: true) {
-            HStack(spacing: 16) {
-                ForEach(artists.indices, id: \.self) { index in
-                    let artist = artists[index]
-                    VStack(alignment: .leading, spacing: 8) {
-                        if let photo = UIImage(named: "scroll_area_art_\(index).jpg") {
-                            Image(uiImage: photo)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 300, height: 400)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                                .accessibilityLabel(Text("Photo by \(artist)"))
-                        }
-                        (Text("Photo by ").foregroundColor(palette.mutedForeground)
-                            + Text(artist).font(.custom("Geist-Medium", size: 12)))
-                            .font(.custom("Geist-Regular", size: 12))
-                            .frame(height: 16)
-                    }
-                    .frame(width: 300, alignment: .leading)
-                }
-            }
-            .padding(16)
-        }
-    }
-}
-
-private struct AspectRatioScreenshotFixture: View {
-    enum Example: String, CaseIterable {
-        case `default`, square, portrait
-
-        var ratio: CGFloat {
-            switch self {
-            case .default: 16 / 9
-            case .square: 1
-            case .portrait: 9 / 16
-            }
-        }
-
-        var width: CGFloat {
-            switch self {
-            case .default: 384
-            case .square: 192
-            case .portrait: 160
-            }
-        }
-    }
-
-    @Environment(\.colorScheme) private var scheme
-    let example: Example
-
-    var body: some View {
-        let side = max(example.width, example.width / example.ratio)
-        let brightness = scheme == .dark ? 0.2 : 1.0
-        let theme = FoundationTheme(preset: .nova)
-        return FoundationAspectRatio(example.ratio) {
-            LinearGradient(
-                gradient: Gradient(colors: [Color(white: 214.0 / 255 * brightness), Color(white: 195.0 / 255 * brightness)]),
-                startPoint: .topLeading, endPoint: .bottomTrailing
-            )
-            .frame(width: side, height: side)
-            .accessibilityLabel(Text("Photo"))
-        }
-        .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius))
-        .frame(width: example.width)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
-}
-
-private struct ItemScreenshotFixture: View {
-    enum Example: String, CaseIterable { case `default`, variant, size }
-
-    @Environment(\.colorScheme) private var scheme
-    let example: Example
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-
-        return VStack(spacing: 24) {
-            switch example {
-            case .default:
-                FoundationItem("Basic Item", description: "A simple item with title and description.", variant: .outline) {
-                    EmptyView()
-                } actions: {
-                    Button("Action") {}
-                        .buttonStyle(FoundationButtonStyle(.outline, size: .small))
-                }
-                Button {} label: {
-                    FoundationItem("Your profile has been verified.", variant: .outline, size: .small) {
-                        Image(systemName: "checkmark.seal").font(.system(size: 20)).frame(width: 20, height: 20)
-                            .accessibilityHidden(true)
-                    } actions: {
-                        Image(systemName: "chevron.forward").font(.system(size: 11)).frame(width: 16)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .buttonStyle(PlainButtonStyle())
-            case .variant:
-                item("Default Variant", "Transparent background with no border.", variant: .standard)
-                item("Outline Variant", "Outlined style with a visible border.", variant: .outline)
-                item("Muted Variant", "Muted background for secondary content.", variant: .muted)
-            case .size:
-                item("Default Size", "The standard size for most use cases.", variant: .outline)
-                item("Small Size", "A compact size for dense layouts.", variant: .outline, size: .small)
-                item("Extra Small Size", "The most compact size available.", variant: .outline, size: .extraSmall)
-            }
-        }
-        .foregroundColor(theme.palette(for: scheme).foreground)
-        .foundationTheme(theme)
-        .frame(width: 448)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
-
-    private func item(
-        _ title: String, _ description: String, variant: FoundationItemVariant, size: FoundationItemSize = .regular
-    ) -> some View {
-        FoundationItem(title, description: description, variant: variant, size: size) {
-            Image(systemName: "tray").font(.system(size: 16)).frame(width: 16, height: 16)
-                .accessibilityHidden(true)
-        } actions: {
-            EmptyView()
-        }
-    }
-}
-
-private struct AvatarScreenshotFixture: View {
-    enum Example: String, CaseIterable {
-        case `default`, size, badgeIcon = "badge-icon", groupCount = "group-count"
-    }
-
-    @Environment(\.colorScheme) private var scheme
-    let example: Example
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let onlineColor = scheme == .dark
-            ? Color(.sRGB, red: 1 / 255, green: 102 / 255, blue: 48 / 255, opacity: 1)
-            : Color(.sRGB, red: 0, green: 166 / 255, blue: 62 / 255, opacity: 1)
-        let online = FoundationAvatar.Badge("Online", color: onlineColor)
-
-        return Group {
-            switch example {
-            case .default:
-                HStack(spacing: 24) {
-                    FoundationAvatar("@shadcn", size: .regular, fallback: "CN")
-                    FoundationAvatar("@evilrabbit", size: .regular, fallback: "ER", badge: online)
-                    avatarGroup
-                }
-            case .size:
-                HStack(spacing: 8) {
-                    FoundationAvatar("@shadcn", size: .small, fallback: "CN")
-                    FoundationAvatar("@shadcn", size: .regular, fallback: "CN")
-                    FoundationAvatar("@shadcn", size: .large, fallback: "CN")
-                }
-            case .badgeIcon:
-                FoundationAvatar("@pranathip", size: .regular, fallback: "PP", badge: .init("Add", symbol: "plus"))
-            case .groupCount:
-                avatarGroup
-            }
-        }
-        .foundationTheme(theme)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
-
-    private var avatarGroup: some View {
-        FoundationAvatarGroup {
-            FoundationAvatar("@shadcn", size: .regular, fallback: "CN")
-            FoundationAvatar("@maxleiter", size: .regular, fallback: "LR")
-            FoundationAvatar("@evilrabbit", size: .regular, fallback: "ER")
-            FoundationAvatarGroupCount(3)
-        }
-    }
-}
-
-private struct BreadcrumbScreenshotFixture: View {
-    enum Example: String, CaseIterable { case `default`, ellipsis, separator }
-
-    @Environment(\.colorScheme) private var scheme
-    let example: Example
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let separator = example == .separator
-        return FoundationBreadcrumb(entries, separatorSymbol: separator ? "circle.fill" : "chevron.forward",
-                                    separatorSize: separator ? 4 : nil)
-            .foundationTheme(theme)
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(theme.palette(for: scheme).background)
-            .ignoresSafeArea()
-    }
-
-    private var entries: [FoundationBreadcrumb.Entry] {
-        var entries: [FoundationBreadcrumb.Entry] = [.init(id: "home", title: "Home", action: {})]
-        switch example {
-        case .default:
-            entries.append(.ellipsis(id: "more", title: "Toggle menu", items: [
-                .init(id: "docs", title: "Documentation", action: {}),
-                .init(id: "themes", title: "Themes", action: {}),
-                .init(id: "github", title: "GitHub", action: {}),
-            ]))
-        case .ellipsis:
-            entries.append(.ellipsis(id: "more", title: "More"))
-        case .separator:
-            break
-        }
-        entries.append(.init(id: "components", title: "Components", action: {}))
-        entries.append(.init(id: "current", title: "Breadcrumb"))
-        return entries
-    }
-}
-
-private struct EmptyScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-    let outlined: Bool
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let palette = theme.palette(for: scheme)
-
-        return FoundationEmpty(
-            outlined ? "Cloud Storage Empty" : "No Projects Yet",
-            message: outlined
-                ? "Upload files to your cloud storage to access them anywhere."
-                : "You haven't created any projects yet. Get started by creating your first project.",
-            symbol: outlined ? "cloud" : "folder",
-            variant: outlined ? .outline : .standard
-        ) {
-            if outlined {
-                Button("Upload Files") {}
-                    .buttonStyle(FoundationButtonStyle(.outline, size: .small))
-            } else {
-                VStack(spacing: 16) {
-                    HStack(spacing: 8) {
-                        Button("Create Project") {}
-                            .buttonStyle(FoundationButtonStyle(.primary, size: .regular))
-                        Button("Import Project") {}
-                            .buttonStyle(FoundationButtonStyle(.outline, size: .regular))
-                    }
-                    Button {} label: {
-                        HStack(spacing: 4) {
-                            Text("Learn More")
-                            Image(systemName: "arrow.up.right").accessibilityHidden(true)
-                        }
-                        .foregroundColor(palette.mutedForeground)
-                    }
-                    .buttonStyle(FoundationButtonStyle(.link, size: .small))
-                }
-            }
-        }
-        .font(.custom("Geist-Medium", size: 14))
-        .foundationTheme(theme)
-        .frame(width: 672)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.background)
-        .ignoresSafeArea()
-    }
-}
-
-private struct CollapsibleScreenshotFixture: View {
-    @Environment(\.colorScheme) private var scheme
-    @State var expanded: Bool
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let palette = theme.palette(for: scheme)
-
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Order #4189").font(.custom("Geist-Medium", size: 14))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                FoundationCollapsibleTrigger(isExpanded: $expanded) { _ in
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 12))
-                }
-                .accessibilityLabel(Text("Toggle details"))
-                .buttonStyle(FoundationButtonStyle(.ghost, size: .icon))
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, 10)
-
-            HStack {
-                Text("Status").foregroundColor(palette.mutedForeground)
-                Spacer()
-                Text("Shipped").font(.custom("Geist-Medium", size: 14))
-            }
-            .padding(.horizontal, 16)
-            .frame(height: 38)
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border))
-
-            FoundationCollapsibleContent(isExpanded: expanded) {
-                VStack(spacing: 8) {
-                    detail("Shipping address", value: "100 Market St, San Francisco", palette: palette)
-                    detail("Items", value: "2x Studio Headphones", palette: palette)
-                }
-            }
-        }
-        .font(.custom("Geist-Regular", size: 14))
-        .foregroundColor(palette.foreground)
-        .foundationTheme(theme)
-        .frame(width: 350)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.background)
-        .ignoresSafeArea()
-    }
-
-    private func detail(_ title: String, value: String, palette: FoundationPalette) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.custom("Geist-Medium", size: 14))
-            Text(value).foregroundColor(palette.mutedForeground)
-        }
-        .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: 58)
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border))
-    }
-}
-
-private struct AccordionScreenshotFixture: View {
-    enum Example: String, CaseIterable {
-        case shipping = "default-initial"
-        case returns = "default-returns-open"
-        case disabled = "disabled-initial"
-        case multiple = "multiple-initial"
-        case rtl = "rtl-initial"
-    }
-
-    let example: Example
-    @Environment(\.colorScheme) private var scheme
-
-    private var headings: [String] {
-        switch example {
-        case .shipping, .returns:
-            return ["What are your shipping options?", "What is your return policy?", "How can I contact customer support?"]
-        case .disabled:
-            return ["Can I access my account history?", "Premium feature information", "How do I update my email address?"]
-        case .multiple:
-            return ["Notification Settings", "Privacy & Security", "Billing & Subscription"]
-        case .rtl:
-            return ["كيف يمكنني إعادة تعيين كلمة المرور؟", "هل يمكنني تغيير خطة الاشتراك الخاصة بي؟", "ما هي طرق الدفع التي تقبلونها؟"]
-        }
-    }
-
-    private var expanded: Set<Int> {
-        switch example {
-        case .shipping, .multiple, .rtl: return [0]
-        case .returns: return [1]
-        case .disabled: return []
-        }
-    }
-
-    private var answer: String {
-        switch example {
-        case .shipping:
-            return "We offer standard (5-7 days), express (2-3 days), and overnight shipping. Free shipping on international orders."
-        case .returns:
-            return "Returns accepted within 30 days. Items must be unused and in original packaging. Refunds processed within 5-7 business days."
-        case .disabled:
-            return ""
-        case .multiple:
-            return "Manage how you receive notifications. You can enable email alerts for updates or push notifications for mobile devices."
-        case .rtl:
-            return "انقر على 'نسيت كلمة المرور' في صفحة تسجيل الدخول، أدخل عنوان بريدك الإلكتروني، وسنرسل لك رابطًا لإعادة تعيين كلمة المرور. سينتهي صلاحية الرابط خلال 24 ساعة."
-        }
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return FoundationAccordion(
-            headings.enumerated().map { index, title in
-                FoundationChoice(title, value: index, isEnabled: example != .disabled || index != 1)
-            },
-            expanded: .constant(expanded),
-            allowsMultiple: example == .multiple
-        ) { _ in
-            Text(answer)
-                .font(example == .rtl ? .system(size: 14) : .custom("Geist-Regular", size: 14))
-                .lineSpacing(3)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
-        .foundationTheme(theme)
-        .frame(width: example == .disabled ? 672 : example == .rtl ? 448 : 512)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
-    }
 }
 
 private struct AlertScreenshotFixture: View {
-    let destructive: Bool
+    enum Example: String, Decodable { case basic, destructive }
+
+    let example: Example
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return FoundationAlert(
+        let theme = Theme(preset: .nova)
+        let destructive = example == .destructive
+        return Shadcn.Alert(
             destructive ? "Payment failed" : "Account updated successfully",
             message: destructive
                 ? "Your payment could not be processed. Please check your payment method and try again."
@@ -2534,7 +1660,7 @@ private struct AlertScreenshotFixture: View {
             variant: destructive ? .destructive : .standard
         )
         .font(.custom("Geist-Regular", size: 14))
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .frame(width: 448)
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -2544,20 +1670,21 @@ private struct AlertScreenshotFixture: View {
 }
 
 private struct CardScreenshotFixture: View {
-    let small: Bool
+    enum Example: String, Decodable { case `default`, small }
+
+    let example: Example
     @Environment(\.colorScheme) private var scheme
+    @ScaledMetric(relativeTo: .subheadline) private var scaledFieldHeight: CGFloat = 32
     @State private var email = ""
     @State private var password = ""
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = Theme(preset: .nova)
         let palette = theme.palette(for: scheme)
+        let small = example == .small
         return Group {
             if small {
-                FoundationCard(size: .small) {
+                Card(size: .small) {
                     VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             heading("Scheduled reports", size: 14)
@@ -2579,7 +1706,7 @@ private struct CardScreenshotFixture: View {
                 }
                 .frame(width: 320)
             } else {
-                FoundationCard {
+                Card {
                     VStack(alignment: .leading, spacing: 16) {
                         VStack(alignment: .leading, spacing: 4) {
                             heading("Login to your account", size: 16)
@@ -2595,19 +1722,18 @@ private struct CardScreenshotFixture: View {
                             alignment: .topTrailing
                         )
                         VStack(alignment: .leading, spacing: 8) {
-                            FoundationLabel("Email").font(.custom("Geist-Medium", size: 14))
-                            FoundationInput("Email", text: $email, placeholder: "m@example.com")
-                                .font(.custom("Geist-Regular", size: 16))
+                            Shadcn.Label("Email").font(.custom("Geist-Medium", size: 14))
+                            Input("m@example.com", text: $email)
+                                .accessibilityLabel(Text("Email"))
                         }
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                FoundationLabel("Password").font(.custom("Geist-Medium", size: 14))
+                                Shadcn.Label("Password").font(.custom("Geist-Medium", size: 14))
                                 Spacer()
                                 Button("Forgot your password?") {}
                                     .buttonStyle(PlainButtonStyle())
                             }
-                            FoundationInput("Password", text: $password, placeholder: "", secure: true)
-                                .font(.custom("Geist-Regular", size: 16))
+                            passwordField(theme: theme, palette: palette)
                         }
                         .padding(.top, 8)
                     }
@@ -2621,7 +1747,7 @@ private struct CardScreenshotFixture: View {
             }
         }
         .font(.custom("Geist-Regular", size: 14))
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .padding(.leading, small ? 41 : 12)
         .padding(.top, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -2629,15 +1755,35 @@ private struct CardScreenshotFixture: View {
         .ignoresSafeArea()
     }
 
+    private func passwordField(theme: Theme, palette: Palette) -> some View {
+        // Match the adjacent Input's resting chrome for the native secure editor.
+        let fieldHeight = theme.preset.map { preset in
+            let height = preset.metrics.inputHeight
+            return max(height, scaledFieldHeight * height / 32)
+        }
+        let shape = RoundedRectangle(cornerRadius: min(theme.cornerRadius, 22))
+        return SecureField("", text: $password)
+            .textFieldStyle(.plain)
+            .font(theme.font(.body))
+            .foregroundColor(palette.foreground)
+            .padding(.horizontal, theme.preset?.metrics.inputPadding ?? 12)
+            .padding(.vertical, fieldHeight == nil ? 6 : 0)
+            .frame(minHeight: max(44, fieldHeight ?? 0))
+            .contentShape(Rectangle())
+            .background(shape.fill(palette.card).frame(height: fieldHeight))
+            .overlay(shape.strokeBorder(palette.input).frame(height: fieldHeight).allowsHitTesting(false))
+            .accessibilityLabel(Text("Password"))
+    }
+
     private func heading(_ title: String, size: CGFloat) -> some View {
         Text(title).font(.custom("Geist-Medium", size: size)).frame(minHeight: 20)
     }
 
-    private func subtitle(_ text: String, palette: FoundationPalette) -> some View {
+    private func subtitle(_ text: String, palette: Palette) -> some View {
         Text(text).foregroundColor(palette.mutedForeground).frame(minHeight: 20)
     }
 
-    private func feature(_ text: String, palette: FoundationPalette) -> some View {
+    private func feature(_ text: String, palette: Palette) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "chevron.right")
                 .font(.system(size: 10, weight: .medium))
@@ -2649,315 +1795,161 @@ private struct CardScreenshotFixture: View {
     }
 
     private func fullWidthButton(
-        _ title: String, variant: FoundationButtonStyle.Variant, size: FoundationButtonStyle.Size
+        _ title: String, variant: Shadcn.ButtonStyle.Variant, size: Shadcn.ButtonStyle.Size
     ) -> some View {
         Button {} label: {
             Text(title).frame(maxWidth: .infinity)
         }
-        .buttonStyle(FoundationButtonStyle(variant, size: size))
+        .buttonStyle(Shadcn.ButtonStyle(variant, size: size))
         .font(.custom("Geist-Medium", size: size == .small ? 12.8 : 14))
     }
 }
 
-private struct LabelFieldScreenshotFixture: View {
-    enum Example { case label, input, textarea }
+private struct AlertCardScreenshotCase: Decodable {
+    enum Status: String, Decodable { case initial }
 
-    let example: Example
-    @Environment(\.colorScheme) private var scheme
-    @State private var accepted = false
-    @State private var username = ""
-    @State private var password = ""
-    @State private var feedback = ""
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-
-        return Group {
-            switch example {
-            case .label:
-                Toggle(isOn: $accepted) {
-                    FoundationLabel("Accept terms and conditions")
-                }
-                .toggleStyle(FoundationCheckbox())
-                .font(.custom("Geist-Medium", size: 14))
-            case .input:
-                VStack(alignment: .leading, spacing: 20) {
-                    FoundationField("Username", description: "Choose a unique username for your account.") {
-                        FoundationInput("Username", text: $username, placeholder: "Max Leiter")
-                            .font(editorFont)
-                    }
-                    FoundationField("Password", description: "Must be at least 8 characters long.",
-                                    descriptionPlacement: .beforeContent) {
-                        FoundationInput("Password", text: $password, placeholder: "••••••••", secure: true)
-                            .font(editorFont)
-                    }
-                }
-                .font(.custom("Geist-Regular", size: 14))
-                .frame(width: 320)
-            case .textarea:
-                FoundationField("Feedback", description: "Share your thoughts about our service.") {
-                    FoundationTextarea("Feedback", text: $feedback, placeholder: "Your feedback helps us improve...")
-                        .font(editorFont)
-                        .frame(height: 64)
-                }
-                .font(.custom("Geist-Regular", size: 14))
-                .frame(width: 320)
-            }
-        }
-        .foundationTheme(theme)
-        .padding(.leading, 24)
-        .padding(.top, example == .label ? 10 : 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
+    private struct Manifest<Components: Decodable>: Decodable {
+        let components: Components
     }
 
-    private var editorFont: Font { .custom("Geist-Regular", size: 16) }
-}
+    private struct Component: Decodable {
+        struct PlatformCases: Decodable {
+            let swiftUIiOS: [AlertCardScreenshotCase]?
 
-private struct ButtonGroupScreenshotFixture: View {
-    let vertical: Bool
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-
-        return Group {
-            if vertical {
-                FoundationButtonGroup(.vertical) {
-                    iconButton("Increase", plus: true, size: .icon)
-                    iconButton("Decrease", plus: false, size: .icon)
-                }
-                .padding(.top, 24)
-            } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    sizeRow("Small", size: .small, iconSize: .iconSmall)
-                    sizeRow("Default", size: .regular, iconSize: .icon).padding(.top, 18)
-                    sizeRow("Large", size: .large, iconSize: .iconLarge).padding(.top, 22)
-                }
-                .padding(.top, 16)
-            }
+            enum CodingKeys: String, CodingKey { case swiftUIiOS = "swiftui-ios" }
         }
-        .foundationTheme(theme)
-        .padding(.leading, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
+        let platformCases: PlatformCases?
     }
 
-    private func sizeRow(_ label: String, size: FoundationButtonStyle.Size, iconSize: FoundationButtonStyle.Size) -> some View {
-        FoundationButtonGroup {
-            Button(label) {}.buttonStyle(FoundationButtonStyle(.outline, size: size))
-            Button("Button") {}.buttonStyle(FoundationButtonStyle(.outline, size: size))
-            Button("Group") {}.buttonStyle(FoundationButtonStyle(.outline, size: size))
-            iconButton("Add", plus: true, size: iconSize)
-        }
-        .font(.custom("Geist-Medium", size: size == .small ? 12.8 : 14))
-    }
+    let variant: String
+    let status: Status
+    let viewport: [Int]
 
-    private func iconButton(_ title: String, plus: Bool, size: FoundationButtonStyle.Size) -> some View {
-        let side: CGFloat = size == .iconSmall ? 14 : 16
-        return Button {} label: {
-            Path { path in
-                let start = side * 5 / 24
-                let end = side - start
-                path.move(to: CGPoint(x: start, y: side / 2))
-                path.addLine(to: CGPoint(x: end, y: side / 2))
-                if plus {
-                    path.move(to: CGPoint(x: side / 2, y: start))
-                    path.addLine(to: CGPoint(x: side / 2, y: end))
-                }
-            }
-            .stroke(style: StrokeStyle(lineWidth: side / 12, lineCap: .round))
-            .frame(width: side, height: side)
+    static func load(_ name: String, from data: Data) throws -> [Self] {
+        let cases: [Self]
+        switch name {
+        case "alert":
+            struct Components: Decodable { let alert: Component? }
+            let manifest = try JSONDecoder().decode(Manifest<Components>.self, from: data)
+            cases = manifest.components.alert?.platformCases?.swiftUIiOS ?? []
+        case "card":
+            struct Components: Decodable { let card: Component? }
+            let manifest = try JSONDecoder().decode(Manifest<Components>.self, from: data)
+            cases = manifest.components.card?.platformCases?.swiftUIiOS ?? []
+        default:
+            return []
         }
-        .buttonStyle(FoundationButtonStyle(.outline, size: size))
-        .accessibilityLabel(Text(title))
+        var seen: Set<String> = []
+        for item in cases {
+            guard item.viewport.count == 2, item.viewport.allSatisfy({ $0 > 0 }),
+                  seen.insert(item.variant).inserted else {
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: "\(name)-\(item.variant)-\(item.status.rawValue)"])
+            }
+        }
+        return cases
     }
 }
 
-private struct ToggleScreenshotFixture: View {
-    let grouped: Bool
-    @State private var isOn: Bool
-    @State private var selection: Set<ToggleScreenshotIcon>
-    @Environment(\.colorScheme) private var scheme
-
-    init(grouped: Bool, selected: Bool) {
-        self.grouped = grouped
-        _isOn = State(initialValue: selected)
-        _selection = State(initialValue: selected ? [.bold] : [])
-    }
+@available(iOS 16, *)
+private struct ButtonTypographyProbe: View {
+    @Environment(\.font) private var font
+    let report: (Font?) -> Void
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let icons: [FoundationChoice<ToggleScreenshotIcon>] = [
-            FoundationChoice("Bold", value: .bold),
-            FoundationChoice("Italic", value: .italic),
-            FoundationChoice("Underline", value: .underline),
+        report(font)
+        return Text("Button")
+    }
+
+    static func verifyDynamicType() throws {
+        let sizes: [(Shadcn.ButtonStyle.Size, CGFloat)] = [
+            (.extraSmall, 12), (.small, 12.8), (.regular, 14), (.large, 14),
         ]
-        return Group {
-            if grouped {
-                FoundationToggleGroup(icons, selection: $selection, variant: .outline, allowsMultiple: true) { choice in
-                    choice.value.stroke(style: StrokeStyle(lineWidth: 4.0 / 3, lineCap: .round, lineJoin: .round))
-                        .frame(width: 16, height: 16)
-                        .accessibilityHidden(true)
+        for (size, points) in sizes {
+            let standard = try font(for: size, category: .large)
+            let expectedFont = Font.system(size: points, weight: .medium)
+            guard let expectedWidth = labelWidth(font: expectedFont),
+                  let standardWidth = labelWidth(font: standard), standardWidth == expectedWidth else {
+                throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                    NSLocalizedDescriptionKey: "Button size \(size) did not preserve its default label width",
+                ])
+            }
+            var previousWidth = standardWidth
+            for category: DynamicTypeSize in [.xLarge, .xxLarge, .accessibility5] {
+                let enlarged = try font(for: size, category: category)
+                guard let enlargedWidth = labelWidth(font: enlarged), enlargedWidth > previousWidth else {
+                    throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                        NSLocalizedDescriptionKey: "Button size \(size) did not grow at \(category) (previous width \(previousWidth) px)",
+                    ])
                 }
-                .frame(height: 44)
-            } else {
-                FoundationToggle(isOn: $isOn, variant: .outline, size: .small) {
-                    HStack(spacing: 4) {
-                        ToggleScreenshotIcon.bookmark
-                            .fill(isOn ? theme.palette(for: scheme).foreground : .clear)
-                            .overlay(ToggleScreenshotIcon.bookmark.stroke(
-                                style: StrokeStyle(lineWidth: 7.0 / 6, lineCap: .round, lineJoin: .round)
-                            ))
-                            .frame(width: 14, height: 14)
-                            .accessibilityHidden(true)
-                        Text("Bookmark")
-                    }
-                }
-                .font(.custom("Geist-Medium", size: 12.8))
+                previousWidth = enlargedWidth
             }
         }
-        .foundationTheme(theme)
-        .padding(.leading, grouped ? 21 : 24)
-        .padding(.top, grouped ? 18 : 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.palette(for: scheme).background)
-        .ignoresSafeArea()
+
+        guard let standardButtonWidth = paddedWidth(category: .large),
+              let enlargedButtonWidth = paddedWidth(category: .xLarge),
+              enlargedButtonWidth > standardButtonWidth else {
+            throw CocoaError(.validationMissingMandatoryProperty, userInfo: [
+                NSLocalizedDescriptionKey: "Button horizontal padding did not grow at xLarge",
+            ])
+        }
+    }
+
+    private static func font(for size: Shadcn.ButtonStyle.Size, category: DynamicTypeSize) throws -> Font {
+        var measured: Font?
+        let button = Button {} label: { ButtonTypographyProbe { measured = $0 } }
+            .buttonStyle(Shadcn.ButtonStyle(size: size))
+            .dynamicTypeSize(category)
+            .fixedSize()
+        guard ImageRenderer(content: button).cgImage != nil, let measured else {
+            throw CocoaError(.coderValueNotFound, userInfo: [
+                NSLocalizedDescriptionKey: "Could not measure the Button font for size \(size)",
+            ])
+        }
+        return measured
+    }
+
+    private static func labelWidth(font: Font) -> Int? {
+        renderedWidth(of: Text("Button").font(font))
+    }
+
+    private static func paddedWidth(category: DynamicTypeSize) -> Int? {
+        let button = Button {} label: { Color.clear.frame(width: 80, height: 16) }
+            .buttonStyle(Shadcn.ButtonStyle(size: .regular))
+            .dynamicTypeSize(category)
+            .fixedSize()
+        return renderedWidth(of: button)
+    }
+
+    private static func renderedWidth(of view: some View) -> Int? {
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 3
+        return renderer.cgImage?.width
     }
 }
 
-// Reference glyphs are drawn on Lucide's 24-point grid.
-private enum ToggleScreenshotIcon: Shape, Hashable {
-    case bookmark, bold, italic, underline
-
-    func path(in rect: CGRect) -> Path {
-        let path = Path { path in
-            func move(_ x: CGFloat, _ y: CGFloat) { path.move(to: CGPoint(x: x, y: y)) }
-            func line(_ x: CGFloat, _ y: CGFloat) { path.addLine(to: CGPoint(x: x, y: y)) }
-            func curve(_ x: CGFloat, _ y: CGFloat, _ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) {
-                path.addCurve(to: CGPoint(x: x, y: y), control1: CGPoint(x: a, y: b), control2: CGPoint(x: c, y: d))
-            }
-            switch self {
-            case .bookmark:
-                move(7, 3)
-                line(17, 3)
-                curve(19, 5, 18.1, 3, 19, 3.9)
-                line(19, 20)
-                curve(17.5, 20.87, 19, 20.8, 18.2, 21.3)
-                line(13, 18.29)
-                curve(11, 18.29, 12.4, 17.94, 11.6, 17.94)
-                line(6.5, 20.87)
-                curve(5, 20, 5.8, 21.3, 5, 20.8)
-                line(5, 5)
-                curve(7, 3, 5, 3.9, 5.9, 3)
-                path.closeSubpath()
-            case .bold:
-                move(6, 12)
-                line(14, 12)
-                curve(18, 16, 16.21, 12, 18, 13.79)
-                curve(14, 20, 18, 18.21, 16.21, 20)
-                line(6, 20)
-                line(6, 4)
-                line(13, 4)
-                curve(17, 8, 15.21, 4, 17, 5.79)
-                curve(13, 12, 17, 10.21, 15.21, 12)
-            case .italic:
-                move(19, 4)
-                line(10, 4)
-                move(14, 20)
-                line(5, 20)
-                move(15, 4)
-                line(9, 20)
-            case .underline:
-                move(6, 4)
-                line(6, 10)
-                curve(12, 16, 6, 13.31, 8.69, 16)
-                curve(18, 10, 15.31, 16, 18, 13.31)
-                line(18, 4)
-                move(4, 20)
-                line(20, 20)
-            }
-        }
-        return path.applying(CGAffineTransform(
-            a: rect.width / 24, b: 0, c: 0, d: rect.height / 24, tx: rect.minX, ty: rect.minY
-        ))
-    }
-}
-
-private struct SliderScreenshotFixture: View {
-    enum Example: String, CaseIterable {
-        case initial = "default-initial"
-        case increased = "default-increased"
-        case disabled = "disabled-initial"
-        case rtl = "rtl-initial"
-    }
-
-    let example: Example
-    @State private var value: Double
+private struct ButtonInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
-    init(example: Example) {
-        self.example = example
-        switch example {
-        case .initial, .rtl: _value = State(initialValue: 75)
-        case .increased: _value = State(initialValue: 76)
-        case .disabled: _value = State(initialValue: 50)
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        HStack(spacing: 2) {
+            Button("Button") {}
+                .buttonStyle(Shadcn.ButtonStyle(.outline))
+            Button {} label: {
+                Path { path in
+                    path.move(to: CGPoint(x: 8, y: 12.67))
+                    path.addLine(to: CGPoint(x: 8, y: 3.33))
+                    path.move(to: CGPoint(x: 3.33, y: 8))
+                    path.addLine(to: CGPoint(x: 8, y: 3.33))
+                    path.addLine(to: CGPoint(x: 12.67, y: 8))
+                }
+                .stroke(style: StrokeStyle(lineWidth: 1.33, lineCap: .round, lineJoin: .round))
+                .frame(width: 16, height: 16)
+            }
+            .buttonStyle(Shadcn.ButtonStyle(.outline, size: .icon))
+            .accessibilityLabel("Arrow up")
         }
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return FoundationSlider("Value", value: $value, in: 0...100)
-            .disabled(example == .disabled)
-            .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
-            .foundationTheme(theme)
-            .frame(width: 320)
-            .padding(.top, 4)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(theme.palette(for: scheme).background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct InputOtpScreenshotFixture: View {
-    enum Example: String, CaseIterable {
-        case complete = "default-initial"
-        case fourDigits = "four-digits-initial"
-        case disabled = "disabled-initial"
-    }
-
-    let example: Example
-    @State private var code: String
-    @Environment(\.colorScheme) private var scheme
-
-    init(example: Example) {
-        self.example = example
-        _code = State(initialValue: example == .fourDigits ? "" : "123456")
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let disabled = example == .disabled
-        return FoundationInputOtp(
-            code: $code,
-            length: example == .fourDigits ? 4 : 6,
-            groupBreaks: disabled ? [3] : []
-        )
-        .disabled(disabled)
-        .font(.custom("Geist-Regular", size: 14))
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
         .padding(.horizontal, 24)
         .padding(.top, 18)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -2966,638 +1958,96 @@ private struct InputOtpScreenshotFixture: View {
     }
 }
 
-private struct ContextMenuInteractionFixture: View {
-    @State private var result = "No action"
-
-    var body: some View {
-        VStack {
-            Text("Long press here")
-                .modifier(FoundationContextMenu(triggerStyle: .outline) {
-                    Button("Back") { result = "Back selected" }
-                    Button("Forward") { result = "Forward selected" }
-                        .disabled(true)
-                    Button("Reload") { result = "Reload selected" }
-                    Menu("More Tools") {
-                        Button("Save Page") { result = "Save Page selected" }
-                    }
-                })
-                .accessibilityIdentifier("context-menu-trigger")
-            Spacer()
-            Text(result)
-                .accessibilityIdentifier("context-menu-result")
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foundationTheme(FoundationTheme(preset: .nova))
-    }
-}
-
-private struct CommandInteractionFixture: View {
-    @State private var result = "No action"
-
-    var body: some View {
-        VStack(spacing: 14) {
-            FoundationCommand(sections: [
-                .init(id: "suggestions", title: "Suggestions", actions: [
-                    .init("Calendar", value: "Calendar"),
-                    .init("Calculator", value: "Calculator", isEnabled: false),
-                ]),
-                .init(id: "settings", title: "Settings", actions: [
-                    .init("Profile", value: "Profile"), .init("Billing", value: "Billing"),
-                ]),
-            ]) { result = $0 }
-            Text(result).accessibilityIdentifier("command-result")
-            Spacer(minLength: 0)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foundationTheme(FoundationTheme(preset: .nova))
-    }
-}
-
-private struct CommandDialogInteractionFixture: View {
-    @State private var presented = false
-    @State private var result = "No action"
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Button("Open command palette") { presented = true }
-                .keyboardShortcut("j")
-            Text(result).accessibilityIdentifier("command-dialog-result")
-            Spacer(minLength: 0)
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(FoundationCommandDialog(isPresented: $presented, sections: [
-            .init(id: "suggestions", title: "Suggestions", actions: [.init("Calendar", value: "Calendar")]),
-            .init(id: "settings", title: "Settings", actions: [.init("Billing", value: "Billing")]),
-        ]) { result = $0 })
-        .foundationTheme(FoundationTheme(preset: .nova))
-    }
-}
-
-private struct CommandDialogScreenshotFixture: View {
-    @State private var presented: Bool
-    @Environment(\.colorScheme) private var scheme
-
-    init(open: Bool) { _presented = State(initialValue: open) }
-
-    var body: some View {
-        let theme = FoundationTheme(preset: .nova)
-        let palette = theme.palette(for: scheme)
-        return Button {
-            presented = true
-        } label: {
-            HStack(spacing: 4) {
-                Text("Press").font(.system(size: 14))
-                Text("⌘ J").font(.system(size: 10, weight: .medium, design: .monospaced))
-                    .padding(.horizontal, 6)
-                    .frame(height: 20)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(palette.secondary))
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(palette.border))
-            }
-            .foregroundColor(palette.mutedForeground)
-            .accessibilityLabel(Text("Open command palette"))
-        }
-        .buttonStyle(PlainButtonStyle())
-        .keyboardShortcut("j")
-        .padding(24)
-        .frame(width: 720, height: 520, alignment: .topLeading)
-        .background(palette.background)
-        .modifier(FoundationCommandDialog(isPresented: $presented, sections: [
-            .init(id: "suggestions", title: "Suggestions", actions: [
-                .init("Calendar", value: "calendar"), .init("Search Emoji", value: "emoji"),
-                .init("Calculator", value: "calculator"),
-            ]),
-            .init(id: "settings", title: "Settings", actions: [
-                .init("Profile", value: "profile"), .init("Billing", value: "billing"),
-                .init("Settings", value: "settings"),
-            ]),
-        ], searchPrompt: "Type a command or search...", emptyMessage: "No results found.",
-           actionAppearance: [
-                "calendar": .init(systemImage: "calendar"),
-                "emoji": .init(systemImage: "face.smiling"),
-                "calculator": .init(systemImage: "plus.forwardslash.minus"),
-                "profile": .init(systemImage: "person", shortcutLabel: "⌘P"),
-                "billing": .init(systemImage: "creditcard", shortcutLabel: "⌘B"),
-                "settings": .init(systemImage: "gearshape", shortcutLabel: "⌘S"),
-           ], focusSearchOnOpen: false) { _ in })
-        .foundationTheme(theme)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.background)
-        .ignoresSafeArea()
-    }
-}
-
-private struct CommandShortcutsScreenshotFixture: View {
-    @State private var presented = true
+private struct BadgeInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let theme = FoundationTheme(preset: .nova)
-        let palette = theme.palette(for: scheme)
-        return Button("Open Menu") { presented = true }
-            .buttonStyle(FoundationButtonStyle(.outline))
-            .padding(.top, 18)
-            .padding(.horizontal, 24)
-            .frame(width: 720, height: 520, alignment: .topLeading)
-            .background(palette.background)
-            .modifier(FoundationCommandDialog(isPresented: $presented, sections: [
-                .init(id: "settings", title: "Settings", actions: [
-                    .init("Profile", value: "profile"), .init("Billing", value: "billing"),
-                    .init("Settings", value: "settings"),
-                ]),
-            ], searchPrompt: "Type a command or search...", actionAppearance: [
-                "profile": .init(systemImage: "person", shortcutLabel: "⌘P", shortcut: KeyboardShortcut("p")),
-                "billing": .init(systemImage: "creditcard", shortcutLabel: "⌘B", shortcut: KeyboardShortcut("b")),
-                "settings": .init(systemImage: "gearshape", shortcutLabel: "⌘S", shortcut: KeyboardShortcut("s")),
-            ], focusSearchOnOpen: false) { _ in })
-            .foundationTheme(theme)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(palette.background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct CommandStatesInteractionFixture: View {
-    @State private var loading = true
-    @State private var result = "No action"
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Button("Finish loading") { loading = false }
-            FoundationCommand(sections: loading ? [] : [
-                .init(id: "settings", title: "Settings", actions: [.init("Profile", value: "Profile")]),
-            ], query: nil, actionAppearance: [
-                "Profile": .init(shortcutLabel: "⌘P", shortcut: KeyboardShortcut("p")),
-            ]) { result = $0 }
-            .loading(loading ? "Loading commands" : nil)
-            .footer {
-                Button("Command help") { result = "Help selected" }
-            }
-            Text(result).accessibilityIdentifier("command-state-result")
-            Spacer(minLength: 0)
+        let theme = Theme(preset: .nova)
+        return HStack(spacing: 8) {
+            Badge { Text("Badge") }
+            Badge(.secondary) { Text("Secondary") }
+            Badge(.destructive) { Text("Destructive") }
+            Badge(.outline) { Text("Outline") }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foundationTheme(FoundationTheme(preset: .nova))
-    }
-}
-
-private struct CommandScreenshotFixture: View {
-    let query: String
-    var loading = false
-    var showsFooter = false
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let sections: [FoundationCommand<String>.Section] = [
-            .init(id: "suggestions", title: "Suggestions", actions: [
-                .init("Calendar", value: "calendar"), .init("Search Emoji", value: "emoji"),
-                .init("Calculator", value: "calculator", isEnabled: false),
-            ]),
-            .init(id: "settings", title: "Settings", actions: [
-                .init("Profile", value: "profile"), .init("Billing", value: "billing"),
-                .init("Settings", value: "settings"),
-            ]),
-        ]
-        let command = FoundationCommand(sections: sections, query: .constant(query),
-                                 searchPrompt: "Type a command or search...", emptyMessage: "No results found.",
-                                 actionAppearance: [
-                                    "calendar": .init(systemImage: "calendar"),
-                                    "emoji": .init(systemImage: "face.smiling"),
-                                    "calculator": .init(systemImage: "plus.forwardslash.minus"),
-                                    "profile": .init(systemImage: "person", shortcutLabel: "⌘P"),
-                                    "billing": .init(systemImage: "creditcard", shortcutLabel: "⌘B"),
-                                    "settings": .init(systemImage: "gearshape", shortcutLabel: "⌘S"),
-                                 ]) { _ in }
-            .loading(loading ? "Loading commands" : nil)
-        return Group {
-            if showsFooter {
-                command.footer {
-                    HStack {
-                        Text("Command palette").font(.caption)
-                        Spacer()
-                        Text("↑ ↓  Navigate   ↵  Select").font(.system(.caption, design: .monospaced))
-                    }
-                }
-            } else {
-                command
-            }
-        }
-            .foundationTheme(theme)
-            .frame(width: 384)
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(theme.palette(for: scheme).background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct ContextMenuScreenshotFixture: View {
-    let rtl: Bool
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return Text(rtl ? "انقر بزر الماوس الأيمن هنا" : "Right click here")
-            .modifier(FoundationContextMenu(triggerStyle: .outline) {
-                Button(rtl ? "رجوع" : "Back") {}
-                Button(rtl ? "تقدم" : "Forward") {}.disabled(true)
-                Button(rtl ? "إعادة تحميل" : "Reload") {}
-                Menu(rtl ? "المزيد من الأدوات" : "More Tools") {
-                    Button(rtl ? "حفظ الصفحة..." : "Save Page...") {}
-                }
-            })
-            .font(.custom("Geist-Regular", size: 14))
-            .foundationTheme(theme)
-            .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(theme.palette(for: scheme).background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct DropdownMenuInteractionFixture: View {
-    @State private var result = "No action"
-
-    var body: some View {
-        VStack(spacing: 24) {
-            FoundationDropdownMenu {
-                Section(header: Text("My Account")) {
-                    Button("Profile") { result = "Profile selected" }
-                    Button("API") { result = "API selected" }
-                        .disabled(true)
-                    Button("Settings") { result = "Settings selected" }
-                }
-                Menu("Invite users") {
-                    Button("Email") { result = "Email selected" }
-                }
-            } trigger: {
-                Text("Open actions")
-            }
-            Spacer()
-            Text(result)
-                .accessibilityIdentifier("dropdown-result")
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foundationTheme(FoundationTheme(preset: .nova))
-    }
-}
-
-private struct DropdownMenuScreenshotFixture: View {
-    let rtl: Bool
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        return FoundationDropdownMenu {
-            Section(header: Text(rtl ? "الحساب" : "My Account")) {
-                Button(rtl ? "الملف الشخصي" : "Profile") {}
-                Button(rtl ? "الفوترة" : "Billing") {}
-                Button(rtl ? "الإعدادات" : "Settings") {}
-            }
-            Divider()
-            Button(rtl ? "الفريق" : "Team") {}
-            Menu(rtl ? "دعوة المستخدمين" : "Invite users") {
-                Button(rtl ? "البريد الإلكتروني" : "Email") {}
-                Button(rtl ? "رسالة" : "Message") {}
-            }
-            Button("API") {}.disabled(true)
-        } trigger: {
-            Text(rtl ? "افتح القائمة" : "Open")
-        }
-        .font(.custom("Geist-Medium", size: 14))
-        .foundationTheme(theme)
-        .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
-        .padding(.leading, 24)
-        .padding(.top, 18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .shadcnTheme(theme)
+        .padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
 }
 
-private struct TextFieldScreenshotFixture: View {
-    enum Example { case input, basicInput, rtlInput, textarea, textareaField, textareaDisabled, textareaInvalid, textareaRTL }
-
-    let example: Example
-    @State private var value = ""
+private struct SeparatorInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = Theme(preset: .nova)
         let palette = theme.palette(for: scheme)
-        return VStack(alignment: .leading, spacing: 0) {
-            switch example {
-            case .input, .rtlInput:
-                let rtl = example == .rtlInput
-                let label = rtl ? "مفتاح API" : "API Key"
-                fieldLabel(label)
-                FoundationInput(label, text: $value, placeholder: "sk-...", secure: true)
-                    .font(fieldFont)
-                    .padding(.top, 2)
-                description(rtl ? "مفتاح API الخاص بك مشفر ومخزن بأمان."
-                    : "Your API key is encrypted and stored securely.", palette: palette)
-                    .padding(.top, 3)
-            case .basicInput:
-                FoundationInput("Text", text: $value, placeholder: "Enter text")
-                    .font(fieldFont)
-            case .textarea:
-                FoundationTextarea("Message", text: $value, placeholder: "Type your message here.")
-                    .font(fieldFont)
-                    .frame(height: 64)
-            case .textareaField:
-                fieldLabel("Message")
-                description("Enter your message below.", palette: palette)
-                    .padding(.top, 5)
-                FoundationTextarea("Message", text: $value, placeholder: "Type your message here.")
-                    .font(fieldFont)
-                    .frame(height: 64)
-                    .padding(.top, 8)
-            case .textareaDisabled, .textareaInvalid, .textareaRTL:
-                let rtl = example == .textareaRTL
-                let disabled = example == .textareaDisabled
-                let invalid = example == .textareaInvalid
-                let title = rtl ? "التعليقات" : "Message"
-                fieldLabel(title)
-                    .foregroundColor(invalid ? palette.destructive : palette.foreground)
-                    .opacity(disabled ? 0.5 : 1)
-                FoundationTextarea(title, text: $value,
-                                   placeholder: rtl ? "تعليقاتك تساعدنا على التحسين..." : "Type your message here.",
-                                   invalid: invalid)
-                    .font(fieldFont)
-                    .frame(height: 64)
-                    .disabled(disabled)
-                    .padding(.top, 8)
-                if rtl || invalid {
-                    description(rtl ? "شاركنا أفكارك حول خدمتنا." : "Please enter a valid message.", palette: palette)
-                        .padding(.top, 7)
-                }
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("shadcn/ui")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(palette.foreground)
+                Text("The Foundation for your Design System")
+                    .foregroundColor(palette.mutedForeground)
+                    .frame(minHeight: 20)
             }
+            Separator()
+            Text("A set of beautifully designed components that you can customize, extend, and build on.")
+                .foregroundColor(palette.foreground)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.custom("Geist-Regular", size: 14))
-        .foregroundColor(palette.foreground)
-        .foundationTheme(theme)
-        .frame(width: example == .textareaRTL ? 320 : 672, alignment: .leading)
-        .environment(\.layoutDirection, example == .rtlInput || example == .textareaRTL ? .rightToLeft : .leftToRight)
-        .padding(.leading, 24)
-        .padding(.top, example == .basicInput ? 18 : 24)
+        .font(.system(size: 14))
+        .frame(width: 384, alignment: .leading)
+        .shadcnTheme(theme)
+        .padding(.leading, 18)
+        .padding(.top, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
     }
-
-    private func fieldLabel(_ title: String) -> some View {
-        Text(title).font(.custom("Geist-Medium", size: 14)).frame(height: 19)
-    }
-
-    private var fieldFont: Font { .custom("Geist-Regular", size: 16) }
-
-    private func description(_ text: String, palette: FoundationPalette) -> some View {
-        Text(text).foregroundColor(palette.mutedForeground).frame(height: 20)
-    }
 }
 
-private struct RadioGroupScreenshotFixture: View {
-    enum Example: String, CaseIterable {
-        case initial = "default-initial"
-        case compactSelected = "default-compact"
-        case disabled = "disabled-initial"
-        case descriptions = "description-initial"
-    }
+private struct DrawerSlotsTouchFixture: View {
+    @State private var isOpen = false
+    @State private var closeRequests = 0
+    @State private var dismissals = 0
 
-    @Environment(\.colorScheme) private var scheme
-    @State private var selection: String?
-    let example: Example
-
-    init(example: Example) {
-        self.example = example
-        switch example {
-        case .initial, .descriptions: _selection = State(initialValue: "comfortable")
-        case .compactSelected: _selection = State(initialValue: "compact")
-        case .disabled: _selection = State(initialValue: "option2")
-        }
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let disabled = example == .disabled
-        let choices = disabled ? [
-            FoundationChoice("Disabled", value: "option1", isEnabled: false),
-            FoundationChoice("Option 2", value: "option2"),
-            FoundationChoice("Option 3", value: "option3"),
-        ] : [
-            FoundationChoice("Default", value: "default"),
-            FoundationChoice("Comfortable", value: "comfortable"),
-            FoundationChoice("Compact", value: "compact"),
-        ]
-        let descriptions = example == .descriptions ? [
-            "default": "Standard spacing for most use cases.",
-            "comfortable": "More space between elements.",
-            "compact": "Minimal spacing for dense layouts.",
-        ] : [:]
-        return FoundationRadioGroup(choices, selection: $selection, descriptions: descriptions)
-            .font(.custom(disabled ? "Geist-Regular" : "Geist-Medium", size: 14))
-            .foundationTheme(theme)
-            .padding(.horizontal, 24)
-            .padding(.top, example == .descriptions ? 20 : (disabled ? 12 : 10))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(theme.palette(for: scheme).background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct CheckboxScreenshotFixture: View {
-    enum Example: String, CaseIterable {
-        case initial = "default-initial"
-        case checked = "default-checked"
-        case basic = "basic-initial"
-        case disabled = "disabled-initial"
-    }
-
-    @Environment(\.colorScheme) private var scheme
-    @State private var termsAccepted: Bool
-    @State private var additionalTerms = true
-    @State private var unavailableNotifications = false
-    @State private var notifications = false
-    let example: Example
-
-    init(example: Example) {
-        self.example = example
-        _termsAccepted = State(initialValue: example == .checked)
-    }
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let palette = theme.palette(for: scheme)
-        let simple = example == .basic || example == .disabled
-        return Group {
-            if simple {
-                if example == .basic {
-                    Toggle("Accept terms and conditions", isOn: $termsAccepted)
-                } else {
-                    Toggle("Enable notifications", isOn: $unavailableNotifications).disabled(true)
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    Toggle("Accept terms and conditions", isOn: $termsAccepted)
-                    Toggle(isOn: $additionalTerms) {
-                        fieldLabel(
-                            "Accept terms and conditions",
-                            description: "By clicking this checkbox, you agree to the terms.",
-                            palette: palette
-                        )
-                    }
-                    .padding(.top, 5)
-                    Toggle("Enable notifications", isOn: $unavailableNotifications)
-                        .disabled(true)
-                        .padding(.top, 7)
-                    Toggle(isOn: $notifications) {
-                        fieldLabel(
-                            "Enable notifications",
-                            description: "You can enable or disable notifications at any time.",
-                            palette: palette
-                        )
-                    }
-                    .padding(.horizontal, 11)
-                    .frame(width: 384, height: 65, alignment: .leading)
-                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(palette.border))
-                    .padding(.top, 8)
-                }
+    private var presentation: Binding<Bool> {
+        Binding(get: { isOpen }, set: { open in
+            if !open {
+                closeRequests += 1
+                if closeRequests == 1 { return }
             }
-        }
-        .toggleStyle(FoundationCheckbox())
-        .font(.custom("Geist-Medium", size: 14))
-        .foundationTheme(theme)
-        .padding(.leading, simple ? 89 : 12)
-        .padding(.top, simple ? 12 : 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.background)
-        .ignoresSafeArea()
-    }
-
-    private func fieldLabel(_ title: String, description: String, palette: FoundationPalette) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).frame(height: 18)
-            Text(description)
-                .font(.custom("Geist-Regular", size: 14))
-                .foregroundColor(palette.mutedForeground)
-                .frame(height: 20)
-        }
-    }
-}
-
-private struct SwitchScreenshotFixture: View {
-    enum Example: String, CaseIterable {
-        case off = "default-initial"
-        case on = "default-on"
-        case disabled = "disabled-initial"
-    }
-
-    @Environment(\.colorScheme) private var scheme
-    @State private var isOn: Bool
-    let example: Example
-
-    init(example: Example) {
-        self.example = example
-        _isOn = State(initialValue: example == .on)
+            isOpen = open
+        })
     }
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let disabled = example == .disabled
-        return Toggle(disabled ? "Disabled" : "Airplane Mode", isOn: $isOn)
-            .toggleStyle(FoundationSwitchStyle())
-            .disabled(disabled)
-            .font(.custom("Geist-Medium", size: 14))
-            .foundationTheme(theme)
-            .padding(.horizontal, 24)
-            .padding(.top, 11)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(theme.palette(for: scheme).background)
-            .ignoresSafeArea()
-    }
-}
-
-private struct StatusInitialScreenshotFixture: View {
-    enum Example { case kbd, skeleton, spinner, progress }
-
-    let example: Example
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        var light = FoundationPalette.neutralLight
-        light.foreground = .black
-        light.primary = .black
-        let theme = FoundationTheme(preset: .nova, light: light)
-        let palette = theme.palette(for: scheme)
-        return Group {
-            switch example {
-            case .kbd:
-                VStack(spacing: 18) {
-                    HStack(spacing: 4) {
-                        ForEach(["⌘", "⇧", "⌥", "⌃"], id: \.self) { FoundationKbd($0) }
-                    }
-                    HStack(spacing: 4) {
-                        FoundationKbd("Ctrl")
-                        Text("+").font(.custom("Geist-Regular", size: 14))
-                        FoundationKbd("B")
-                    }
-                }
-                .environment(\.font, .custom("Geist-Medium", size: 12))
-                .frame(maxWidth: .infinity)
-            case .skeleton:
-                HStack(spacing: 16) {
-                    FoundationSkeleton(cornerRadius: 24).frame(width: 48, height: 48)
-                    VStack(alignment: .leading, spacing: 8) {
-                        FoundationSkeleton().frame(width: 250, height: 16)
-                        FoundationSkeleton().frame(width: 200, height: 16)
-                    }
-                }
-            case .progress:
-                FoundationProgress(value: 0.66)
-                    .frame(width: 403.2)
-            case .spinner:
-                HStack(spacing: 10) {
-                    FoundationSpinner(accessibilityLabel: "Processing payment", animates: false)
-                    Text("Processing payment...")
-                        .font(.custom("Geist-Medium", size: 14))
-                    Spacer(minLength: 0)
-                    Text("$100.00")
-                        .font(.custom("Geist-Regular", size: 14).monospacedDigit())
-                }
-                .padding(.horizontal, 13)
-                .frame(width: 320, height: 42)
-                .background(RoundedRectangle(cornerRadius: 16).fill(palette.secondary.opacity(0.5)))
+        ZStack(alignment: .topTrailing) {
+            VStack {
+                DrawerTrigger("Open delivery drawer", isPresented: presentation, variant: .secondary)
+                Spacer()
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, 64)
+            .modifier(Drawer(
+                isPresented: presentation, title: "Pick a delivery time",
+                description: "Delivery options", closeTitle: "Close drawer",
+                onDismiss: { dismissals += 1 }, actions: {
+                    DrawerClose("Cancel delivery")
+                }
+            ) {
+                Text("As soon as possible")
+            })
+            VStack(alignment: .trailing) {
+                Text("Drawer requests: \(closeRequests)")
+                Text("Drawer dismissals: \(dismissals)")
+            }
+            .padding()
+            .allowsHitTesting(false)
         }
-        .foregroundColor(palette.foreground)
-        .foundationTheme(theme)
-        .padding([.leading, .top, .bottom], 24)
-        .padding(.trailing, example == .progress ? 0 : 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(palette.background)
-        .ignoresSafeArea()
+        .shadcnTheme(.init(preset: .nova))
     }
 }
