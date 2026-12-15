@@ -28,7 +28,8 @@ public struct Tooltip: ViewModifier {
         self.init(title, presentation: nil, side: side, delay: delay)
     }
 
-    /// Binds the visible state so the caller can also present a hint from keyboard focus.
+    /// Binds persistent visibility so the caller can also present a hint from keyboard focus.
+    /// A temporary touch hint from a long press is separate from this binding.
     public init(_ title: String, isPresented: Binding<Bool>, side: Edge = .top, delay: TimeInterval = 0) {
         self.init(title, presentation: isPresented, side: side, delay: delay)
     }
@@ -60,11 +61,12 @@ public struct Tooltip: ViewModifier {
     @ViewBuilder
     private func hint(around content: Content) -> some View {
         let presented = presentation ?? $isVisible
+        let showsHint = isEnabled && (presented.wrappedValue || interaction.isLongPressVisible)
         let positionedBubble = bubble
             .fixedSize()
             .accessibilityHidden(true)
             .allowsHitTesting(false)
-            .opacity(presented.wrappedValue && isEnabled ? 1 : 0)
+            .opacity(showsHint ? 1 : 0)
             .alignmentGuide(.top) { $0.height }
             .alignmentGuide(.bottom) { _ in 0 }
             .alignmentGuide(.leading) { $0.width }
@@ -81,8 +83,8 @@ public struct Tooltip: ViewModifier {
             .onDisappear { interaction.cancel() }
         #if os(macOS)
         trigger.background(
-            TooltipEscapeMonitor(isActive: presented.wrappedValue && isEnabled) {
-                guard isEnabled, presented.wrappedValue else { return false }
+            TooltipEscapeMonitor(isActive: showsHint) {
+                guard isEnabled, presented.wrappedValue || interaction.isLongPressVisible else { return false }
                 interaction.pointerChanged(false, presented: presented, delay: 0)
                 return !presented.wrappedValue
             }
@@ -235,13 +237,17 @@ private struct TooltipEscapeMonitor: NSViewRepresentable {
 #endif
 
 final class FoundationTooltipInteraction: ObservableObject {
+    @Published private(set) var isLongPressVisible = false
     private var transition: (task: Task<Void, Never>, startingVisibility: Bool)?
 
     @MainActor
     func pointerChanged(_ inside: Bool, presented: Binding<Bool>, delay: UInt64) {
         cancel()
         if inside && delay > 0 {
-            schedule(true, presented: presented, delay: delay)
+            let startingVisibility = presented.wrappedValue
+            schedule(delay: delay, startingVisibility: startingVisibility) {
+                if presented.wrappedValue == startingVisibility { presented.wrappedValue = true }
+            }
         } else if presented.wrappedValue != inside {
             presented.wrappedValue = inside
         }
@@ -249,14 +255,19 @@ final class FoundationTooltipInteraction: ObservableObject {
 
     @MainActor
     func longPressed(presented: Binding<Bool>) {
-        presented.wrappedValue = true
-        schedule(false, presented: presented, delay: 2_000_000_000)
+        cancel()
+        guard !presented.wrappedValue else { return }
+        isLongPressVisible = true
+        schedule(delay: 2_000_000_000, startingVisibility: false) { [weak self] in
+            self?.isLongPressVisible = false
+        }
     }
 
     @MainActor
     func cancel() {
         transition?.task.cancel()
         transition = nil
+        if isLongPressVisible { isLongPressVisible = false }
     }
 
     @MainActor
@@ -265,16 +276,13 @@ final class FoundationTooltipInteraction: ObservableObject {
     }
 
     @MainActor
-    private func schedule(_ show: Bool, presented: Binding<Bool>, delay: UInt64) {
-        cancel()
-        let startingVisibility = presented.wrappedValue
+    private func schedule(delay: UInt64, startingVisibility: Bool, perform: @escaping @MainActor () -> Void) {
         let task = Task { @MainActor [weak self] in
             do { try await Task.sleep(nanoseconds: delay) } catch { return }
             // Cancellation may win after the sleep finishes but before this continuation resumes.
             guard !Task.isCancelled, let self else { return }
             self.transition = nil
-            guard presented.wrappedValue == startingVisibility else { return }
-            presented.wrappedValue = show
+            perform()
         }
         transition = (task, startingVisibility)
     }
