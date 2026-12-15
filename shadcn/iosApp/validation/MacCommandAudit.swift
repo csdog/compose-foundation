@@ -58,15 +58,15 @@ enum MacCommandAudit {
             }
             try? await Task.sleep(for: .milliseconds(250))
             require((window.firstResponder as? NSTextView)?.isFieldEditor == true, "Search did not receive native focus")
-            await press(125, "\u{F701}", in: window)
-            await press(125, "\u{F701}", in: window)
+            sendKey(125, "\u{F701}", in: window)
+            sendKey(125, "\u{F701}", in: window)
             await press(36, "\r", in: window)
-            require(state.actions == ["profile"], "Down did not skip the disabled row and cross the group: \(state.actions)")
+            require(state.actions == ["profile"], "Rapid Down, Down, Return must skip the disabled row and activate Profile: \(state.actions)")
 
-            await press(11, "b", in: window)
-            await press(34, "i", in: window)
-            require(state.query == "bi", "Native text editing did not update the query binding")
+            sendKey(11, "b", in: window)
+            sendKey(34, "i", in: window)
             await press(36, "\r", in: window)
+            require(state.query == "bi", "Native text editing did not update the query binding")
             require(state.actions == ["profile", "billing"], "Return did not activate the filtered result exactly once")
 
             state.query = "no results"
@@ -85,6 +85,11 @@ enum MacCommandAudit {
     }
 
     private static func press(_ code: UInt16, _ characters: String, in window: NSWindow) async {
+        sendKey(code, characters, in: window)
+        try? await Task.sleep(for: .milliseconds(120))
+    }
+
+    private static func sendKey(_ code: UInt16, _ characters: String, in window: NSWindow) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: [],
@@ -93,7 +98,6 @@ enum MacCommandAudit {
             ) else { continue }
             NSApp.sendEvent(event)
         }
-        try? await Task.sleep(for: .milliseconds(120))
     }
 
     private static func require(_ result: Bool, _ message: String) {

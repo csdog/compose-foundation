@@ -34,7 +34,7 @@ public extension Shadcn {
                 let palette = theme.palette(for: colorScheme)
                 let shape = RoundedRectangle(cornerRadius: theme.cardCornerRadius)
                 ZStack {
-                    shape.fill(palette.background)
+                    shape.fill(Color.clear)
                         .aspectRatio(16.0 / 9.0, contentMode: .fit)
                         .accessibilityHidden(true)
                     content

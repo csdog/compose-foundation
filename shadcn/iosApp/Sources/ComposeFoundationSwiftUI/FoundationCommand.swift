@@ -31,6 +31,11 @@ public struct Command<Value: Hashable>: View {
         let value: Value
     }
 
+    private struct Highlight {
+        let query: String
+        let row: RowID
+    }
+
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
@@ -38,7 +43,7 @@ public struct Command<Value: Hashable>: View {
     @ScaledMetric(relativeTo: .subheadline) private var novaRowHeight: CGFloat = 32
     @ScaledMetric(relativeTo: .caption) private var novaHeadingHeight: CGFloat = 28
     @State private var localQuery = ""
-    @State private var activeRow: RowID?
+    @State private var activeHighlight: Highlight?
 
     private let sections: [Section]
     private let boundQuery: Binding<String>?
@@ -69,14 +74,14 @@ public struct Command<Value: Hashable>: View {
 
     public var body: some View {
         let palette = theme.palette(for: colorScheme)
-        let matches = filteredSections
+        let query = search.wrappedValue
+        let matches = filteredSections(matching: query)
         let enabled = enabledRows(in: matches)
-        let highlighted = activeRow.flatMap { enabled.contains($0) ? $0 : nil }
-            ?? (search.wrappedValue.isEmpty ? nil : enabled.first)
+        let highlighted = highlightedRow(in: enabled, query: query)
         let shape = RoundedRectangle(cornerRadius: nova ? theme.cardCornerRadius : theme.cornerRadius)
 
         VStack(alignment: .leading, spacing: nova ? 0 : 8) {
-            searchField(palette, enabled: enabled, highlighted: highlighted)
+            searchField(palette)
             if matches.isEmpty {
                 Text(emptyMessage)
                     .font(nova ? .system(size: novaFontSize) : .subheadline)
@@ -91,7 +96,9 @@ public struct Command<Value: Hashable>: View {
         .foregroundColor(palette.foreground)
         .background(shape.fill(palette.card))
         .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
-        .foundationOnChange(of: search.wrappedValue) { _ in activeRow = nil }
+        .foundationOnChange(of: query) { query in
+            if let activeHighlight, activeHighlight.query != query { self.activeHighlight = nil }
+        }
     }
 
     private var nova: Bool { theme.preset == .nova }
@@ -105,18 +112,14 @@ public struct Command<Value: Hashable>: View {
         #endif
     }
 
-    private func searchField(_ palette: Palette, enabled: [RowID], highlighted: RowID?) -> some View {
-        let submit = {
-            guard isEnabled, let target = highlighted ?? enabled.first else { return }
-            onAction(target.value)
-        }
+    private func searchField(_ palette: Palette) -> some View {
         let shape = RoundedRectangle(cornerRadius: nova ? theme.popoverCornerRadius : theme.cornerRadius)
         let fill = colorScheme == .dark ? palette.novaDarkOutlineFill : palette.secondary.opacity(0.8)
         return HStack(spacing: nova ? 7 : 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundColor(nova ? palette.mutedForeground.opacity(0.65) : palette.foreground)
                 .accessibilityHidden(true)
-            keyboardSearch(palette, enabled: enabled, highlighted: highlighted, submit: submit)
+            keyboardSearch(palette)
                 .textFieldStyle(PlainTextFieldStyle())
         }
         .font(nova ? .system(size: novaFontSize) : nil)
@@ -130,28 +133,45 @@ public struct Command<Value: Hashable>: View {
     }
 
     @ViewBuilder
-    private func keyboardSearch(
-        _ palette: Palette, enabled: [RowID], highlighted: RowID?, submit: @escaping () -> Void
-    ) -> some View {
+    private func keyboardSearch(_ palette: Palette) -> some View {
         if #available(iOS 17, macOS 14, *) {
-            let move: (Int) -> Bool = { offset in
-                guard isEnabled, !enabled.isEmpty else { return false }
-                if let highlighted, let index = enabled.firstIndex(of: highlighted) {
-                    activeRow = enabled[(index + offset + enabled.count) % enabled.count]
-                } else {
-                    activeRow = offset > 0 ? enabled.first : enabled.last
-                }
-                return true
-            }
             #if os(iOS)
             CommandSearch(prompt: searchPrompt, query: search, fontSize: nova ? novaFontSize : nil,
-                                    foreground: palette.foreground, move: move, submit: submit)
+                          foreground: palette.foreground, move: moveHighlight, submit: submitHighlighted)
             #else
-            CommandSearch(prompt: searchPrompt, query: search, move: move, submit: submit)
+            CommandSearch(prompt: searchPrompt, query: search, move: moveHighlight, submit: submitHighlighted)
             #endif
         } else {
-            TextField(searchPrompt, text: search, onCommit: submit)
+            TextField(searchPrompt, text: search, onCommit: submitHighlighted)
         }
+    }
+
+    private func highlightedRow(in enabled: [RowID], query: String) -> RowID? {
+        if let activeHighlight, activeHighlight.query == query, enabled.contains(activeHighlight.row) {
+            return activeHighlight.row
+        }
+        return query.isEmpty ? nil : enabled.first
+    }
+
+    private func moveHighlight(_ offset: Int) -> Bool {
+        let query = search.wrappedValue
+        let enabled = enabledRows(in: filteredSections(matching: query))
+        guard isEnabled, !enabled.isEmpty else { return false }
+        let row: RowID
+        if let highlighted = highlightedRow(in: enabled, query: query), let index = enabled.firstIndex(of: highlighted) {
+            row = enabled[(index + offset + enabled.count) % enabled.count]
+        } else {
+            row = enabled[offset > 0 ? 0 : enabled.count - 1]
+        }
+        activeHighlight = Highlight(query: query, row: row)
+        return true
+    }
+
+    private func submitHighlighted() {
+        let query = search.wrappedValue
+        let enabled = enabledRows(in: filteredSections(matching: query))
+        guard isEnabled, let target = highlightedRow(in: enabled, query: query) ?? enabled.first else { return }
+        onAction(target.value)
     }
 
     private func results(_ matches: [Section], highlighted: RowID?, palette: Palette) -> some View {
@@ -230,9 +250,8 @@ public struct Command<Value: Hashable>: View {
         }
     }
 
-    private var filteredSections: [Section] {
-        let query = search.wrappedValue
-        return sections.compactMap { section in
+    private func filteredSections(matching query: String) -> [Section] {
+        sections.compactMap { section in
             let actions = section.actions.filter { query.isEmpty || $0.title.localizedStandardContains(query) }
             guard !actions.isEmpty else { return nil }
             return Section(id: section.id, title: section.title, actions: actions)
