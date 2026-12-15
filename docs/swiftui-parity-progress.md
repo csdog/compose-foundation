@@ -4,6 +4,7 @@
 
 | 工作项 | 当前证据 | 待验收或交付 |
 | --- | --- | --- |
+| SwiftUI Chart 坐标轴 | #73 向 `Shadcn.Chart` 迁入可选轴线及六个月示例，保留原有选择绑定和默认布局。 | 720 × 520 的深浅色截图均已采集，平台基准尚未发布。审查发现长标签在窄图表上会重叠，现按刻度间距和两侧边界限制标签宽度并随 Dynamic Type 调整。后续复审发现截断文字会偏离刻度，极窄时字形可能越界，已将文字居中并限定在标签框内。复审确认示例使用五条水平线及 border/50，已应用到新增网格。修订后的原生复验待运行。 [PR #73](https://github.com/csdog/compose-foundation/pull/73) · [标签审查](https://github.com/csdog/compose-foundation/pull/73#discussion_r4925073693) |
 | Nova Radio Group 连续按键 | 整组保留一个键盘焦点，方向键更新组内选中项。原生夹具覆盖快速按键、Tab 离组、反向 Tab 归组及 Vega 逐项焦点环。 | macOS 原生复验待完成。 [PR #63](https://github.com/csdog/compose-foundation/pull/63) |
 | Nova Sidebar 边缘与快捷键 | #69 迁入逻辑起止边和 `SidebarTrigger`，沿用 `Sidebar` 原初始化器。 历史 macOS 运行覆盖八组宽窄窗口与 LTR／RTL 组合。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 新主线候选待紧凑和宽窗口的双向快捷键检查，以及 iOS 深浅色截图。 [PR #69](https://github.com/csdog/compose-foundation/pull/69) |
 | Sheet 与 Dialog | #105 的 iPhone 17 Pro／iOS 26.2 四项触控通过。先拒绝关闭，再接受关闭，两次请求只产生一次关闭回调，原触发器可再次打开。正式 macOS 检查、34 张已发布 iOS 截图、七个 SwiftUI Sheet 动效关键帧均通过。定向重跑的常规 iOS Tests 已通过。 [触控](https://github.com/csdog/compose-foundation/actions/runs/47362930488/artifacts/15856706837) · [截图](https://github.com/csdog/compose-foundation/actions/runs/47363138217) · [动效](https://github.com/csdog/compose-foundation/actions/runs/47363138274/job/145246827483) · [iOS Tests](https://github.com/csdog/compose-foundation/actions/runs/47363138192/job/145313294326) | iPad 边缘触发器的硬件归焦和真机 VoiceOver 仍需对应证据。 [PR #105](https://github.com/csdog/compose-foundation/pull/105) |
