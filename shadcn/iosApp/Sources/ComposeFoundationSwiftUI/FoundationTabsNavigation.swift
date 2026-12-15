@@ -1,4 +1,4 @@
-public enum FoundationTabsActivationMode {
+public enum TabsActivationMode {
     case automatic
     case manual
 }
@@ -26,7 +26,7 @@ struct FoundationTabsNavigation<Value: Hashable> {
     }
 
     func selection(
-        afterFocusing value: Value, previousFocus: Value?, current: Value, mode: FoundationTabsActivationMode
+        afterFocusing value: Value, previousFocus: Value?, current: Value, mode: TabsActivationMode
     ) -> Value? {
         guard mode == .automatic, previousFocus != nil else { return nil }
         return selection(afterActivating: value, current: current)

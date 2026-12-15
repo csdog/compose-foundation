@@ -1,6 +1,6 @@
 import SwiftUI
 
-public struct FoundationAspectRatio<Content: View>: View {
+public struct AspectRatio<Content: View>: View {
     private let ratio: CGFloat
     private let content: Content
 
@@ -13,6 +13,5 @@ public struct FoundationAspectRatio<Content: View>: View {
         Color.clear.aspectRatio(ratio, contentMode: .fit)
             .overlay(content)
             .clipped()
-            .contentShape(Rectangle())
     }
 }
