@@ -1,6 +1,8 @@
 import SwiftUI
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 public struct Command<Value: Hashable>: View {
@@ -34,6 +36,12 @@ public struct Command<Value: Hashable>: View {
     private struct Highlight {
         let query: String
         let row: RowID
+    }
+
+    private struct ResultsPosition: Equatable {
+        let query: String
+        let highlighted: RowID?
+        let firstSection: String?
     }
 
     @Environment(\.shadcnTheme) private var theme
@@ -89,7 +97,7 @@ public struct Command<Value: Hashable>: View {
                     .frame(maxWidth: nova ? .infinity : nil)
                     .padding(.vertical, nova ? 24 : 0)
             } else {
-                results(matches, highlighted: highlighted, palette: palette)
+                results(matches, query: query, highlighted: highlighted, palette: palette)
             }
         }
         .padding(nova ? 5 : 10)
@@ -174,8 +182,9 @@ public struct Command<Value: Hashable>: View {
         onAction(target.value)
     }
 
-    private func results(_ matches: [Section], highlighted: RowID?, palette: Palette) -> some View {
-        ScrollViewReader { scroll in
+    private func results(_ matches: [Section], query: String, highlighted: RowID?, palette: Palette) -> some View {
+        let position = ResultsPosition(query: query, highlighted: highlighted, firstSection: matches.first?.id)
+        return ScrollViewReader { scroll in
             ScrollView(showsIndicators: !nova) {
                 LazyVStack(alignment: .leading, spacing: nova ? 0 : 3) {
                     ForEach(matches) { section in
@@ -198,13 +207,18 @@ public struct Command<Value: Hashable>: View {
                             }
                         }
                         .padding(nova ? 4 : 0)
+                        .id(section.id)
                     }
                 }
             }
             .frame(height: nova ? min(288, resultsHeight(matches)) : nil)
             .frame(maxHeight: nova ? nil : 280)
-            .foundationOnChange(of: highlighted) { target in
-                if let target { scroll.scrollTo(target) }
+            .foundationOnChange(of: position) { position in
+                if let target = position.highlighted {
+                    scroll.scrollTo(target)
+                } else if let firstSection = position.firstSection {
+                    scroll.scrollTo(firstSection, anchor: .top)
+                }
             }
         }
     }
@@ -313,12 +327,19 @@ private struct CommandSearch: View {
     let move: (Int) -> Bool
     let submit: () -> Void
 
+    private var hasMarkedText: Bool {
+        (NSApplication.shared.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() == true
+    }
+
     var body: some View {
         TextField(prompt, text: $query)
             .focused($focused)
-            .onSubmit(submit)
+            .onSubmit {
+                if !hasMarkedText { submit() }
+            }
             .onKeyPress(keys: [.upArrow, .downArrow, .return], phases: [.down, .repeat]) { press in
-                guard press.modifiers.intersection([.control, .command, .option, .shift]).isEmpty else { return .ignored }
+                guard !hasMarkedText,
+                      press.modifiers.intersection([.control, .command, .option, .shift]).isEmpty else { return .ignored }
                 if press.key == .return {
                     if press.phase == .down { submit() }
                     return .handled
