@@ -181,7 +181,7 @@ iPhone 17 Pro（iOS 26.2）以 402 × 520 画布采集四张深浅色图，复�
 | calendar | 支持本地化单月和连续多月，窄布局纵向排列，宽布局并排。支持日期单选、区间、多选、月份和年份菜单。日期上下限约束菜单和翻页，区间跨月时保留中间日期的选中样式。Compose 另有独立网格 slots。 |
 | card | 支持主题背景、边框和内容。Compose 的 header/footer/image/action slots、尺寸与卡片变体需由 SwiftUI 调用方组装。 |
 | carousel | 当前页和相邻页随横向拖动连续移动，松手后吸附到当前或相邻页。支持 RTL、前后按钮、页码无障碍调节和减少动态效果。视口高度由当前页决定。Compose 另有纵向模式、部分页宽及 dots API。 |
-| chart | 支持柱形、折线、面积、多序列和选点摘要。Compose 的独立图例、工具提示、序列主题配置和 indicator 选项未移植。 |
+| chart | 支持柱形、折线、面积、多序列和选点摘要。可选横向网格线和格式化 X 轴，标签会在窄宽度自动抽样。新增两组柱状序列的轴标签截图待验。独立图例和工具提示样式仍待对齐。 |
 | checkbox | 支持未选中、已选中和部分选中。部分选中使用减号、独立无障碍值和点按转全选。Nova 使用 16 pt 标记、深色未选中底色和首行文字对齐。Bool ToggleStyle 和 SwiftUI 混合状态均受支持。 |
 | chip | 可切换选中状态，支持内容标签和选中语义。缺少 Compose 的独立 chip 样式变体。 |
 | code-block | 主线支持横向滚动、语言标签和行号。草稿 #117 增加与 Compose 同名的 `CodeBlockCopyButton`，可放入调用者的操作区。iPhone 原生测试已验证 Unicode 和空白逐字节复制、禁用时保留剪贴板，以及内容替换后的反馈复位。macOS 原生窗口也通过字节复制、内容替换和禁用断言。行状态和独立页脚、操作栏 slot 继续跟踪。 [#117](https://github.com/csdog/compose-foundation/pull/117) · [iPhone 测试](https://github.com/csdog/compose-foundation/actions/runs/47442965300/artifacts/15898689307) · [AppKit 测试](https://github.com/csdog/compose-foundation/actions/runs/47446061582/artifacts/15900536776) |
@@ -220,7 +220,7 @@ iPhone 17 Pro（iOS 26.2）以 402 × 520 画布采集四张深浅色图，复�
 | separator | 横纵向装饰性分隔线可用。边缘颜色和屏幕像素由 SwiftUI/theme 决定。 |
 | sheet | 原生 sheet 支持标题、内容、Done、Escape 和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和关闭后的触发器焦点。Compose 具备 top/end/bottom/start 方位与独立 header/footer/close slots。 |
 | shimmer | 支持开关、穿过内容的光带、减少动态效果。Compose 另有文本遮罩及可调颜色、宽度、方向、时序。 |
-| sidebar | 可开关侧栏，宽容器并排、窄容器遮罩。Compose 另有侧栏方位、collapsible/rail 策略、菜单 slots 和键盘快捷键。 |
+| sidebar | 可开关侧栏，宽容器并排、窄容器遮罩，支持逻辑起始侧或末尾侧。可见触发器绑定展开状态，带可配置的 Command+B。紧凑侧栏支持 Escape 关闭。紧凑关闭态截图、键盘和 RTL 待验，菜单 slots 与图标折叠仍待对齐。 |
 | skeleton | 支持静态主题占位圆角。Compose 默认包含 pulse 动画。 |
 | slider | 支持单值范围和步长。iOS 17、macOS 14 起，Nova 使用 4 pt 轨道、12 pt 滑块与 RTL 方向，系统提供可调整无障碍语义。较早系统继续用原生 Slider。纵向和双滑块范围仍待补齐。 |
 | spinner | 系统不定进度控件及无障碍标签。Nova 使用主题 foreground 的环形指示器，macOS 验证了首次出现、重现和减少动态效果。其他预设的静止圆形指示器使用与动态状态相同的 primary 色，外形为系统活动指示器的近似。 [原生动效](https://github.com/csdog/compose-foundation/actions/runs/46796856344) |
