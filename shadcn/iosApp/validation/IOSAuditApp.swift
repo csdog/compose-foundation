@@ -2220,6 +2220,8 @@ private struct TextFieldScreenshotFixture: View {
     var body: some View {
         let theme = Theme(preset: .nova)
         let palette = theme.palette(for: scheme)
+        let inputHeight = theme.preset?.metrics.inputHeight ?? 32
+        let inputShape = RoundedRectangle(cornerRadius: min(theme.cornerRadius, 22))
         return VStack(alignment: .leading, spacing: 0) {
             switch example {
             case .input:
@@ -2229,13 +2231,11 @@ private struct TextFieldScreenshotFixture: View {
                     .foregroundColor(palette.foreground)
                     .padding(.horizontal, theme.preset?.metrics.inputPadding ?? 12)
                     .frame(minHeight: 44)
-                    .background {
-                        let height = theme.preset?.metrics.inputHeight ?? 32
-                        let shape = RoundedRectangle(cornerRadius: min(theme.cornerRadius, 22))
-                        shape.fill(palette.card)
-                            .overlay(shape.strokeBorder(palette.input))
-                            .frame(height: height)
-                    }
+                    .background(
+                        inputShape.fill(palette.card)
+                            .overlay(inputShape.strokeBorder(palette.input))
+                            .frame(height: inputHeight)
+                    )
                     .accessibilityLabel(Text("API Key"))
                     .font(fieldFont)
                     .padding(.top, 2)
