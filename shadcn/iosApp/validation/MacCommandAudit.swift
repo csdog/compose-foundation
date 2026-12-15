@@ -83,15 +83,7 @@ enum MacCommandAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(350))
             require(window.isKeyWindow, "Audit window is not active")
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                guard let event = NSEvent.mouseEvent(
-                    with: type, location: NSPoint(x: 240, y: 351), modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                    eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
-                ) else { continue }
-                app.postEvent(event, atStart: false)
-            }
-            try? await Task.sleep(for: .milliseconds(250))
+            await clickSearch(in: window)
             require((window.firstResponder as? NSTextView)?.isFieldEditor == true, "Search did not receive native focus")
             sendKey(125, "\u{F701}", in: window)
             sendKey(125, "\u{F701}", in: window)
@@ -162,14 +154,7 @@ enum MacCommandAudit {
             return
         }
         let start = results.contentView.bounds.minY
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            guard let event = NSEvent.mouseEvent(
-                with: type, location: NSPoint(x: 240, y: 351), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 1 : 0
-            ) else { continue }
-            NSApp.sendEvent(event)
-        }
+        await clickSearch(in: window)
         require((window.firstResponder as? NSTextView)?.isFieldEditor == true,
                 "The long Command list search must have focus")
         await press(126, "\u{F700}", in: window)
@@ -187,6 +172,19 @@ enum MacCommandAudit {
             return
         }
         require(abs(restored.contentView.bounds.minY - start) < 1, "Clearing the query restores the first section")
+    }
+
+    private static func clickSearch(in window: NSWindow) async {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(
+                with: type, location: NSPoint(x: 240, y: 351), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            ) else { continue }
+            // AppKit may track mouse-up while handling mouse-down.
+            NSApp.postEvent(event, atStart: false)
+        }
+        try? await Task.sleep(for: .milliseconds(250))
     }
 
     private static func resultsScrollView(in view: NSView) -> NSScrollView? {
