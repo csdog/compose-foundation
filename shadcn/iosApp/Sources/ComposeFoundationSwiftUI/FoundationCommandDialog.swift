@@ -4,6 +4,7 @@ import SwiftUI
 public struct CommandDialog<Value: Hashable>: ViewModifier {
     @Binding private var isPresented: Bool
     @State private var query = ""
+    @State private var presentationID = UUID()
     private let title: String
     private let sections: [Command<Value>.Section]
     private let searchPrompt: String
@@ -50,9 +51,15 @@ public struct CommandDialog<Value: Hashable>: ViewModifier {
                 onAction(value)
             }
             .presentedInDialog(focusSearch: focusSearchOnOpen, dismiss: close)
+            .id(presentationID)
         }.commandPresentation(focusSearchOnOpen: focusSearchOnOpen))
         .foundationOnChange(of: isPresented) { presented in
-            if !presented { query = "" }
+            // Keep the outgoing results intact. An interrupted exit can reuse the
+            // dialog panel, so give each opening a new search field and highlight.
+            if presented {
+                query = ""
+                presentationID = UUID()
+            }
         }
     }
 
