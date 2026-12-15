@@ -82,6 +82,7 @@ public extension Shadcn {
         @ScaledMetric(relativeTo: .caption) private var minimumAxisLabelSpacing: CGFloat = 40
         @ScaledMetric(relativeTo: .caption) private var axisLabelHeight: CGFloat = 20
         @Binding private var selection: Int?
+        @State private var legacyLegendViewportWidth: CGFloat = 0
         @State private var hoverLocation: CGPoint?
 
         private let labels: [String]
@@ -286,7 +287,19 @@ public extension Shadcn {
                         scrollingItems
                     }
                 } else {
-                    scrollingItems
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        items
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(minWidth: legacyLegendViewportWidth)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .clipped()
+                    .background(GeometryReader { geometry in
+                        Color.clear.preference(key: LegacyChartLegendViewportWidth.self, value: geometry.size.width)
+                    })
+                    .onPreferenceChange(LegacyChartLegendViewportWidth.self) { [width = $legacyLegendViewportWidth] measured in
+                        width.wrappedValue = measured
+                    }
                 }
             }
             .frame(maxWidth: .infinity)
@@ -447,5 +460,13 @@ public extension Shadcn {
             }
             return ([labels[index]] + entries).joined(separator: ", ")
         }
+    }
+}
+
+private struct LegacyChartLegendViewportWidth: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
