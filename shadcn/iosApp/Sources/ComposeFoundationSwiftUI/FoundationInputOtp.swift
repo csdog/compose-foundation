@@ -124,8 +124,7 @@ public struct InputOTP: View {
                     )
             }
         }
-        .background(shape.fill(fill))
-        .overlay(shape.strokeBorder(palette.input))
+        .background(shape.fill(fill).overlay(shape.strokeBorder(palette.input)))
         .clipShape(shape)
     }
 
