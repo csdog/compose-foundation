@@ -453,6 +453,9 @@ private struct AlertDialogFocusAnchor: NSViewRepresentable {
 private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: View>: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @FocusState private var cancelFocused: Bool
+    #if os(iOS)
+    @StateObject private var legacyKeyboardFocus = LegacyAlertDialogKeyboardFocus()
+    #endif
     @AccessibilityFocusState(for: .voiceOver) private var headingFocused: Bool
 
     let heading: Heading
@@ -513,9 +516,11 @@ private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: V
                         .allowsHitTesting(false)
                 )
             #else
-            layout(focusedHeading, AnyView(cancel.focused($cancelFocused)))
+            layout(focusedHeading, AnyView(cancel.focused($cancelFocused)
+                .background(LegacyAlertDialogCancelAnchor(focus: legacyKeyboardFocus))))
                 .background(
-                    LegacyAlertDialogReturnShortcut(isEnabled: isPresented && !voiceOverEnabled, dismiss: dismiss)
+                    LegacyAlertDialogReturnShortcut(focus: legacyKeyboardFocus,
+                                                    isEnabled: isPresented && !voiceOverEnabled, dismiss: dismiss)
                 )
             #endif
         }
@@ -525,7 +530,7 @@ private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: V
 #if os(iOS)
 @available(iOS 15, *)
 private struct LegacyAlertDialogReturnShortcut: View {
-    @StateObject private var focus = LegacyAlertDialogKeyboardFocus()
+    @ObservedObject var focus: LegacyAlertDialogKeyboardFocus
     let isEnabled: Bool
     let dismiss: () -> Void
 
@@ -540,7 +545,6 @@ private struct LegacyAlertDialogReturnShortcut: View {
         .keyboardShortcut(.defaultAction)
         .disabled(!isEnabled || !focus.defaultActionAvailable)
         .frame(width: 0, height: 0)
-        .background(FocusAnchor(focus: focus))
         .accessibilityHidden(true)
         .allowsHitTesting(false)
         .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { _ in
@@ -554,21 +558,24 @@ private struct LegacyAlertDialogReturnShortcut: View {
         }
         .onChange(of: isEnabled) { _ in focus.refresh() }
     }
+}
 
-    private struct FocusAnchor: UIViewRepresentable {
-        let focus: LegacyAlertDialogKeyboardFocus
+@available(iOS 15, *)
+private struct LegacyAlertDialogCancelAnchor: UIViewRepresentable {
+    let focus: LegacyAlertDialogKeyboardFocus
 
-        func makeUIView(context: Context) -> WindowProbe {
-            let view = WindowProbe()
-            view.focus = focus
-            focus.anchor = view
-            return view
-        }
-
-        func updateUIView(_ view: WindowProbe, context: Context) {}
+    func makeUIView(context: Context) -> WindowProbe {
+        let view = WindowProbe()
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        view.focus = focus
+        focus.anchor = view
+        return view
     }
 
-    private final class WindowProbe: UIView {
+    func updateUIView(_ view: WindowProbe, context: Context) {}
+
+    final class WindowProbe: UIView {
         weak var focus: LegacyAlertDialogKeyboardFocus?
 
         override func didMoveToWindow() {
@@ -585,9 +592,23 @@ private final class LegacyAlertDialogKeyboardFocus: ObservableObject {
     @Published private(set) var defaultActionAvailable = false
 
     var permitsDefaultAction: Bool {
-        // A native focused item owns Return. Use the shortcut only as the no-focus fallback.
-        guard let window = anchor?.window, window.isKeyWindow else { return false }
-        return UIFocusSystem.focusSystem(for: window)?.focusedItem == nil
+        guard let anchor, let window = anchor.window, window.isKeyWindow else { return false }
+        guard let item = UIFocusSystem.focusSystem(for: window)?.focusedItem else { return true }
+
+        // Legacy SwiftUI buttons don't reliably report UIKit focus through FocusState.
+        // Compare the actual item's center in the Cancel button's local coordinates.
+        let focusedFrame: CGRect
+        if let view = item as? UIView {
+            guard view.window === window else { return false }
+            focusedFrame = anchor.convert(view.bounds, from: view)
+        } else if let space = item.parentFocusEnvironment?.focusItemContainer?.coordinateSpace {
+            if let view = space as? UIView, view.window !== window { return false }
+            focusedFrame = anchor.convert(item.frame, from: space)
+        } else {
+            return false
+        }
+        return !focusedFrame.isEmpty &&
+            anchor.bounds.contains(CGPoint(x: focusedFrame.midX, y: focusedFrame.midY))
     }
 
     func refresh() {
