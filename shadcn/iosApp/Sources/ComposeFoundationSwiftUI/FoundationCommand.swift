@@ -528,12 +528,13 @@ private struct LegacyCommandSearch: NSViewRepresentable {
         private func requestInitialFocus(in attachedWindow: NSWindow) {
             DispatchQueue.main.async { [weak self, weak attachedWindow] in
                 guard let self, let attachedWindow, window === attachedWindow, attachedWindow.isKeyWindow,
-                      activatesOnAttach, isEnabled, !NSWorkspace.shared.isVoiceOverEnabled else { return }
-                if attachedWindow.makeFirstResponder(self) {
-                    activatesOnAttach = false
-                    NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification,
-                                                              object: attachedWindow)
-                }
+                      activatesOnAttach else { return }
+                // Consume autofocus on the first activation, even if the window declines the request.
+                activatesOnAttach = false
+                NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification,
+                                                          object: attachedWindow)
+                guard isEnabled, !NSWorkspace.shared.isVoiceOverEnabled else { return }
+                attachedWindow.makeFirstResponder(self)
             }
         }
 

@@ -4,6 +4,7 @@
 
 | 工作项 | 当前证据 | 待验收或交付 |
 | --- | --- | --- |
+| 旧版 macOS Command 搜索焦点 | 搜索框在窗口第一次激活时消费自动聚焦请求，重新激活窗口时保留用户后来选择的焦点。 | 待在 macOS 11–13 原生窗口复验首次拒绝与再次激活。 [PR #56](https://github.com/csdog/compose-foundation/pull/56) |
 | Command 与 Combobox 输入法提交 | iOS 搜索框有组字文本时，由系统处理 Search／Return，组字结束后才触发组件提交。 | iOS 模拟器的输入法专项待复验。 [PR #55](https://github.com/csdog/compose-foundation/pull/55) |
 | Command 长列表 macOS 回归 | `dc02f329` 的 Command 专项超时。长列表夹具改用和初始用例相同的 AppKit 事件队列，确保同步跟踪鼠标时可以收到抬起事件。 | 待原生复验搜索聚焦、过滤后滚动归位和键盘循环。 [失败作业](https://github.com/csdog/compose-foundation/actions/runs/49476847378/job/152310539348) |
 | Nova Context Menu 触发器 | #54 增加 `Shadcn.ContextMenu(triggerStyle: .outline)` 和深浅色 LTR／RTL 截图用例。`95901413` 的 iOS 截图与 macOS 作业通过。 [iOS](https://github.com/csdog/compose-foundation/actions/runs/49457947154/job/152248870200) · [macOS](https://github.com/csdog/compose-foundation/actions/runs/49457947154/job/152248870252) | 新堆叠候选待复验。iPhone 长按、子菜单、禁用动作、外点关闭，以及 iOS 键盘和 VoiceOver 分别核对。 [PR #54](https://github.com/csdog/compose-foundation/pull/54) |
