@@ -695,7 +695,6 @@ private fun CreateCustomizerPickers(
                                     "Small" -> 4.dp
                                     "Medium" -> 8.dp
                                     "Large" -> 12.dp
-                                    "Full" -> 999.dp
                                     else -> 8.dp // Default ≈ TwRadiusScale.md at --radius 10px
                                 },
                             ),
