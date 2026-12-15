@@ -6,9 +6,14 @@ import SwiftUI
 private final class HoverCardResult: ObservableObject {
     @Published var presented = false
     var triggerClicks = 0
+    var acceptsPresentationChanges = true
     let interaction = FoundationHoverCardInteraction()
 
-    var presentation: Binding<Bool> { Binding(get: { self.presented }, set: { self.presented = $0 }) }
+    var presentation: Binding<Bool> {
+        Binding(get: { self.presented }, set: { next in
+            if self.acceptsPresentationChanges { self.presented = next }
+        })
+    }
 
     func hover(_ inside: Bool, trigger: Bool) {
         interaction.pointerChanged(inside, isTrigger: trigger, presented: presentation, closeDelay: 100_000_000)
@@ -53,6 +58,8 @@ enum MacHoverCardAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(380))
             require(window.isKeyWindow && !state.presented, "The parent starts key with no card")
+
+            await verifyRejectedBindingChanges()
 
             state.hover(true, trigger: true)
             state.hover(false, trigger: true)
@@ -139,6 +146,30 @@ enum MacHoverCardAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyRejectedBindingChanges() async {
+        let state = HoverCardResult()
+        state.acceptsPresentationChanges = false
+        state.hover(true, trigger: true)
+        try? await Task.sleep(for: .milliseconds(350))
+        require(!state.presented && !state.interaction.openedByHover,
+                "A rejected opening must not claim hover ownership")
+
+        state.acceptsPresentationChanges = true
+        state.hover(true, trigger: true)
+        require(await waitUntil({ state.presented && state.interaction.openedByHover }),
+                "An accepted hover opening owns dismissal")
+        state.acceptsPresentationChanges = false
+        state.hover(false, trigger: true)
+        try? await Task.sleep(for: .milliseconds(180))
+        require(state.presented && state.interaction.openedByHover, "A rejected close must retain hover ownership")
+
+        state.acceptsPresentationChanges = true
+        state.hover(true, trigger: true)
+        state.hover(false, trigger: true)
+        require(await waitUntil({ !state.presented && !state.interaction.openedByHover }),
+                "A later exit must retry the close")
     }
 
     private static func verifyNativePointerTransfer(in window: NSWindow, state: HoverCardResult) async {

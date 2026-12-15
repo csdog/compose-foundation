@@ -30,19 +30,13 @@ public struct ScrollArea<Content: View>: View {
     }
 
     public var body: some View {
-        let viewport = ScrollView(axes, showsIndicators: showsIndicators) { content }
-        if showsBorder {
-            let radius = theme.preset == .nova ? max(0, theme.cornerRadius - 2) : theme.cornerRadius
-            let shape = RoundedRectangle(cornerRadius: radius)
-            viewport
-                .padding(1)
-                .clipShape(shape)
-                .contentShape(shape)
-                .overlay(shape.strokeBorder(theme.palette(for: colorScheme).border)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true))
-        } else {
-            viewport
-        }
+        let radius = theme.preset == .nova ? max(0, theme.cornerRadius - 2) : theme.cornerRadius
+        let shape = RoundedRectangle(cornerRadius: showsBorder ? radius : 0)
+        let border = showsBorder ? theme.palette(for: colorScheme).border : Color.clear
+        return ScrollView(axes, showsIndicators: showsIndicators) { content }
+            .padding(showsBorder ? 1 : 0)
+            .clipShape(shape)
+            .contentShape(shape)
+            .overlay(shape.strokeBorder(border).allowsHitTesting(false).accessibilityHidden(true))
     }
 }
