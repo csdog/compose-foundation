@@ -88,19 +88,23 @@ private struct CheckboxControl<Label: View>: View {
         let indicator = shape.fill(marked ? palette.primary : unmarkedFill)
             .overlay(shape.strokeBorder(marked ? palette.primary : palette.input))
             .overlay(markView(nova: nova, palette: palette))
+        let indicatorBox = Group {
+            if nova && !isEnabled {
+                indicator.compositingGroup()
+            } else {
+                indicator
+            }
+        }
+        .frame(width: 16, height: 16)
+        .accessibilityHidden(true)
 
         let control = Button(action: action) {
             HStack(alignment: nova ? .firstTextBaseline : .center, spacing: 8) {
-                Group {
-                    if nova && !isEnabled {
-                        indicator.compositingGroup()
-                    } else {
-                        indicator
-                    }
+                if nova {
+                    indicatorBox.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+                } else {
+                    indicatorBox
                 }
-                .frame(width: 16, height: 16)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-                .accessibilityHidden(true)
                 label
             }
             .frame(minHeight: 44)

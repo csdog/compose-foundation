@@ -38,10 +38,8 @@ public struct Textarea: View {
             .background(Group {
                 if #available(iOS 16, macOS 13, *), usesNativePlaceholder, text.isEmpty, !placeholder.isEmpty {
                     // Typeset the placeholder in the same native layout, behind the editable caret.
-                    TextEditor(text: .constant(placeholder))
-                        .scrollContentBackground(.hidden)
+                    placeholderEditor
                         .foregroundColor(palette.mutedForeground)
-                        .disabled(true)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -68,6 +66,21 @@ public struct Textarea: View {
             .overlay(shape.strokeBorder(invalid ? palette.destructive : palette.input).allowsHitTesting(false))
             .clipShape(shape)
             .accessibilityLabel(Text(title))
+    }
+
+    @available(iOS 16, macOS 13, *)
+    @ViewBuilder
+    private var placeholderEditor: some View {
+        let editor = TextEditor(text: .constant(placeholder)).scrollContentBackground(.hidden)
+        #if os(macOS)
+        editor.focusable(false)
+        #else
+        if #available(iOS 17, *) {
+            editor.focusable(false)
+        } else {
+            editor
+        }
+        #endif
     }
 
     @ViewBuilder
