@@ -332,6 +332,17 @@ struct MacPresentationFocusAudit {
             if kind == .sheetTrailingNova {
                 await verifyNovaDismissalHitTesting(state, in: window, app: app)
             }
+            if kind == .sheetTop || kind == .sheetBottom {
+                press(2, "d", app: app)
+                guard await waitUntil({ state.presented }) else { fail("Could not reopen the short Sheet", state) }
+                try? await Task.sleep(for: .milliseconds(300))
+                let bounds = window.contentLayoutRect
+                click(NSPoint(x: bounds.midX, y: bounds.midY), app: app)
+                guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }) else {
+                    fail("The short Sheet must leave the center backdrop available for dismissal", state)
+                }
+                print("PASS: \(kind.rawValue) fits short content under the height cap")
+            }
             if kind == .dialogCentered || kind == .sheetTrailing || kind == .sheetRTL {
                 press(2, "d", app: app)
                 guard await waitUntil({ state.presented }) else { fail("Could not reopen the presentation", state) }

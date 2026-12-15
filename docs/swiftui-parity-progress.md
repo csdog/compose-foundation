@@ -4,6 +4,7 @@
 
 | 工作项 | 当前证据 | 待验收或交付 |
 | --- | --- | --- |
+| 顶部与底部 Sheet 高度 | 短面板按内容布局，高度上限用于约束溢出内容。macOS 夹具通过点击短面板下方或上方的遮罩验证关闭与归焦。 | 新提交待原生复验。 [PR #41](https://github.com/csdog/compose-foundation/pull/41) |
 | SwiftUI 边缘 Sheet | #40 的 `37b83d15` 在 macOS 通过四边 Return、Escape、触发器归焦及侧边表单和遮罩关闭。该提交的 iOS 静态与动效回归已通过。 [原生测试](https://github.com/csdog/compose-foundation/actions/runs/49455304345/job/152238870843) | 后续候选为 Nova 拆分面板和遮罩过渡，退出后恢复背景交互。夹具增加退出期间和退出后的背景快捷键检查。待复验焦点、四边和 RTL 动效，以及减少动态效果。 [PR #40](https://github.com/csdog/compose-foundation/pull/40) |
 | macOS 边缘 Sheet 关闭 | #41 的 `ba5ecafa` 已触发 Return 关闭，七个边缘面板用例均未发送关闭回调或归还触发器焦点。改为在绑定结束时等待 AppKit 面板实际移除，覆盖无动画及调用方控制的关闭。 [失败日志](https://github.com/csdog/compose-foundation/actions/runs/49513062931/job/152432782570) | 待复验 Return、Escape、遮罩关闭与拒绝关闭、快速重开和背景交互恢复。 |
 | RTL Sheet 实时切换主题 | #41 复用同一面板和原生输入框，仅更新布局、过渡和对齐策略。 | macOS 夹具在打开的 RTL Sheet 中切换 Nova → Vega → Nova，并核对编辑焦点和选区。滚动位置、正在组字的输入和原生回归待验。 [PR #41](https://github.com/csdog/compose-foundation/pull/41) |

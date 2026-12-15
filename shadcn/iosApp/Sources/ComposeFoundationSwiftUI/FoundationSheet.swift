@@ -14,6 +14,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @Binding private var isPresented: Bool
     @State private var edgePresentation: UUID?
     @State private var legacyContentHeight: CGFloat?
+    @State private var legacyChromeHeight: CGFloat = 0
     #if os(macOS)
     @State private var edgeDismissalTask: Task<Void, Never>?
     @State private var panelAttachment = EdgeSheetPanelAttachment.Tracker()
@@ -299,7 +300,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         let width = horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width
 
         let height = min(size.height, panelHeightLimit ?? size.height)
-        return styledPanel(palette, fullHeight: horizontal)
+        return panelDimensions(width: max(1, width), height: height, fullHeight: horizontal) {
+            styledPanel(palette, fullHeight: horizontal, height: height)
+        }
             #if os(macOS)
             .background(
                 EdgeSheetPanelAttachment(tracker: panelAttachment)
@@ -307,8 +310,6 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     .accessibilityHidden(true)
             )
             #endif
-            .frame(width: max(1, width), height: horizontal ? height : nil)
-            .frame(maxHeight: horizontal ? nil : height)
             .background(palette.card)
             .overlay(
                 Rectangle().fill(palette.border)
@@ -319,6 +320,19 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             )
             .compositingGroup()
             .shadow(color: .black.opacity(0.12), radius: 8)
+    }
+
+    @ViewBuilder
+    private func panelDimensions<Panel: View>(
+        width: CGFloat, height: CGFloat, fullHeight: Bool, @ViewBuilder panel: () -> Panel
+    ) -> some View {
+        if fullHeight {
+            panel().frame(width: width, height: height)
+        } else if #available(iOS 16, macOS 13, *) {
+            EdgeSheetPanelLayout(width: width, heightLimit: height) { panel() }
+        } else {
+            panel().frame(width: width)
+        }
     }
 
     private func panelAlignment(for edge: Edge) -> Alignment {
@@ -339,7 +353,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         }
     }
 
-    private func styledPanel(_ palette: Palette, fullHeight: Bool) -> some View {
+    private func styledPanel(_ palette: Palette, fullHeight: Bool, height: CGFloat) -> some View {
         let heading = Text(title)
             .font(.system(size: titleSize, weight: .medium))
             .accessibilityAddTraits(.isHeader)
@@ -357,10 +371,10 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         return Group {
             if #available(iOS 17, macOS 14, *) {
                 FoundationPresentationFocus(heading: heading, close: closeControl, onActivate: close) { heading, close in
-                    regions(heading: heading, close: close, palette: palette, fullHeight: fullHeight)
+                    regions(heading: heading, close: close, palette: palette, fullHeight: fullHeight, height: height)
                 }
             } else {
-                regions(heading: heading, close: closeControl, palette: palette, fullHeight: fullHeight)
+                regions(heading: heading, close: closeControl, palette: palette, fullHeight: fullHeight, height: height)
             }
         }
         .foregroundColor(palette.foreground)
@@ -371,7 +385,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     private func regions<Heading: View, Close: View>(
-        heading: Heading, close: Close, palette: Palette, fullHeight: Bool
+        heading: Heading, close: Close, palette: Palette, fullHeight: Bool, height: CGFloat
     ) -> some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
@@ -385,6 +399,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .overlay(close, alignment: .topTrailing)
+            .background(legacyChromeMeasurement)
             .layoutPriority(1)
 
             let content = sheetContent()
@@ -405,7 +420,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                         }
                     )
                 }
-                .frame(maxHeight: legacyContentHeight)
+                .frame(height: min(legacyContentHeight ?? height, max(0, height - legacyChromeHeight)))
                 .onPreferenceChange(SheetContentHeight.self) { [measuredHeight = $legacyContentHeight] height in
                     if height > 0 { measuredHeight.wrappedValue = height }
                 }
@@ -415,7 +430,22 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 footer
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16)
+                    .background(legacyChromeMeasurement)
                     .layoutPriority(1)
+            }
+        }
+        .onPreferenceChange(SheetChromeHeight.self) { [measuredHeight = $legacyChromeHeight] height in
+            measuredHeight.wrappedValue = height
+        }
+    }
+
+    @ViewBuilder
+    private var legacyChromeMeasurement: some View {
+        if #available(iOS 16, macOS 13, *) {
+            EmptyView()
+        } else {
+            GeometryReader { geometry in
+                Color.clear.preference(key: SheetChromeHeight.self, value: geometry.size.height)
             }
         }
     }
@@ -486,6 +516,31 @@ private struct EdgeSheetPanelAttachment: NSViewRepresentable {
     func updateNSView(_ nsView: AttachmentView, context: Context) {}
 }
 #endif
+
+@available(iOS 16, macOS 13, *)
+private struct EdgeSheetPanelLayout: Layout {
+    let width: CGFloat
+    let heightLimit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let panel = subviews.first else { return .zero }
+        let fittingSize = panel.sizeThatFits(ProposedViewSize(width: width, height: heightLimit))
+        return CGSize(width: width, height: min(fittingSize.height, heightLimit))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: width, height: bounds.height))
+    }
+}
+
+private struct SheetChromeHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value += nextValue()
+    }
+}
 
 private struct SheetContentHeight: PreferenceKey {
     static let defaultValue: CGFloat = 0
