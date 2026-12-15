@@ -129,6 +129,13 @@ private struct PresentationProbe: View {
                 if kind == .sheetRTL {
                     Input("الاسم", text: $state.name)
                         .shadcnTheme(Theme(preset: .nova))
+                        .overlay {
+                            if useNova {
+                                SheetPanelMotionWitness(state: state)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                 } else {
                     TextField("Name", text: $state.name)
                         .textFieldStyle(.plain)
@@ -142,7 +149,7 @@ private struct PresentationProbe: View {
                         }
                 }
             }.maximumPanelHeight(kind == .sheetTop || kind == .sheetBottom ? 220 : 330))
-            .shadcnTheme(kind == .sheetTrailingNova ? Theme(preset: .nova) : Theme())
+            .shadcnTheme(kind == .sheetTrailingNova || (kind == .sheetRTL && useNova) ? Theme(preset: .nova) : Theme())
             .environment(\.layoutDirection, kind == .sheetRTL ? .rightToLeft : .leftToRight)
         case .sheet:
             trigger.modifier(Sheet(isPresented: $state.presented, title: "Audit sheet", onDismiss: dismissed) {
@@ -280,6 +287,11 @@ struct MacPresentationFocusAudit {
             if let location = ProcessInfo.processInfo.environment["PRESENTATION_CAPTURE"] {
                 capture(app.keyWindow ?? window, to: location)
             }
+            let rtlMotion = kind == .sheetRTL && useNova && !disablesAnimations && !state.reduceMotion
+            let openPanel = rtlMotion ? state.panelSample(in: window) : nil
+            if rtlMotion, openPanel == nil {
+                fail("The RTL Nova Sheet must expose its settled panel before dismissal", state)
+            }
             press(53, "\u{1b}", app: app)
             if kind.rawValue.hasPrefix("sheet-"), !disablesAnimations,
                !state.reduceMotion {
@@ -287,6 +299,15 @@ struct MacPresentationFocusAudit {
                     fail("The edge Sheet did not enter its exit transition", state)
                 }
                 press(11, "b", app: app)
+            }
+            if let openPanel {
+                guard await waitUntil({
+                    guard let moving = state.panelSample(in: window), moving.opacity > 0.01 else { return false }
+                    return (0.5..<40.5).contains(openPanel.x - moving.x)
+                }) else {
+                    fail("The RTL trailing Nova Sheet must exit toward the physical left edge", state)
+                }
+                print("PASS: The RTL trailing Nova Sheet exits toward the left edge")
             }
             guard await waitUntil({ !state.presented && state.dismissals == 2 && state.triggerFocused && window.isKeyWindow }) else {
                 fail("Escape did not dismiss the reopened presentation or restore focus", state)

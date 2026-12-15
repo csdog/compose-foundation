@@ -6,6 +6,7 @@ import AppKit
 public struct Sheet<SheetContent: View>: ViewModifier {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
@@ -278,7 +279,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 }
                 if isPresented {
                     positionedPanel(panelSurface(edge: edge, size: geometry.size, palette: palette), edge: edge)
+                        .environment(\.layoutDirection, layoutDirection)
                         .transition(novaPanelTransition(edge))
+                        .environment(\.layoutDirection, .leftToRight)
                         .zIndex(2)
                         .onDisappear(perform: finishLegacyEdgePresentation)
                 }
@@ -291,13 +294,14 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         guard !reduceMotion else { return .identity }
         // shadcn's 2.5rem offset uses a 16 CSS px root, mapped to logical points.
         let distance: CGFloat = 2.5 * 16
-        // SwiftUI mirrors horizontal transitions for the layout direction.
+        // The animation layer uses physical coordinates; the panel keeps its own reading direction.
+        let towardTrailing = layoutDirection == .rightToLeft ? -distance : distance
         let offset: CGSize
         switch edge {
         case .top: offset = CGSize(width: 0, height: -distance)
         case .bottom: offset = CGSize(width: 0, height: distance)
-        case .leading: offset = CGSize(width: -distance, height: 0)
-        case .trailing: offset = CGSize(width: distance, height: 0)
+        case .leading: offset = CGSize(width: -towardTrailing, height: 0)
+        case .trailing: offset = CGSize(width: towardTrailing, height: 0)
         }
         // The panel uses the enclosing edge transaction so its removal is tracked.
         return .offset(offset).combined(with: .opacity)
