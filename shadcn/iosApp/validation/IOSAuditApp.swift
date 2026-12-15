@@ -294,11 +294,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "checkbox", "collapsible", "input", "radio-group", "switch", "table", "textarea", "toast"].contains(name),
+        guard ["accordion", "chart", "checkbox", "collapsible", "input", "radio-group", "switch", "table", "textarea", "toast"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && name != "toast" {
             // These viewports require the tablet selected by the capture plan.
-            if ["input", "table", "textarea"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            if ["chart", "input", "table", "textarea"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -312,6 +312,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 guard let example = AccordionScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
                 return ("accordion-\(item.caseName)", item.viewport, {
                     AnyView(AccordionScreenshotFixture(example: example))
+                })
+            case "chart":
+                guard item.variant == "example-axis", item.status == "initial" else { throw invalidCase }
+                return ("chart-\(item.caseName)", item.viewport, {
+                    AnyView(ChartAxesScreenshotFixture())
                 })
             case "collapsible":
                 guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
@@ -445,7 +450,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         for name in names.sorted() {
             let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
             if !plannedCaptures.isEmpty {
-                if name != "table", name != "toast", !comparisonFontsRegistered { try registerComparisonFonts() }
+                if !["chart", "table", "toast"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in plannedCaptures {
                     for dark in [false, true] {
                         try await capturePlannedScreenshot(item, dark: dark, root: root, window: window,
@@ -492,6 +497,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 case "kbd": comparisonCases = [(name, AnyView(StatusInitialScreenshotFixture(example: .kbd)))]
                 case "skeleton": comparisonCases = [(name, AnyView(StatusInitialScreenshotFixture(example: .skeleton)))]
                 case "spinner": comparisonCases = [(name, AnyView(StatusInitialScreenshotFixture(example: .spinner)))]
+                case "sidebar": comparisonCases = [(name, AnyView(SidebarInitialScreenshotFixture()))]
                 case "progress" where hasComparisonPlan:
                     comparisonCases = ProgressScreenshotFixture.Example.allCases.map { example in
                         ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)))
@@ -501,7 +507,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(palette.background)))]
                 }
-                let useComparisonViewport = ["tabs", "button", "badge", "separator", "kbd", "skeleton", "spinner"].contains(name)
+                let useComparisonViewport = ["tabs", "button", "badge", "separator", "kbd", "skeleton", "spinner", "sidebar"]
+                    .contains(name)
                     || (name == "progress" && hasComparisonPlan)
                 for (key, content) in comparisonCases {
                     let host = UIHostingController(rootView: content
@@ -1203,6 +1210,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let accordion: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.accordion?.platformCases?.swiftUIiOS ?? []
+        case "chart":
+            struct Components: Decodable { let chart: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.chart?.platformCases?.swiftUIiOS ?? []
         case "collapsible":
             struct Components: Decodable { let collapsible: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
@@ -2668,7 +2679,7 @@ private struct StatusInitialScreenshotFixture: View {
                     }
                     HStack(spacing: 4) {
                         Kbd("Ctrl")
-                        Text("+").font(.system(size: 14))
+                        Text("+").font(.system(size: 14, design: .monospaced))
                         Kbd("B")
                     }
                 }
@@ -2700,6 +2711,49 @@ private struct StatusInitialScreenshotFixture: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct ChartAxesScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: Int?
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        Shadcn.Chart(labels: ["January", "February", "March", "April", "May", "June"], series: [
+            .init("Desktop", values: [186, 305, 237, 73, 209, 214], color: Color(.sRGB, red: 37 / 255, green: 99 / 255, blue: 235 / 255)),
+            .init("Mobile", values: [80, 200, 120, 190, 130, 140], color: Color(.sRGB, red: 96 / 255, green: 165 / 255, blue: 250 / 255)),
+        ], selection: $selection, axes: Shadcn.Chart.Axes(preferredUpperBound: 320) { String($0.prefix(3)) })
+            .frame(width: 662, height: 364)
+            .padding(.leading, 29)
+            .padding(.top, 29)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .shadcnTheme(theme)
+            .ignoresSafeArea()
+    }
+}
+
+private struct SidebarInitialScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen = false
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        Sidebar(isOpen: $isOpen) {
+            Text("Projects")
+        } content: {
+            SidebarTrigger(isOpen: $isOpen) {
+                Label("Toggle Sidebar", systemImage: "sidebar.left")
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 16, weight: .medium))
+            }
+            .buttonStyle(Shadcn.ButtonStyle(.ghost, size: .iconSmall))
+            .position(x: 50, y: 56)
+        }
+        .shadcnTheme(theme)
+        .background(theme.palette(for: scheme).background)
         .ignoresSafeArea()
     }
 }
