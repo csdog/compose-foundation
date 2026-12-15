@@ -27,7 +27,7 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 ## Chart 轴线验收
 
-用 iPad mini 对照六个月柱形图的水平辅助线、纵轴范围和月份缩写。未配置轴线的调用保持既有布局。选点和无障碍摘要继续使用完整月份及序列名。 [PR #73](https://github.com/csdog/compose-foundation/pull/73)
+用 iPad mini 对照六个月柱形图的五条等距水平线、纵轴范围和月份缩写。网格使用当前主题边框色的 50% 不透明度。另用 300 pt 宽度、完整月份名和大字体检查截断后的仍可读文字与刻度居中对齐，标签不会重叠或超出图表。未配置轴线的调用保持既有布局。选点和无障碍摘要继续使用完整月份及序列名。 [PR #73](https://github.com/csdog/compose-foundation/pull/73)
 
 ## Sidebar 验收
 

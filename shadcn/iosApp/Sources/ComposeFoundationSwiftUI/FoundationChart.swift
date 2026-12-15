@@ -10,7 +10,7 @@ public extension Shadcn {
             public let xLabel: (String) -> String
 
             public init(
-                horizontalGridLineCount: Int = 3,
+                horizontalGridLineCount: Int = 5,
                 preferredUpperBound: Double? = nil,
                 xLabel: @escaping (String) -> String = { $0 }
             ) {
@@ -34,6 +34,8 @@ public extension Shadcn {
 
         @Environment(\.shadcnTheme) private var theme
         @Environment(\.colorScheme) private var colorScheme
+        @ScaledMetric(relativeTo: .caption) private var minimumAxisLabelSpacing: CGFloat = 40
+        @ScaledMetric(relativeTo: .caption) private var axisLabelHeight: CGFloat = 20
         @Binding private var selection: Int?
 
         private let labels: [String]
@@ -175,18 +177,25 @@ public extension Shadcn {
 
         private func axisLabels(_ axes: Axes, palette: Palette) -> some View {
             GeometryReader { geometry in
-                let step = geometry.size.width / CGFloat(labels.count)
-                let stride = max(1, Int(ceil(40 / max(step, 1))))
+                let plotWidth = geometry.size.width
+                let step = plotWidth / CGFloat(labels.count)
+                let stride = max(1, Int(ceil(minimumAxisLabelSpacing / max(step, 1))))
+                let spacing = step * CGFloat(stride)
                 let shown = labels.indices.filter { $0.isMultiple(of: stride) }
                 ForEach(shown, id: \.self) { index in
+                    let center = step * (CGFloat(index) + 0.5)
+                    let width = max(0, min(spacing, 2 * center, 2 * (plotWidth - center)))
                     SwiftUI.Text(axes.xLabel(labels[index]))
                         .font(.caption)
                         .foregroundColor(palette.mutedForeground)
                         .lineLimit(1)
-                        .position(x: step * (CGFloat(index) + 0.5), y: geometry.size.height / 2)
+                        .multilineTextAlignment(.center)
+                        .frame(width: width)
+                        .clipped()
+                        .position(x: center, y: geometry.size.height / 2)
                 }
             }
-            .frame(height: 20)
+            .frame(height: axisLabelHeight)
             .accessibilityHidden(true)
         }
 
@@ -198,12 +207,13 @@ public extension Shadcn {
             let span = upper == lower ? 1 : upper - lower
             let baseline = size.height * (upper / span)
             let step = size.width / CGFloat(labels.count)
+            let gridLineCount = axes?.horizontalGridLineCount ?? 0
 
             return ZStack {
                 Path { path in
-                    let count = axes?.horizontalGridLineCount ?? 0
-                    let offsets = count > 1 ? (0..<count).map { size.height * CGFloat($0) / CGFloat(count - 1) }
-                        : count == 1 ? [size.height] : []
+                    let offsets = gridLineCount > 1
+                        ? (0..<gridLineCount).map { size.height * CGFloat($0) / CGFloat(gridLineCount - 1) }
+                        : gridLineCount == 1 ? [size.height] : []
                     for y in offsets {
                         path.move(to: CGPoint(x: 0, y: y))
                         path.addLine(to: CGPoint(x: size.width, y: y))
@@ -213,7 +223,7 @@ public extension Shadcn {
                         path.addLine(to: CGPoint(x: size.width, y: baseline))
                     }
                 }
-                .stroke(palette.border, lineWidth: 1)
+                .stroke(gridLineCount > 0 ? palette.border.opacity(0.5) : palette.border, lineWidth: 1)
                 ForEach(series.indices, id: \.self) { index in
                     let points = series[index].values.prefix(labels.count).enumerated().compactMap { position, value in
                         value.isFinite
