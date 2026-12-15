@@ -289,7 +289,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
         guard ["accordion", "aspect-ratio", "avatar", "breadcrumb", "collapsible", "empty",
-               "item", "pagination", "scroll-area", "switch", "table", "toast"].contains(name),
+               "hover-card", "item", "pagination", "scroll-area", "switch", "table", "toast"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && name != "toast" {
             // The Table comparison viewport requires the tablet selected by the capture plan.
@@ -354,6 +354,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 else { throw invalidCase }
                 return ("scroll-area-\(item.caseName)", item.viewport, {
                     AnyView(ScrollAreaScreenshotFixture(example: example))
+                })
+            case "hover-card":
+                guard item.variant == "default", item.status == "initial" || item.status == "open" else {
+                    throw invalidCase
+                }
+                return ("hover-card-\(item.caseName)", item.viewport, {
+                    AnyView(HoverCardScreenshotFixture(isOpen: item.status == "open"))
                 })
             case "empty":
                 guard item.status == "initial", ["default", "outline"].contains(item.variant) else { throw invalidCase }
@@ -921,6 +928,42 @@ private struct AvatarScreenshotFixture: View {
             Avatar("@evilrabbit", size: .regular, fallback: "ER")
             AvatarGroupCount(3)
         }
+    }
+}
+
+private struct HoverCardScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    let isOpen: Bool
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        return Button("Hover Here") {}
+            .font(.custom("Geist-Medium", size: 14))
+            .foregroundColor(palette.foreground)
+            .buttonStyle(PlainButtonStyle())
+            .frame(width: 96, height: 44)
+            .modifier(HoverCard(isPresented: .constant(isOpen)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("@nextjs").font(.custom("Geist-Medium", size: 14))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("The React Framework – created and maintained by @vercel.")
+                        .font(.custom("Geist-Regular", size: 14))
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Joined December 2021")
+                        .font(.custom("Geist-Regular", size: 12))
+                        .foregroundColor(palette.mutedForeground)
+                        .padding(.top, 4)
+                }
+                .multilineTextAlignment(.leading)
+            })
+            .shadcnTheme(theme)
+            .padding(.leading, 24)
+            .padding(.top, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.background)
+            .ignoresSafeArea()
     }
 }
 
@@ -1602,6 +1645,13 @@ private struct PlannedScreenshotCase: Decodable {
             }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.scrollArea?.platformCases?.swiftUIiOS ?? []
+        case "hover-card":
+            struct Components: Decodable {
+                let hoverCard: Component?
+                enum CodingKeys: String, CodingKey { case hoverCard = "hover-card" }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.hoverCard?.platformCases?.swiftUIiOS ?? []
         case "empty":
             struct Components: Decodable { let empty: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)

@@ -16,6 +16,9 @@ public struct Popover<PopoverContent: View>: ViewModifier {
     private let arrowEdge: Edge
     private let alignment: PopoverAlignment
     private let width: CGFloat?
+    private let alignmentOffset: CGFloat
+    private let takesFocus: Bool
+    private let onPanelHover: ((Bool) -> Void)?
     private let onDismiss: () -> Void
     private let popoverContent: () -> PopoverContent
 
@@ -47,10 +50,22 @@ public struct Popover<PopoverContent: View>: ViewModifier {
         onDismiss: @escaping () -> Void = {},
         @ViewBuilder content: @escaping () -> PopoverContent
     ) {
+        self.init(isPresented: isPresented, arrowEdge: arrowEdge, alignment: alignment, width: width,
+                  alignmentOffset: 0, takesFocus: true, onPanelHover: nil, onDismiss: onDismiss, content: content)
+    }
+
+    init(
+        isPresented: Binding<Bool>, arrowEdge: Edge = .top, alignment: PopoverAlignment = .center,
+        width: CGFloat?, alignmentOffset: CGFloat, takesFocus: Bool, onPanelHover: ((Bool) -> Void)?,
+        onDismiss: @escaping () -> Void = {}, @ViewBuilder content: @escaping () -> PopoverContent
+    ) {
         self._isPresented = isPresented
         self.arrowEdge = arrowEdge
         self.alignment = alignment
         self.width = width
+        self.alignmentOffset = alignmentOffset
+        self.takesFocus = takesFocus
+        self.onPanelHover = onPanelHover
         self.onDismiss = onDismiss
         self.popoverContent = content
     }
@@ -64,6 +79,7 @@ public struct Popover<PopoverContent: View>: ViewModifier {
                 FoundationPopoverAnchor(
                     isPresented: isPresented,
                     placement: placement,
+                    takesFocus: takesFocus,
                     panel: panel,
                     requestDismissal: { isPresented = false }, onDismiss: onDismiss,
                     isPairedTrigger: !anchor.isEmpty && region == anchor,
@@ -76,10 +92,23 @@ public struct Popover<PopoverContent: View>: ViewModifier {
         .transformPreference(PairedPopoverTriggerBounds.self) { $0.removeAll() }
         #elseif os(iOS)
         content.background(FoundationPopoverAnchor(
-            isPresented: $isPresented, placement: placement, panel: panel,
+            isPresented: $isPresented, placement: placement, takesFocus: takesFocus, panel: panel,
             animatesNova: environment.shadcnTheme.preset == .nova && !environment.accessibilityReduceMotion,
             onDismiss: onDismiss
         ).allowsHitTesting(false).accessibilityHidden(true))
+        .background(Group {
+            if isPresented && !takesFocus {
+                // A passive overlay never joins the key window's responder chain.
+                Button { isPresented = false } label: {
+                    Color.clear
+                }
+                .buttonStyle(PlainButtonStyle())
+                .keyboardShortcut(.cancelAction)
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        })
         #else
         content.popover(isPresented: $isPresented, arrowEdge: arrowEdge) {
             panel.onDisappear { if !isPresented { onDismiss() } }
@@ -90,7 +119,7 @@ public struct Popover<PopoverContent: View>: ViewModifier {
     private var placement: PopoverPlacement {
         PopoverPlacement(edge: placementEdge, alignment: alignment,
                          rightToLeft: environment.layoutDirection == .rightToLeft,
-                         width: width, usesSafeArea: !environment.foundationPopoverFullViewport)
+                         width: width, alignmentOffset: alignmentOffset, usesSafeArea: !environment.foundationPopoverFullViewport)
     }
 
     private var placementEdge: Edge {
@@ -106,7 +135,7 @@ public struct Popover<PopoverContent: View>: ViewModifier {
         let theme = environment.shadcnTheme
         let palette = theme.palette(for: environment.colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.popoverCornerRadius)
-        return popoverContent()
+        let content = popoverContent()
             .padding(theme.preset?.metrics.popoverPadding ?? 12)
             .frame(maxWidth: width == nil ? nil : .infinity, alignment: .leading)
             .foregroundColor(palette.foreground)
@@ -120,6 +149,10 @@ public struct Popover<PopoverContent: View>: ViewModifier {
             .environment(\.layoutDirection, environment.layoutDirection)
             .environment(\.locale, environment.locale)
             .environment(\.sizeCategory, environment.sizeCategory)
+        return Group {
+            if let onPanelHover { content.onHover(perform: onPanelHover) }
+            else { content }
+        }
     }
 }
 
@@ -204,6 +237,7 @@ private struct PopoverPlacement {
     let alignment: PopoverAlignment
     let rightToLeft: Bool
     let width: CGFloat?
+    let alignmentOffset: CGFloat
     let usesSafeArea: Bool
 
     #if os(macOS)
@@ -246,6 +280,11 @@ private struct PopoverPlacement {
             side = beforeX >= viewport.minX ? .left : .right
             x = side == .left ? beforeX : afterX
         }
+        if edge == .top || edge == .bottom {
+            x += rightToLeft ? -alignmentOffset : alignmentOffset
+        } else {
+            y += alignmentOffset
+        }
         x = min(max(x, viewport.minX), viewport.maxX - size.width)
         y = min(max(y, viewport.minY), viewport.maxY - size.height)
         return Resolved(frame: CGRect(origin: CGPoint(x: x, y: y), size: size), side: side)
@@ -256,6 +295,7 @@ private struct PopoverPlacement {
 private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
     @Binding var isPresented: Bool
     let placement: PopoverPlacement
+    let takesFocus: Bool
     let panel: Panel
     let animatesNova: Bool
     let onDismiss: () -> Void
@@ -301,12 +341,14 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
         }
     }
 
-    @MainActor final class Coordinator: NSObject {
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var configuration: FoundationPopoverAnchor?
         private var host: PopoverHost?
         private var sizingHost: UIHostingController<MeasuredPanel>?
         private var overlayWindow: PopoverWindow?
         private weak var returnWindow: UIWindow?
+        private weak var passiveAnchor: Anchor?
+        private var outsideTap: UITapGestureRecognizer?
         private let motion = PanelMotion()
         private var generation: UInt64 = 0
 
@@ -323,6 +365,7 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
             if overlayWindow != nil && returnWindow !== window { remove(restoreKey: false) }
 
             if !configuration.isPresented {
+                removeOutsideTap()
                 if overlayWindow != nil {
                     close(from: anchor, animates: configuration.animatesNova)
                 }
@@ -363,6 +406,8 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
             if let host, let overlayWindow {
                 overlayWindow.frame = window.frame
                 host.rootView = surface
+                configureFocus(of: overlayWindow, host: host, parent: window, frame: resolved.frame,
+                               takesFocus: configuration.takesFocus)
                 if motion.pose == .closing || (motion.pose == .entering && !configuration.animatesNova) {
                     show(animates: configuration.animatesNova)
                 }
@@ -377,7 +422,6 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                 host.dismiss = surface.dismiss
                 host.view.backgroundColor = .clear
                 host.view.isOpaque = false
-                host.view.accessibilityViewIsModal = true
                 let overlay = PopoverWindow(windowScene: scene)
                 if #available(iOS 17, *) {
                     overlay.isPresentationOpen = { [weak self] in
@@ -393,10 +437,8 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                 self.host = host
                 overlayWindow = overlay
                 returnWindow = window
-                overlay.makeKeyAndVisible()
-                if !UIAccessibility.isVoiceOverRunning {
-                    host.becomeFirstResponder()
-                }
+                configureFocus(of: overlay, host: host, parent: window, frame: resolved.frame,
+                               takesFocus: configuration.takesFocus)
                 if motion.pose == .entering {
                     let entry = generation
                     DispatchQueue.main.async { [weak self] in
@@ -407,6 +449,66 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
                 } else {
                     announceToVoiceOver()
                 }
+            }
+            updateOutsideTap(in: window, anchor: anchor, passive: !configuration.takesFocus)
+        }
+
+        private func updateOutsideTap(in window: UIWindow, anchor: Anchor, passive: Bool) {
+            guard passive else {
+                removeOutsideTap()
+                return
+            }
+            passiveAnchor = anchor
+            guard outsideTap == nil else { return }
+            let tap = UITapGestureRecognizer(target: self, action: #selector(dismissFromOutsideTap))
+            tap.delegate = self
+            tap.cancelsTouchesInView = false
+            tap.delaysTouchesBegan = false
+            tap.delaysTouchesEnded = false
+            window.addGestureRecognizer(tap)
+            outsideTap = tap
+        }
+
+        private func removeOutsideTap() {
+            if let outsideTap { outsideTap.view?.removeGestureRecognizer(outsideTap) }
+            outsideTap = nil
+            passiveAnchor = nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let anchor = passiveAnchor, let parent = anchor.window, gestureRecognizer.view === parent,
+                  let overlayWindow, let frame = overlayWindow.passiveHitRegion else { return false }
+            let panel = parent.convert(frame, from: overlayWindow)
+            return !anchor.bounds.contains(touch.location(in: anchor)) && !panel.contains(touch.location(in: parent))
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
+            false
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            gestureRecognizer === outsideTap
+        }
+
+        @objc private func dismissFromOutsideTap() {
+            guard let configuration, configuration.isPresented, !configuration.takesFocus else { return }
+            dismiss()
+        }
+
+        private func configureFocus(of window: PopoverWindow, host: PopoverHost, parent: UIWindow,
+                                    frame: CGRect, takesFocus: Bool) {
+            let modeChanged = (window.passiveHitRegion != nil) == takesFocus
+            window.passiveHitRegion = takesFocus ? nil : frame
+            host.view.accessibilityViewIsModal = takesFocus
+            guard window.isHidden || modeChanged else { return }
+            if takesFocus {
+                guard !window.isKeyWindow else { return }
+                window.makeKeyAndVisible()
+                if !UIAccessibility.isVoiceOverRunning { host.becomeFirstResponder() }
+            } else {
+                window.isHidden = false
+                if window.isKeyWindow { parent.makeKey() }
             }
         }
 
@@ -478,6 +580,7 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
 
         func remove(restoreKey: Bool = true) {
             generation &+= 1
+            removeOutsideTap()
             let overlay = overlayWindow
             let owner = returnWindow
             let scene = overlay?.windowScene
@@ -500,8 +603,14 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
     @MainActor
     private final class PopoverWindow: UIWindow {
         var blocksKeyPresses = false
+        var passiveHitRegion: CGRect?
         var isPresentationOpen: (() -> Bool)?
         private var suppressedKeys: Set<UIKeyboardHIDUsage> = []
+
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            if let passiveHitRegion, !passiveHitRegion.contains(point) { return nil }
+            return super.hitTest(point, with: event)
+        }
 
         override func sendEvent(_ event: UIEvent) {
             if let event = event as? UIPressesEvent {
@@ -647,6 +756,7 @@ private struct PairedPopoverTriggerBounds: PreferenceKey {
 private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
     let isPresented: Bool
     let placement: PopoverPlacement
+    let takesFocus: Bool
     let panel: Panel
     let requestDismissal: () -> Void
     let onDismiss: () -> Void
@@ -733,6 +843,7 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
             if isOpening {
                 let host = NSHostingView(rootView: panel)
                 let popover = PopoverPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+                popover.takesFocus = configuration.takesFocus
                 popover.isOpaque = false
                 popover.backgroundColor = .clear
                 popover.hasShadow = true
@@ -744,14 +855,18 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
                 parent.addChildWindow(popover, ordered: .above)
 
                 mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown,
-                                                                           .leftMouseUp]) {
+                                                                           .leftMouseUp, .keyDown]) {
                     [weak self, weak popover] event in
-                    if let popover { self?.handleMouse(event, popover: popover) }
+                    guard let self else { return event }
+                    if event.type == .keyDown { return self.handlePassiveEscape(event) }
+                    if let popover { self.handleMouse(event, popover: popover) }
                     return event
                 }
             }
 
             guard let host, let popover else { return }
+            let focusChanged = popover.takesFocus != configuration.takesFocus
+            popover.takesFocus = configuration.takesFocus
             host.rootView = panel
             let measured = host.fittingSize
             let size = CGSize(
@@ -768,10 +883,26 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
                 display: true
             )
             // Adding a child window can make it visible before it becomes key.
-            if isOpening { popover.makeKeyAndOrderFront(nil) }
+            if isOpening || focusChanged {
+                if configuration.takesFocus {
+                    popover.makeKeyAndOrderFront(nil)
+                } else {
+                    popover.orderFront(nil)
+                    if popover.isKeyWindow { parent.makeKey() }
+                }
+            }
+        }
+
+        private func handlePassiveEscape(_ event: NSEvent) -> NSEvent? {
+            guard configuration?.takesFocus == false, configuration?.isStillPresented() == true,
+                  event.keyCode == 53, let parent = triggerAnchor?.window, event.window === parent,
+                  event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty else { return event }
+            dismiss()
+            return nil
         }
 
         func windowDidResignKey(_ notification: Notification) {
+            guard configuration?.takesFocus == true else { return }
             if NSApplication.shared.isActive, let press = triggerPress,
                let currentEvent = NSApplication.shared.currentEvent,
                let parent = triggerAnchor?.window, currentEvent.window === parent,
@@ -792,6 +923,8 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
                 return
             }
             guard event.window !== popover else { return }
+            if configuration?.takesFocus == false, let anchor = triggerAnchor, let parent = anchor.window,
+               event.window === parent, isInsideTrigger(event, anchor: anchor) { return }
             guard event.type == .leftMouseDown, !event.modifierFlags.contains(.control),
                   configuration?.isPairedTrigger == true,
                   let anchor = triggerAnchor, let parent = anchor.window, event.window === parent,
@@ -895,7 +1028,8 @@ private struct FoundationPopoverAnchor<Panel: View>: NSViewRepresentable {
 
     final class PopoverPanel: NSPanel {
         var dismiss: (() -> Void)?
-        override var canBecomeKey: Bool { true }
+        var takesFocus = true
+        override var canBecomeKey: Bool { takesFocus }
         override func cancelOperation(_ sender: Any?) { dismiss?() }
     }
 }

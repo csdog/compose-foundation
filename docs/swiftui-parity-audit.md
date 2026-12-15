@@ -451,4 +451,16 @@ macOS 原生窗口的点击回归验证首页和末页的禁用按钮不写入�
 
 非 Nova 的图标按钮沿用原有控件的 `.subheadline.monospacedDigit()` 字体。Nova 继续使用 12 pt 系统图标。当前提交的非 Nova 图标尺寸待原生复验。 [字体审查意见](https://github.com/csdog/compose-foundation/pull/29#discussion_r4723160243)
 
-当前提交需复验相应 iOS 深浅色截图与 macOS 交互。Hover Card 与新版 Popover 的接入仍待迁移。
+当前提交需复验相应 iOS 深浅色截图与 macOS 交互。
+
+### Hover Card 收起、展开与指针切换
+
+对照 shadcn Base UI / Nova 的 `hover-card-demo.tsx`，包含完整的触发器、账号、两行简介和加入时间。Nova 复用锚定弹层，使用 256 pt 默认宽度、4 pt 间距和对齐偏移。指针悬停打开时保留原窗口焦点，移入卡片会取消延迟关闭。长按入口和非 Nova 原生系统弹层仍可用。新增 `isPresented` 绑定用于调用方控制展开。
+
+iPhone 17 Pro（iOS 26.2）使用 402 × 520 画布复拍收起、展开的四张深浅色图，逐字节一致。展开面板取样颜色与参考一致。SwiftUI 布局保留 44 pt 的原生触发区域，面板顶缘比参考低约 6 pt。Web 展开图带有鼠标悬停下划线，SwiftUI 图通过受控状态打开。[最终截图报告](https://github.com/csdog/compose-foundation/actions/runs/46060257085/artifacts/15228428014)
+
+macOS 在实际窗口内调用组件悬停回调，验证过早离开会取消打开、触发器到卡片的切换会取消关闭、离开卡片后关闭，以及父窗口一直保持为 key window。系统指针轨迹在 CI 未得到验证。既有 Popover 的 Escape 关闭与触发器焦点回归通过。共用弹层改动后的 24 张 iOS Popover 截图与改动前逐字节一致。iOS 实际长按、VoiceOver 和 RTL 待另行验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46060257085/job/140712584204) · [Popover 截图回归](https://github.com/csdog/compose-foundation/actions/runs/46059382583/artifacts/15227918198)
+
+iPad 模拟器诊断验证了被动悬停弹层外部的真实点按、主动弹层遮罩和模拟指针离开。Escape 用例在发送按键前遇到 `simctl launch` 的 30 秒超时，仍需复验。 [iPad 诊断记录](https://github.com/csdog/compose-foundation/actions/runs/46805160579)
+
+当前候选复用 Popover 的窗口和动效。指针打开时不接管键盘焦点，触控打开时仍由 Popover 实现归焦。等待原生 Hover Card 和 Popover 联合复验。
