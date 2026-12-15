@@ -38,20 +38,28 @@ public extension Shadcn {
             let titleFont = nova ? (font?.weight(.medium) ?? .system(size: novaTextSize, weight: .medium)) : .subheadline.weight(.semibold)
             let messageFont = nova ? (font ?? .system(size: novaTextSize)) : .subheadline
 
+            let icon = Image(systemName: symbol).foregroundColor(foreground)
             HStack(alignment: .top, spacing: nova ? 8 : 10) {
-                Image(systemName: symbol)
-                    .font(nova ? .system(size: 14) : nil)
-                    .foregroundColor(foreground)
-                    .frame(width: nova ? 16 : nil, height: nova ? 16 : nil)
-                    .padding(.top, nova ? 2 : 0)
-                    .accessibilityHidden(true)
+                Group {
+                    if nova {
+                        icon.font(.system(size: 14))
+                            .frame(width: 16, height: 16)
+                            .padding(.top, 2)
+                    } else {
+                        icon
+                    }
+                }
+                .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: nova ? 2 : 4) {
                     SwiftUI.Text(title).font(titleFont).foregroundColor(foreground)
                         .frame(minHeight: nova ? novaTextSize * (20.0 / 14) : nil)
                     if let message {
-                        SwiftUI.Text(message).font(messageFont).foregroundColor(messageColor)
-                            .lineSpacing(nova ? 3 : 0)
-                            .fixedSize(horizontal: false, vertical: nova)
+                        let text = SwiftUI.Text(message).font(messageFont).foregroundColor(messageColor)
+                        if nova {
+                            text.lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            text
+                        }
                     }
                     actions
                 }
