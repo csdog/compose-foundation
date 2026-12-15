@@ -15,7 +15,6 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @State private var edgePresentation: UUID?
     @State private var legacyContentHeight: CGFloat?
     #if os(macOS)
-    @State private var backdropDismissal: (presentation: UUID, attempt: UUID)?
     @State private var edgeDismissalTask: Task<Void, Never>?
     @State private var panelAttachment = EdgeSheetPanelAttachment.Tracker()
     #endif
@@ -116,7 +115,15 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     if isPresented { beginEdgePresentation() }
                 }
                 .onChange(of: isPresented) { presented in
-                    if presented { beginEdgePresentation() }
+                    if presented {
+                        beginEdgePresentation()
+                    } else {
+                        #if os(macOS)
+                        if let presentation = edgePresentation {
+                            finishEdgePresentationAfterPanelDetach(presentation)
+                        }
+                        #endif
+                    }
                 }
                 .onChange(of: edgePresentation) { presentation in
                     if presentation == nil, !isPresented { onDismiss() }
@@ -179,7 +186,6 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     private func beginEdgePresentation() {
         edgePresentation = UUID()
         #if os(macOS)
-        backdropDismissal = nil
         edgeDismissalTask?.cancel()
         edgeDismissalTask = nil
         #endif
@@ -188,12 +194,12 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @ViewBuilder
     private func animateEdge<Panel: View>(_ content: Panel) -> some View {
         let animated = content.animation(edgeAnimation, value: isPresented)
-        if #available(iOS 17, macOS 14, *) {
+        #if os(macOS)
+        animated
+        #else
+        if #available(iOS 17, *) {
             animated.transaction(value: isPresented) { transaction in
                 guard !isPresented, let presentation = edgePresentation else { return }
-                #if os(macOS)
-                guard backdropDismissal?.presentation != presentation else { return }
-                #endif
                 transaction.addAnimationCompletion(criteria: .removed) {
                     notifyEdgeDismissal(of: presentation)
                 }
@@ -201,36 +207,40 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         } else {
             animated
         }
+        #endif
     }
 
     private func finishLegacyEdgePresentation() {
-        if #available(iOS 17, macOS 14, *) { return }
+        #if os(iOS)
+        if #available(iOS 17, *) { return }
         guard !isPresented, let presentation = edgePresentation else { return }
         let delay = reduceMotion ? 0 : transitionDuration
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             notifyEdgeDismissal(of: presentation)
         }
+        #endif
     }
 
+    #if os(macOS)
+    private func finishEdgePresentationAfterPanelDetach(_ presentation: UUID) {
+        edgeDismissalTask?.cancel()
+        let panel = panelAttachment.view
+        edgeDismissalTask = Task { @MainActor in
+            // The binding can close without an animation completion. AppKit owns panel removal.
+            await panel?.waitUntilDetached()
+            guard !Task.isCancelled, !isPresented, edgePresentation == presentation else { return }
+            edgeDismissalTask = nil
+            edgePresentation = nil
+        }
+    }
+    #else
     private func notifyEdgeDismissal(of presentation: UUID) {
         DispatchQueue.main.async {
             guard !isPresented, edgePresentation == presentation else { return }
-            #if os(macOS)
-            guard edgeDismissalTask == nil else { return }
-            let panel = panelAttachment.view
-            edgeDismissalTask = Task { @MainActor in
-                // SwiftUI can finish its transition before AppKit detaches the panel.
-                await panel?.waitUntilDetached()
-                guard !Task.isCancelled, !isPresented, edgePresentation == presentation else { return }
-                edgeDismissalTask = nil
-                backdropDismissal = nil
-                edgePresentation = nil
-            }
-            #else
             edgePresentation = nil
-            #endif
         }
     }
+    #endif
 
     private var backdrop: some View {
         Color.black.opacity(0.10)
@@ -425,20 +435,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 window.makeFirstResponder(window.contentView)
             }
         }
-        if #available(macOS 14, *), let presentation = edgePresentation {
-            guard backdropDismissal?.presentation != presentation else { return }
-            let attempt = UUID()
-            backdropDismissal = (presentation, attempt)
-            withAnimation(edgeAnimation, completionCriteria: .removed, {
-                request()
-                if isPresented { backdropDismissal = nil }
-            }, completion: {
-                guard backdropDismissal?.attempt == attempt else { return }
-                notifyEdgeDismissal(of: presentation)
-            })
-            return
-        }
-        request()
+        withAnimation(edgeAnimation) { request() }
         #else
         close()
         #endif
