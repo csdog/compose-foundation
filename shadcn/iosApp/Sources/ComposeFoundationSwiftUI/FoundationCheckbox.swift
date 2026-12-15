@@ -100,11 +100,7 @@ private struct CheckboxControl<Label: View>: View {
 
         let control = Button(action: action) {
             HStack(alignment: nova ? .firstTextBaseline : .center, spacing: 8) {
-                if nova {
-                    indicatorBox.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
-                } else {
-                    indicatorBox
-                }
+                indicatorBox.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
                 label
             }
             .frame(minHeight: 44)
