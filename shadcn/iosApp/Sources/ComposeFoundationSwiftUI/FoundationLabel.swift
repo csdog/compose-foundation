@@ -5,7 +5,6 @@ public extension Shadcn {
         @Environment(\.shadcnTheme) private var theme
         @Environment(\.colorScheme) private var colorScheme
         @Environment(\.isEnabled) private var isEnabled
-        @Environment(\.font) private var font
         @ScaledMetric(relativeTo: .subheadline) private var novaSize: CGFloat = 14
 
         private let title: String
@@ -16,7 +15,7 @@ public extension Shadcn {
 
         public var body: some View {
             let labelFont = theme.preset == .nova
-                ? (font ?? .system(size: novaSize, weight: .medium))
+                ? .system(size: novaSize, weight: .medium)
                 : theme.font(.subheadline, weight: .medium)
 
             SwiftUI.Text(title)

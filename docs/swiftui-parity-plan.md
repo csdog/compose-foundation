@@ -27,6 +27,8 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 ## Field 与 Label 布局验收
 
+Nova 的 Label 使用组件定义的 14 pt medium，并随系统动态字体缩放。Field 的标题沿用 Label 的字号和字重，说明仍按 Field 的排版规则处理。上游继承字体家族并在组件上指定字号与字重，SwiftUI 的 Font 环境同时携带这些属性，因此 Nova Label 单独设置组件字体。[固定 Nova Label 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L788-L791)
+
 - 核对 `FieldSet`、`FieldLegend`、`FieldGroup` 的分组、标题层级及说明。纵向 Field 验证说明可在控件之前或之后。横向 Field 及宽响应式 Field 核对控件的逻辑起止边、说明换行和无固定宽度的 `Input`。标签和可伸缩控件共同分配行宽，由容器与控件决定最终尺寸。 [固定上游 Field](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/field.tsx)
 - iOS 16 和 macOS 13 起，响应式 Field 根据容器宽度切换横排和堆叠，切换宽度与 LTR／RTL 时保留同一个控件。iOS 14–15 和 macOS 11–12 上，`.responsive` 始终纵向堆叠，显式 `.horizontal` 仍保持横排。以最低目标的类型检查核对可用性，并在原生窗口复验固定宽度和可伸缩控件。修正后的 iOS 深浅色另做 Review 复拍。 [PR #99](https://github.com/csdog/compose-foundation/pull/99)
 

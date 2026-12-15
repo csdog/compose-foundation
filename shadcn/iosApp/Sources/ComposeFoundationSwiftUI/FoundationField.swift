@@ -129,7 +129,6 @@ public struct Field<Content: View>: View {
     private func fieldLabel(nova: Bool, palette: Palette) -> some View {
         if nova {
             Shadcn.Label(title)
-                .environment(\.font, nil)
                 .frame(minHeight: novaTextSize * (19.0 / 14))
         } else {
             Text(title).font(.subheadline.weight(.medium)).foregroundColor(palette.foreground)
