@@ -4,6 +4,7 @@
 
 | 工作项 | 当前证据 | 待验收或交付 |
 | --- | --- | --- |
+| Alert Dialog 旧系统初始焦点 | #35 将初始键盘与 VoiceOver 焦点扩展到 iOS 15–16、macOS 12–13。键盘默认聚焦取消按钮，VoiceOver 请求标题焦点，退场时清除面板焦点。 | 待在对应系统上原生验收 Return、Escape、读屏、关闭归焦及快速重开。iOS 14、macOS 11 继续使用原兼容布局。 [审查意见](https://github.com/csdog/compose-foundation/pull/35#discussion_r4927862158) |
 | SwiftUI Nova Tooltip | #34 迁入原生悬停和关闭交互，以及 iOS 深浅色展开与收起截图。原同组件的 iPhone 专项通过短按、长按自动关闭和禁用检查。 [iPhone 专项](https://github.com/csdog/compose-foundation/actions/runs/47382213098/artifacts/15877848879) | 主线上的新提交待 macOS 原生验收和 iOS 复拍。窄窗口避让和实际 VoiceOver 待验证。 [主线复验](https://github.com/csdog/compose-foundation/actions/runs/49436921189) |
 | Tooltip 禁用组合 | 对照固定上游示例，禁用内层按钮时保留外层提示，禁用整个 Tooltip 触发区域时关闭提示。将两种调用方式记入计划。 | 已在原有 macOS 指针验收中补充禁用按钮用例。全部断言完成后才输出唯一的通过标记。首次复验在临时提示关闭后比对像素时失败；已分别核对计时器状态、绑定和重绘结果。原生复验待运行。 [失败日志](https://github.com/csdog/compose-foundation/actions/runs/49473533371/job/152300719054) [PR #34](https://github.com/csdog/compose-foundation/pull/34) |
 | Nova Sidebar 边缘与快捷键 | #69 迁入逻辑起止边和 `SidebarTrigger`，沿用 `Sidebar` 原初始化器。 历史 macOS 运行覆盖八组宽窄窗口与 LTR／RTL 组合。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 新主线候选待紧凑和宽窗口的双向快捷键检查，以及 iOS 深浅色截图。 [PR #69](https://github.com/csdog/compose-foundation/pull/69) |
