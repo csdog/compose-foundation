@@ -288,11 +288,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "collapsible", "switch", "table", "toast"].contains(name),
+        guard ["accordion", "chart", "collapsible", "switch", "table", "toast"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && name != "toast" {
-            // The Table comparison viewport requires the tablet selected by the capture plan.
-            if name == "table" || ["geist_regular", "geist_medium"].contains(where: {
+            // Table and Chart viewports require the tablet configured in the capture plan.
+            if ["table", "chart"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -306,6 +306,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 guard let example = AccordionScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
                 return ("accordion-\(item.caseName)", item.viewport, {
                     AnyView(AccordionScreenshotFixture(example: example))
+                })
+            case "chart":
+                guard item.variant == "example-axis", item.status == "initial" else { throw invalidCase }
+                return ("chart-\(item.caseName)", item.viewport, {
+                    AnyView(ChartAxesScreenshotFixture())
                 })
             case "collapsible":
                 guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
@@ -411,7 +416,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         for name in names.sorted() {
             let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
             if !plannedCaptures.isEmpty {
-                if name != "table", name != "toast", !comparisonFontsRegistered { try registerComparisonFonts() }
+                if !["chart", "table", "toast"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in plannedCaptures {
                     for dark in [false, true] {
                         try await capturePlannedScreenshot(item, dark: dark, root: root, window: window,
@@ -1167,6 +1172,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let accordion: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.accordion?.platformCases?.swiftUIiOS ?? []
+        case "chart":
+            struct Components: Decodable { let chart: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.chart?.platformCases?.swiftUIiOS ?? []
         case "collapsible":
             struct Components: Decodable { let collapsible: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
@@ -1943,6 +1952,26 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct ChartAxesScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: Int?
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        Shadcn.Chart(labels: ["January", "February", "March", "April", "May", "June"], series: [
+            .init("Desktop", values: [186, 305, 237, 73, 209, 214], color: Color(.sRGB, red: 37 / 255, green: 99 / 255, blue: 235 / 255)),
+            .init("Mobile", values: [80, 200, 120, 190, 130, 140], color: Color(.sRGB, red: 96 / 255, green: 165 / 255, blue: 250 / 255)),
+        ], selection: $selection, axes: Shadcn.Chart.Axes(preferredUpperBound: 320) { String($0.prefix(3)) })
+            .frame(width: 662, height: 364)
+            .padding(.leading, 29)
+            .padding(.top, 29)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .shadcnTheme(theme)
+            .ignoresSafeArea()
     }
 }
 
