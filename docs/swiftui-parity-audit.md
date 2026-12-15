@@ -88,7 +88,7 @@ Radio Group 可按选项提供说明，标签和说明由同一个选项读出�
 | calendar | 支持本地化单月和连续多月，窄布局纵向排列，宽布局并排。支持日期单选、区间、多选、月份和年份菜单。日期上下限约束菜单和翻页，区间跨月时保留中间日期的选中样式。Compose 另有独立网格 slots。 |
 | card | 支持主题背景、边框和内容。Compose 的 header/footer/image/action slots、尺寸与卡片变体需由 SwiftUI 调用方组装。 |
 | carousel | 当前页和相邻页随横向拖动连续移动，松手后吸附到当前或相邻页。支持 RTL、前后按钮、页码无障碍调节和减少动态效果。视口高度由当前页决定。Compose 另有纵向模式、部分页宽及 dots API。 |
-| chart | 支持柱形、折线、面积、多序列和选点摘要。Compose 的独立图例、工具提示、序列主题配置和 indicator 选项未移植。 |
+| chart | 支持柱形、折线、面积、多序列和选点摘要。可选横向网格线和格式化 X 轴，标签会在窄宽度自动抽样。新增两组柱状序列的轴标签截图待验。独立图例和工具提示样式仍待对齐。 |
 | checkbox | 支持未选中、已选中和部分选中。部分选中使用减号、独立无障碍值和点按转全选。保留原有 Bool ToggleStyle API，支持 SwiftUI 提供的混合状态。 |
 | chip | 可切换选中状态，支持内容标签和选中语义。缺少 Compose 的独立 chip 样式变体。 |
 | code-block | 主线支持横向滚动、语言标签和行号。草稿 #117 增加与 Compose 同名的 `CodeBlockCopyButton`，可放入调用者的操作区。iPhone 原生测试已验证 Unicode 和空白逐字节复制、禁用时保留剪贴板，以及内容替换后的反馈复位。macOS 原生窗口也通过字节复制、内容替换和禁用断言。行状态和独立页脚、操作栏 slot 继续跟踪。 [#117](https://github.com/csdog/compose-foundation/pull/117) · [iPhone 测试](https://github.com/csdog/compose-foundation/actions/runs/47442965300/artifacts/15898689307) · [AppKit 测试](https://github.com/csdog/compose-foundation/actions/runs/47446061582/artifacts/15900536776) |

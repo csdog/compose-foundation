@@ -5,11 +5,16 @@ import SwiftUI
 private final class RadioGroupAuditState: ObservableObject {
     @Published var selection: String?
     @Published var enabled = true
+    @Published var onlyCompactEnabled = false
+    var acceptsSelection = true
+    var attemptedSelections: [String?] = []
     var writes = 0
     var outsideFocused = false
     var groupFrame: CGRect = .zero
 
     func select(_ value: String?) {
+        attemptedSelections.append(value)
+        guard acceptsSelection else { return }
         selection = value
         writes += 1
     }
@@ -32,7 +37,7 @@ private struct RadioGroupAuditFixture: View {
             ? ["regular": "Standard spacing", "compact": "Dense spacing"] : [:]
         VStack(alignment: .leading, spacing: 10) {
             RadioGroup([
-                Choice("Regular", value: "regular"),
+                Choice("Regular", value: "regular", isEnabled: !state.onlyCompactEnabled),
                 Choice("Restricted", value: "restricted", isEnabled: false),
                 Choice("Compact", value: "compact"),
             ], selection: Binding(get: { state.selection }, set: { value in state.select(value) }),
@@ -135,11 +140,33 @@ enum MacRadioGroupKeyboardAudit {
             await press((48, "\u{19}"), modifiers: .shift, in: window)
             require(!state.outsideFocused && state.writes == 10, "Reverse Tab returns without writing again")
 
+            let ringBeforeRejection = preset == .vega ? focusRingBounds(in: window) : nil
+            state.acceptsSelection = false
+            state.attemptedSelections.removeAll()
+            sendKey(forward, in: window)
+            await press(forward, in: window)
+            require(state.selection == "compact" && state.writes == 10, "A rejected write cannot move selection")
+            require(state.attemptedSelections == ["regular", "regular"],
+                    "Each arrow starts from the accepted value when the binding rejects an update")
+            if preset == .vega {
+                require(ringBeforeRejection != nil && focusRingBounds(in: window) == ringBeforeRejection,
+                        "Rejecting a binding write leaves the ring on the selected option")
+            }
+
+            state.acceptsSelection = true
+            state.onlyCompactEnabled = true
+            state.selection = nil
+            try? await Task.sleep(for: .milliseconds(180))
+            await press(forward, in: window)
+            require(state.selection == "compact" && state.writes == 11, "An arrow selects the sole enabled option")
+            await press(forward, in: window)
+            require(state.writes == 11, "A selected sole option is not written again")
+
             state.enabled = false
             try? await Task.sleep(for: .milliseconds(180))
             await press(forward, in: window)
             await press(space, in: window)
-            require(state.selection == "compact" && state.writes == 10, "A disabled group does not write the binding")
+            require(state.selection == "compact" && state.writes == 11, "A disabled group does not write the binding")
             await verifyDisabledOpacity(in: window)
             print("PASS: \(rightToLeft ? "RTL" : "LTR") Radio Group carries focus from clicks through repeated arrows and leaves with Tab")
             exit(0)
