@@ -5,6 +5,17 @@ from PIL import Image, ImageDraw
 from animation_baseline import aligned_sheet_pixels, matching_sheet_text, sheet_panel_top
 
 
+class SheetEdgeDetectionTests(unittest.TestCase):
+    def test_centered_trigger_ink_is_not_the_sheet_edge(self):
+        frame = Image.new("RGB", (300, 600), "#777777")
+        ink = ImageDraw.Draw(frame)
+        ink.rectangle((132, 150, 168, 159), fill="#3291ff")
+        self.assertIsNone(sheet_panel_top(frame))
+
+        ink.rectangle((0, 380, frame.width, frame.height), fill="white")
+        self.assertEqual(sheet_panel_top(frame), 380)
+
+
 class ClippedSheetAlignmentTests(unittest.TestCase):
     def panel(self, body_top):
         frame = Image.new("RGB", (300, 600), "white")
