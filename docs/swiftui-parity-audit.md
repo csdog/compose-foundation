@@ -62,6 +62,10 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 
 较早的 Geist 和调色板覆盖用例在 iPhone 17 Pro（iOS 26.2）对深浅色各拍两遍，四个用例均可复拍。当前用例使用默认 Nova 配色和原生字体。Badge 从 12 pt / medium 起按 Dynamic Type 缩放，macOS 排版回归检查祖先字号和标签自己的字体。默认 Nova 的 Badge 和 Separator 深浅色四张实拍已复拍一致。macOS 排版回归确认 Badge 组件字号不会被祖先字体覆盖，并保留标签显式字体。 [iOS 复拍](https://github.com/csdog/compose-foundation/actions/runs/46393385036/job/141761281483) · [macOS 排版](https://github.com/csdog/compose-foundation/actions/runs/46394588148/job/141783562307)
 
+### Alert Dialog 退场动效复核
+
+macOS 专项验证退出动画仍挂载面板时会拦截鼠标按下和抬起，移除后恢复背景交互。其余用例验证更换预设、退出中重开并恢复面板焦点、最终关闭只通知一次，以及系统减少动态效果与调用方禁用动画。原生日志由 Component baselines 保留七天。本地可执行 `bash shadcn/iosApp/validation/verify_alert_dialog_exit_macos.sh <日志目录> normal` 或 `reduced`，按所选用例启用相应的系统设置。当前提交的原生检查待验收。[先前 iPhone 快速重开](https://github.com/csdog/compose-foundation/actions/runs/46635357154)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
@@ -117,9 +121,9 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 | scroll-fade | 按所选边缘和固定距离加渐变遮罩。和 Compose 的静态 overload 对应，缺少按可滚动方向和偏移量驱动的 overload。 |
 | select | 原生 Menu 支持单选、占位、选中图标、禁用项和原生分区标题。iOS 模拟器及 macOS 已验证分区、禁用状态、指针选择及无障碍值。Compose 另有尺寸、变体及不同面板位置。 |
 | separator | 横纵向装饰性分隔线可用。边缘颜色和屏幕像素由 SwiftUI/theme 决定。 |
-| sheet | 支持系统 sheet 及四个逻辑边的面板。面板支持说明、滚动内容和固定页脚。右侧编辑资料示例覆盖深浅色；其余边方向截图、RTL、iOS 触控和 VoiceOver 待验收。 |
+| sheet | 原生 sheet 支持标题、内容、Done、Escape 和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和关闭后的触发器焦点。Compose 具备 top/end/bottom/start 方位与独立 header/footer/close slots。 |
 | shimmer | 支持开关、穿过内容的光带、减少动态效果。Compose 另有文本遮罩及可调颜色、宽度、方向、时序。 |
-| sidebar | 可开关侧栏，宽容器并排、窄容器遮罩。Compose 另有侧栏方位、collapsible/rail 策略、菜单 slots 和键盘快捷键。 |
+| sidebar | 可开关侧栏，宽容器并排、窄容器遮罩，支持逻辑起始侧或末尾侧。可见触发器绑定展开状态，带可配置的 Command+B。紧凑侧栏支持 Escape 关闭。紧凑关闭态截图、键盘和 RTL 待验，菜单 slots 与图标折叠仍待对齐。 |
 | skeleton | 支持静态主题占位圆角。Compose 默认包含 pulse 动画。 |
 | slider | 包装系统 Slider，支持范围和步长。Compose 的轨道、滑块外观、纵向布局和更多手势参数未移植。 |
 | spinner | 系统不定进度控件及无障碍标签。Compose 提供原有旋转外观和 size 参数。 |

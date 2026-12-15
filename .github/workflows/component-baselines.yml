@@ -541,6 +541,30 @@ jobs:
           cat "$log"
           grep -q '^PASS:' "$log"
 
+      - name: Verify Sidebar shortcuts and logical edges on macOS
+        if: contains(needs.baseline.outputs.matrix, '"sidebar"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/SidebarAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string SidebarAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.sidebar-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos13.0" \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,Sidebar}.swift \
+            "$swiftui/validation/MacSidebarInteractionAudit.swift" -o "$app/Contents/MacOS/SidebarAudit"
+          for size in compact wide; do
+            for direction in ltr rtl; do
+              log="$RUNNER_TEMP/sidebar-$size-$direction.log"
+              open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$size" "--$direction"
+              cat "$log"
+              grep -q '^PASS:' "$log"
+            done
+          done
+
       - name: Verify Alert Dialog keyboard and pointer dismissal on macOS
         if: contains(needs.baseline.outputs.matrix, '"alert-dialog"')
         timeout-minutes: 2
@@ -586,10 +610,9 @@ jobs:
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$direction" || failed=1
             cat "$log" || failed=1
             direction_name=RTL
-            expected=3
             if [[ "$direction" == ltr ]]; then
               direction_name=LTR
-              expected=5
+              grep -Fxq 'PASS: Alert Dialog repairs the content responder without a dismissal callback' "$log" || failed=1
               for preset in nova vega; do
                 grep -Fxq "PASS: Alert Dialog $preset media badge uses its expected theme role" "$log" || failed=1
               done
@@ -597,7 +620,8 @@ jobs:
             grep -Fxq "PASS: Alert Dialog $direction_name restores focus and routes real keyboard reopening after each dismissal" "$log" || failed=1
             grep -Fxq "PASS: Alert Dialog blocks both pointer phases during animated exit and restores input afterward" "$log" || failed=1
             grep -Fxq "PASS: Alert Dialog restores panel focus on reversal and trigger focus after a single final dismissal" "$log" || failed=1
-            test "$(grep -c '^PASS:' "$log")" -eq "$expected" || failed=1
+            grep -Fxq "PASS: Alert Dialog keyboard, pointer, focus, and media audit completed" "$log" || failed=1
+            if grep -q '^FAIL:' "$log"; then failed=1; fi
           done
           exit "$failed"
 
@@ -642,6 +666,19 @@ jobs:
             grep -Fxq 'PASS: dialog-centered presentation focus audit completed' "$log"
           done
 
+      - name: Verify Alert Dialog exit animation and focus on macOS
+        if: contains(needs.baseline.outputs.matrix, '"alert-dialog"')
+        timeout-minutes: 3
+        run: bash shadcn/iosApp/validation/verify_alert_dialog_exit_macos.sh "$RUNNER_TEMP/alert-dialog-exit" hosted-modes
+
+      - name: Upload Alert Dialog exit audit logs
+        if: ${{ !cancelled() && contains(needs.baseline.outputs.matrix, '"alert-dialog"') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-alert-dialog-exit-macos
+          path: ${{ runner.temp }}/alert-dialog-exit/
+          retention-days: 7
+          if-no-files-found: ignore
 
   report:
     name: Component parity report
