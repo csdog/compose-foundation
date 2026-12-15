@@ -36,15 +36,15 @@ private struct ToggleGroupHIDFixture: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Selected: \(selection.isEmpty ? "none" : selection.sorted().joined(separator: ", "))")
-            FoundationToggleGroup([
-                FoundationChoice("Bold", value: "bold"),
-                FoundationChoice("Italic", value: "italic", isEnabled: false),
-                FoundationChoice("Underline", value: "underline"),
+            ToggleGroup([
+                Choice("Bold", value: "bold"),
+                Choice("Italic", value: "italic", isEnabled: false),
+                Choice("Underline", value: "underline"),
             ], selection: $selection, orientation: vertical ? .vertical : .horizontal,
                variant: .outline, allowsMultiple: true) { choice in
                 Text(choice.title)
             }
-            Button("After group: \(afterActions)") { afterActions += 1 }
+            SwiftUI.Button("After group: \(afterActions)") { afterActions += 1 }
                 .buttonStyle(PlainButtonStyle())
                 .focusable()
                 .focused($afterFocused)
@@ -54,7 +54,7 @@ private struct ToggleGroupHIDFixture: View {
                 }
         }
         .padding(24)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
     }
 }

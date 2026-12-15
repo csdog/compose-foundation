@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationCollapsible<Content: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Collapsible<Content: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var isExpanded: Bool
 
@@ -28,7 +28,7 @@ public struct FoundationCollapsible<Content: View>: View {
 }
 
 /// A button that toggles a shared expansion binding. Use a button style to customize its appearance.
-public struct FoundationCollapsibleTrigger<Label: View>: View {
+public struct CollapsibleTrigger<Label: View>: View {
     @Binding private var isExpanded: Bool
     private let label: (Bool) -> Label
 
@@ -48,7 +48,7 @@ public struct FoundationCollapsibleTrigger<Label: View>: View {
 }
 
 /// An optional panel controlled by the same expansion state as its trigger.
-public struct FoundationCollapsibleContent<Content: View>: View {
+public struct CollapsibleContent<Content: View>: View {
     private let isExpanded: Bool
     private let content: () -> Content
 

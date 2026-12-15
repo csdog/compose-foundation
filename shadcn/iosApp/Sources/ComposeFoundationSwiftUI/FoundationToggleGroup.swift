@@ -1,21 +1,21 @@
 import SwiftUI
 
-public struct FoundationToggleGroup<Value: Hashable>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct ToggleGroup<Value: Hashable>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Binding private var selection: Set<Value>
 
-    private let choices: [FoundationChoice<Value>]
+    private let choices: [Choice<Value>]
     private let allowsMultiple: Bool
     private let allowsEmpty: Bool
     private let orientation: Axis
-    private let variant: FoundationToggleVariant?
-    private let size: FoundationToggleSize
-    private let label: ((FoundationChoice<Value>) -> AnyView)?
+    private let variant: ToggleVariant?
+    private let size: ToggleSize
+    private let label: ((Choice<Value>) -> AnyView)?
 
     public init(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         selection: Binding<Set<Value>>,
         allowsMultiple: Bool = false,
         allowsEmpty: Bool = true
@@ -25,7 +25,7 @@ public struct FoundationToggleGroup<Value: Hashable>: View {
     }
 
     public init(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         selection: Binding<Set<Value>>,
         orientation: Axis,
         allowsMultiple: Bool = false,
@@ -42,27 +42,27 @@ public struct FoundationToggleGroup<Value: Hashable>: View {
     }
 
     public init<Label: View>(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         selection: Binding<Set<Value>>,
-        variant: FoundationToggleVariant,
-        size: FoundationToggleSize = .regular,
+        variant: ToggleVariant,
+        size: ToggleSize = .regular,
         allowsMultiple: Bool = false,
         allowsEmpty: Bool = true,
-        @ViewBuilder label: @escaping (FoundationChoice<Value>) -> Label
+        @ViewBuilder label: @escaping (Choice<Value>) -> Label
     ) {
         self.init(choices, selection: selection, orientation: .horizontal, variant: variant, size: size,
                   allowsMultiple: allowsMultiple, allowsEmpty: allowsEmpty, label: label)
     }
 
     public init<Label: View>(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         selection: Binding<Set<Value>>,
         orientation: Axis,
-        variant: FoundationToggleVariant,
-        size: FoundationToggleSize = .regular,
+        variant: ToggleVariant,
+        size: ToggleSize = .regular,
         allowsMultiple: Bool = false,
         allowsEmpty: Bool = true,
-        @ViewBuilder label: @escaping (FoundationChoice<Value>) -> Label
+        @ViewBuilder label: @escaping (Choice<Value>) -> Label
     ) {
         self.choices = choices
         self._selection = selection
@@ -86,7 +86,7 @@ public struct FoundationToggleGroup<Value: Hashable>: View {
                     item(choice, appearance: appearance, palette: palette, shape: shape)
                 }
             } else {
-                FoundationToggleGroupLayout(orientation: orientation, usesLegacyStyle: appearance == nil) {
+                ToggleGroupLayout(orientation: orientation, usesLegacyStyle: appearance == nil) {
                     ForEach(choices) { choice in
                         item(choice, appearance: appearance, palette: palette, shape: shape)
                     }
@@ -98,7 +98,7 @@ public struct FoundationToggleGroup<Value: Hashable>: View {
 
     @ViewBuilder
     private func item(
-        _ choice: FoundationChoice<Value>, appearance: FoundationToggleVariant?, palette: FoundationPalette,
+        _ choice: Choice<Value>, appearance: ToggleVariant?, palette: Palette,
         shape: RoundedRectangle
     ) -> some View {
         let selected = selection.contains(choice.value)
@@ -107,13 +107,13 @@ public struct FoundationToggleGroup<Value: Hashable>: View {
                 get: { selection.contains(choice.value) },
                 set: { if $0 != selection.contains(choice.value) { toggle(choice.value) } }
             )
-            FoundationToggle(isOn: pressed, variant: appearance, size: size) {
+            Shadcn.Toggle(isOn: pressed, variant: appearance, size: size) {
                 if let label { label(choice) } else { Text(choice.title) }
             }
             .accessibilityLabel(Text(choice.title))
             .disabled(!choice.isEnabled)
         } else {
-            Button {
+            SwiftUI.Button {
                 toggle(choice.value)
             } label: {
                 Text(choice.title)
@@ -142,8 +142,8 @@ public struct FoundationToggleGroup<Value: Hashable>: View {
     }
 }
 
-private struct FoundationToggleGroupLayout<Content: View>: View {
-    @Environment(\.foundationTheme) private var theme
+private struct ToggleGroupLayout<Content: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     let orientation: Axis
     let usesLegacyStyle: Bool
@@ -173,16 +173,16 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
     @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focused: Value?
     @State private var cursor: Value?
-    let choices: [FoundationChoice<Value>]
+    let choices: [Choice<Value>]
     let orientation: Axis
     let usesLegacyStyle: Bool
     let activate: (Value) -> Void
-    let item: (FoundationChoice<Value>) -> Item
+    let item: (Choice<Value>) -> Item
 
     var body: some View {
         let navigation = FoundationTabsNavigation(enabledValues: isEnabled ? choices.filter(\.isEnabled).map(\.value) : [])
         let target = cursor.flatMap { navigation.entryFocus(for: $0) } ?? navigation.enabledValues.first
-        FoundationToggleGroupLayout(orientation: orientation, usesLegacyStyle: usesLegacyStyle) {
+        ToggleGroupLayout(orientation: orientation, usesLegacyStyle: usesLegacyStyle) {
             ForEach(choices) { choice in
                 if target == choice.value {
                     item(choice)
