@@ -15,7 +15,7 @@ private struct MenuProbe: View {
     let rightToLeft: Bool
 
     var body: some View {
-        let groups: [FoundationMenuGroup] = [
+        let groups: [MenuGroup] = [
             .init(id: "first", title: "File", actions: [
                 action("New"),
                 action("Restricted", enabled: false),
@@ -28,7 +28,7 @@ private struct MenuProbe: View {
         Group {
             if mixedNavigation {
                 let url = URL(string: "https://ui.shadcn.com/docs")!
-                FoundationNavigationMenu(items: [
+                NavigationMenu(items: [
                     .group(groups[0]),
                     .link(id: "disabled-link", title: "Restricted link", destination: url.appendingPathComponent("restricted"), isEnabled: false),
                     .link(id: "docs", title: "Docs", destination: url),
@@ -40,19 +40,19 @@ private struct MenuProbe: View {
                     return .handled
                 })
             } else if navigation {
-                FoundationNavigationMenu(groups: groups)
+                NavigationMenu(groups: groups)
             } else {
-                FoundationMenubar(groups: groups)
+                Menubar(groups: groups)
             }
         }
         .disabled(!result.isEnabled)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
         .frame(width: 400, height: 240)
     }
 
-    private func action(_ title: String, enabled: Bool = true) -> FoundationMenuAction {
-        FoundationMenuAction(id: title, title: title, isEnabled: enabled) {
+    private func action(_ title: String, enabled: Bool = true) -> MenuAction {
+        MenuAction(id: title, title: title, isEnabled: enabled) {
             result.actions.append(title)
         }
     }

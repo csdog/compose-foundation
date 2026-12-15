@@ -1,0 +1,217 @@
+{
+  "shadcnRevision": "a3ba5d44947e53034ac124f728e20b3b5b20e53f",
+  "googleFontsRevision": "3e6a55cf5c3a745ae5a90fef4229e9bcb8f1352a",
+  "fontToolsVersion": "4.61.1",
+  "families": [
+    {
+      "id": "geist",
+      "title": "Geist",
+      "source": "ofl/geist/Geist[wght].ttf",
+      "license": "ofl/geist/OFL.txt",
+      "sourceSha256": "73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659",
+      "licenseSha256": "1781d2806a07d91c4edf4740b88449fab7d0eadad53f7c351b94cd4d4eb8c00f"
+    },
+    {
+      "id": "inter",
+      "title": "Inter",
+      "source": "ofl/inter/Inter[opsz,wght].ttf",
+      "license": "ofl/inter/OFL.txt",
+      "sourceSha256": "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031",
+      "licenseSha256": "5b9321a4298cfeb6b34354164a1c3afc3db114569984c502b9b35d988fd58c57"
+    },
+    {
+      "id": "noto-sans",
+      "title": "Noto Sans",
+      "source": "ofl/notosans/NotoSans[wdth,wght].ttf",
+      "license": "ofl/notosans/OFL.txt",
+      "sourceSha256": "bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d",
+      "licenseSha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a"
+    },
+    {
+      "id": "nunito-sans",
+      "title": "Nunito Sans",
+      "source": "ofl/nunitosans/NunitoSans[YTLC,opsz,wdth,wght].ttf",
+      "license": "ofl/nunitosans/OFL.txt",
+      "sourceSha256": "f934d7142fb4784bf828da485b7dcbd90c0c80d514e9d49a5da0ed3a1ae2491d",
+      "licenseSha256": "efbb0c9e864cef973982d9a17567e6be5c3d1759695574586f3f18c7ecca064b"
+    },
+    {
+      "id": "figtree",
+      "title": "Figtree",
+      "source": "ofl/figtree/Figtree[wght].ttf",
+      "license": "ofl/figtree/OFL.txt",
+      "sourceSha256": "26ad3db9b31ff7dde67a91ff515d022d2f495cd506590699cf264f0bfe6fb714",
+      "licenseSha256": "140d37233e7f3ce7313798befa9600893bcceaf41a55fa0fa5ad52f7f657a268"
+    },
+    {
+      "id": "roboto",
+      "title": "Roboto",
+      "source": "ofl/roboto/Roboto[wdth,wght].ttf",
+      "license": "ofl/roboto/OFL.txt",
+      "sourceSha256": "d7598e12c5dbef095ff8272cfc55da0250bd07fbdecbac8a530b9b277872a134",
+      "licenseSha256": "061402327a96aadb0bfb694a960ed289ecd38d383e396243831ab81feb109c41"
+    },
+    {
+      "id": "raleway",
+      "title": "Raleway",
+      "source": "ofl/raleway/Raleway[wght].ttf",
+      "license": "ofl/raleway/OFL.txt",
+      "sourceSha256": "8bbcc3eb8275c388f4bcd998832f8a4b943eadbaf6a595205312774b5951aefb",
+      "licenseSha256": "7e946cf1171784d1015279e7dc35f827957a6b5d1f1f659ae0c98e5f5e37ed9b"
+    },
+    {
+      "id": "dm-sans",
+      "title": "DM Sans",
+      "source": "ofl/dmsans/DMSans[opsz,wght].ttf",
+      "license": "ofl/dmsans/OFL.txt",
+      "sourceSha256": "8cd08d97e89c24d0aa92edd2f0f4c8ee6195eee9b7c9f154865a58b02f0c1c0d",
+      "licenseSha256": "9af36190332437f5ecd09974de43c1f7c77a310a996cdd8ceb25628b458840e1"
+    },
+    {
+      "id": "public-sans",
+      "title": "Public Sans",
+      "source": "ofl/publicsans/PublicSans[wght].ttf",
+      "license": "ofl/publicsans/OFL.txt",
+      "sourceSha256": "d75a7dc1a27eb9e336d5b33f55489d2ecb5621bf694d5c43b2415bce2ca830a8",
+      "licenseSha256": "157a9e77f7580246e97c769490e2e977ae94399f9d30f4556015c41fe8c28bac"
+    },
+    {
+      "id": "outfit",
+      "title": "Outfit",
+      "source": "ofl/outfit/Outfit[wght].ttf",
+      "license": "ofl/outfit/OFL.txt",
+      "sourceSha256": "fc7287273e66929776e2ba54f144fe699080bec29f61bf649d70d871468aeade",
+      "licenseSha256": "c676351bf8576b9aba743cd5eaa8c0e7ee0d51f805d720447b4df4ddb6a2e416"
+    },
+    {
+      "id": "oxanium",
+      "title": "Oxanium",
+      "source": "ofl/oxanium/Oxanium[wght].ttf",
+      "license": "ofl/oxanium/OFL.txt",
+      "sourceSha256": "2ce01d946e1e1ffc8d7eecfffbda8623bedd63eaf811a20488c4b69af45babb0",
+      "licenseSha256": "fe17c0f2581d71b4e1ea7e636e7f4877c29223e11bb1dd1a871e8c3f2a86336b"
+    },
+    {
+      "id": "manrope",
+      "title": "Manrope",
+      "source": "ofl/manrope/Manrope[wght].ttf",
+      "license": "ofl/manrope/OFL.txt",
+      "sourceSha256": "3ae11c49db0455a3cc33e37d380f20fdb8c7f8b41dc07625c177e3d87a9d6ae6",
+      "licenseSha256": "58172e0c0fac2cda8a37b348164bb55e44b0e69051e557e92b1d3f6910141f7b"
+    },
+    {
+      "id": "space-grotesk",
+      "title": "Space Grotesk",
+      "source": "ofl/spacegrotesk/SpaceGrotesk[wght].ttf",
+      "license": "ofl/spacegrotesk/OFL.txt",
+      "sourceSha256": "acad6de1fc93436f5c0f1f4137751ef04f1aea3063e7036535970ffcfbd79f72",
+      "licenseSha256": "564ce565c371c5e5bbf286006565a7c9aa55a9f56e7ca58d56e05d649dd61a72"
+    },
+    {
+      "id": "montserrat",
+      "title": "Montserrat",
+      "source": "ofl/montserrat/Montserrat[wght].ttf",
+      "license": "ofl/montserrat/OFL.txt",
+      "sourceSha256": "0f7b311b2f3279e4eef9b2f968bcdbab6e28f4daeb1f049f4f278a902bcd82f7",
+      "licenseSha256": "8b7141c03fa4f8d44e6345d5d4931709290f0f67875e452e95ac1fd3a027802e"
+    },
+    {
+      "id": "ibm-plex-sans",
+      "title": "IBM Plex Sans",
+      "source": "ofl/ibmplexsans/IBMPlexSans[wdth,wght].ttf",
+      "license": "ofl/ibmplexsans/OFL.txt",
+      "sourceSha256": "3b031aa4216174205bd8471f88a49b91f093169e9e87bd5262242bc5967fe2e3",
+      "licenseSha256": "7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da"
+    },
+    {
+      "id": "source-sans-3",
+      "title": "Source Sans 3",
+      "source": "ofl/sourcesans3/SourceSans3[wght].ttf",
+      "license": "ofl/sourcesans3/OFL.txt",
+      "sourceSha256": "042fe2cc0b933e328410d7acbd0aa6a1873dca5aef81875f4bc214b08825c7b9",
+      "licenseSha256": "09746787287a289323b0ec3cff4d1a4a801331b82b7207c1e186f5d26619a392"
+    },
+    {
+      "id": "instrument-sans",
+      "title": "Instrument Sans",
+      "source": "ofl/instrumentsans/InstrumentSans[wdth,wght].ttf",
+      "license": "ofl/instrumentsans/OFL.txt",
+      "sourceSha256": "b24f1812584816958afcf22e22d08e44318c5e51651e25d2438efdde389b33b1",
+      "licenseSha256": "9e27a72ed30eb49a08678f6a5d6ed98ec7ba5368f541637ee0683ec9134ef966"
+    },
+    {
+      "id": "geist-mono",
+      "title": "Geist Mono",
+      "source": "ofl/geistmono/GeistMono[wght].ttf",
+      "license": "ofl/geistmono/OFL.txt",
+      "sourceSha256": "d00e590b8eb3a59acc329b2d044fd143ae935090b7da33199ebee27cc7de8196",
+      "licenseSha256": "1781d2806a07d91c4edf4740b88449fab7d0eadad53f7c351b94cd4d4eb8c00f"
+    },
+    {
+      "id": "jetbrains-mono",
+      "title": "JetBrains Mono",
+      "source": "ofl/jetbrainsmono/JetBrainsMono[wght].ttf",
+      "license": "ofl/jetbrainsmono/OFL.txt",
+      "sourceSha256": "48715a42ec242c21e9f02692891e147d022299a52e48d5e413e1a942193ffeda",
+      "licenseSha256": "b2fe5e8987594e9ffd1d2ca52a2f5d73eb8335243893c5d6254b5ad69269591d"
+    },
+    {
+      "id": "noto-serif",
+      "title": "Noto Serif",
+      "source": "ofl/notoserif/NotoSerif[wdth,wght].ttf",
+      "license": "ofl/notoserif/OFL.txt",
+      "sourceSha256": "4d8e6761424656867019081a1a01336f3cb086982682698714054fc33f782713",
+      "licenseSha256": "cee9892f9f0cc8fe882c9e9537ee6a89621d86ee7ceaf70b02e2b2b1c25c061a"
+    },
+    {
+      "id": "roboto-slab",
+      "title": "Roboto Slab",
+      "source": "apache/robotoslab/RobotoSlab[wght].ttf",
+      "license": "apache/robotoslab/LICENSE.txt",
+      "sourceSha256": "786ae192477447d33c6672c3055fba7cbfe45184c9a79e77a14f15716ca05b16",
+      "licenseSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "copyright": "apache/robotoslab/COPYRIGHT.txt",
+      "copyrightSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "id": "merriweather",
+      "title": "Merriweather",
+      "source": "ofl/merriweather/Merriweather[opsz,wdth,wght].ttf",
+      "license": "ofl/merriweather/OFL.txt",
+      "sourceSha256": "d0ed0e359e396af7ad05e73dffd11a3a4c326ea0d0283c56bd9361cb2cc86a96",
+      "licenseSha256": "715bd349bfa6116f99e351e1548321dcfa25b91df65502d22ca8d624557697d2"
+    },
+    {
+      "id": "lora",
+      "title": "Lora",
+      "source": "ofl/lora/Lora[wght].ttf",
+      "license": "ofl/lora/OFL.txt",
+      "sourceSha256": "822a6621ccbe8d97d20ac88c1c41f5615c9c2c202eaa75f272cd452aac6475a7",
+      "licenseSha256": "1d9a970809ac804b582a6ce7f0ebc4e7fefcbfd7ff6299cad35ee656a21be716"
+    },
+    {
+      "id": "playfair-display",
+      "title": "Playfair Display",
+      "source": "ofl/playfairdisplay/PlayfairDisplay[wght].ttf",
+      "license": "ofl/playfairdisplay/OFL.txt",
+      "sourceSha256": "c40f2293766a503bc70cce9e512ef844a4ccb7cbcde792fe2ea31d191917d8d6",
+      "licenseSha256": "566be814f8e96e93dfa16101331557eb6b5467e9e03f627c0910fe93ca12300e"
+    },
+    {
+      "id": "eb-garamond",
+      "title": "EB Garamond",
+      "source": "ofl/ebgaramond/EBGaramond[wght].ttf",
+      "license": "ofl/ebgaramond/OFL.txt",
+      "sourceSha256": "ef9512f92f6d579e5dc75af59a5a4b1b8b47d2eda89e00b954d44520e5369027",
+      "licenseSha256": "0985066662eb755ed3683ae5482a81a9195b49ce3f7e165cc2388b3dbece7dd7"
+    },
+    {
+      "id": "instrument-serif",
+      "title": "Instrument Serif",
+      "source": "ofl/instrumentserif/InstrumentSerif-Regular.ttf",
+      "license": "ofl/instrumentserif/OFL.txt",
+      "sourceSha256": "498efd461f6ddfcb7a111bf9a565709d2085d48201d501ead960d93e84ffbb88",
+      "licenseSha256": "129ed7618959716959f2941fdd5b49e0ad6e6c1d78726761786a00253d865521"
+    }
+  ]
+}

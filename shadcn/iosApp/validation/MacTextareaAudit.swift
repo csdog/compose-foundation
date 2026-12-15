@@ -13,14 +13,14 @@ private struct TextareaAuditFixture: View {
     @ObservedObject var state: TextareaAuditState
 
     var body: some View {
-        var light = FoundationPalette.neutralLight
+        var light = Palette.neutralLight
         light.ring = .red
         light.foreground = .black
         light.input = Color(red: 0, green: 0, blue: 1)
         light.secondary = .green
-        let theme = FoundationTheme(preset: .nova, light: light)
+        let theme = Theme(preset: .nova, light: light)
         return VStack(spacing: 24) {
-            FoundationTextarea("Message", text: $state.value, placeholder: "Enter a message", invalid: state.invalid)
+            Textarea("Message", text: $state.value, placeholder: "Enter a message", invalid: state.invalid)
                 .disabled(state.disabled)
                 .frame(width: 240, height: 80)
             TextField("Other field", text: $state.other)
@@ -29,7 +29,7 @@ private struct TextareaAuditFixture: View {
         .frame(width: 400, height: 260)
         .background(.white)
         .environment(\.colorScheme, .light)
-        .foundationTheme(theme)
+        .shadcnTheme(theme)
     }
 }
 
