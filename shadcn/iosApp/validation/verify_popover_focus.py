@@ -10,7 +10,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--companion", required=True)
     parser.add_argument("--idb", default="idb")
+    parser.add_argument("--device")
+    parser.add_argument("--bundle")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--trigger-touch", action="store_true", help="Exercise the public trigger with touch and Escape.")
+    mode.add_argument("--trigger-space", action="store_true", help="Use a simulator with Full Keyboard Access enabled.")
     args = parser.parse_args()
+    if (args.trigger_touch or args.trigger_space) and not (args.device and args.bundle):
+        parser.error("Public trigger checks require --device and --bundle")
     client = [args.idb, "--companion", args.companion, "ui"]
 
     def expect(*present, absent=()):
@@ -46,6 +53,55 @@ def main():
     def reopen():
         key(19)  # P is handled only by the focused fixture trigger.
         opened()
+
+    def launch_trigger(flag):
+        subprocess.run([
+            "xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
+            "--popover-focus", flag, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ], check=True, timeout=30)
+        deadline = time.monotonic() + 20
+        while True:
+            try:
+                return expect("Open popover", "Popover dismissals: 0")
+            except (AssertionError, subprocess.CalledProcessError):
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.3)
+
+    def slot_closed(count):
+        rows = expect("Open popover", f"Popover dismissals: {count}", absent=("Popover content", "Close popover"))
+        assert rows["Open popover"].get("AXValue") == "Collapsed", "The native trigger must report its state"
+
+    if args.trigger_touch or args.trigger_space:
+        if args.trigger_space:
+            launch_trigger("--popover-stock-trigger")
+            key(43)  # Tab
+            key(44)  # Space dispatches the stock Button action.
+            opened()
+            key(41)
+            expect("Open popover", "Popover dismissals: 1", absent=("Popover content",))
+            print("PASS: stock Button activated the same Popover with hardware Tab and Space")
+
+        launch_trigger("--popover-trigger")
+        slot_closed(0)
+        if args.trigger_space:
+            key(43)
+            key(44)
+        else:
+            tap("Open popover")
+        opened()
+        key(41)
+        slot_closed(1)
+        if args.trigger_space:
+            key(44)  # Prove restoration to the trigger without tabbing or tapping.
+        else:
+            tap("Open popover")
+        opened()
+        tap("Close popover")
+        slot_closed(2)
+        print(f"PASS: PopoverTrigger opens and reopens by {'hardware Space' if args.trigger_space else 'touch'}, "
+              "closes on Escape and button touch, and reports the collapsed state")
+        return
 
     expect("Open popover", "Popover dismissals: 0")
     tap("Open popover")

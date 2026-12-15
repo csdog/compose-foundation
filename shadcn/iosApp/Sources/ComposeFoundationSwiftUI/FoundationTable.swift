@@ -76,17 +76,19 @@ public extension Shadcn {
         @State private var sortColumn: String?
         @State private var ascending = true
 
-        @ScaledMetric(relativeTo: .subheadline) private var novaFontSize: CGFloat = 14
-
         private let columns: [Column]
         private let rows: [Row]
         private let caption: String?
         private let footer: Row?
+        private let columnInset: CGFloat = 8
+
+        private var usesCustomCells: Bool { columns.contains { $0.content != nil } }
 
         public init(columns: [Column], rows: [Row]) {
             self.init(columns: columns, rows: rows, caption: nil)
         }
 
+        /// The footer uses the same columns as the body and stays outside the sort order.
         public init(columns: [Column], rows: [Row], caption: String?, footer: Row? = nil) {
             self.columns = columns
             self.rows = rows
@@ -94,105 +96,102 @@ public extension Shadcn {
             self.footer = footer
         }
 
-        private var isNova: Bool { theme.preset == .nova }
-
-        @ViewBuilder
         public var body: some View {
             let palette = theme.palette(for: colorScheme)
-            let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
-            let headerHeight: CGFloat = isNova ? (columns.contains { $0.areInIncreasingOrder != nil } ? 44 : 40) : 38
+            let nova = theme.preset == .nova
+            let shape = RoundedRectangle(cornerRadius: nova ? 0 : theme.cornerRadius)
             let sortedRows = orderedRows
+            let lastRowID = sortedRows.last?.id
+            let headerFont: Font = nova ? .subheadline.weight(.medium) : .caption.weight(.semibold)
+            let headerHeight: CGFloat = nova ? (usesCustomCells && columns.contains { $0.areInIncreasingOrder != nil } ? 44 : 40) : 38
 
-            let table = ScrollView(.horizontal) {
+            ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
                         ForEach(columns) { column in
-                            header(column, height: headerHeight)
+                            columnCell(header(column, height: usesCustomCells ? headerHeight : nil).font(headerFont), column: column)
                         }
                     }
                     .frame(minHeight: headerHeight)
-                    .background(isNova ? Color.clear : palette.secondary)
-                    if isNova { divider(palette) }
-
-                    if sortedRows.isEmpty {
+                    .background(nova ? Color.clear : palette.secondary)
+                    if nova && !columns.isEmpty { divider(palette) }
+                    if rows.isEmpty || columns.isEmpty {
                         SwiftUI.Text("No rows").font(.subheadline)
                             .padding(12)
                             .foregroundColor(palette.mutedForeground)
                     } else {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(sortedRows) { row in
-                                cells(for: row)
-                                if !isNova || row.id != sortedRows.last?.id { divider(palette) }
+                                rowCells(row, font: .subheadline)
+                                if !nova || row.id != lastRowID || footer != nil { divider(palette) }
                             }
                         }
                     }
-
-                    if let footer {
-                        VStack(spacing: 0) {
-                            if isNova || sortedRows.isEmpty { divider(palette) }
-                            cells(for: footer, isFooter: true)
+                    if let footer, !columns.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if rows.isEmpty { divider(palette) }
+                            rowCells(footer, font: .subheadline.weight(.medium), isFooter: true)
                         }
-                        .background((isNova ? palette.muted : palette.secondary).opacity(0.5))
+                        .background(palette.muted.opacity(0.5))
                     }
-
                     if let caption {
                         SwiftUI.Text(caption)
-                            .font(isNova ? .system(size: novaFontSize) : .subheadline)
+                            .font(.subheadline)
                             .foregroundColor(palette.mutedForeground)
                             .multilineTextAlignment(.center)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, 8)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, columnInset)
                             .padding(.top, 16)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .frame(width: columnContentWidth, alignment: .leading)
+            }
+            .foregroundColor(palette.foreground)
+            .background(shape.fill(nova ? Color.clear : palette.card))
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(nova ? Color.clear : palette.border).allowsHitTesting(false))
+        }
+
+        private var columnContentWidth: CGFloat? {
+            let width = columns.reduce(CGFloat.zero) { $0 + $1.width + 2 * columnInset }
+            return width.isFinite && width > 0 ? width : nil
+        }
+
+        private func columnCell<Content: View>(_ content: Content, column: Column) -> some View {
+            content.frame(width: column.width, alignment: column.alignment)
+                .padding(.horizontal, columnInset)
+        }
+
+        private func rowCells(_ row: Row, font: Font, isFooter: Bool = false) -> some View {
+            let interactive = usesCustomCells && !isFooter
+            let customNovaLayout = usesCustomCells && theme.preset == .nova
+            return HStack(alignment: customNovaLayout ? .center : .top, spacing: 0) {
+                ForEach(columns) { column in
+                    if !isFooter, let content = column.content {
+                        columnCell(content(row).padding(.vertical, 2), column: column)
+                    } else {
+                        let resolvedFont = column.weight.map { font.weight($0) } ?? font
+                        let label = SwiftUI.Text(column.value(row)).font(resolvedFont)
+                        if customNovaLayout {
+                            columnCell(label.lineLimit(1).padding(.vertical, 8), column: column)
+                        } else {
+                            columnCell(label, column: column)
+                        }
                     }
                 }
             }
-            .foregroundColor(palette.foreground)
-
-            if isNova {
-                table
-            } else {
-                table.background(shape.fill(palette.card))
-                    .clipShape(shape)
-                    .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
-            }
-        }
-
-        private func divider(_ palette: Palette) -> some View {
-            Rectangle()
-                .fill(palette.border, style: FillStyle(antialiased: !isNova))
-                .frame(height: 1)
-                .accessibilityHidden(true)
-        }
-
-        private func cells(for row: Row, isFooter: Bool = false) -> some View {
-            let interactive = !isFooter && columns.contains { $0.content != nil }
-            return HStack(alignment: isNova ? .center : .top, spacing: 0) {
-                ForEach(columns) { column in
-                    cell(for: row, in: column, isFooter: isFooter)
-                        .frame(width: column.width, alignment: column.alignment)
-                        .padding(.horizontal, 8)
-                }
-            }
-            .frame(minHeight: isNova ? 36 : nil)
+            .padding(.vertical, customNovaLayout ? 0 : 8)
+            .frame(minHeight: customNovaLayout ? 36 : nil)
             .accessibilityElement(children: interactive ? .contain : .combine)
         }
 
-        @ViewBuilder
-        private func cell(for row: Row, in column: Column, isFooter: Bool) -> some View {
-            if !isFooter, let content = column.content {
-                content(row).padding(.vertical, 2)
-            } else {
-                let weight = column.weight ?? (isFooter ? .medium : .regular)
-                SwiftUI.Text(column.value(row))
-                    .font(isNova ? .system(size: novaFontSize, weight: weight) : .subheadline.weight(weight))
-                    .lineLimit(isNova ? 1 : nil)
-                    .padding(.vertical, 8)
-            }
+        private func divider(_ palette: Palette) -> some View {
+            Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
         }
 
         @ViewBuilder
-        private func header(_ column: Column, height: CGFloat) -> some View {
-            let font: Font = isNova ? .system(size: novaFontSize, weight: .medium) : .caption.weight(.semibold)
+        private func header(_ column: Column, height: CGFloat?) -> some View {
             if column.areInIncreasingOrder != nil {
                 SwiftUI.Button {
                     ascending = sortColumn == column.id ? !ascending : true
@@ -204,21 +203,14 @@ public extension Shadcn {
                             Image(systemName: ascending ? "arrow.up" : "arrow.down").accessibilityHidden(true)
                         }
                     }
-                    .font(font)
-                    .frame(width: column.width, alignment: column.alignment)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: isNova ? height : nil)
+                    .frame(minHeight: height)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PlainButtonStyle())
                 .accessibilityValue(SwiftUI.Text(sortColumn == column.id ? (ascending ? "Ascending" : "Descending") : ""))
                 .accessibilityAddTraits(.isHeader)
             } else {
-                SwiftUI.Text(column.title)
-                    .font(font)
-                    .frame(width: column.width, alignment: column.alignment)
-                    .padding(.horizontal, 8)
-                    .accessibilityAddTraits(.isHeader)
+                SwiftUI.Text(column.title).accessibilityAddTraits(.isHeader)
             }
         }
 

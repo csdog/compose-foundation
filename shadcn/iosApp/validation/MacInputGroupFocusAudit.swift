@@ -61,7 +61,8 @@ private struct InputGroupDisabledAppearanceProbe: View {
         return ZStack {
             Color.white
             InputGroup {
-                Input("Editor", text: .constant(""), placeholder: "")
+                Input("", text: .constant(""))
+                    .accessibilityLabel(Text("Editor"))
                     .shadcnTheme(Theme(light: inputPalette))
                     .disabled(result.childrenDisabled)
                     .frame(width: 116)
