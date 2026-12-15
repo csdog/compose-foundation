@@ -1,7 +1,11 @@
 import SwiftUI
 
-public struct FoundationTooltip: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+#if os(macOS)
+import AppKit
+#endif
+
+public struct Tooltip: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var direction
     @Environment(\.isEnabled) private var isEnabled
@@ -73,9 +77,18 @@ public struct FoundationTooltip: ViewModifier {
             .onChange(of: isEnabled) { enabled in
                 if !enabled { interaction.pointerChanged(false, presented: presented, delay: 0) }
             }
+            .onChange(of: presented.wrappedValue) { interaction.visibilityChanged($0) }
             .onDisappear { interaction.cancel() }
         #if os(macOS)
-        trigger.onExitCommand { interaction.pointerChanged(false, presented: presented, delay: 0) }
+        trigger.background(
+            TooltipEscapeMonitor(isActive: presented.wrappedValue && isEnabled) {
+                guard isEnabled, presented.wrappedValue else { return false }
+                interaction.pointerChanged(false, presented: presented, delay: 0)
+                return !presented.wrappedValue
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        )
         #else
         trigger.simultaneousGesture(LongPressGesture().onEnded { _ in
             if isEnabled { interaction.longPressed(presented: presented) }
@@ -100,15 +113,17 @@ public struct FoundationTooltip: ViewModifier {
             .font(isNova ? .system(size: novaFontSize) : .caption)
             .multilineTextAlignment(.center)
             .foregroundColor(palette.background)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, isNova ? 12 : 7)
             .padding(.vertical, isNova ? 6 : 7)
             .frame(maxWidth: 288)
-            .fixedSize(horizontal: true, vertical: true)
             .background(RoundedRectangle(cornerRadius: 6).fill(palette.foreground))
         if isNova {
             let vertical = side == .top || side == .bottom
             let arrow = TooltipArrow(side: side, direction: direction)
                 .fill(palette.foreground)
+                // The path already points toward the trigger for both layout directions.
+                .environment(\.layoutDirection, .leftToRight)
                 .frame(width: vertical ? 10 : 4, height: vertical ? 4 : 10)
             switch side {
             case .top:
@@ -177,8 +192,50 @@ private struct TooltipArrow: Shape {
     }
 }
 
+#if os(macOS)
+private struct TooltipEscapeMonitor: NSViewRepresentable {
+    let isActive: Bool
+    let dismiss: @MainActor () -> Bool
+
+    func makeNSView(context: Context) -> MonitorView {
+        MonitorView()
+    }
+
+    func updateNSView(_ view: MonitorView, context: Context) {
+        view.update(dismiss: isActive ? dismiss : nil)
+    }
+
+    static func dismantleNSView(_ view: MonitorView, coordinator: ()) {
+        view.update(dismiss: nil)
+    }
+
+    final class MonitorView: NSView {
+        private var monitor: Any?
+        private var dismiss: (@MainActor () -> Bool)?
+
+        func update(dismiss: (@MainActor () -> Bool)?) {
+            self.dismiss = dismiss
+            // Change the key subscription without replacing the view under the pointer.
+            if dismiss == nil {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                monitor = nil
+            } else if monitor == nil {
+                // Escape may belong to a parent command, and a hovered trigger may not have focus.
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    guard let self, let window = self.window, event.window === window, window.isKeyWindow,
+                          event.keyCode == 53,
+                          event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty,
+                          self.dismiss?() == true else { return event }
+                    return nil
+                }
+            }
+        }
+    }
+}
+#endif
+
 final class FoundationTooltipInteraction: ObservableObject {
-    private var transition: Task<Void, Never>?
+    private var transition: (task: Task<Void, Never>, startingVisibility: Bool)?
 
     @MainActor
     func pointerChanged(_ inside: Bool, presented: Binding<Bool>, delay: UInt64) {
@@ -198,17 +255,27 @@ final class FoundationTooltipInteraction: ObservableObject {
 
     @MainActor
     func cancel() {
-        transition?.cancel()
+        transition?.task.cancel()
         transition = nil
+    }
+
+    @MainActor
+    func visibilityChanged(_ visible: Bool) {
+        if let transition, visible != transition.startingVisibility { cancel() }
     }
 
     @MainActor
     private func schedule(_ show: Bool, presented: Binding<Bool>, delay: UInt64) {
         cancel()
-        transition = Task { @MainActor [weak self] in
+        let startingVisibility = presented.wrappedValue
+        let task = Task { @MainActor [weak self] in
             do { try await Task.sleep(nanoseconds: delay) } catch { return }
-            self?.transition = nil
+            // Cancellation may win after the sleep finishes but before this continuation resumes.
+            guard !Task.isCancelled, let self else { return }
+            self.transition = nil
+            guard presented.wrappedValue == startingVisibility else { return }
             presented.wrappedValue = show
         }
+        transition = (task, startingVisibility)
     }
 }

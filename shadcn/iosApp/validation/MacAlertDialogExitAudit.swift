@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor
 private final class AlertExitState: ObservableObject {
     @Published var isPresented = false
-    @Published var preset = FoundationStylePreset.nova
+    @Published var preset = StylePreset.nova
     var mediaMounted = false
     var mediaMounts = 0
     var mediaRemovedAt: ContinuousClock.Instant?
@@ -44,7 +44,7 @@ private struct AlertExitFixture: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Button("Background action", action: state.activateBackground)
+            SwiftUI.Button("Background action", action: state.activateBackground)
                 .focusable(interactions: [.edit, .activate])
                 .focused($triggerFocused)
                 .onKeyPress(keys: ["m"], phases: .down) { _ in
@@ -56,7 +56,7 @@ private struct AlertExitFixture: View {
         }
         .frame(width: 500, height: 340, alignment: .topLeading)
         .background(Color.white)
-        .modifier(FoundationAlertDialog(
+        .modifier(AlertDialog(
             isPresented: $state.isPresented, title: "Confirm change", message: "Review the consequences.",
             size: .regular, onCancel: { state.cancellations += 1 }, onConfirm: {},
             media: {
@@ -75,7 +75,7 @@ private struct AlertExitFixture: View {
             state.mediaMountedAtDismissal.append(state.mediaMounted)
             triggerFocused = true
         })
-        .foundationTheme(FoundationTheme(preset: state.preset))
+        .shadcnTheme(Theme(preset: state.preset))
         .transaction { transaction in
             if disableAnimations {
                 transaction.animation = nil

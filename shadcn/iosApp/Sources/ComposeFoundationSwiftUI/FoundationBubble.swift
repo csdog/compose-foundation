@@ -1,9 +1,9 @@
 import SwiftUI
 
-public struct FoundationBubble<Content: View>: View {
+public struct Bubble<Content: View>: View {
     public enum Variant: Sendable { case incoming, outgoing, muted }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let variant: Variant
@@ -25,7 +25,7 @@ public struct FoundationBubble<Content: View>: View {
             .background(shape.fill(background(palette)))
     }
 
-    private func background(_ palette: FoundationPalette) -> Color {
+    private func background(_ palette: Palette) -> Color {
         switch variant {
         case .incoming: palette.secondary
         case .outgoing: palette.primary

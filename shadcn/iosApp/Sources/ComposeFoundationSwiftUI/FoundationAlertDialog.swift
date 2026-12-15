@@ -3,12 +3,12 @@ import SwiftUI
 import AppKit
 #endif
 
-public struct FoundationAlertDialog: ViewModifier {
+public struct AlertDialog: ViewModifier {
     public enum Size: Sendable {
         case regular, small
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -97,7 +97,8 @@ public struct FoundationAlertDialog: ViewModifier {
         self.onConfirm = onConfirm
     }
 
-    /// Runs after a styled panel closes and its background controls are enabled again.
+    /// Reports closure of the styled panel once its background controls are enabled again.
+    /// Restore the presenting control's focus here when the caller owns that focus.
     public func onDismiss(perform action: @escaping () -> Void) -> Self {
         var dialog = self
         dialog.panelDismissal = action
@@ -301,10 +302,10 @@ public struct FoundationAlertDialog: ViewModifier {
         let cancel = Button { finish(with: onCancel) } label: {
             actionLabel(cancelTitle, flexible: !wide)
         }
-        .buttonStyle(FoundationButtonStyle(.outline))
+        .buttonStyle(Shadcn.ButtonStyle(.outline))
         .keyboardShortcut(.cancelAction)
         let confirm = confirmationButton(flexible: !wide)
-            .buttonStyle(FoundationButtonStyle(destructive ? .destructive : .primary))
+            .buttonStyle(Shadcn.ButtonStyle(destructive ? .destructive : .primary))
 
         return VStack(spacing: 0) {
             if #available(iOS 17, macOS 14, *) {
@@ -331,9 +332,10 @@ public struct FoundationAlertDialog: ViewModifier {
 
     @ViewBuilder
     private func sections<Heading: View, Actions: View>(
-        heading: Heading, actions: Actions, palette: FoundationPalette, wide: Bool, availableHeight: CGFloat
+        heading: Heading, actions: Actions, palette: Palette, wide: Bool, availableHeight: CGFloat
     ) -> some View {
-        let copy = VStack(alignment: wide ? .leading : .center, spacing: 6) {
+        let headerGap: CGFloat = 6
+        let copy = VStack(alignment: wide ? .leading : .center, spacing: headerGap) {
             heading
             Text(message)
                 .font(theme.font(.subheadline))
@@ -343,16 +345,19 @@ public struct FoundationAlertDialog: ViewModifier {
         }
         let header = Group {
             if let media {
+                let mediaFill = theme.preset == .nova ? palette.muted : palette.secondary
                 let badge = media
                     .frame(width: 40, height: 40)
-                    .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.secondary))
+                    .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(mediaFill))
                 if wide {
                     HStack(alignment: .top, spacing: 16) {
                         badge
                         copy
                     }
                 } else {
-                    VStack(spacing: 12) {
+                    // Nova's stacked grid adds the media bottom margin to the header row gap.
+                    let mediaBottomMargin: CGFloat = 8
+                    VStack(spacing: theme.preset == .nova ? headerGap + mediaBottomMargin : 12) {
                         badge
                         copy
                     }
@@ -368,7 +373,6 @@ public struct FoundationAlertDialog: ViewModifier {
             actions.padding(16)
         }
         .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
-        .environment(\.foundationSurface, .cardFooter)
 
         if #available(iOS 16, macOS 13, *) {
             VStack(spacing: 0) {

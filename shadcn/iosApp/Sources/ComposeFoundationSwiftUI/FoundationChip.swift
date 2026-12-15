@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationChip: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Chip: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Binding private var isSelected: Bool
 
