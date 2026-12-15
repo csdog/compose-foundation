@@ -282,10 +282,8 @@ enum MacTooltipInteractionAudit {
             ))
             try? await Task.sleep(for: .milliseconds(250))
             await verifyNativeHover(in: window, state: disabledButtonState)
-            print("PASS: Tooltip remains available around a disabled button")
-
             await verifyWrapping(in: window)
-            print("PASS: Tooltip preserves hover and keyboard behavior, wraps long content, and points toward its trigger in LTR and RTL")
+            print("PASS: Tooltip verifies hover, keyboard dismissal, disabled-button hints, wrapping, and LTR/RTL placement")
             exit(0)
         }
         app.run()
