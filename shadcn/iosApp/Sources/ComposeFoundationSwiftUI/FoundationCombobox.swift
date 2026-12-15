@@ -3,11 +3,10 @@ import SwiftUI
 import UIKit
 #endif
 
-public struct FoundationCombobox<Value: Hashable>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Combobox<Value: Hashable>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var inheritedFont
-    @Environment(\.foundationSurface) private var surface
     @Environment(\.isEnabled) private var isEnabled
     @ScaledMetric(relativeTo: .subheadline) private var novaFieldHeight: CGFloat = 32
     @ScaledMetric(relativeTo: .body) private var novaFontSize: CGFloat = 16
@@ -17,7 +16,7 @@ public struct FoundationCombobox<Value: Hashable>: View {
     @State private var highlighted: Value?
 
     private let title: String
-    private let groups: [FoundationChoiceGroup<Value>]
+    private let groups: [ChoiceGroup<Value>]
     private let selection: Selection
 
     private enum Selection {
@@ -25,21 +24,21 @@ public struct FoundationCombobox<Value: Hashable>: View {
         case multiple(Binding<Set<Value>>)
     }
 
-    public init(_ title: String, choices: [FoundationChoice<Value>], selection: Binding<Value?>) {
-        self.init(title, groups: [FoundationChoiceGroup(choices: choices)], selection: selection)
+    public init(_ title: String, choices: [Choice<Value>], selection: Binding<Value?>) {
+        self.init(title, groups: [ChoiceGroup(choices: choices)], selection: selection)
     }
 
-    public init(_ title: String, choices: [FoundationChoice<Value>], selection: Binding<Set<Value>>) {
-        self.init(title, groups: [FoundationChoiceGroup(choices: choices)], selection: selection)
+    public init(_ title: String, choices: [Choice<Value>], selection: Binding<Set<Value>>) {
+        self.init(title, groups: [ChoiceGroup(choices: choices)], selection: selection)
     }
 
-    public init(_ title: String, groups: [FoundationChoiceGroup<Value>], selection: Binding<Value?>) {
+    public init(_ title: String, groups: [ChoiceGroup<Value>], selection: Binding<Value?>) {
         self.title = title
         self.groups = groups
         self.selection = .single(selection)
     }
 
-    public init(_ title: String, groups: [FoundationChoiceGroup<Value>], selection: Binding<Set<Value>>) {
+    public init(_ title: String, groups: [ChoiceGroup<Value>], selection: Binding<Set<Value>>) {
         self.title = title
         self.groups = groups
         self.selection = .multiple(selection)
@@ -115,11 +114,11 @@ public struct FoundationCombobox<Value: Hashable>: View {
 
     private var isNova: Bool { theme.preset == .nova }
 
-    private func novaTriggerFill(_ palette: FoundationPalette) -> Color {
+    private func novaTriggerFill(_ palette: Palette) -> Color {
         if !isEnabled {
             return colorScheme == .dark ? palette.secondary : palette.input.opacity(0.55)
         }
-        if colorScheme == .dark { return palette.novaDarkOutlineFill(in: surface) }
+        if colorScheme == .dark { return palette.novaDarkOutlineFill }
         return .clear
     }
 
@@ -132,17 +131,17 @@ public struct FoundationCombobox<Value: Hashable>: View {
         choices.filter { isSelected($0.value) }.map(\.title).joined(separator: ", ")
     }
 
-    private var choices: [FoundationChoice<Value>] {
+    private var choices: [Choice<Value>] {
         groups.flatMap(\.choices)
     }
 
-    private var matchingChoices: [[FoundationChoice<Value>]] {
+    private var matchingChoices: [[Choice<Value>]] {
         groups.map { group in
             group.choices.filter { query.isEmpty || $0.title.localizedStandardContains(query) }
         }
     }
 
-    private var enabledMatches: [FoundationChoice<Value>] {
+    private var enabledMatches: [Choice<Value>] {
         matchingChoices.flatMap { $0 }.filter(\.isEnabled)
     }
 
@@ -153,7 +152,7 @@ public struct FoundationCombobox<Value: Hashable>: View {
         }
     }
 
-    private func select(_ choice: FoundationChoice<Value>) {
+    private func select(_ choice: Choice<Value>) {
         guard choice.isEnabled else { return }
         switch selection {
         case let .single(binding):
@@ -212,7 +211,7 @@ public struct FoundationCombobox<Value: Hashable>: View {
         #endif
     }
 
-    private func results(palette: FoundationPalette) -> some View {
+    private func results(palette: Palette) -> some View {
         let matches = matchingChoices
         let visibleGroups = matches.indices.filter { !matches[$0].isEmpty }
         return VStack(alignment: .leading, spacing: 8) {
@@ -264,7 +263,7 @@ public struct FoundationCombobox<Value: Hashable>: View {
         .accessibilityAction(.escape) { isPresented = false }
     }
 
-    private func resultRow(_ choice: FoundationChoice<Value>, palette: FoundationPalette) -> some View {
+    private func resultRow(_ choice: Choice<Value>, palette: Palette) -> some View {
         #if os(macOS)
         let height: CGFloat = isNova ? 28 : 44
         #else

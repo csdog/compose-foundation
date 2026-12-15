@@ -33,7 +33,7 @@ enum RenderAudit {
         _ fixture: AnyView, dark: Bool, name: String, in window: NSWindow, directory: URL, size: NSSize
     ) throws {
         let scheme: ColorScheme = dark ? .dark : .light
-        let palette = FoundationTheme().palette(for: scheme)
+        let palette = Theme().palette(for: scheme)
         let host = NSHostingView(rootView: fixture.padding(16)
             .frame(width: size.width, height: size.height)
             .background(palette.background)

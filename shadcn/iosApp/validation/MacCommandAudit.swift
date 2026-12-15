@@ -12,7 +12,7 @@ private struct CommandAuditFixture: View {
 
     var body: some View {
         VStack {
-            FoundationCommand(sections: [
+            Command(sections: [
                 .init(id: "suggestions", title: "Suggestions", actions: [
                     .init("Calendar", value: "calendar"),
                     .init("Calculator", value: "calculator", isEnabled: false),
@@ -26,7 +26,7 @@ private struct CommandAuditFixture: View {
         }
         .padding(.top, 24)
         .frame(width: 480, height: 400)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
     }
 }
 
