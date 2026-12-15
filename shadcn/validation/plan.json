@@ -136,6 +136,19 @@
       "accessibility": "verify transcript order and the Jump to latest message control",
       "motion": "verify genuine user scrolling and append separately from the static capture"
     },
+    "badge": {
+      "title": "Badge",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/badge-demo.tsx",
+      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
+      "shadcnComparisonOrigin": {"swiftui-ios": [159, 0]},
+      "visual": "review the default, secondary, destructive and outline badges",
+      "behavior": "static badge labels",
+      "accessibility": "labels are readable and do not gain an extra control role",
+      "motion": "not applicable to static labels"
+    },
     "table": {
       "title": "Table",
       "variant": "default",
@@ -175,6 +188,19 @@
       "behavior": "skip the disabled tab, select the next available tab and update the panel",
       "accessibility": "selected and disabled states, panel association and traversal order",
       "motion": "selection indicator or panel transitions where present"
+    },
+    "separator": {
+      "title": "Separator",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/separator-demo.tsx",
+      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
+      "shadcnComparisonOrigin": {"swiftui-ios": [6, 0]},
+      "visual": "review the horizontal rule within the complete text example",
+      "behavior": "static horizontal rule",
+      "accessibility": "decorative rule is hidden from assistive technology",
+      "motion": "not applicable"
     },
     "alert": {
       "title": "Alert",
