@@ -37,7 +37,24 @@ struct MacControlTypographyAudit {
                      "The rendered tab labels are missing from the typography audit")
         precondition(referenceTabs == renderTabs(tabs("Overview", theme: nova).font(ancestor)),
                      "An ancestor font changed Nova Tabs typography")
-        print("PASS: Button typography and Nova Tabs are independent of ancestor fonts")
+
+        let referenceBadge = render(badge(theme: nova))
+        precondition(referenceBadge == render(badge(theme: nova).font(ancestor)),
+                     "An ancestor font changed Nova Badge typography")
+        precondition(referenceBadge != render(badge(theme: nova, labelOverride: labelOverride)),
+                     "Nova Badge ignored the label's explicit font")
+        print("PASS: Button, Nova Tabs, and Nova Badge typography are independent of ancestor fonts")
+    }
+
+    @MainActor
+    private static func badge(theme: Theme, labelOverride: Font? = nil) -> some View {
+        Badge {
+            let label = Text("Badge")
+            labelOverride.map { label.font($0) } ?? label
+        }
+        .shadcnTheme(theme)
+        .environment(\.colorScheme, .light)
+        .fixedSize()
     }
 
     @MainActor
