@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationToast: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Toast: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding private var isPresented: Bool
     @State private var dismissal: Task<Void, Never>?
@@ -18,29 +18,45 @@ public struct FoundationToast: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        content.overlay(Group {
-            if isPresented {
-                FoundationToastCard(title: title, message: message) { isPresented = false }
-                    .padding(16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .onAppear {
-                        dismissal?.cancel()
-                        if autoDismiss {
-                            dismissal = Task { @MainActor in
-                                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                                guard !Task.isCancelled else { return }
-                                isPresented = false
-                            }
-                        }
-                    }
-                    .onDisappear { dismissal?.cancel() }
+        let nova = theme.preset == .nova
+        content.overlay(
+            Group {
+                if isPresented {
+                    FoundationToastCard(title: title, message: message) { isPresented = false }
+                        .padding(nova ? 0 : 16)
+                        .transition(nova ? NovaToastMotion.transition() : .move(edge: .bottom).combined(with: .opacity))
+                }
             }
-        }, alignment: .bottom)
-        .animation(reduceMotion ? nil : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15), value: isPresented)
+            .padding(nova ? 16 : 0)
+            .modifier(ToastMotionViewport(enabled: nova, alignment: .bottom)),
+            alignment: .bottom
+        )
+        .animation(
+            reduceMotion ? nil : nova ? NovaToastMotion.animation : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
+            value: isPresented
+        )
+        .onAppear(perform: updateDismissal)
+        .onChange(of: isPresented) { _ in updateDismissal() }
+        .onDisappear { dismissal?.cancel() }
+    }
+
+    private func updateDismissal() {
+        dismissal?.cancel()
+        dismissal = nil
+        guard isPresented, autoDismiss else { return }
+        dismissal = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: 4_000_000_000)
+                guard !Task.isCancelled else { return }
+                isPresented = false
+            } catch {
+                return
+            }
+        }
     }
 }
 
-public enum FoundationToastVariant: Sendable {
+public enum ToastVariant: Sendable {
     case success, error, warning, info, loading
 
     fileprivate var icon: String {
@@ -54,7 +70,7 @@ public enum FoundationToastVariant: Sendable {
     }
 }
 
-public struct FoundationToastAction {
+public struct ToastAction {
     public let title: String
     fileprivate let handler: @MainActor () -> Void
 
@@ -65,13 +81,13 @@ public struct FoundationToastAction {
 }
 
 /// Own one state object per notification viewport.
-@MainActor public final class FoundationToastState: ObservableObject {
+@MainActor public final class ToastState: ObservableObject {
     public struct Message: Identifiable {
         public let id: UUID
         public let title: String
         public let message: String?
-        public let variant: FoundationToastVariant?
-        fileprivate let action: FoundationToastAction?
+        public let variant: ToastVariant?
+        fileprivate let action: ToastAction?
     }
 
     @Published public private(set) var messages: [Message] = []
@@ -87,8 +103,8 @@ public struct FoundationToastAction {
     /// Set durationMilliseconds to zero for a toast that stays until dismissed.
     @discardableResult
     public func show(
-        _ title: String, message: String? = nil, variant: FoundationToastVariant? = nil,
-        durationMilliseconds: UInt64 = 5_000, action: FoundationToastAction? = nil
+        _ title: String, message: String? = nil, variant: ToastVariant? = nil,
+        durationMilliseconds: UInt64 = 5_000, action: ToastAction? = nil
     ) -> UUID {
         let id = UUID()
         messages.append(Message(id: id, title: title, message: message, variant: variant, action: action))
@@ -130,16 +146,16 @@ public struct FoundationToastAction {
 }
 
 /// Attach this modifier to the root of the area that displays notifications.
-public struct FoundationToaster: ViewModifier {
-    @ObservedObject private var state: FoundationToastState
-    @Environment(\.foundationTheme) private var theme
+public struct Toaster: ViewModifier {
+    @ObservedObject private var state: ToastState
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let visibleToasts: Int
     private let alignment: Alignment
 
     public init(
-        state: FoundationToastState, visibleToasts: Int = 3, alignment: Alignment = .bottomTrailing
+        state: ToastState, visibleToasts: Int = 3, alignment: Alignment = .bottomTrailing
     ) {
         self.state = state
         self.visibleToasts = visibleToasts
@@ -148,6 +164,10 @@ public struct FoundationToaster: ViewModifier {
 
     public func body(content: Content) -> some View {
         let messages = state.visibleMessages(limit: visibleToasts)
+        let towardTop = alignment.vertical == .top
+        let slidesAtEdge = theme.preset == .nova && (towardTop || alignment.vertical == .bottom)
+        let transition = slidesAtEdge && !reduceMotion
+            ? NovaToastMotion.stackTransition(towardTop: towardTop) : .opacity
         content.overlay(
             VStack(spacing: 8) {
                 ForEach(messages) { toast in
@@ -160,13 +180,15 @@ public struct FoundationToaster: ViewModifier {
                     ) {
                         state.dismiss(toast.id)
                     }
-                    .transition(.opacity)
+                    .transition(transition)
                 }
             }
             .frame(maxWidth: 384)
             .padding(16)
+            .modifier(ToastMotionViewport(enabled: slidesAtEdge, alignment: alignment))
             .animation(
-                reduceMotion ? nil : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
+                reduceMotion ? nil : slidesAtEdge ? NovaToastMotion.animation
+                    : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
                 value: messages.map(\.id)
             ),
             alignment: alignment
@@ -174,15 +196,69 @@ public struct FoundationToaster: ViewModifier {
     }
 }
 
+private struct ToastMotionViewport: ViewModifier {
+    let enabled: Bool
+    let alignment: Alignment
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                .clipped()
+        } else {
+            content
+        }
+    }
+}
+
+private struct NovaToastMotion: GeometryEffect {
+    static var animation: Animation { .timingCurve(0.22, 1, 0.36, 1, duration: 0.5) }
+
+    var progress: CGFloat
+    let direction: CGFloat
+    let heightMultiplier: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(
+            translationX: 0, y: size.height * heightMultiplier * direction * progress
+        ))
+    }
+
+    static func transition(towardTop: Bool = false) -> AnyTransition {
+        slide(towardTop: towardTop, heightMultiplier: 1.5)
+    }
+
+    static func stackTransition(towardTop: Bool) -> AnyTransition {
+        // Sonner 2.0.7 expanded stacks fade and move by the card's height on dismissal.
+        let removal = slide(towardTop: towardTop, heightMultiplier: 1)
+            .combined(with: .opacity)
+            .animation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.4))
+        return .asymmetric(insertion: transition(towardTop: towardTop), removal: removal)
+    }
+
+    private static func slide(towardTop: Bool, heightMultiplier: CGFloat) -> AnyTransition {
+        let direction: CGFloat = towardTop ? -1 : 1
+        return .modifier(
+            active: Self(progress: 1, direction: direction, heightMultiplier: heightMultiplier),
+            identity: Self(progress: 0, direction: direction, heightMultiplier: heightMultiplier)
+        )
+    }
+}
+
 private struct FoundationToastCard: View {
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var inheritedFont
     @ScaledMetric(relativeTo: .subheadline) private var novaTextSize: CGFloat = 14
 
     let title: String
     let message: String?
-    var variant: FoundationToastVariant? = nil
+    var variant: ToastVariant? = nil
     var actionTitle: String? = nil
     var closeLabel = Text("Dismiss")
     var performAction: () -> Void = {}
@@ -217,8 +293,7 @@ private struct FoundationToastCard: View {
             Spacer(minLength: 0)
             if let actionTitle {
                 Button(actionTitle, action: performAction)
-                    .buttonStyle(nova ? FoundationButtonStyle(.outline, size: .small) : FoundationButtonStyle(.outline))
-                    .environment(\.foundationSurface, .card)
+                    .buttonStyle(nova ? Shadcn.ButtonStyle(.outline, size: .small) : Shadcn.ButtonStyle(.outline))
             }
             Button(action: dismiss) {
                 if nova {

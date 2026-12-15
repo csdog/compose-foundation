@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationIcon: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Icon: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @ScaledMetric(relativeTo: .body) private var size: CGFloat = 16
 
