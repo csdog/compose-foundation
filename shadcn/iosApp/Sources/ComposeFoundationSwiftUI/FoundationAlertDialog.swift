@@ -287,7 +287,7 @@ public struct AlertDialog: ViewModifier {
             .buttonStyle(Shadcn.ButtonStyle(destructive ? .destructive : .primary))
 
         return VStack(spacing: 0) {
-            if #available(iOS 17, macOS 14, *) {
+            if #available(iOS 15, macOS 12, *) {
                 FoundationAlertDialogFocus(
                     heading: heading, cancel: cancel, isPresented: isPresented, dismiss: { finish(with: onCancel) }
                 ) { heading, cancel in
@@ -447,7 +447,7 @@ private struct AlertDialogFocusAnchor: NSViewRepresentable {
 }
 #endif
 
-@available(iOS 17, macOS 14, *)
+@available(iOS 15, macOS 12, *)
 private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: View>: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @FocusState private var cancelFocused: Bool
@@ -460,26 +460,7 @@ private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: V
     @ViewBuilder let layout: (AnyView, AnyView) -> Layout
 
     var body: some View {
-        #if os(macOS)
-        let interactions: FocusInteractions = [.edit, .activate]
-        #else
-        let interactions: FocusInteractions = .activate
-        #endif
-        layout(
-            AnyView(heading.accessibilityFocused($headingFocused)),
-            AnyView(cancel
-                .focusable(isPresented, interactions: interactions)
-                .focused($cancelFocused)
-                .onKeyPress(keys: [.return, .space, .escape], phases: .down) { press in
-                    guard isPresented, press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
-                        return .ignored
-                    }
-                    dismiss()
-                    return .handled
-                })
-        )
-        .defaultFocus($cancelFocused, isPresented && !voiceOverEnabled)
-        .task(id: isPresented) {
+        focusablePanel.task(id: isPresented) {
             guard isPresented else {
                 cancelFocused = false
                 headingFocused = false
@@ -492,6 +473,48 @@ private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: V
             } else {
                 cancelFocused = true
             }
+        }
+    }
+
+    @ViewBuilder
+    private var focusablePanel: some View {
+        let focusedHeading = AnyView(heading.accessibilityFocused($headingFocused))
+        if #available(iOS 17, macOS 14, *) {
+            #if os(macOS)
+            let interactions: FocusInteractions = [.edit, .activate]
+            #else
+            let interactions: FocusInteractions = .activate
+            #endif
+            layout(
+                focusedHeading,
+                AnyView(cancel
+                    .focusable(isPresented, interactions: interactions)
+                    .focused($cancelFocused)
+                    .onKeyPress(keys: [.return, .space, .escape], phases: .down) { press in
+                        guard isPresented, press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else {
+                            return .ignored
+                        }
+                        dismiss()
+                        return .handled
+                    })
+            )
+            .defaultFocus($cancelFocused, isPresented && !voiceOverEnabled)
+        } else {
+            #if os(macOS)
+            let focusTarget = cancel.focusable(isPresented)
+            #else
+            let focusTarget = cancel
+            #endif
+            layout(focusedHeading, AnyView(focusTarget.focused($cancelFocused)))
+                .background(
+                    // Return is a separate key equivalent on older SwiftUI versions.
+                    Button(action: dismiss) { Color.clear }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!isPresented || !cancelFocused || voiceOverEnabled)
+                        .frame(width: 0, height: 0)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                )
         }
     }
 }
