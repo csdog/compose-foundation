@@ -18,25 +18,41 @@ public struct Toast: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        content.overlay(Group {
-            if isPresented {
-                FoundationToastCard(title: title, message: message) { isPresented = false }
-                    .padding(16)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .onAppear {
-                        dismissal?.cancel()
-                        if autoDismiss {
-                            dismissal = Task { @MainActor in
-                                try? await Task.sleep(nanoseconds: 4_000_000_000)
-                                guard !Task.isCancelled else { return }
-                                isPresented = false
-                            }
-                        }
-                    }
-                    .onDisappear { dismissal?.cancel() }
+        let nova = theme.preset == .nova
+        content.overlay(
+            Group {
+                if isPresented {
+                    FoundationToastCard(title: title, message: message) { isPresented = false }
+                        .padding(nova ? 0 : 16)
+                        .transition(nova ? NovaToastMotion.transition() : .move(edge: .bottom).combined(with: .opacity))
+                }
             }
-        }, alignment: .bottom)
-        .animation(reduceMotion ? nil : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15), value: isPresented)
+            .padding(nova ? 16 : 0)
+            .modifier(ToastMotionViewport(enabled: nova, alignment: .bottom)),
+            alignment: .bottom
+        )
+        .animation(
+            reduceMotion ? nil : nova ? NovaToastMotion.animation : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
+            value: isPresented
+        )
+        .onAppear(perform: updateDismissal)
+        .onChange(of: isPresented) { _ in updateDismissal() }
+        .onDisappear { dismissal?.cancel() }
+    }
+
+    private func updateDismissal() {
+        dismissal?.cancel()
+        dismissal = nil
+        guard isPresented, autoDismiss else { return }
+        dismissal = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: 4_000_000_000)
+                guard !Task.isCancelled else { return }
+                isPresented = false
+            } catch {
+                return
+            }
+        }
     }
 }
 
@@ -83,6 +99,7 @@ public struct ToastAction {
         for task in dismissals.values { task.cancel() }
     }
 
+    /// Pass an empty title with a message for a description-only toast.
     /// Set durationMilliseconds to zero for a toast that stays until dismissed.
     @discardableResult
     public func show(
@@ -147,24 +164,31 @@ public struct Toaster: ViewModifier {
 
     public func body(content: Content) -> some View {
         let messages = state.visibleMessages(limit: visibleToasts)
+        let towardTop = alignment.vertical == .top
+        let slidesAtEdge = theme.preset == .nova && (towardTop || alignment.vertical == .bottom)
+        let transition = slidesAtEdge && !reduceMotion
+            ? NovaToastMotion.stackTransition(towardTop: towardTop) : .opacity
         content.overlay(
             VStack(spacing: 8) {
                 ForEach(messages) { toast in
+                    let label = toast.title.isEmpty ? toast.message : toast.title
                     FoundationToastCard(
                         title: toast.title, message: toast.message, variant: toast.variant,
                         actionTitle: toast.action?.title,
-                        closeLabel: Text("Dismiss \(toast.title)"),
+                        closeLabel: label.map { Text("Dismiss \($0)") } ?? Text("Dismiss"),
                         performAction: { state.performAction(for: toast.id) }
                     ) {
                         state.dismiss(toast.id)
                     }
-                    .transition(.opacity)
+                    .transition(transition)
                 }
             }
             .frame(maxWidth: 384)
             .padding(16)
+            .modifier(ToastMotionViewport(enabled: slidesAtEdge, alignment: alignment))
             .animation(
-                reduceMotion ? nil : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
+                reduceMotion ? nil : slidesAtEdge ? NovaToastMotion.animation
+                    : .easeInOut(duration: theme.preset?.metrics.visibility ?? 0.15),
                 value: messages.map(\.id)
             ),
             alignment: alignment
@@ -172,9 +196,65 @@ public struct Toaster: ViewModifier {
     }
 }
 
+private struct ToastMotionViewport: ViewModifier {
+    let enabled: Bool
+    let alignment: Alignment
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+                .clipped()
+        } else {
+            content
+        }
+    }
+}
+
+private struct NovaToastMotion: GeometryEffect {
+    static var animation: Animation { .timingCurve(0.22, 1, 0.36, 1, duration: 0.5) }
+
+    var progress: CGFloat
+    let direction: CGFloat
+    let heightMultiplier: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(
+            translationX: 0, y: size.height * heightMultiplier * direction * progress
+        ))
+    }
+
+    static func transition(towardTop: Bool = false) -> AnyTransition {
+        slide(towardTop: towardTop, heightMultiplier: 1.5)
+    }
+
+    static func stackTransition(towardTop: Bool) -> AnyTransition {
+        // Sonner 2.0.7 expanded stacks fade and move by the card's height on dismissal.
+        let removal = slide(towardTop: towardTop, heightMultiplier: 1)
+            .combined(with: .opacity)
+            .animation(.timingCurve(0.25, 0.1, 0.25, 1, duration: 0.4))
+        return .asymmetric(insertion: transition(towardTop: towardTop), removal: removal)
+    }
+
+    private static func slide(towardTop: Bool, heightMultiplier: CGFloat) -> AnyTransition {
+        let direction: CGFloat = towardTop ? -1 : 1
+        return .modifier(
+            active: Self(progress: 1, direction: direction, heightMultiplier: heightMultiplier),
+            identity: Self(progress: 0, direction: direction, heightMultiplier: heightMultiplier)
+        )
+    }
+}
+
 private struct FoundationToastCard: View {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.font) private var inheritedFont
+    @ScaledMetric(relativeTo: .subheadline) private var novaTextSize: CGFloat = 14
 
     let title: String
     let message: String?
@@ -186,34 +266,55 @@ private struct FoundationToastCard: View {
 
     var body: some View {
         let palette = theme.palette(for: colorScheme)
-        let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
-        HStack(spacing: 12) {
+        let nova = theme.preset == .nova
+        let hasTitle = !title.isEmpty
+        let shape = RoundedRectangle(cornerRadius: theme.cornerRadius + (nova ? 6 : 0))
+        HStack(spacing: nova ? 8 : 12) {
             if let variant {
-                Image(systemName: variant.icon)
+                Image(systemName: nova && variant == .error ? "xmark.octagon" : variant.icon)
+                    .font(nova ? .system(size: 14, weight: .medium) : inheritedFont)
+                    .frame(width: nova ? 16 : nil, height: nova ? 16 : nil)
                     .foregroundColor(variant == .error ? palette.destructive : palette.foreground)
                     .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(theme.font(.subheadline, weight: .semibold))
+            VStack(alignment: .leading, spacing: nova ? 4 : 3) {
+                if hasTitle {
+                    Text(title)
+                        .font(nova ? .system(size: novaTextSize, weight: .medium)
+                              : theme.font(.subheadline, weight: .semibold))
+                        .foregroundColor(palette.foreground)
+                }
                 if let message {
-                    Text(message).font(theme.font(.caption)).foregroundColor(palette.mutedForeground)
+                    Text(message)
+                        .font(nova ? .system(size: novaTextSize) : theme.font(.caption))
+                        .foregroundColor(palette.mutedForeground)
                 }
             }
             Spacer(minLength: 0)
             if let actionTitle {
                 Button(actionTitle, action: performAction)
-                    .buttonStyle(Shadcn.ButtonStyle(.outline))
+                    .buttonStyle(nova ? Shadcn.ButtonStyle(.outline, size: .small) : Shadcn.ButtonStyle(.outline))
             }
             Button(action: dismiss) {
-                Image(systemName: "xmark").padding(7)
+                if nova {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(palette.mutedForeground)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                } else {
+                    Image(systemName: "xmark").padding(7)
+                }
             }
             .buttonStyle(PlainButtonStyle())
             .accessibilityLabel(closeLabel)
         }
         .foregroundColor(palette.foreground)
-        .padding(12)
-        .background(shape.fill(palette.card))
+        .padding(.leading, nova ? 16 : 12)
+        .padding(.trailing, nova ? 9 : 12)
+        .padding(.vertical, nova ? (hasTitle && message != nil ? 17 : 9) : 12)
+        .background(shape.fill(palette.card).shadow(color: nova ? .black.opacity(0.12) : .clear, radius: 6, y: 4))
         .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
-        .shadow(color: Color.black.opacity(0.12), radius: 6, y: 2)
+        .shadow(color: nova ? .clear : .black.opacity(0.12), radius: 6, y: 2)
     }
 }
