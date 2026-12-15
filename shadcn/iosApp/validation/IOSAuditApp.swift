@@ -2258,7 +2258,7 @@ private struct CommandDialogInteractionFixture: View {
             Spacer(minLength: 0)
         }
         .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: compact ? 280 : .infinity)
+        .frame(maxWidth: .infinity, maxHeight: compact ? 320 : .infinity)
         .modifier(compact ? dialog.footer {
             SwiftUI.Button(result == "Help selected" ? result : "Command Dialog help") {
                 result = "Help selected"
