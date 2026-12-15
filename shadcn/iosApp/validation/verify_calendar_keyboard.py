@@ -17,19 +17,19 @@ def main():
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion, "ui"]
 
-    def labels():
-        output = subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=25)
+    def labels(timeout=25):
+        output = subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=timeout)
         return {element["AXLabel"] for element in json.loads(output) if element.get("AXLabel")}
 
     def wait_for(label, timeout):
         deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
+        while (remaining := deadline - time.monotonic()) > 0:
             try:
-                if label in labels():
+                if label in labels(timeout=min(25, remaining)):
                     return
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
                 pass
-            time.sleep(0.35)
+            time.sleep(max(0, min(0.35, deadline - time.monotonic())))
         raise AssertionError(f"Missing {label!r}")
 
     def key(code):
@@ -55,12 +55,14 @@ def main():
         key(43)  # Tab enters the date grid if it does not have initial keyboard focus.
         key(79)
     wait_for("February 2025", timeout=6)
-    assert "Selected: 2025-01-31" in labels(), "An arrow changed the selection"
+    if "Selected: 2025-01-31" not in labels():
+        raise AssertionError("An arrow changed the selection")
     capture("after-arrow.png")
     key(40)  # Return
     wait_for("Selected: 2025-02-01", timeout=6)
     key(81)  # Down
-    assert "Selected: 2025-02-01" in labels(), "Down changed the selection"
+    if "Selected: 2025-02-01" not in labels():
+        raise AssertionError("Down changed the selection")
     key(44)  # Space
     wait_for("Selected: 2025-02-08", timeout=6)
     print("PASS: iPad USB keyboard crosses months and commits on Return or Space")
