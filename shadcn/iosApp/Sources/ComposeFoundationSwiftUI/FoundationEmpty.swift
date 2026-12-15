@@ -36,30 +36,17 @@ public extension Shadcn {
         public var body: some View {
             let palette = theme.palette(for: colorScheme)
 
-            Group {
-                if theme.preset == .nova {
-                    VStack(spacing: 16) {
-                        novaHeader(palette: palette)
-                        actions
-                    }
-                    .frame(maxWidth: 384)
+            let isNova = theme.preset == .nova
+
+            VStack(spacing: isNova ? 16 : 8) {
+                if isNova {
+                    novaHeader(palette: palette)
                 } else {
-                    VStack(spacing: 8) {
-                        if let symbol {
-                            Image(systemName: symbol)
-                                .font(.title3)
-                                .padding(10)
-                                .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.secondary))
-                                .accessibilityHidden(true)
-                        }
-                        SwiftUI.Text(title).font(.headline)
-                        if let message {
-                            SwiftUI.Text(message).font(.subheadline).foregroundColor(palette.mutedForeground)
-                        }
-                        actions
-                    }
+                    standardHeader(palette: palette)
                 }
+                actions
             }
+            .frame(maxWidth: isNova ? 384 : nil)
             .multilineTextAlignment(.center)
             .foregroundColor(palette.foreground)
             .frame(maxWidth: .infinity)
@@ -72,6 +59,22 @@ public extension Shadcn {
                         .accessibilityHidden(true)
                 }
             })
+        }
+
+        private func standardHeader(palette: Palette) -> some View {
+            VStack(spacing: 8) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.title3)
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.secondary))
+                        .accessibilityHidden(true)
+                }
+                SwiftUI.Text(title).font(.headline)
+                if let message {
+                    SwiftUI.Text(message).font(.subheadline).foregroundColor(palette.mutedForeground)
+                }
+            }
         }
 
         private func novaHeader(palette: Palette) -> some View {

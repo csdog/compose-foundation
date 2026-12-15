@@ -4,7 +4,9 @@ import SwiftUI
 @MainActor
 private final class EmptyResult: ObservableObject {
     @Published var importDisabled = false
+    @Published var preset: StylePreset = .nova
     var actions: [String] = []
+    var actionInvocations: [String: [Int]] = [:]
 }
 
 private struct EmptyProbe: View {
@@ -13,16 +15,26 @@ private struct EmptyProbe: View {
     var body: some View {
         Shadcn.Empty("No Projects Yet", variant: .outline) {
             HStack(spacing: 8) {
-                action("Create")
-                action("Import").disabled(result.importDisabled)
+                EmptyActionProbe(title: "Create", result: result)
+                EmptyActionProbe(title: "Import", result: result).disabled(result.importDisabled)
             }
         }
-        .shadcnTheme(Theme(preset: .nova))
+        .shadcnTheme(Theme(preset: result.preset))
         .frame(width: 300, height: 220)
     }
+}
 
-    private func action(_ title: String) -> some View {
-        Button { result.actions.append(title) } label: {
+private struct EmptyActionProbe: View {
+    var title: String
+    var result: EmptyResult
+    @State private var invocationCount = 0
+
+    var body: some View {
+        Button {
+            invocationCount += 1
+            result.actions.append(title)
+            result.actionInvocations[title, default: []].append(invocationCount)
+        } label: {
             Text(title).frame(width: 80, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
@@ -66,6 +78,13 @@ enum MacEmptyInteractionAudit {
             await click(x: 194, in: window)
             await click(x: 106, in: window)
             require(result.actions == ["Create", "Import", "Create"], "Disabling import leaves create usable")
+            for preset in [StylePreset.vega, .nova] {
+                result.preset = preset
+                try? await Task.sleep(for: .milliseconds(180))
+                await click(x: 106, in: window)
+            }
+            require(result.actionInvocations["Create"] == [1, 2, 3, 4],
+                    "Changing the preset must preserve state in the original action view")
             print("PASS: Nova Empty inherits typography, uses the muted surface, and keeps independent action hit targets")
             exit(0)
         }

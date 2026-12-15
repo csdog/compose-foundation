@@ -30,27 +30,31 @@ public struct HoverCard<Card: View>: ViewModifier {
     public func body(content: Content) -> some View {
         let presented = presentation ?? $isPresented
         let delay: UInt64 = theme.preset == .nova ? 100_000_000 : 180_000_000
-        let trigger = content
+        return content
             .onHover { interaction.pointerChanged($0, isTrigger: true, presented: presented, closeDelay: delay) }
             .simultaneousGesture(LongPressGesture().onEnded { _ in interaction.openFromTouch(presented) })
             .onChange(of: presented.wrappedValue) { visible in
                 if visible == presented.wrappedValue { interaction.presentationChanged(visible) }
             }
             .onDisappear { interaction.disappear() }
+            .background(presentationAnchor(presented: presented, closeDelay: delay))
+    }
 
+    @ViewBuilder
+    private func presentationAnchor(presented: Binding<Bool>, closeDelay: UInt64) -> some View {
         if theme.preset == .nova {
-            trigger.modifier(Popover(
+            Color.clear.modifier(Popover(
                 isPresented: presented, width: width ?? 256, alignmentOffset: 4, takesFocus: !interaction.openedByHover,
-                onPanelHover: { interaction.pointerChanged($0, isTrigger: false, presented: presented, closeDelay: delay) },
+                onPanelHover: { interaction.pointerChanged($0, isTrigger: false, presented: presented, closeDelay: closeDelay) },
                 content: card
             ))
         } else {
-            trigger.popover(isPresented: presented) {
+            Color.clear.popover(isPresented: presented) {
                 let palette = theme.palette(for: colorScheme)
                 card().padding(12).foregroundColor(palette.foreground)
                     .frame(width: width)
                     .background(palette.card)
-                    .onHover { interaction.pointerChanged($0, isTrigger: false, presented: presented, closeDelay: delay) }
+                    .onHover { interaction.pointerChanged($0, isTrigger: false, presented: presented, closeDelay: closeDelay) }
             }
         }
     }
@@ -121,8 +125,10 @@ final class FoundationHoverCardInteraction: ObservableObject {
             guard !Task.isCancelled, let self else { return }
             self.transition = nil
             guard presented.wrappedValue != show else { return }
-            self.openedByHover = show
             presented.wrappedValue = show
+            if presented.wrappedValue == show {
+                self.openedByHover = show
+            }
         }
         transition = (opens: show, task: task)
     }
