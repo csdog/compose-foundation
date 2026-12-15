@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationDropdownMenu<Trigger: View, Items: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct DropdownMenu<Trigger: View, Items: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var font
     #if os(iOS)

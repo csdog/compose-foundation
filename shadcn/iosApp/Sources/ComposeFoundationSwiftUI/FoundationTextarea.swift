@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationTextarea: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Textarea: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var font
     @Environment(\.isEnabled) private var isEnabled
@@ -34,7 +34,23 @@ public struct FoundationTextarea: View {
         let ring = nova ? novaRing(palette) : Color.clear
         let editorFont = nova ? (font ?? .system(size: novaFontSize)) : theme.font(.body)
 
+        let usesNativePlaceholder = if #available(iOS 16, macOS 13, *) {
+            nova
+        } else {
+            false
+        }
+
         focusTrackedEditor(nova: nova)
+            .background(Group {
+                if #available(iOS 16, macOS 13, *), usesNativePlaceholder, text.isEmpty, !placeholder.isEmpty {
+                    // Typeset the placeholder in the same native layout, behind the editable caret.
+                    alignedEditor(text: .constant(placeholder), nova: nova)
+                        .foregroundColor(palette.mutedForeground)
+                        .disabled(true)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            })
             .font(editorFont)
             .foregroundColor(palette.foreground)
             .frame(minHeight: nova ? 64 : 80)
@@ -42,7 +58,7 @@ public struct FoundationTextarea: View {
             .background(shape.fill(fill))
             .overlay(
                 Group {
-                    if text.isEmpty && !placeholder.isEmpty {
+                    if !usesNativePlaceholder && text.isEmpty && !placeholder.isEmpty {
                         Text(placeholder)
                             .font(editorFont)
                             .foregroundColor(palette.mutedForeground)
@@ -64,17 +80,17 @@ public struct FoundationTextarea: View {
             .accessibilityLabel(Text(title))
     }
 
-    private func novaFill(_ palette: FoundationPalette) -> Color {
+    private func novaFill(_ palette: Palette) -> Color {
         if !isEnabled { return palette.input.opacity(colorScheme == .dark ? 0.8 : 0.5) }
         return colorScheme == .dark ? palette.novaDarkOutlineFill : .clear
     }
 
-    private func novaBorder(_ palette: FoundationPalette) -> Color {
+    private func novaBorder(_ palette: Palette) -> Color {
         if invalid { return palette.destructive.opacity(colorScheme == .dark ? 0.5 : 1) }
         return isEnabled && isFocused ? palette.ring : palette.input
     }
 
-    private func novaRing(_ palette: FoundationPalette) -> Color {
+    private func novaRing(_ palette: Palette) -> Color {
         if invalid { return palette.destructive.opacity(colorScheme == .dark ? 0.4 : 0.2) }
         return isEnabled && isFocused ? palette.ring.opacity(0.5) : .clear
     }
@@ -82,31 +98,31 @@ public struct FoundationTextarea: View {
     @ViewBuilder
     private func focusTrackedEditor(nova: Bool) -> some View {
         if nova, #available(iOS 15, macOS 12, *) {
-            FocusedTextareaEditor(editor: alignedEditor(nova: nova), isFocused: $isFocused)
+            FocusedTextareaEditor(editor: alignedEditor(text: $text, nova: nova), isFocused: $isFocused)
         } else {
-            alignedEditor(nova: nova)
+            alignedEditor(text: $text, nova: nova)
         }
     }
 
     @ViewBuilder
-    private func alignedEditor(nova: Bool) -> some View {
+    private func alignedEditor(text: Binding<String>, nova: Bool) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26, macOS 26, *), nova && layoutDirection == .rightToLeft {
-            editor(hideBackground: nova).multilineTextAlignment(strategy: .layoutBased)
+            editor(text: text, hideBackground: nova).multilineTextAlignment(strategy: .layoutBased)
         } else {
-            editor(hideBackground: nova)
+            editor(text: text, hideBackground: nova)
         }
         #else
-        editor(hideBackground: nova)
+        editor(text: text, hideBackground: nova)
         #endif
     }
 
     @ViewBuilder
-    private func editor(hideBackground: Bool) -> some View {
+    private func editor(text: Binding<String>, hideBackground: Bool) -> some View {
         if hideBackground, #available(iOS 16, macOS 13, *) {
-            TextEditor(text: $text).scrollContentBackground(.hidden)
+            TextEditor(text: text).scrollContentBackground(.hidden)
         } else {
-            TextEditor(text: $text)
+            TextEditor(text: text)
         }
     }
 }

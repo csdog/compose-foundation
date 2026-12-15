@@ -40,12 +40,19 @@ final class CalendarUITests: XCTestCase {
         XCTAssertTrue(initialRange.exists)
 
         nextJanuary.tap()
+        let finalAnchor = app.buttons["Feb"]
+        XCTAssertTrue(finalAnchor.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Mar"].exists, "The first caption must leave room for the second month")
+        finalAnchor.tap()
+        XCTAssertTrue(app.buttons["Month for February 2026"].waitForExistence(timeout: 5))
+        let lastCaption = app.buttons["Month for March 2026"]
+        XCTAssertTrue(lastCaption.exists)
+        lastCaption.tap()
         let march = app.buttons["Mar"]
         XCTAssertTrue(march.waitForExistence(timeout: 5))
+        XCTAssertTrue(march.isSelected)
         XCTAssertFalse(app.buttons["Apr"].exists)
         march.tap()
-        XCTAssertTrue(app.buttons["Month for March 2026"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Month for February 2026"].exists)
         XCTAssertFalse(app.buttons["Next month"].isEnabled)
         XCTAssertTrue(initialRange.exists)
     }

@@ -11,20 +11,20 @@ private struct DropdownMenuAuditFixture: View {
     @ObservedObject var state: DropdownMenuAuditState
 
     var body: some View {
-        FoundationDropdownMenu {
+        DropdownMenu {
             Section(header: Text("My Account")) {
-                Button("Profile") {}
-                Button("API") {}.disabled(true)
+                SwiftUI.Button("Profile") {}
+                SwiftUI.Button("API") {}.disabled(true)
             }
             Menu("Invite users") {
-                Button("Email") {}
+                SwiftUI.Button("Email") {}
             }
         } trigger: {
             Text(state.title)
         }
         .disabled(!state.isEnabled)
         .frame(width: 360, height: 180)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
     }
 }
 
