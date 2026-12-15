@@ -44,13 +44,22 @@ def main():
         return subprocess.Popen([*client, "ui", "swipe", *points, "--duration", str(duration), "--delta", "4"])
 
     def finish(process):
-        assert process.wait(timeout=10) == 0
+        try:
+            code = process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise
+        if code:
+            raise subprocess.CalledProcessError(code, process.args)
         time.sleep(0.35)
 
     rows = expect("Slide 1", "Bound selection: 1", "Previous", "Next", "Page 1 of 3", absent=("Slide 2", "Slide 3"))
-    assert not rows["Previous"]["enabled"]
+    if rows["Previous"]["enabled"]:
+        raise AssertionError("Previous must be disabled on the first slide")
     arrows = center(rows["Next"], "x") - center(rows["Previous"], "x")
-    assert (arrows < 0) == args.rtl
+    if (arrows < 0) != args.rtl:
+        raise AssertionError("Arrow order must follow the layout direction")
     original_x = center(rows["Slide 1"], "x")
     y = center(rows["Slide 1"], "y")
     original_next_y = center(rows["Next"], "y")
@@ -58,8 +67,10 @@ def main():
 
     if args.disabled:
         rows = expect("Next", "Activate slide 1", "Activated slide: 0")
-        assert not rows["Next"]["enabled"]
-        assert not rows["Activate slide 1"]["enabled"]
+        if rows["Next"]["enabled"]:
+            raise AssertionError("Next must be disabled")
+        if rows["Activate slide 1"]["enabled"]:
+            raise AssertionError("Slide actions must be disabled")
 
         process = swipe(original_x - direction * 95, y, original_x + direction * 130, y, 2)
         sampled_during_drag = False
@@ -70,27 +81,33 @@ def main():
                 if process.poll() is not None:
                     break
                 sampled_during_drag = True
-                assert "Bound selection: 1" in rows and "Slide 1" in rows, "Disabled carousel changed page during touch"
-                assert abs(center(rows["Slide 1"], "x") - original_x) <= 2, "Disabled carousel moved during touch"
+                if not {"Bound selection: 1", "Slide 1"} <= rows.keys():
+                    raise AssertionError("Disabled carousel changed page during touch")
+                if abs(center(rows["Slide 1"], "x") - original_x) > 2:
+                    raise AssertionError("Disabled carousel moved during touch")
                 time.sleep(0.08)
         finally:
             finish(process)
-        assert sampled_during_drag, "Expected to sample the slide while the touch was active"
+        if not sampled_during_drag:
+            raise AssertionError("Expected to sample the slide while the touch was active")
         rows = expect("Slide 1", "Bound selection: 1", absent=("Slide 2", "Slide 3"))
-        assert abs(center(rows["Slide 1"], "x") - original_x) <= 2, "Disabled carousel moved after touch"
+        if abs(center(rows["Slide 1"], "x") - original_x) > 2:
+            raise AssertionError("Disabled carousel moved after touch")
         tap("Next")
         tap("Activate slide 1")
         expect("Slide 1", "Bound selection: 1", "Activated slide: 0", absent=("Slide 2", "Slide 3"))
 
         finish(swipe(original_x, y + 35, original_x, y - 75, 0.65))
         rows = expect("Slide 1", "Bound selection: 1", "Next")
-        assert center(rows["Next"], "y") < original_next_y - 60, "Disabling Carousel must still allow parent scrolling"
+        if center(rows["Next"], "y") >= original_next_y - 60:
+            raise AssertionError("Disabling Carousel must still allow parent scrolling")
         tap("Jump to last slide")
         expect("Slide 3", "Bound selection: 3", absent=("Slide 1", "Slide 2"))
         print(f"PASS: disabled drag, taps, parent scrolling, and external selection ({'RTL' if args.rtl else 'LTR'})")
         return
 
-    assert "Adjustable" in rows["Page 1 of 3"]["traits"]
+    if "Adjustable" not in rows["Page 1 of 3"]["traits"]:
+        raise AssertionError("Page 1 status must expose its adjustment action")
     finish(swipe(original_x, y, original_x - direction * 125, y, 0.65))  # Beyond the first page.
     expect("Slide 1", "Bound selection: 1")
     finish(swipe(original_x, y, original_x + direction * 28, y, 0.60))  # Too short to change pages.
@@ -110,10 +127,13 @@ def main():
                 break
         time.sleep(0.08)
     finish(process)
-    assert moved_during_drag, "The current slide did not move before the binding changed"
+    if not moved_during_drag:
+        raise AssertionError("The current slide did not move before the binding changed")
     rows = expect("Slide 2", "Bound selection: 2", "Next", "Page 2 of 3", absent=("Slide 1", "Slide 3"))
-    assert "Adjustable" in rows["Page 2 of 3"]["traits"]
-    assert abs(center(rows["Next"], "y") - original_next_y - 52) <= 2, "The viewport must fit the current page"
+    if "Adjustable" not in rows["Page 2 of 3"]["traits"]:
+        raise AssertionError("Page 2 status must expose its adjustment action")
+    if abs(center(rows["Next"], "y") - original_next_y - 52) > 2:
+        raise AssertionError("The viewport must fit the current page")
     tap("Activate slide 2")
     expect("Activated slide: 2")
     tap("Previous")
@@ -122,15 +142,18 @@ def main():
     expect("Slide 2", "Bound selection: 2")
     tap("Jump to last slide")
     rows = expect("Slide 3", "Bound selection: 3", "Next", "Page 3 of 3", absent=("Slide 1", "Slide 2"))
-    assert not rows["Next"]["enabled"]
-    assert "Adjustable" in rows["Page 3 of 3"]["traits"]
+    if rows["Next"]["enabled"]:
+        raise AssertionError("Next must be disabled")
+    if "Adjustable" not in rows["Page 3 of 3"]["traits"]:
+        raise AssertionError("Page 3 status must expose its adjustment action")
 
     next_y = center(rows["Next"], "y")
     x = center(rows["Slide 3"], "x")
     y = center(rows["Slide 3"], "y") + 35
     finish(swipe(x, y, x, y - 110, 0.65))
     rows = expect("Slide 3", "Next", absent=("Slide 1", "Slide 2"))
-    assert center(rows["Next"], "y") < next_y - 60, "A vertical gesture must still scroll the parent"
+    if center(rows["Next"], "y") >= next_y - 60:
+        raise AssertionError("A vertical gesture must still scroll the parent")
     print(f"PASS: continuous drag, size, snap, bounds, taps, vertical scroll ({'RTL' if args.rtl else 'LTR'})")
 
 
