@@ -56,27 +56,26 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
         }
     }
 
+    @ViewBuilder
     private func split(size: CGSize, firstSize: CGFloat, available: CGFloat, divider: CGFloat, nova: Bool) -> some View {
-        let position = firstSize + divider / 2
-        return ZStack {
-            if axis == .horizontal {
-                HStack(spacing: 0) {
-                    first.frame(width: firstSize, height: nova ? size.height : nil).clipped()
-                    Color.clear.frame(width: divider).accessibilityHidden(true)
-                    second.frame(width: available - firstSize, height: nova ? size.height : nil).clipped()
-                }
+        // Keep the divider in the stack while the Nova hit area extends beyond its layout slot.
+        if axis == .horizontal {
+            HStack(spacing: 0) {
+                first.frame(width: firstSize, height: nova ? size.height : nil).clipped()
                 separator(available: available)
-                    .frame(width: nova ? min(44, size.width) : divider, height: size.height)
-                    .position(x: position, y: size.height / 2)
-            } else {
-                VStack(spacing: 0) {
-                    first.frame(width: nova ? size.width : nil, height: firstSize).clipped()
-                    Color.clear.frame(height: divider).accessibilityHidden(true)
-                    second.frame(width: nova ? size.width : nil, height: available - firstSize).clipped()
-                }
+                    .frame(width: nova ? min(44, size.width) : divider, height: nova ? size.height : nil)
+                    .frame(width: divider)
+                    .zIndex(1)
+                second.frame(width: available - firstSize, height: nova ? size.height : nil).clipped()
+            }
+        } else {
+            VStack(spacing: 0) {
+                first.frame(width: nova ? size.width : nil, height: firstSize).clipped()
                 separator(available: available)
-                    .frame(width: size.width, height: nova ? min(44, size.height) : divider)
-                    .position(x: size.width / 2, y: position)
+                    .frame(width: nova ? size.width : nil, height: nova ? min(44, size.height) : divider)
+                    .frame(height: divider)
+                    .zIndex(1)
+                second.frame(width: nova ? size.width : nil, height: available - firstSize).clipped()
             }
         }
     }
