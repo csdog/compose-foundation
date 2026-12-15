@@ -182,9 +182,9 @@ enum MacRadioGroupKeyboardAudit {
                 with: type, location: point, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                 eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
-            ) { NSApp.sendEvent(event) }
-            try? await Task.sleep(for: .milliseconds(180))
+            ) { NSApp.postEvent(event, atStart: false) }
         }
+        try? await Task.sleep(for: .milliseconds(180))
     }
 
     private static func require(_ condition: Bool, _ message: String) {
