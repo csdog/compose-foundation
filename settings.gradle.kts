@@ -10,6 +10,7 @@ pluginManagement {
                 // These markers are POM-only. Resolve their published implementations at the requested versions.
                 when (requested.id.id) {
                     "org.jetbrains.compose" -> useModule("org.jetbrains.compose:compose-gradle-plugin:$version")
+                    "org.jetbrains.kotlin.jvm" -> useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:$version")
                     "org.jetbrains.kotlin.plugin.compose" ->
                         useModule("org.jetbrains.kotlin:compose-compiler-gradle-plugin:$version")
                     "org.jetbrains.compose.hot-reload" ->
