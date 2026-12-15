@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationSeparator: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Separator: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
 

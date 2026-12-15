@@ -1,7 +1,22 @@
 import SwiftUI
 
-public struct FoundationSwitchStyle: ToggleStyle {
-    @Environment(\.foundationTheme) private var theme
+public struct Switch<Label: View>: View {
+    @Binding private var isOn: Bool
+    private let label: Label
+
+    public init(isOn: Binding<Bool>, @ViewBuilder label: () -> Label) {
+        self._isOn = isOn
+        self.label = label()
+    }
+
+    public var body: some View {
+        Toggle(isOn: $isOn) { label }
+            .toggleStyle(SwitchStyle())
+    }
+}
+
+public struct SwitchStyle: ToggleStyle {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.layoutDirection) private var layoutDirection
@@ -12,7 +27,7 @@ public struct FoundationSwitchStyle: ToggleStyle {
     @ViewBuilder
     public func makeBody(configuration: Configuration) -> some View {
         let palette = theme.palette(for: colorScheme)
-        if theme.preset == .nova {
+        if #available(iOS 15, macOS 12, *), theme.preset == .nova {
             novaSwitch(configuration, palette: palette)
         } else {
             nativeSwitch(configuration, tint: palette.primary)
@@ -26,8 +41,8 @@ public struct FoundationSwitchStyle: ToggleStyle {
         .toggleStyle(SwitchToggleStyle(tint: tint))
     }
 
-    @ViewBuilder
-    private func novaSwitch(_ configuration: Configuration, palette: FoundationPalette) -> some View {
+    @available(iOS 15, macOS 12, *)
+    private func novaSwitch(_ configuration: Configuration, palette: Palette) -> some View {
         let isOn = configuration.isOn
         let track = isOn ? palette.primary : palette.input.opacity(colorScheme == .dark ? 0.8 : 1)
         let thumb = colorScheme == .dark
@@ -35,7 +50,8 @@ public struct FoundationSwitchStyle: ToggleStyle {
             : palette.background
         let thumbOffset: CGFloat = layoutDirection == .rightToLeft ? -14 : 14
 
-        let control = Button {
+        return Button {
+            guard isEnabled else { return }
             configuration.isOn.toggle()
         } label: {
             HStack(spacing: 8) {
@@ -58,14 +74,9 @@ public struct FoundationSwitchStyle: ToggleStyle {
             .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
-
-        if #available(iOS 15, macOS 12, *) {
-            control.accessibilityRepresentation {
-                nativeSwitch(configuration, tint: palette.primary)
-                    .disabled(!isEnabled)
-            }
-        } else {
-            control.accessibilityValue(isOn ? Text("On") : Text("Off"))
+        .accessibilityRepresentation {
+            nativeSwitch(configuration, tint: palette.primary)
+                .disabled(!isEnabled)
         }
     }
 }
