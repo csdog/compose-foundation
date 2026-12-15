@@ -127,7 +127,7 @@ Radio Group 可按选项提供说明，标签和说明由同一个选项读出�
 | separator | 横纵向装饰性分隔线可用。边缘颜色和屏幕像素由 SwiftUI/theme 决定。 |
 | sheet | 原生 sheet 支持标题、内容、Done、Escape 和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和关闭后的触发器焦点。Compose 具备 top/end/bottom/start 方位与独立 header/footer/close slots。 |
 | shimmer | 支持开关、穿过内容的光带、减少动态效果。Compose 另有文本遮罩及可调颜色、宽度、方向、时序。 |
-| sidebar | 可开关侧栏，宽容器并排、窄容器遮罩。Compose 另有侧栏方位、collapsible/rail 策略、菜单 slots 和键盘快捷键。 |
+| sidebar | 可开关侧栏，宽容器并排、窄容器遮罩，支持逻辑起始侧或末尾侧。可见触发器绑定展开状态，带可配置的 Command+B。紧凑侧栏支持 Escape 关闭。紧凑关闭态截图、键盘和 RTL 待验，菜单 slots 与图标折叠仍待对齐。 |
 | skeleton | 支持静态主题占位圆角。Compose 默认包含 pulse 动画。 |
 | slider | 包装系统 Slider，支持范围和步长。Compose 的轨道、滑块外观、纵向布局和更多手势参数未移植。 |
 | spinner | 系统不定进度控件及无障碍标签。Compose 提供原有旋转外观和 size 参数。 |

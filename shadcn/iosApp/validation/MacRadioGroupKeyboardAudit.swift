@@ -105,10 +105,53 @@ enum MacRadioGroupKeyboardAudit {
             await press(forward, in: window)
             await press(space, in: window)
             require(state.selection == "regular" && state.writes == 9, "A disabled group does not write the binding")
+            await verifyDisabledOpacity(in: window)
             print("PASS: \(rightToLeft ? "RTL" : "LTR") Radio Group carries focus from clicks through repeated arrows and leaves with Tab")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyDisabledOpacity(in window: NSWindow) async {
+        let expected = await darkestPixel(of: Color.black.frame(width: 16, height: 16).opacity(0.5), in: window)
+        let enabled = await darkestPixel(of: opacityGroup(itemEnabled: true), in: window)
+        let itemDisabled = await darkestPixel(of: opacityGroup(itemEnabled: false), in: window)
+        let groupDisabled = await darkestPixel(of: opacityGroup(itemEnabled: true).disabled(true), in: window)
+        require(enabled < 0.1, "The enabled radio row should render black ink")
+        for opacity in [itemDisabled, groupDisabled] {
+            require(abs(opacity - expected) < 0.05, "Disabled radio rows must apply one 50% fade: \(opacity)")
+        }
+    }
+
+    private static func opacityGroup(itemEnabled: Bool) -> some View {
+        RadioGroup([Choice("Option", value: "option", isEnabled: itemEnabled)], selection: .constant("option"))
+    }
+
+    private static func darkestPixel<Content: View>(of content: Content, in window: NSWindow) async -> CGFloat {
+        var light = Palette.neutralLight
+        light.foreground = .black
+        light.primary = .black
+        let host = NSHostingView(rootView: content
+            .shadcnTheme(Theme(preset: .nova, light: light))
+            .environment(\.colorScheme, .light)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.white))
+        window.contentView = host
+        try? await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            preconditionFailure("The Radio Group audit window must render")
+        }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        var darkest: CGFloat = 1
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
+                    darkest = min(darkest, color.redComponent)
+                }
+            }
+        }
+        return darkest
     }
 
     private static func press(_ key: (UInt16, String), modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) async {
