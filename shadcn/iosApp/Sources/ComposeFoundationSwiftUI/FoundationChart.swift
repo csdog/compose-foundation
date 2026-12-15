@@ -246,11 +246,16 @@ public extension Shadcn {
                             RoundedRectangle(cornerRadius: 2)
                                 .fill(seriesColor(at: item, palette: palette))
                                 .frame(width: 10, height: 10)
+                                .fixedSize()
                             SwiftUI.Text(series[item].id)
                                 .foregroundColor(palette.mutedForeground)
                                 .lineLimit(1)
                             Spacer(minLength: 0)
-                            SwiftUI.Text(value).font(.system(.caption, design: .monospaced).weight(.medium))
+                            SwiftUI.Text(value)
+                                .font(.system(.caption, design: .monospaced).weight(.medium))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .layoutPriority(1)
                         }
                     }
                 }
@@ -260,6 +265,7 @@ public extension Shadcn {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .frame(width: width, alignment: .leading)
+            .clipped()
             .background(shape.fill(palette.background).shadow(radius: 8, y: 4))
             .overlay(shape.strokeBorder(palette.border.opacity(0.5)))
             .padding(.leading, leading)
