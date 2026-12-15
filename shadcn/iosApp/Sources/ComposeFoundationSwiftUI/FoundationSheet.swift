@@ -1,26 +1,13 @@
 import SwiftUI
 
-public struct FoundationSheet<SheetContent: View>: ViewModifier {
-    @Environment(\.foundationTheme) private var theme
+public struct Sheet<SheetContent: View>: ViewModifier {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 16
-    @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
-    #if os(macOS)
-    @State private var pendingDismissal: Task<Void, Never>?
-    @State private var backdropDismissalID: UUID?
-    #endif
 
-    private let transitionDuration: TimeInterval = 0.20
     private let title: String
-    private let description: String?
-    private let edge: Edge?
     private let onDismiss: () -> Void
-    private let footer: AnyView?
     private let sheetContent: () -> SheetContent
-    private var panelHeightLimit: CGFloat?
 
     public init(
         isPresented: Binding<Bool>,
@@ -36,265 +23,120 @@ public struct FoundationSheet<SheetContent: View>: ViewModifier {
         onDismiss: @escaping () -> Void,
         @ViewBuilder content: @escaping () -> SheetContent
     ) {
-        self.init(isPresented: isPresented, title: title, description: nil, edge: nil,
-                  onDismiss: onDismiss, footer: nil, content: content)
-    }
-
-    /// Positions the sheet on a logical edge. Apply to a container that fills the presentation area.
-    public init(
-        isPresented: Binding<Bool>,
-        title: String,
-        description: String? = nil,
-        side: Edge,
-        onDismiss: @escaping () -> Void = {},
-        @ViewBuilder content: @escaping () -> SheetContent
-    ) {
-        self.init(isPresented: isPresented, title: title, description: description, edge: side,
-                  onDismiss: onDismiss, footer: nil, content: content)
-    }
-
-    /// Adds a footer that stays visible when the content scrolls.
-    public init<Footer: View>(
-        isPresented: Binding<Bool>,
-        title: String,
-        description: String? = nil,
-        side: Edge,
-        onDismiss: @escaping () -> Void = {},
-        @ViewBuilder footer: () -> Footer,
-        @ViewBuilder content: @escaping () -> SheetContent
-    ) {
-        self.init(isPresented: isPresented, title: title, description: description, edge: side,
-                  onDismiss: onDismiss, footer: AnyView(footer()), content: content)
-    }
-
-    private init(
-        isPresented: Binding<Bool>, title: String, description: String?, edge: Edge?,
-        onDismiss: @escaping () -> Void, footer: AnyView?, @ViewBuilder content: @escaping () -> SheetContent
-    ) {
         self._isPresented = isPresented
         self.title = title
-        self.description = description
-        self.edge = edge
         self.onDismiss = onDismiss
-        self.footer = footer
         self.sheetContent = content
     }
 
-    /// Caps an edge presentation's height. Its body scrolls when content exceeds the available space.
-    public func maximumPanelHeight(_ height: CGFloat) -> Self {
-        var sheet = self
-        sheet.panelHeightLimit = height.isFinite && height > 0 ? height : nil
-        return sheet
-    }
-
-    @ViewBuilder
     public func body(content: Content) -> some View {
-        let palette = theme.palette(for: colorScheme)
-        if let edge {
-            content
-                .disabled(isPresented)
-                .allowsHitTesting(!isPresented)
-                .accessibilityHidden(isPresented)
-                .compositingGroup()
-                .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
-                .overlay(Group {
-                    if isPresented {
-                        GeometryReader { geometry in
-                            ZStack {
-                                Color.black.opacity(0.10)
-                                    .onTapGesture(perform: closeFromBackdrop)
-                                    .accessibilityHidden(true)
-                                positionedPanel(edge: edge, size: geometry.size, palette: palette)
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
-                        .transition(.opacity)
-                        .onDisappear(perform: notifyAfterDismissal)
-                    }
-                })
-                .animation(reduceMotion ? nil : .easeInOut(duration: transitionDuration), value: isPresented)
-                #if os(macOS)
-                .onChange(of: isPresented) { presented in
-                    if presented {
-                        pendingDismissal?.cancel()
-                        backdropDismissalID = nil
-                    }
-                }
-                .onDisappear { pendingDismissal?.cancel() }
-                #endif
-        } else {
-            content.sheet(isPresented: $isPresented, onDismiss: onDismiss) {
-                VStack(alignment: .leading, spacing: 12) {
-                    FoundationPresentationHeader(
-                        title: title, description: nil, alignment: .center,
-                        close: Button("Done", action: close), dismiss: close
-                    )
-                    sheetContent()
-                }
-                .padding(16)
-                .foregroundColor(palette.foreground)
-                .background(palette.card)
-                .accentColor(palette.primary)
-                .accessibilityAction(.escape) { close() }
+        AnyView(systemSheetBody(content: content))
+    }
+
+    private func systemSheetBody(content: Content) -> some View {
+        content.sheet(isPresented: nativePresentation, onDismiss: onDismiss) {
+            let palette = theme.palette(for: colorScheme)
+
+            VStack(alignment: .leading, spacing: 12) {
+                FoundationPresentationHeader(
+                    title: title, description: nil, alignment: .center,
+                    close: Button("Done", action: close), dismiss: close
+                )
+                sheetContent()
             }
-        }
-    }
-
-    private func positionedPanel(edge: Edge, size: CGSize, palette: FoundationPalette) -> some View {
-        let horizontal = edge == .leading || edge == .trailing
-        let edgeWidth = size.width * 0.75
-        let width = horizontal ? (size.width >= 640 ? min(edgeWidth, 384) : edgeWidth) : size.width
-
-        let height = min(size.height, panelHeightLimit ?? size.height)
-        return styledPanel(palette, fullHeight: horizontal)
-            .frame(width: max(1, width), height: horizontal ? height : nil)
-            .frame(maxHeight: horizontal ? nil : height)
-            .background(palette.card)
-            .overlay(
-                Rectangle().fill(palette.border)
-                    .frame(width: horizontal ? 1 : nil, height: horizontal ? nil : 1)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true),
-                alignment: borderAlignment(for: edge)
-            )
-            .compositingGroup()
-            .shadow(color: .black.opacity(0.12), radius: 8)
-            .transition(.move(edge: edge))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: panelAlignment(for: edge))
-    }
-
-    private func panelAlignment(for edge: Edge) -> Alignment {
-        switch edge {
-        case .top: return .top
-        case .bottom: return .bottom
-        case .leading: return .leading
-        case .trailing: return .trailing
-        }
-    }
-
-    private func borderAlignment(for edge: Edge) -> Alignment {
-        switch edge {
-        case .top: return .bottom
-        case .bottom: return .top
-        case .leading: return .trailing
-        case .trailing: return .leading
-        }
-    }
-
-    private func styledPanel(_ palette: FoundationPalette, fullHeight: Bool) -> some View {
-        let heading = Text(title)
-            .font(.system(size: titleSize, weight: .medium))
-            .accessibilityAddTraits(.isHeader)
-        let closeControl = Button(action: close) {
-            Image(systemName: "xmark")
-                .font(.system(size: 12))
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PlainButtonStyle())
-        .foregroundColor(palette.mutedForeground)
-        .accessibilityLabel(Text("Close"))
-        .keyboardShortcut(.cancelAction)
-
-        return Group {
-            if #available(iOS 17, macOS 14, *) {
-                FoundationPresentationFocus(heading: heading, close: closeControl, onActivate: close) { heading, close in
-                    regions(heading: heading, close: close, palette: palette, fullHeight: fullHeight)
-                }
-            } else {
-                regions(heading: heading, close: closeControl, palette: palette, fullHeight: fullHeight)
-            }
-        }
-        .foregroundColor(palette.foreground)
-        .accentColor(palette.primary)
-        .accessibilityElement(children: .contain)
-        .accessibilityAction(.escape) { close() }
-    }
-
-    private func regions<Heading: View, Close: View>(
-        heading: Heading, close: Close, palette: FoundationPalette, fullHeight: Bool
-    ) -> some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                heading.padding(.trailing, 28)
-                if let description {
-                    Text(description)
-                        .font(.system(size: descriptionSize))
-                        .foregroundColor(palette.mutedForeground)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
-            .overlay(close, alignment: .topTrailing)
-            .layoutPriority(1)
-
-            let content = sheetContent()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
-            if fullHeight {
-                ScrollView { content }
-            } else if #available(iOS 16, macOS 13, *) {
-                ViewThatFits(in: .vertical) {
-                    content.fixedSize(horizontal: false, vertical: true)
-                    ScrollView { content }
-                }
-            } else {
-                ScrollView { content }
-            }
-
-            if let footer {
-                footer
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .layoutPriority(1)
-            }
+            .foregroundColor(palette.foreground)
+            .background(palette.card)
+            .accentColor(palette.primary)
+                .environment(\.sheetCloseAction, close)
+                .accessibilityAction(.escape) { close() }
         }
     }
 
-    private func closeFromBackdrop() {
-        guard isPresented else { return }
-        foundationEndEditingBeforeBackdropDismissal()
-        #if os(macOS)
-        if #available(macOS 14, *) {
-            // Wait for the panel and its native field to leave the hierarchy before the caller sets focus.
-            let id = UUID()
-            backdropDismissalID = id
-            withAnimation(
-                reduceMotion ? nil : .easeInOut(duration: transitionDuration), completionCriteria: .removed,
-                { close() },
-                completion: {
-                    DispatchQueue.main.async {
-                        guard !isPresented, backdropDismissalID == id else { return }
-                        onDismiss()
-                    }
-                }
-            )
-            return
-        }
-        #endif
-        close()
-    }
-
-    private func notifyAfterDismissal() {
-        guard !isPresented else { return }
-        #if os(macOS)
-        guard backdropDismissalID == nil else { return }
-        // A departing AppKit field editor can clear focus while the edge transition is still running.
-        pendingDismissal?.cancel()
-        let delay = reduceMotion ? 0 : UInt64(transitionDuration * 1_000_000_000)
-        pendingDismissal = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: delay) } catch { return }
-            guard !Task.isCancelled, !isPresented else { return }
-            onDismiss()
-        }
-        #else
-        DispatchQueue.main.async {
-            if !isPresented { onDismiss() }
-        }
-        #endif
+    private var nativePresentation: Binding<Bool> {
+        let presentation = $isPresented
+        return Binding(
+            get: { presentation.wrappedValue },
+            set: { requested, transaction in
+                // SwiftUI can write false again after the owner has already dismissed the sheet.
+                guard presentation.wrappedValue != requested else { return }
+                presentation.transaction(transaction).wrappedValue = requested
+            }
+        )
+        .transaction(presentation.transaction)
     }
 
     private func close() {
-        isPresented = false
+        if isPresented { isPresented = false }
+    }
+}
+
+/// A button that toggles the same presentation binding used by a `Sheet`.
+public struct SheetTrigger<Label: View>: View {
+    @Binding private var isPresented: Bool
+    private let label: Label
+    private let usesDefaultStyle: Bool
+
+    public init(isPresented: Binding<Bool>, @ViewBuilder label: () -> Label) {
+        self.init(isPresented: isPresented, usesDefaultStyle: false, label: label())
+    }
+
+    private init(isPresented: Binding<Bool>, usesDefaultStyle: Bool, label: Label) {
+        self._isPresented = isPresented
+        self.usesDefaultStyle = usesDefaultStyle
+        self.label = label
+    }
+
+    public var body: some View {
+        let button = Button(action: { isPresented.toggle() }) { label }
+            .accessibilityValue(isPresented ? Text("Expanded") : Text("Collapsed"))
+        if usesDefaultStyle {
+            button.buttonStyle(Shadcn.ButtonStyle())
+        } else {
+            button
+        }
+    }
+}
+
+public extension SheetTrigger where Label == Text {
+    init(_ title: String, isPresented: Binding<Bool>) {
+        self.init(isPresented: isPresented, usesDefaultStyle: true, label: Text(title))
+    }
+}
+
+/// An icon button that closes the containing Sheet.
+public struct SheetClose<Icon: View>: View {
+    @Environment(\.sheetCloseAction) private var dismiss
+    private let closeLabel: String
+    private let icon: Icon
+
+    public init(accessibilityLabel: String = "Close", @ViewBuilder icon: () -> Icon) {
+        self.closeLabel = accessibilityLabel
+        self.icon = icon()
+    }
+
+    public var body: some View {
+        Shadcn.Button(variant: .ghost, size: .iconSmall, action: { dismiss?() }) {
+            icon
+        }
+        .disabled(dismiss == nil)
+        .accessibilityLabel(Text(closeLabel))
+    }
+}
+
+public extension SheetClose where Icon == Image {
+    init(accessibilityLabel: String = "Close") {
+        self.init(accessibilityLabel: accessibilityLabel) { Image(systemName: "xmark") }
+    }
+}
+
+private struct SheetCloseActionKey: EnvironmentKey {
+    static let defaultValue: (@MainActor () -> Void)? = nil
+}
+
+private extension EnvironmentValues {
+    var sheetCloseAction: (@MainActor () -> Void)? {
+        get { self[SheetCloseActionKey.self] }
+        set { self[SheetCloseActionKey.self] = newValue }
     }
 }

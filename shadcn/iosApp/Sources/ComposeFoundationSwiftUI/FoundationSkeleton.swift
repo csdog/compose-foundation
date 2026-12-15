@@ -1,7 +1,7 @@
 import SwiftUI
 
-public struct FoundationSkeleton: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Skeleton: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let radius: CGFloat?
@@ -11,8 +11,7 @@ public struct FoundationSkeleton: View {
     }
 
     public var body: some View {
-        let defaultRadius = theme.preset == .nova ? max(0, theme.cornerRadius - 2) : theme.cornerRadius
-        return RoundedRectangle(cornerRadius: radius ?? defaultRadius)
+        RoundedRectangle(cornerRadius: radius ?? theme.cornerRadius)
             .fill(theme.palette(for: colorScheme).secondary)
             .accessibilityHidden(true)
     }

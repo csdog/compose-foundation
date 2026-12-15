@@ -1,6 +1,9 @@
 import SwiftUI
 
-public struct FoundationPalette: Sendable {
+/// Compose component names that also exist in Apple frameworks.
+public enum Shadcn {}
+
+public struct Palette: Sendable {
     public var background: Color
     public var foreground: Color
     public var primary: Color
@@ -53,11 +56,11 @@ public struct FoundationPalette: Sendable {
     )
 
     var novaDarkOutlineFill: Color {
-        input.opacity(0.3)
+        return input.opacity(0.3)
     }
 }
 
-public enum FoundationStylePreset: String, CaseIterable, Sendable {
+public enum StylePreset: String, CaseIterable, Sendable {
     case vega, nova, maia, lyra, mira, luma, sera, rhea
 
     struct Metrics {
@@ -66,6 +69,7 @@ public enum FoundationStylePreset: String, CaseIterable, Sendable {
         let popoverRadius: CGFloat
         let buttonPadding: CGFloat
         let buttonHeight: CGFloat
+        let inputHeight: CGFloat
         let inputPadding: CGFloat
         let cardPadding: CGFloat
         let popoverPadding: CGFloat
@@ -77,49 +81,49 @@ public enum FoundationStylePreset: String, CaseIterable, Sendable {
         switch self {
         case .vega:
             return Metrics(controlRadius: 8, cardRadius: 14, popoverRadius: 8,
-                           buttonPadding: 10, buttonHeight: 36, inputPadding: 10, cardPadding: 24, popoverPadding: 16,
+                           buttonPadding: 10, buttonHeight: 36, inputHeight: 36, inputPadding: 10, cardPadding: 24, popoverPadding: 16,
                            transition: 0.20, visibility: 0.15)
         case .nova:
             return Metrics(controlRadius: 10, cardRadius: 14, popoverRadius: 10,
-                           buttonPadding: 10, buttonHeight: 32, inputPadding: 10, cardPadding: 16, popoverPadding: 10,
+                           buttonPadding: 10, buttonHeight: 32, inputHeight: 32, inputPadding: 10, cardPadding: 16, popoverPadding: 10,
                            transition: 0.10, visibility: 0.075)
         case .maia:
             return Metrics(controlRadius: 32, cardRadius: 16, popoverRadius: 16,
-                           buttonPadding: 12, buttonHeight: 36, inputPadding: 12, cardPadding: 24, popoverPadding: 16,
+                           buttonPadding: 12, buttonHeight: 36, inputHeight: 36, inputPadding: 12, cardPadding: 24, popoverPadding: 16,
                            transition: 0.30, visibility: 0.20)
         case .lyra:
             return Metrics(controlRadius: 0, cardRadius: 0, popoverRadius: 0,
-                           buttonPadding: 10, buttonHeight: 32, inputPadding: 10, cardPadding: 16, popoverPadding: 10,
+                           buttonPadding: 10, buttonHeight: 32, inputHeight: 32, inputPadding: 10, cardPadding: 16, popoverPadding: 10,
                            transition: 0.15, visibility: 0.10)
         case .mira:
             return Metrics(controlRadius: 4, cardRadius: 6, popoverRadius: 6,
-                           buttonPadding: 8, buttonHeight: 28, inputPadding: 8, cardPadding: 16, popoverPadding: 10,
+                           buttonPadding: 8, buttonHeight: 28, inputHeight: 28, inputPadding: 8, cardPadding: 16, popoverPadding: 10,
                            transition: 0.12, visibility: 0.08)
         case .luma:
             return Metrics(controlRadius: 32, cardRadius: 32, popoverRadius: 24,
-                           buttonPadding: 12, buttonHeight: 36, inputPadding: 12, cardPadding: 24, popoverPadding: 16,
+                           buttonPadding: 12, buttonHeight: 36, inputHeight: 36, inputPadding: 12, cardPadding: 24, popoverPadding: 16,
                            transition: 0.40, visibility: 0.25)
         case .sera:
             return Metrics(controlRadius: 0, cardRadius: 0, popoverRadius: 0,
-                           buttonPadding: 24, buttonHeight: 40, inputPadding: 0, cardPadding: 32, popoverPadding: 16,
+                           buttonPadding: 24, buttonHeight: 40, inputHeight: 40, inputPadding: 0, cardPadding: 32, popoverPadding: 16,
                            transition: 0.20, visibility: 0.15)
         case .rhea:
             return Metrics(controlRadius: 16, cardRadius: 24, popoverRadius: 24,
-                           buttonPadding: 12, buttonHeight: 32, inputPadding: 10, cardPadding: 20, popoverPadding: 16,
+                           buttonPadding: 12, buttonHeight: 32, inputHeight: 32, inputPadding: 10, cardPadding: 20, popoverPadding: 16,
                            transition: 0.35, visibility: 0.20)
         }
     }
 }
 
-public struct FoundationTheme: Sendable {
-    public var light: FoundationPalette
-    public var dark: FoundationPalette
+public struct Theme: Sendable {
+    public var light: Palette
+    public var dark: Palette
     public var cornerRadius: CGFloat
-    public let preset: FoundationStylePreset?
+    public let preset: StylePreset?
 
     public init(
-        light: FoundationPalette = .neutralLight,
-        dark: FoundationPalette = .neutralDark,
+        light: Palette = .neutralLight,
+        dark: Palette = .neutralDark,
         cornerRadius: CGFloat = 8
     ) {
         self.light = light
@@ -129,9 +133,9 @@ public struct FoundationTheme: Sendable {
     }
 
     public init(
-        preset: FoundationStylePreset,
-        light: FoundationPalette = .neutralLight,
-        dark: FoundationPalette = .neutralDark,
+        preset: StylePreset,
+        light: Palette = .neutralLight,
+        dark: Palette = .neutralDark,
         cornerRadius: CGFloat? = nil
     ) {
         self.light = light
@@ -140,7 +144,7 @@ public struct FoundationTheme: Sendable {
         self.preset = preset
     }
 
-    public func palette(for colorScheme: ColorScheme) -> FoundationPalette {
+    public func palette(for colorScheme: ColorScheme) -> Palette {
         colorScheme == .dark ? dark : light
     }
 
@@ -166,7 +170,7 @@ public struct FoundationTheme: Sendable {
     }
 }
 
-public struct FoundationChoice<Value: Hashable>: Identifiable {
+public struct Choice<Value: Hashable>: Identifiable {
     public var id: Value { value }
     public let value: Value
     public let title: String
@@ -180,30 +184,30 @@ public struct FoundationChoice<Value: Hashable>: Identifiable {
 }
 
 /// Choices share a selection model across groups. Each value should be unique within the control.
-public struct FoundationChoiceGroup<Value: Hashable> {
+public struct ChoiceGroup<Value: Hashable> {
     public let title: String?
-    public let choices: [FoundationChoice<Value>]
+    public let choices: [Choice<Value>]
 
-    public init(_ title: String? = nil, choices: [FoundationChoice<Value>]) {
+    public init(_ title: String? = nil, choices: [Choice<Value>]) {
         self.title = title
         self.choices = choices
     }
 }
 
 private struct FoundationThemeKey: EnvironmentKey {
-    static let defaultValue = FoundationTheme()
+    static let defaultValue = Theme()
 }
 
 public extension EnvironmentValues {
-    var foundationTheme: FoundationTheme {
+    var shadcnTheme: Theme {
         get { self[FoundationThemeKey.self] }
         set { self[FoundationThemeKey.self] = newValue }
     }
 }
 
 public extension View {
-    func foundationTheme(_ theme: FoundationTheme) -> some View {
-        environment(\.foundationTheme, theme)
+    func shadcnTheme(_ theme: Theme) -> some View {
+        environment(\.shadcnTheme, theme)
     }
 }
 
