@@ -109,8 +109,14 @@ final class CommandUITests: XCTestCase {
         let app = launchFixture("--command-dialog-interaction", options: ["--command-dialog-focus-close"])
         app.buttons["Open command palette"].tap()
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.textFields["Search commands"].exists)
-        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        let search = app.textFields["Search commands"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertFalse(keyboard.waitForExistence(timeout: 1),
+                       "Search must stay unfocused while initial dialog focus settles")
+        search.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5),
+                      "The keyboard should appear when the user explicitly focuses Search")
     }
 
     @MainActor
