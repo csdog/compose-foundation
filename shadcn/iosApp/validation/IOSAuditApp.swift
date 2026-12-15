@@ -1860,13 +1860,26 @@ private struct TextFieldScreenshotFixture: View {
             switch example {
             case .input:
                 fieldLabel("API Key")
-                Input("API Key", text: $value, placeholder: "sk-...", secure: true)
+                SecureField("sk-...", text: $value)
+                    .textFieldStyle(.plain)
+                    .foregroundColor(palette.foreground)
+                    .padding(.horizontal, theme.preset?.metrics.inputPadding ?? 12)
+                    .frame(minHeight: 44)
+                    .background {
+                        let height = theme.preset?.metrics.inputHeight ?? 32
+                        let shape = RoundedRectangle(cornerRadius: min(theme.cornerRadius, 22))
+                        shape.fill(palette.card)
+                            .overlay(shape.strokeBorder(palette.input))
+                            .frame(height: height)
+                    }
+                    .accessibilityLabel(Text("API Key"))
                     .font(fieldFont)
                     .padding(.top, 2)
                 description("Your API key is encrypted and stored securely.", palette: palette)
                     .padding(.top, 3)
             case .basicInput:
-                Input("Text", text: $value, placeholder: "Enter text")
+                Input("Enter text", text: $value)
+                    .accessibilityLabel(Text("Text"))
                     .font(fieldFont)
             case .textarea:
                 Textarea("Message", text: $value, placeholder: "Type your message here.")
