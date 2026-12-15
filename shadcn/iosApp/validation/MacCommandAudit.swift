@@ -102,7 +102,8 @@ enum MacCommandAudit {
             sendKey(34, "i", in: window)
             await press(36, "\r", in: window)
             require(state.query == "bi", "Native text editing did not update the query binding")
-            require(state.actions == ["profile", "billing"], "Return did not activate the filtered result exactly once")
+            require(state.actions == ["profile", "billing"],
+                    "Immediate Return must activate Billing exactly once, got: \(state.actions)")
 
             state.query = "no results"
             try? await Task.sleep(for: .milliseconds(180))
