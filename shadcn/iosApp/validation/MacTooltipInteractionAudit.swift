@@ -167,12 +167,23 @@ enum MacTooltipInteractionAudit {
             try? await Task.sleep(for: .milliseconds(100))
             require(darkPixels(in: host) > closed + 500, "The presentation binding displays the same bubble")
 
-            interaction.longPressed(presented: binding)
             state.visible = false
-            try? await Task.sleep(for: .milliseconds(180))
+            try? await Task.sleep(for: .milliseconds(100))
+            interaction.longPressed(presented: binding)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(!state.visible && darkPixels(in: host) > closed + 500,
+                    "A long press shows a temporary bubble without changing the caller's binding")
+            try? await Task.sleep(for: .milliseconds(2000))
+            require(!state.visible && darkPixels(in: host) == closed, "A temporary bubble times out")
+
+            interaction.longPressed(presented: binding)
+            state.visible = true
+            try? await Task.sleep(for: .milliseconds(100))
+            state.visible = false
             state.visible = true
             try? await Task.sleep(for: .milliseconds(2000))
-            require(state.visible, "An old long-press timer cannot dismiss a replacement presentation")
+            require(state.visible && darkPixels(in: host) > closed + 500,
+                    "An old long-press timer cannot dismiss a replacement presentation")
 
             state.enabled = false
             try? await Task.sleep(for: .milliseconds(100))
@@ -180,8 +191,13 @@ enum MacTooltipInteractionAudit {
                     "Disabling the trigger dismisses and hides its hint")
 
             state.enabled = true
+            interaction.longPressed(presented: binding)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(interaction.isLongPressVisible, "A temporary hint must be active before removing its trigger")
             window.contentView = NSHostingView(rootView: TooltipKeyboardFixture(state: state, usesTooltip: false))
             try? await Task.sleep(for: .milliseconds(400))
+            require(!interaction.isLongPressVisible && !state.visible,
+                    "Removing the trigger clears the temporary hint without changing the binding")
             require(state.triggerFocused, "The control without a tooltip must have actual focus")
             pressEscape(in: window)
             try? await Task.sleep(for: .milliseconds(100))
