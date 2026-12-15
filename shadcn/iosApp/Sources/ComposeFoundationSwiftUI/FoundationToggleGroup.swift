@@ -181,6 +181,7 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
     var body: some View {
         let navigation = FoundationTabsNavigation(enabledValues: isEnabled ? choices.filter(\.isEnabled).map(\.value) : [])
         let target = cursor.flatMap { navigation.entryFocus(for: $0) } ?? navigation.enabledValues.first
+        let readyFocus = pendingFocus == target ? pendingFocus : nil
         ToggleGroupLayout(orientation: orientation, usesLegacyStyle: usesLegacyStyle) {
             ForEach(choices) { choice in
                 item(choice) {
@@ -188,9 +189,7 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
                     moveFocus(to: choice.value)
                     activate(choice.value)
                 }
-                .focusable(navigation.enabledValues.contains(choice.value)
-                    && (choice.value == (focused ?? target)
-                        || (choice.value == target && choice.value == pendingFocus)))
+                .focusable(target == choice.value)
                 .focused($focused, equals: choice.value)
                 .onKeyPress(.tab) {
                     cursor = choice.value
@@ -213,19 +212,14 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
             }
         }
         .onChange(of: focused) { previous, current in
-            guard current == nil, let previous else { return }
-            if navigation.enabledValues.contains(previous) {
-                // A handoff keeps its source focusable until the destination is ready.
-                // Losing an enabled stop therefore means that focus has left the group.
-                pendingFocus = nil
-            } else if pendingFocus == nil {
+            // Restore focus only when the previous item became unavailable.
+            if current == nil, let previous, !navigation.enabledValues.contains(previous), pendingFocus == nil {
                 pendingFocus = target
             }
         }
-        .task(id: pendingFocus) {
-            guard let request = pendingFocus, request == target else { return }
-            await Task.yield()
-            guard !Task.isCancelled, pendingFocus == request else { return }
+        .onChange(of: readyFocus) { _, request in
+            // Transfer in the view update that installs the new, sole tab stop.
+            guard let request, pendingFocus == request else { return }
             focused = request
             pendingFocus = nil
         }
