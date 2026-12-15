@@ -104,7 +104,9 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
                     moveFocus(to: choice.value)
                     selection = choice.value
                 }
-                .focusable(target == choice.value)
+                // Keep the current key responder until SwiftUI applies the requested focus move.
+                .focusable(target == choice.value || (pendingFocus != nil && focused == choice.value
+                    && navigation.enabledValues.contains(choice.value)))
                 .focused($focused, equals: choice.value)
                 .focusEffectDisabled(usesCustomFocusEffect)
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .space],

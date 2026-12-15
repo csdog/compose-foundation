@@ -98,7 +98,8 @@ enum MacRadioGroupKeyboardAudit {
             require(state.selection == "regular" && state.writes == 7, "An arrow after a click starts at the clicked option")
             sendKey(forward, in: window)
             await press(forward, in: window)
-            require(state.selection == "regular" && state.writes == 9, "Two rapid arrows both update automatic selection")
+            require(state.selection == "regular" && state.writes == 9,
+                    "Two rapid arrows selected \(state.selection ?? "nil") with \(state.writes) writes")
 
             state.enabled = false
             try? await Task.sleep(for: .milliseconds(180))
