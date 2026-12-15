@@ -85,23 +85,17 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var hasFocus: Bool
-    private final class NavigationState: ObservableObject {
-        @Published var cursor: Value?
-    }
-
-    @StateObject private var navigationState = NavigationState()
     let choices: [Choice<Value>]
     @Binding var selection: Value?
     let row: (Choice<Value>, Bool, @escaping () -> Void) -> Row
 
     var body: some View {
         let navigation = FoundationTabsNavigation(enabledValues: isEnabled ? choices.filter(\.isEnabled).map(\.value) : [])
-        let target = activeChoice(in: navigation)
+        let target = activeChoice(for: selection, in: navigation)
         VStack(alignment: .leading, spacing: 2) {
             ForEach(choices) { choice in
                 row(choice, hasFocus && target == choice.value) {
                     guard navigation.enabledValues.contains(choice.value) else { return }
-                    navigationState.cursor = choice.value
                     selection = choice.value
                     hasFocus = true
                 }
@@ -116,19 +110,17 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
                     phases: [.down, .repeat]) { key in
             handle(key, navigation: navigation)
         }
-        .onChange(of: selection) { _, selected in
-            if selected != navigationState.cursor { navigationState.cursor = nil }
-        }
     }
 
-    private func activeChoice(in navigation: FoundationTabsNavigation<Value>) -> Value? {
-        if let cursor = navigationState.cursor, navigation.enabledValues.contains(cursor) { return cursor }
-        return selection.flatMap { navigation.entryFocus(for: $0) } ?? navigation.enabledValues.first
+    private func activeChoice(for selected: Value?, in navigation: FoundationTabsNavigation<Value>) -> Value? {
+        selected.flatMap { navigation.entryFocus(for: $0) } ?? navigation.enabledValues.first
     }
 
     private func handle(_ key: KeyPress, navigation: FoundationTabsNavigation<Value>) -> KeyPress.Result {
-        guard key.modifiers.intersection([.command, .control, .option]).isEmpty,
-              let current = activeChoice(in: navigation) else { return .ignored }
+        guard key.modifiers.intersection([.command, .control, .option]).isEmpty else { return .ignored }
+        // Read the controlled value for each event, including repeated keys before the next render.
+        let selected = selection
+        guard let current = activeChoice(for: selected, in: navigation) else { return .ignored }
         let move: FoundationTabsNavigation<Value>.Move
         let rightToLeft: Bool
         switch key.key {
@@ -139,18 +131,13 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
             move = key.key == .upArrow ? .left : .right
             rightToLeft = false
         case .space:
-            if key.phase == .down, (navigationState.cursor ?? selection) != current {
-                navigationState.cursor = current
-                selection = current
-            }
+            if key.phase == .down, selected != current { selection = current }
             return .handled
         default:
             return .ignored
         }
         if let destination = navigation.destination(for: move, from: current, rightToLeft: rightToLeft),
-           destination != current {
-            // A second key event can arrive before SwiftUI refreshes the view and its binding.
-            navigationState.cursor = destination
+           destination != selected {
             selection = destination
         }
         return .handled
