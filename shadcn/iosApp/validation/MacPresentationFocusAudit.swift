@@ -8,6 +8,8 @@ private final class PresentationResult: ObservableObject {
     @Published var name = "Pedro"
     var triggerFocused = false
     var dismissals = 0
+    var vetoEdgeDismissal = false
+    var vetoedEdgeDismissals = 0
     var backgroundActivations = 0
     var underlyingActivations = 0
     var gapStarted: TimeInterval?
@@ -121,7 +123,7 @@ private struct PresentationProbe: View {
             .shadcnTheme(useNova ? Theme(preset: .nova) : theme)
         case .sheetTrailing, .sheetTrailingNova, .sheetLeading, .sheetTop, .sheetBottom, .sheetRTL:
             trigger.modifier(Sheet(
-                isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
+                isPresented: edgePresentation, title: "Audit sheet", description: "An edge presentation",
                 side: kind.sheetEdge, onDismiss: dismissed
             ) {
                 if kind == .sheetRTL {
@@ -147,6 +149,16 @@ private struct PresentationProbe: View {
                 content
             })
         }
+    }
+
+    private var edgePresentation: Binding<Bool> {
+        Binding(get: { state.presented }, set: { presented in
+            if !presented, state.vetoEdgeDismissal {
+                state.vetoedEdgeDismissals += 1
+            } else {
+                state.presented = presented
+            }
+        })
     }
 
     private var trigger: some View {
@@ -299,6 +311,18 @@ struct MacPresentationFocusAudit {
                     fail("The centered form must hold its AppKit field editor before the backdrop click", state)
                 }
                 let backdrop = NSPoint(x: kind == .sheetRTL ? 410 : 10, y: 10)
+                if kind == .sheetTrailing {
+                    guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else {
+                        fail("The trailing Sheet must have an active field editor before a vetoed close", state)
+                    }
+                    state.vetoEdgeDismissal = true
+                    click(backdrop, app: app)
+                    guard await waitUntil({ state.vetoedEdgeDismissals == 1 }),
+                          window.firstResponder === editor, state.presented, state.dismissals == 2 else {
+                        fail("Vetoing backdrop dismissal must leave the field editor and Sheet active", state)
+                    }
+                    state.vetoEdgeDismissal = false
+                }
                 click(backdrop, app: app)
                 if kind == .sheetTrailing {
                     click(backdrop, app: app)

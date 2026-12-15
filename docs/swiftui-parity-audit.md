@@ -484,3 +484,5 @@ iPad mini（A17 Pro，iOS 26.2）的 16 张 Sheet 图复拍逐字节一致。两
 macOS 实际窗口中点击 RTL Sheet 的 `FoundationInput`，从 `Pedro` 末尾向左移动光标后输入 `a`，绑定值为 `Pedrao`。点击遮罩关闭后焦点归还，其他呈现组件的回归通过。该 macOS runner 使用系统原有对齐策略，iOS 截图用于验收新策略。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46080927172/job/140779538561)
 
 当前提交保留主线 Input 的触控区域与主题尺寸，新增 Nova RTL 平台对齐策略。阿拉伯语安全框和 Sheet 用例需在当前提交复验。
+
+边缘 Sheet 的 macOS 关闭先请求修改绑定。调用方拒绝关闭时保留原字段编辑器。接受关闭后，等面板完成退场并从 AppKit 窗口移除，再调用 `onDismiss` 归还焦点。原生回归覆盖拒绝后再次关闭、重复点击遮罩、快速复开及单次回调。当前候选待 macOS 实际窗口复验。 [PR #41](https://github.com/csdog/compose-foundation/pull/41)
