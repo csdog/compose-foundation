@@ -19,19 +19,16 @@ SWIFT_FILENAMES = {
     "switch": "FoundationSwitchStyle.swift",
 }
 SWIFT_SUPPORT_FILES = {
-    "button-group": ("FoundationButtonStyle.swift",),
     "calendar": ("FoundationCalendarSelection.swift", "FoundationCalendarNavigation.swift"),
+    "code-block": ("FoundationButtonStyle.swift",),
+    "combobox": ("FoundationSearchTextField.swift",),
     "dialog": ("FoundationPresentationHeader.swift",),
-    "drawer": ("FoundationPresentationHeader.swift",),
-    "field": ("FoundationLabel.swift",),
-    "hover-card": ("FoundationPopover.swift",),
+    "drawer": ("FoundationPresentationHeader.swift", "FoundationButtonStyle.swift"),
     "menubar": ("FoundationMenuGroups.swift", "FoundationPopover.swift"),
     "navigation-menu": ("FoundationMenuGroups.swift", "FoundationPopover.swift"),
-    "pagination": ("FoundationButtonStyle.swift",),
     "sheet": ("FoundationPresentationHeader.swift", "FoundationButtonStyle.swift"),
     "tabs": ("FoundationTabsNavigation.swift",),
     "toast": ("FoundationButtonStyle.swift",),
-    "toggle-group": ("FoundationToggle.swift",),
 }
 PACKAGE = re.compile(r"^package ([\w.]+)", re.MULTILINE)
 IMPORT = re.compile(r"^import (com\.toutiaoyan\.compose\.[\w.]+)", re.MULTILINE)
