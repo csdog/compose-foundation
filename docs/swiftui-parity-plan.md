@@ -27,6 +27,10 @@ iPad 的 Calendar 日期网格需分别复验普通硬件键盘和系统「完�
 
 `CodeBlockCopyButton` 使用 Compose 的 slot 名称，可放入调用方的代码块标题或操作区。用 Swift Package 和独立 SwiftUI registry 验证公开入口。保留 iOS 14、macOS 11 的部署目标。用包含空白、换行和 Unicode 的内容验证剪贴板逐字节一致。核对复制后的可访问性标签和反馈，反馈应在超时、视图离开或输入字节改变时复位。输入替换用 Unicode 规范等价但 UTF-8 字节不同的文本。禁用后激活按钮，剪贴板应保留原内容。在 iPhone 模拟器和 macOS 原生窗口分别验收适用行为。
 
+## Sidebar 验收
+
+在紧凑和宽窗口中分别检查 LTR／RTL 的逻辑起止边。通过鼠标和默认 Command-B 核对受控状态切换，验证紧凑态 Escape 和点遮罩关闭，并保留原初始化器以及关闭快捷键的配置。iOS 采集收起态的深浅色截图。 [PR #69](https://github.com/csdog/compose-foundation/pull/69)
+
 ## Theme 与 Input 预设验收
 
 Input 的绘制高度走每套固定 shadcn 样式的尺寸角色，并随 Dynamic Type 调整。独立验收最小 44 pt 触控范围、错误与编辑状态、切换预设后的文本及保存计数。中心点击继续由原生编辑器处理，并验证公开调用方的 `.focused` 可以在已编辑状态请求或清除焦点。iOS 15 起额外验收未绘制区域收到的触摸。保留 iOS 14 与 macOS 11 的现有安装目标。 [固定上游样式](https://github.com/shadcn-ui/ui/tree/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles)
