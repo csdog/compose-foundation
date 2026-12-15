@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web motion comparison</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+  body { max-width: 100rem; margin: auto; padding: 1rem; }
+  header { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .75rem; }
+  input { width: 100%; margin: 0; }
+  main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  figure { margin: 0; }
+  img { display: block; width: 100%; border: 1px solid CanvasText; box-sizing: border-box; }
+  h1 { font-size: 1.25rem; }
+</style>
+<h1>Web motion comparison</h1>
+<header>
+  <input type="range" step="any" aria-label="Elapsed time from input">
+  <output></output>
+</header>
+<main></main>
+<p id="capture-method"></p>
+<script type="application/json" id="trace">__MOTION_TRACE__</script>
+<script>
+const trace = JSON.parse(document.querySelector("#trace").textContent);
+const slider = document.querySelector("input");
+const clock = document.querySelector("output");
+const method = document.querySelector("#capture-method");
+method.textContent = trace.captureMode === "surface"
+  ? "Each pane shows the latest browser surface sample. The interval brackets the browser request and result."
+  : "Each pane shows the last compositor frame at or before the selected time. A steady page may emit no new frames.";
+const sides = ["local", "reference"];
+const views = [];
+function milliseconds(value) {
+  return `${value.toFixed(1)} ms`;
+}
+for (const side of sides) {
+  const view = trace[side];
+  const figure = document.createElement("figure");
+  const caption = document.createElement("figcaption");
+  const image = document.createElement("img");
+  const link = document.createElement("a");
+  image.alt = `${side} browser frame`;
+  image.width = (trace.clip ?? trace.viewport).width;
+  image.height = (trace.clip ?? trace.viewport).height;
+  image.style.height = "auto";
+  link.href = view.after;
+  link.textContent = "Screenshot after capture";
+  figure.append(caption, image, link);
+  document.querySelector("main").append(figure);
+  views.push({ side, view, caption, image });
+}
+const sparse = views.filter(({ view }) => view.distinctAfterInput < 2).map(({ side }) => side);
+if (sparse.length) method.textContent += ` Too few distinct post-input frames to evaluate motion on: ${sparse.join(", ")}.`;
+slider.min = Math.max(...views.map(({ view }) => view.timeline[0].timeMs));
+slider.max = Math.max(trace.durationMs, ...views.map(({ view }) => view.timeline.at(-1).timeMs));
+slider.value = 0;
+function show() {
+  const time = Number(slider.value);
+  clock.value = milliseconds(time);
+  for (const { side, view, caption, image } of views) {
+    const frame = view.timeline.findLast((frame) => frame.timeMs <= time);
+    const windowLabel = frame.windowMs ? ` (${frame.windowMs.map(milliseconds).join(" to ")})` : "";
+    caption.textContent = `${side}: ${milliseconds(frame.timeMs)}${windowLabel}`;
+    if (image.getAttribute("src") !== frame.file) image.src = frame.file;
+  }
+}
+slider.addEventListener("input", show);
+show();
+</script>
+</html>

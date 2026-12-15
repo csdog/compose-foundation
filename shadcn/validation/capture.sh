@@ -5,16 +5,43 @@ platform="${1:?Pass the platform name}"
 output="${2:?Pass an absolute artifact directory}"
 shift 2
 passes=(actual)
+update=false
 if [[ "${1:-}" == --update-baselines ]]; then
   passes+=(repeat)
+  update=true
   shift
 fi
 swiftui=shadcn/iosApp
 plan=shadcn/validation/plan.json
+selection="$(python3 - "$plan" "$platform" "$@" <<'PYTHON'
+import json
+import sys
+
+path, platform, *requested = sys.argv[1:]
+with open(path) as source:
+    plan = json.load(source)
+if platform not in plan["platforms"]:
+    sys.exit(f"Unknown capture platform: {platform}")
+
+components = plan["components"]
+available = [slug for slug, config in components.items()
+             if platform in config.get("platforms", [platform])]
+unknown = [slug for slug in requested if slug not in components]
+if unknown:
+    sys.exit(f"Unknown capture components: {', '.join(unknown)}")
+unsupported = [slug for slug in requested if slug not in available]
+if unsupported:
+    sys.exit(f"Components unavailable on {platform}: {', '.join(unsupported)}")
+if not available:
+    sys.exit(f"No planned capture components on {platform}")
+
+print(*(requested or available), sep="\n")
+PYTHON
+)"
 components=()
 while IFS= read -r component; do
   components+=("$component")
-done < <(python3 -c 'import json, sys; print(*(sys.argv[2:] or json.load(open(sys.argv[1]))["components"]), sep="\n")' "$plan" "$@")
+done <<< "$selection"
 
 mkdir -p "$output"
 work="$(mktemp -d)"
@@ -26,10 +53,31 @@ case "$platform" in
     printf 'Playwright %s\n' "${PLAYWRIGHT_MODULE:?Set PLAYWRIGHT_MODULE to the installed Playwright entry point}"
     ;;
   cmp-desktop)
-    if [[ "${components[*]}" != popover ]]; then
-      echo "CMP Desktop capture currently supports Popover. Select --component popover." >&2
-      exit 2
+    mkdir "$work/desktop-fonts"
+    cp app/shared/src/commonMain/composeResources/font/geist_{regular,medium,semibold,bold}.ttf "$work/desktop-fonts/"
+    cp shadcn/validation/desktop-fonts.conf "$work/fonts.conf"
+    catalog_tests=()
+    popover_test=false
+    for component in "${components[@]}"; do
+      case "$component" in
+        button|tabs) catalog_tests+=(--tests "*ComponentBaselineCaptureTest.$component*") ;;
+        popover) popover_test=true ;;
+        *) echo "No CMP Desktop capture for $component" >&2; exit 2 ;;
+      esac
+    done
+    desktop_tasks=()
+    if (( "${#catalog_tests[@]}" )); then
+      desktop_tasks+=(:app:shared:jvmTest "${catalog_tests[@]}" --rerun)
     fi
+    if [[ "$popover_test" == true ]]; then
+      desktop_tasks+=(:shadcn:core:jvmTest --tests '*PopoverNovaScreenshotTest' --rerun)
+    fi
+    ;;
+  cmp-ios)
+    exec bash shadcn/validation/capture_component_ios.sh "$output" "$update" "${components[@]}"
+    ;;
+  jetpack-compose)
+    exec bash shadcn/validation/capture_jetpack_screenshots.sh "$output" "$update" "${components[@]}"
     ;;
   cmp-android)
     android_device="${ANDROID_SERIAL:?Set ANDROID_SERIAL to the running CMP simulator}"
@@ -54,9 +102,6 @@ if [[ "$platform" == swiftui-ios ]]; then
   cp "$swiftui/validation/IOSAuditInfo.plist" "$app/Info.plist"
   cp "$registry" "$app/registry.json"
   cp app/shared/src/commonMain/composeResources/font/geist_{medium,regular}.ttf "$app/"
-  if [[ " ${components[*]} " == *" scroll-area "* ]]; then
-    cp app/shared/src/commonMain/composeResources/drawable/scroll_area_art_{0,1,2}.jpg "$app/"
-  fi
   cp "$plan" "$app/parity-plan.json"
   xcrun --sdk iphonesimulator swiftc -sdk "$sdk" -parse-as-library -swift-version 6 \
     -target "$(uname -m)-apple-ios14.0-simulator" \
@@ -99,7 +144,7 @@ capture_ios_group() {
       else
         echo "iOS audit did not finish before its deadline" >&2
       fi
-      return 1
+      exit 1
     fi
     printf '%s\n' "$(cat "$mobile_output/result.txt")" >> "$output/$pass-render.txt"
     cp "$mobile_output"/*.png "$work/$pass/"
@@ -152,9 +197,10 @@ for pass in "${passes[@]}"; do
       ;;
     cmp-desktop)
       COMPONENT_PARITY_SCREENSHOT_DIR="$work/$pass" \
+        FONTCONFIG_FILE="$work/fonts.conf" \
+        XDG_CACHE_HOME="$work/cache" \
         JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Droborazzi.test.record=true" \
-        xvfb-run -a -s '-screen 0 1024x768x24' ./gradlew :shadcn:core:jvmTest \
-          --tests '*PopoverNovaScreenshotTest' --rerun --console=plain || capture_status=1
+        xvfb-run -a -s '-screen 0 1024x768x24' ./gradlew "${desktop_tasks[@]}" --console=plain || capture_status=1
       ;;
     swiftui-ios)
       python3 - "$work/$pass" <<'PYTHON' || capture_status=1
@@ -164,6 +210,12 @@ import sys
 from PIL import Image
 
 directory = Path(sys.argv[1])
+for capture in directory.glob("progress-*.png"):
+    with Image.open(capture) as image:
+        pixels = image.convert("RGB")
+        if pixels.getpixel((0, 0)) != pixels.getpixel((0, pixels.height - 1)):
+            raise ValueError(f"{capture.name}: the entire comparison viewport must use the theme background")
+
 for theme in ("light", "dark"):
     initial = directory / f"popover-default-initial-{theme}.png"
     if not initial.is_file():
@@ -179,18 +231,19 @@ PYTHON
       ;;
   esac
   for component in "${components[@]}"; do
-    ios_cases=''
     if [[ "$platform" == swiftui-ios ]]; then
-      ios_cases="$(python3 -c 'import json, sys; print(*(c["variant"] + ":" + c["status"] for c in json.load(open(sys.argv[1]))["components"][sys.argv[2]].get("platformCases", {}).get("swiftui-ios", [])), sep="\n")' "$plan" "$component")"
+      keys="$(python3 -c 'import json, sys; print(*(c["variant"] + ":" + c["status"] for c in json.load(open(sys.argv[1]))["components"][sys.argv[2]].get("platformCases", {}).get("swiftui-ios", [])), sep="\n")' "$plan" "$component")"
+    else
+      keys=''
     fi
-    if [[ -n "$ios_cases" ]]; then
+    if [[ -n "$keys" ]]; then
       while IFS= read -r key; do
         for theme in light dark; do
           destination="$output/$pass/$component/${key%%:*}/${key##*:}"
           mkdir -p "$destination"
           cp "$work/$pass/$component-${key/:/-}-$theme.png" "$destination/$theme.png" || capture_status=1
         done
-      done <<< "$ios_cases"
+      done <<< "$keys"
       continue
     fi
     destination="$output/$pass/$component/initial"
@@ -199,7 +252,13 @@ PYTHON
       case "$platform" in
         cmp-web) source="$output/browser/$pass/$component/desktop-$theme.png" ;;
         cmp-android) source="$output/device/$pass/$theme/$component.png" ;;
-        cmp-desktop) source="$work/$pass/popover_nova_basic_$theme.png" ;;
+        cmp-desktop)
+          if [[ "$component" == popover ]]; then
+            source="$work/$pass/popover_nova_basic_$theme.png"
+          else
+            source="$work/$pass/${component}_$theme.png"
+          fi
+          ;;
         swiftui-ios) source="$work/$pass/$component-$theme.png" ;;
       esac
       if [[ "$platform" == cmp-android ]]; then

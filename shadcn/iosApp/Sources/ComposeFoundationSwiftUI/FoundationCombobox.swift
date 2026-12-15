@@ -3,8 +3,8 @@ import SwiftUI
 import UIKit
 #endif
 
-public struct FoundationCombobox<Value: Hashable>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Combobox<Value: Hashable>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.font) private var inheritedFont
     @Environment(\.isEnabled) private var isEnabled
@@ -16,7 +16,7 @@ public struct FoundationCombobox<Value: Hashable>: View {
     @State private var highlighted: Value?
 
     private let title: String
-    private let groups: [FoundationChoiceGroup<Value>]
+    private let groups: [ChoiceGroup<Value>]
     private let selection: Selection
 
     private enum Selection {
@@ -24,21 +24,21 @@ public struct FoundationCombobox<Value: Hashable>: View {
         case multiple(Binding<Set<Value>>)
     }
 
-    public init(_ title: String, choices: [FoundationChoice<Value>], selection: Binding<Value?>) {
-        self.init(title, groups: [FoundationChoiceGroup(choices: choices)], selection: selection)
+    public init(_ title: String, choices: [Choice<Value>], selection: Binding<Value?>) {
+        self.init(title, groups: [ChoiceGroup(choices: choices)], selection: selection)
     }
 
-    public init(_ title: String, choices: [FoundationChoice<Value>], selection: Binding<Set<Value>>) {
-        self.init(title, groups: [FoundationChoiceGroup(choices: choices)], selection: selection)
+    public init(_ title: String, choices: [Choice<Value>], selection: Binding<Set<Value>>) {
+        self.init(title, groups: [ChoiceGroup(choices: choices)], selection: selection)
     }
 
-    public init(_ title: String, groups: [FoundationChoiceGroup<Value>], selection: Binding<Value?>) {
+    public init(_ title: String, groups: [ChoiceGroup<Value>], selection: Binding<Value?>) {
         self.title = title
         self.groups = groups
         self.selection = .single(selection)
     }
 
-    public init(_ title: String, groups: [FoundationChoiceGroup<Value>], selection: Binding<Set<Value>>) {
+    public init(_ title: String, groups: [ChoiceGroup<Value>], selection: Binding<Set<Value>>) {
         self.title = title
         self.groups = groups
         self.selection = .multiple(selection)
@@ -114,7 +114,7 @@ public struct FoundationCombobox<Value: Hashable>: View {
 
     private var isNova: Bool { theme.preset == .nova }
 
-    private func novaTriggerFill(_ palette: FoundationPalette) -> Color {
+    private func novaTriggerFill(_ palette: Palette) -> Color {
         if !isEnabled {
             return colorScheme == .dark ? palette.secondary : palette.input.opacity(0.55)
         }
@@ -131,17 +131,17 @@ public struct FoundationCombobox<Value: Hashable>: View {
         choices.filter { isSelected($0.value) }.map(\.title).joined(separator: ", ")
     }
 
-    private var choices: [FoundationChoice<Value>] {
+    private var choices: [Choice<Value>] {
         groups.flatMap(\.choices)
     }
 
-    private var matchingChoices: [[FoundationChoice<Value>]] {
+    private var matchingChoices: [[Choice<Value>]] {
         groups.map { group in
             group.choices.filter { query.isEmpty || $0.title.localizedStandardContains(query) }
         }
     }
 
-    private var enabledMatches: [FoundationChoice<Value>] {
+    private var enabledMatches: [Choice<Value>] {
         matchingChoices.flatMap { $0 }.filter(\.isEnabled)
     }
 
@@ -152,7 +152,7 @@ public struct FoundationCombobox<Value: Hashable>: View {
         }
     }
 
-    private func select(_ choice: FoundationChoice<Value>) {
+    private func select(_ choice: Choice<Value>) {
         guard choice.isEnabled else { return }
         switch selection {
         case let .single(binding):
@@ -211,7 +211,7 @@ public struct FoundationCombobox<Value: Hashable>: View {
         #endif
     }
 
-    private func results(palette: FoundationPalette) -> some View {
+    private func results(palette: Palette) -> some View {
         let matches = matchingChoices
         let visibleGroups = matches.indices.filter { !matches[$0].isEmpty }
         return VStack(alignment: .leading, spacing: 8) {
@@ -263,7 +263,7 @@ public struct FoundationCombobox<Value: Hashable>: View {
         .accessibilityAction(.escape) { isPresented = false }
     }
 
-    private func resultRow(_ choice: FoundationChoice<Value>, palette: FoundationPalette) -> some View {
+    private func resultRow(_ choice: Choice<Value>, palette: Palette) -> some View {
         #if os(macOS)
         let height: CGFloat = isNova ? 28 : 44
         #else
@@ -301,8 +301,9 @@ private struct FoundationComboboxSearchField: UIViewRepresentable {
     let submit: () -> Void
     let dismiss: () -> Void
 
-    func makeUIView(context: Context) -> SearchTextField {
-        let field = SearchTextField()
+    func makeUIView(context: Context) -> FoundationSearchTextField {
+        let field = FoundationSearchTextField()
+        field.activatesOnAttach = true
         field.placeholder = NSLocalizedString("Search", comment: "Combobox search prompt")
         field.borderStyle = .roundedRect
         field.font = .preferredFont(forTextStyle: .body)
@@ -310,62 +311,16 @@ private struct FoundationComboboxSearchField: UIViewRepresentable {
         field.autocapitalizationType = .none
         field.returnKeyType = .search
         field.delegate = field
-        field.addTarget(field, action: #selector(SearchTextField.updateQuery), for: .editingChanged)
+        field.addTarget(field, action: #selector(FoundationSearchTextField.updateQuery), for: .editingChanged)
         return field
     }
 
-    func updateUIView(_ field: SearchTextField, context: Context) {
+    func updateUIView(_ field: FoundationSearchTextField, context: Context) {
         if field.text != query { field.text = query }
         field.writeQuery = { query = $0 }
         field.move = move
         field.submit = submit
         field.dismiss = dismiss
-    }
-
-    final class SearchTextField: UITextField, UITextFieldDelegate {
-        var writeQuery: ((String) -> Void)?
-        var move: ((Int) -> Bool)?
-        var submit: (() -> Void)?
-        var dismiss: (() -> Void)?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            guard window != nil, !UIAccessibility.isVoiceOverRunning else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self, window != nil else { return }
-                becomeFirstResponder()
-            }
-        }
-
-        override var keyCommands: [UIKeyCommand]? {
-            guard markedTextRange == nil else { return super.keyCommands }
-            let inputs = [UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow, "\r", UIKeyCommand.inputEscape]
-            return inputs.map { input in
-                let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(handleCommand(_:)))
-                if #available(iOS 15, *) {
-                    command.wantsPriorityOverSystemBehavior = true
-                }
-                return command
-            }
-        }
-
-        @objc private func handleCommand(_ command: UIKeyCommand) {
-            guard markedTextRange == nil else { return }
-            switch command.input {
-            case UIKeyCommand.inputUpArrow: _ = move?(-1)
-            case UIKeyCommand.inputDownArrow: _ = move?(1)
-            case "\r": submit?()
-            case UIKeyCommand.inputEscape: dismiss?()
-            default: break
-            }
-        }
-
-        @objc func updateQuery() { writeQuery?(text ?? "") }
-
-        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
-            submit?()
-            return false
-        }
     }
 }
 #else

@@ -3,8 +3,8 @@ import SwiftUI
 import UIKit
 #endif
 
-public struct FoundationCarousel<Page: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Carousel<Page: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
