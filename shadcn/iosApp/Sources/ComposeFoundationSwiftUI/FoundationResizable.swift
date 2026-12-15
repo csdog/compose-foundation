@@ -51,45 +51,30 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
             let available = max(full - handle, 0)
             let firstSize = available * clamped(clamped(fraction) + delta(displacement, available: available))
 
-            if nova {
-                novaSplit(size: geometry.size, firstSize: firstSize, available: available, divider: handle)
-            } else if horizontal {
-                HStack(spacing: 0) {
-                    first.frame(width: firstSize).clipped()
-                    separator(available: available).frame(width: handle)
-                    second.frame(width: available - firstSize).clipped()
-                }
-            } else {
-                VStack(spacing: 0) {
-                    first.frame(height: firstSize).clipped()
-                    separator(available: available).frame(height: handle)
-                    second.frame(height: available - firstSize).clipped()
-                }
-            }
+            split(size: geometry.size, firstSize: firstSize, available: available, divider: handle, nova: nova)
         }
     }
 
-    private func novaSplit(size: CGSize, firstSize: CGFloat, available: CGFloat, divider: CGFloat) -> some View {
-        let horizontal = axis == .horizontal
+    private func split(size: CGSize, firstSize: CGFloat, available: CGFloat, divider: CGFloat, nova: Bool) -> some View {
         let position = firstSize + divider / 2
         return ZStack {
-            if horizontal {
+            if axis == .horizontal {
                 HStack(spacing: 0) {
-                    first.frame(width: firstSize, height: size.height).clipped()
+                    first.frame(width: firstSize, height: nova ? size.height : nil).clipped()
                     Color.clear.frame(width: divider).accessibilityHidden(true)
-                    second.frame(width: available - firstSize, height: size.height).clipped()
+                    second.frame(width: available - firstSize, height: nova ? size.height : nil).clipped()
                 }
                 separator(available: available)
-                    .frame(width: min(44, size.width), height: size.height)
+                    .frame(width: nova ? min(44, size.width) : divider, height: size.height)
                     .position(x: position, y: size.height / 2)
             } else {
                 VStack(spacing: 0) {
-                    first.frame(width: size.width, height: firstSize).clipped()
+                    first.frame(width: nova ? size.width : nil, height: firstSize).clipped()
                     Color.clear.frame(height: divider).accessibilityHidden(true)
-                    second.frame(width: size.width, height: available - firstSize).clipped()
+                    second.frame(width: nova ? size.width : nil, height: available - firstSize).clipped()
                 }
                 separator(available: available)
-                    .frame(width: size.width, height: min(44, size.height))
+                    .frame(width: size.width, height: nova ? min(44, size.height) : divider)
                     .position(x: size.width / 2, y: position)
             }
         }

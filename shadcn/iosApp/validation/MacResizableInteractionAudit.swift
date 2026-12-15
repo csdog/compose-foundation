@@ -5,6 +5,7 @@ import SwiftUI
 private final class ResizableAuditState: ObservableObject {
     @Published var fraction: CGFloat = 0.25
     @Published var enabled = true
+    @Published var preset = StylePreset.nova
 }
 
 private struct ResizableAuditFixture: View {
@@ -19,7 +20,7 @@ private struct ResizableAuditFixture: View {
             Text("Second")
         }
         .disabled(!state.enabled)
-        .shadcnTheme(Theme(preset: .nova))
+        .shadcnTheme(Theme(preset: state.preset))
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
     }
 }
@@ -56,6 +57,14 @@ enum MacResizableInteractionAudit {
             require(state, 0.35, "Forward arrow resizes by one step")
             await press(backward, window)
             require(state, 0.25, "Backward arrow returns to the original size")
+            state.preset = .vega
+            try? await Task.sleep(for: .milliseconds(250))
+            await press(forward, window)
+            require(state, 0.35, "The divider retains keyboard focus when switching to Vega")
+            state.preset = .nova
+            try? await Task.sleep(for: .milliseconds(250))
+            await press(backward, window)
+            require(state, 0.25, "The divider retains keyboard focus when returning to Nova")
             await press((115, "\u{F729}"), window)
             require(state, 0.2, "Home clamps to the lower bound")
             await press((119, "\u{F72B}"), window)
@@ -81,7 +90,7 @@ enum MacResizableInteractionAudit {
             try? await Task.sleep(for: .milliseconds(250))
             await press(forward, window)
             require(state, 0.35, "Disabled keyboard resizing leaves the fraction unchanged")
-            print("PASS: Resizable keyboard, bounds and divider drag, vertical=\(vertical), RTL=\(rightToLeft)")
+            print("PASS: Resizable keyboard, theme switching, bounds and divider drag, vertical=\(vertical), RTL=\(rightToLeft)")
             exit(0)
         }
         app.run()
