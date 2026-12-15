@@ -13,8 +13,6 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @Binding private var isPresented: Bool
     @State private var edgePresentation: UUID?
     @State private var legacyContentHeight: CGFloat?
-    @State private var novaHostShield = false
-    @State private var novaShieldRelease: Task<Void, Never>?
     #if os(macOS)
     @State private var backdropDismissal: (presentation: UUID, attempt: UUID)?
     @State private var edgeDismissalTask: Task<Void, Never>?
@@ -104,12 +102,14 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     private func sheetBody(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
         if let edge {
+            let blocksBackground = isPresented || edgePresentation != nil
             animateEdge(content
-                .disabled(isPresented)
-                .allowsHitTesting(!isPresented && (theme.preset != .nova || !novaHostShield))
-                .accessibilityHidden(isPresented)
+                .disabled(blocksBackground)
+                .allowsHitTesting(!blocksBackground)
+                .accessibilityHidden(blocksBackground)
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
+                .animation(backdropAnimation, value: isPresented)
                 .overlay(Group {
                     if theme.preset == .nova {
                         novaEdgeOverlay(edge: edge, palette: palette)
@@ -122,6 +122,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 }
                 .onChange(of: isPresented) { presented in
                     if presented { beginEdgePresentation() }
+                }
+                .onChange(of: edgePresentation) { presentation in
+                    if presentation == nil, !isPresented { onDismiss() }
                 }
         } else {
             systemSheetBody(content: content)
@@ -162,7 +165,20 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     private var edgeAnimation: Animation? {
-        reduceMotion ? nil : .easeInOut(duration: transitionDuration)
+        guard !reduceMotion else { return nil }
+        return theme.preset == .nova
+            ? .timingCurve(0.4, 0, 0.2, 1, duration: transitionDuration)
+            : .easeInOut(duration: transitionDuration)
+    }
+
+    private var backdropAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return theme.preset == .nova ? .timingCurve(0.4, 0, 0.2, 1, duration: 0.15) : edgeAnimation
+    }
+
+    private var backdropTransition: AnyTransition {
+        guard let backdropAnimation else { return .identity }
+        return .opacity.animation(backdropAnimation)
     }
 
     private func beginEdgePresentation() {
@@ -233,11 +249,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 edgeDismissalTask = nil
                 backdropDismissal = nil
                 edgePresentation = nil
-                onDismiss()
             }
             #else
             edgePresentation = nil
-            onDismiss()
             #endif
         }
     }
@@ -255,11 +269,11 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture {}
-                    .allowsHitTesting(novaHostShield && !isPresented)
+                    .allowsHitTesting(edgePresentation != nil && !isPresented)
                     .accessibilityHidden(true)
                 if isPresented {
                     backdrop
-                        .transition(reduceMotion ? .identity : .opacity.animation(.easeInOut(duration: 0.15)))
+                        .transition(backdropTransition)
                         .zIndex(1)
                 }
                 if isPresented {
@@ -270,24 +284,6 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .onAppear { novaHostShield = isPresented }
-        .onChange(of: isPresented, perform: updateNovaHostShield)
-        .onDisappear { novaShieldRelease?.cancel() }
-    }
-
-    private func updateNovaHostShield(_ presented: Bool) {
-        novaShieldRelease?.cancel()
-        if presented || reduceMotion {
-            novaHostShield = presented
-            return
-        }
-        // The scrim fades before the panel finishes. Block host taps until the panel's exit ends.
-        novaShieldRelease = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: UInt64(transitionDuration * 1_000_000_000)) }
-            catch { return }
-            guard !Task.isCancelled, !isPresented else { return }
-            novaHostShield = false
         }
     }
 

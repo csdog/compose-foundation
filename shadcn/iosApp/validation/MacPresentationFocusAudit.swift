@@ -173,6 +173,7 @@ private struct PresentationProbe: View {
                 }
             if kind != .sheetTrailingNova {
                 Button("Background action") { state.backgroundActivations += 1 }
+                    .keyboardShortcut("b", modifiers: [])
             }
             Spacer()
         }
@@ -184,6 +185,7 @@ private struct PresentationProbe: View {
                     state.backgroundActivations += 1
                     state.recordTap("host")
                 }
+                    .keyboardShortcut("b", modifiers: [])
                     .frame(width: 120, height: 44)
                     .padding(12)
             }
@@ -279,11 +281,26 @@ struct MacPresentationFocusAudit {
                 capture(app.keyWindow ?? window, to: location)
             }
             press(53, "\u{1b}", app: app)
+            if kind.rawValue.hasPrefix("sheet-"), !disablesAnimations,
+               !state.reduceMotion {
+                guard await waitUntil({ !state.presented }), state.dismissals == 1 else {
+                    fail("The edge Sheet did not enter its exit transition", state)
+                }
+                press(11, "b", app: app)
+            }
             guard await waitUntil({ !state.presented && state.dismissals == 2 && state.triggerFocused && window.isKeyWindow }) else {
                 fail("Escape did not dismiss the reopened presentation or restore focus", state)
             }
             guard state.backgroundActivations == 0 else { fail("Keyboard activated background content", state) }
             print("PASS: \(kind.rawValue) Escape dismisses the reopened presentation and restores the trigger")
+            if kind.rawValue.hasPrefix("sheet-") {
+                press(11, "b", app: app)
+                guard await waitUntil({ state.backgroundActivations == 1 }) else {
+                    fail("The background shortcut did not return after the edge Sheet exited", state)
+                }
+                state.backgroundActivations = 0
+                print("PASS: \(kind.rawValue) isolates background shortcuts until the exit completes")
+            }
             if kind == .sheetTrailingNova {
                 await verifyNovaDismissalHitTesting(state, in: window, app: app)
             }
