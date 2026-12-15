@@ -41,9 +41,11 @@ private struct TooltipKeyboardFixture: View {
 private struct TooltipAuditFixture: View {
     @ObservedObject var state: TooltipAuditState
     let interaction: FoundationTooltipInteraction
+    var onlyButtonDisabled = false
 
     var body: some View {
         Button("Hover") {}
+            .disabled(onlyButtonDisabled)
             .frame(width: 64, height: 32)
             .background(TooltipPointerProbe(state: state).accessibilityHidden(true))
             .modifier(Tooltip("Add to library", presentation: $state.visible, side: .bottom,
@@ -167,21 +169,65 @@ enum MacTooltipInteractionAudit {
             try? await Task.sleep(for: .milliseconds(100))
             require(darkPixels(in: host) > closed + 500, "The presentation binding displays the same bubble")
 
-            interaction.longPressed(presented: binding)
             state.visible = false
-            try? await Task.sleep(for: .milliseconds(180))
+            try? await Task.sleep(for: .milliseconds(100))
+            interaction.longPressed(presented: binding)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(!state.visible && darkPixels(in: host) > closed + 500,
+                    "A long press shows a temporary bubble without changing the caller's binding")
+            let timeout = ContinuousClock.now + .milliseconds(2400)
+            while interaction.isLongPressVisible && ContinuousClock.now < timeout {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            require(!interaction.isLongPressVisible, "The touch hint's timeout clears its visibility")
+            require(!state.visible, "The touch hint's timeout leaves the caller's binding unchanged")
+
+            let redrawDeadline = ContinuousClock.now + .milliseconds(300)
+            var pixels = darkPixels(in: host)
+            while pixels != closed && ContinuousClock.now < redrawDeadline {
+                try? await Task.sleep(for: .milliseconds(25))
+                pixels = darkPixels(in: host)
+            }
+            require(pixels == closed, "The temporary bubble disappears after timing out (pixels: \(pixels), expected: \(closed))")
+
+            interaction.longPressed(presented: binding)
+            interaction.pointerChanged(true, presented: binding, delay: delay)
+            require(state.visible && !interaction.isLongPressVisible,
+                    "An already visible hint hands off to hover before its reveal delay")
+            interaction.pointerChanged(false, presented: binding, delay: delay)
+            require(!state.visible, "Leaving after the handoff dismisses the hover hint")
+
+            let vetoedBinding = Binding(get: { state.visible }, set: { _ in })
+            interaction.longPressed(presented: vetoedBinding)
+            interaction.pointerChanged(true, presented: vetoedBinding, delay: delay)
+            require(!state.visible && interaction.isLongPressVisible,
+                    "A rejected hover presentation leaves the temporary hint visible")
+            interaction.pointerChanged(false, presented: vetoedBinding, delay: delay)
+            require(!interaction.isLongPressVisible, "Leaving cancels the remaining touch hint")
+
+            interaction.longPressed(presented: binding)
+            state.visible = true
+            try? await Task.sleep(for: .milliseconds(100))
+            state.visible = false
             state.visible = true
             try? await Task.sleep(for: .milliseconds(2000))
-            require(state.visible, "An old long-press timer cannot dismiss a replacement presentation")
+            require(state.visible && darkPixels(in: host) > closed + 500,
+                    "An old long-press timer cannot dismiss a replacement presentation")
 
             state.enabled = false
             try? await Task.sleep(for: .milliseconds(100))
             require(!state.visible && darkPixels(in: host) == closed,
                     "Disabling the trigger dismisses and hides its hint")
+            await verifyNativeHover(in: window, state: state, allowsHint: false)
 
             state.enabled = true
+            interaction.longPressed(presented: binding)
+            try? await Task.sleep(for: .milliseconds(100))
+            require(interaction.isLongPressVisible, "A temporary hint must be active before removing its trigger")
             window.contentView = NSHostingView(rootView: TooltipKeyboardFixture(state: state, usesTooltip: false))
             try? await Task.sleep(for: .milliseconds(400))
+            require(!interaction.isLongPressVisible && !state.visible,
+                    "Removing the trigger clears the temporary hint without changing the binding")
             require(state.triggerFocused, "The control without a tooltip must have actual focus")
             pressEscape(in: window)
             try? await Task.sleep(for: .milliseconds(100))
@@ -242,14 +288,22 @@ enum MacTooltipInteractionAudit {
                     print("Tooltip arrow passed for \(direction), \(side)")
                 }
             }
+            let disabledButtonState = TooltipAuditState()
+            window.contentView = NSHostingView(rootView: TooltipAuditFixture(
+                state: disabledButtonState, interaction: FoundationTooltipInteraction(), onlyButtonDisabled: true
+            ))
+            try? await Task.sleep(for: .milliseconds(250))
+            await verifyNativeHover(in: window, state: disabledButtonState)
             await verifyWrapping(in: window)
-            print("PASS: Tooltip preserves hover and keyboard behavior, wraps long content, and points toward its trigger in LTR and RTL")
+            print("PASS: Tooltip verifies hover, keyboard dismissal, disabled-button hints, wrapping, and LTR/RTL placement")
             exit(0)
         }
         app.run()
     }
 
-    private static func verifyNativeHover(in window: NSWindow, state: TooltipAuditState) async {
+    private static func verifyNativeHover(
+        in window: NSWindow, state: TooltipAuditState, allowsHint: Bool = true
+    ) async {
         guard let probe = state.pointerProbe, probe.window === window, !probe.bounds.isEmpty,
               let content = window.contentView else {
             require(false, "The native tracking probe must be attached to the visible trigger")
@@ -270,8 +324,13 @@ enum MacTooltipInteractionAudit {
         movePointer(to: inside, in: window)
         try? await Task.sleep(for: .milliseconds(350))
         checkPointerDelivery(in: window, trigger: trigger, expectedInside: true, delivered: probe.entries > firstEntry)
-        require(state.visible && window.isKeyWindow,
-                "An AppKit-tracked pointer entry reveals the hint without changing windows")
+        require(state.visible == allowsHint && window.isKeyWindow,
+                "Pointer entry must show the hint only when the tooltip trigger is enabled")
+        if !allowsHint {
+            movePointer(to: outside, in: window)
+            try? await Task.sleep(for: .milliseconds(180))
+            return
+        }
 
         pressEscape(in: window)
         try? await Task.sleep(for: .milliseconds(350))
