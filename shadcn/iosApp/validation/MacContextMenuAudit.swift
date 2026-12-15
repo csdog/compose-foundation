@@ -44,6 +44,7 @@ enum MacContextMenuAudit {
                 SwiftUI.Button("Reload") { probe.reloaded += 1 }
             })
             .frame(width: 440, height: 300)
+            .background(Color(.sRGB, red: 0, green: 0, blue: 1))
             .shadcnTheme(Theme(preset: .nova)))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 300),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -61,6 +62,7 @@ enum MacContextMenuAudit {
             try? await Task.sleep(for: .milliseconds(400))
             guard window.isKeyWindow else { fail("The audit window needs focus") }
             let point = NSPoint(x: 104, y: 118)
+            verifyTransparentOutline(in: host, at: point)
             for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
                 guard let event = NSEvent.mouseEvent(
                     with: type, location: point, modifierFlags: [],
@@ -73,10 +75,24 @@ enum MacContextMenuAudit {
             guard probe.opened else { fail("The outline did not open a native menu after right-click") }
             guard probe.disabledForward else { fail("Forward was not marked disabled in the native menu") }
             guard probe.reloaded == 1 else { fail("The Reload menu action did not execute exactly once") }
-            print("PASS: Context Menu opens from blank outline space and skips a disabled item with Down and Return")
+            print("PASS: Context Menu preserves its underlying surface, opens from blank space, and skips disabled items")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyTransparentOutline(in view: NSView, at point: NSPoint) {
+        view.layoutSubtreeIfNeeded()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            fail("Could not capture the outline on its backing surface")
+        }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let x = Int(point.x * CGFloat(bitmap.pixelsWide) / view.bounds.width)
+        let y = Int(point.y * CGFloat(bitmap.pixelsHigh) / view.bounds.height)
+        guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+              color.blueComponent > 0.75, color.redComponent < 0.25, color.greenComponent < 0.25 else {
+            fail("The outline covered the backing surface at the blank hit target")
+        }
     }
 
     private static func fail(_ message: String) -> Never {

@@ -60,6 +60,7 @@ final class CommandUITests: XCTestCase {
 
         trigger.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Calendar"].exists)
         app.buttons["Close"].tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
