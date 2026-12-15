@@ -96,12 +96,14 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     private func sheetBody(content: Content) -> some View {
         let palette = theme.palette(for: colorScheme)
         if let edge {
+            let blocksBackground = isPresented || edgePresentation != nil
             animateEdge(content
-                .disabled(isPresented)
-                .allowsHitTesting(!isPresented)
-                .accessibilityHidden(isPresented)
+                .disabled(blocksBackground)
+                .allowsHitTesting(!blocksBackground)
+                .accessibilityHidden(blocksBackground)
                 .compositingGroup()
                 .blur(radius: isPresented && !reduceTransparency ? 4 : 0)
+                .animation(backdropAnimation, value: isPresented)
                 .overlay(
                     GeometryReader { geometry in
                         ZStack(alignment: panelAlignment(for: edge)) {
@@ -109,12 +111,12 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                                 Color.black.opacity(0.10)
                                     .onTapGesture(perform: closeFromBackdrop)
                                     .accessibilityHidden(true)
-                                    .transition(.opacity)
+                                    .transition(backdropTransition)
                                     .zIndex(1)
                             }
                             if isPresented {
                                 panelSurface(edge: edge, size: geometry.size, palette: palette)
-                                    .transition(.move(edge: edge))
+                                    .transition(panelTransition(for: edge))
                                     .zIndex(2)
                                     .onDisappear(perform: finishLegacyEdgePresentation)
                             }
@@ -127,6 +129,9 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                 }
                 .onChange(of: isPresented) { presented in
                     if presented { beginEdgePresentation() }
+                }
+                .onChange(of: edgePresentation) { presentation in
+                    if presentation == nil, !isPresented { onDismiss() }
                 }
         } else {
             systemSheetBody(content: content)
@@ -167,7 +172,36 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     private var edgeAnimation: Animation? {
-        reduceMotion ? nil : .easeInOut(duration: edgeTransitionDuration)
+        guard !reduceMotion else { return nil }
+        return theme.preset == .nova
+            ? .timingCurve(0.4, 0, 0.2, 1, duration: edgeTransitionDuration)
+            : .easeInOut(duration: edgeTransitionDuration)
+    }
+
+    private var backdropAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return theme.preset == .nova ? .timingCurve(0.4, 0, 0.2, 1, duration: 0.15) : edgeAnimation
+    }
+
+    private var backdropTransition: AnyTransition {
+        guard let backdropAnimation else { return .identity }
+        return .opacity.animation(backdropAnimation)
+    }
+
+    private func panelTransition(for edge: Edge) -> AnyTransition {
+        guard !reduceMotion else { return .identity }
+        guard theme.preset == .nova else { return .move(edge: edge) }
+
+        // Nova translates by 2.5 rem at the reference root font size and fades the panel.
+        let travel: CGFloat = 40
+        let offset: CGSize
+        switch edge {
+        case .top: offset = CGSize(width: 0, height: -travel)
+        case .bottom: offset = CGSize(width: 0, height: travel)
+        case .leading: offset = CGSize(width: -travel, height: 0)
+        case .trailing: offset = CGSize(width: travel, height: 0)
+        }
+        return .offset(offset).combined(with: .opacity)
     }
 
     private func beginEdgePresentation() {
@@ -211,7 +245,6 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             #if os(macOS)
             if backdropDismissal?.presentation == presentation { backdropDismissal = nil }
             #endif
-            onDismiss()
         }
     }
 
