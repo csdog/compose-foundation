@@ -12,8 +12,14 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
     @State private var edgePresentation: UUID?
+    @State private var legacyContentHeight: CGFloat?
     #if os(macOS)
-    @State private var backdropDismissal: UUID?
+    @State private var backdropDismissal: BackdropDismissal?
+
+    private struct BackdropDismissal: Equatable {
+        let presentation: UUID
+        let id = UUID()
+    }
     #endif
 
     private let edgeTransitionDuration: TimeInterval = 0.20
@@ -178,7 +184,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             animated.transaction(value: isPresented) { transaction in
                 guard !isPresented, let presentation = edgePresentation else { return }
                 #if os(macOS)
-                guard backdropDismissal != presentation else { return }
+                guard backdropDismissal?.presentation != presentation else { return }
                 #endif
                 transaction.addAnimationCompletion(criteria: .removed) {
                     notifyEdgeDismissal(of: presentation)
@@ -203,7 +209,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
             guard !isPresented, edgePresentation == presentation else { return }
             edgePresentation = nil
             #if os(macOS)
-            if backdropDismissal == presentation { backdropDismissal = nil }
+            if backdropDismissal?.presentation == presentation { backdropDismissal = nil }
             #endif
             onDismiss()
         }
@@ -305,7 +311,17 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     ScrollView { content }
                 }
             } else {
-                ScrollView { content }
+                ScrollView {
+                    content.background(
+                        GeometryReader { geometry in
+                            Color.clear.preference(key: SheetContentHeight.self, value: geometry.size.height)
+                        }
+                    )
+                }
+                .frame(maxHeight: legacyContentHeight)
+                .onPreferenceChange(SheetContentHeight.self) { [measuredHeight = $legacyContentHeight] height in
+                    if height > 0 { measuredHeight.wrappedValue = height }
+                }
             }
 
             if let footer {
@@ -320,21 +336,25 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     private func closeFromBackdrop() {
         #if os(macOS)
         if #available(macOS 14, *), let presentation = edgePresentation {
-            guard isPresented, backdropDismissal != presentation else { return }
-            backdropDismissal = presentation
-            endEditingBeforeBackdropDismissal()
-            withAnimation(edgeAnimation, completionCriteria: .removed, { close() }, completion: {
-                notifyEdgeDismissal(of: presentation)
+            guard isPresented, backdropDismissal?.presentation != presentation else { return }
+            let dismissal = BackdropDismissal(presentation: presentation)
+            withAnimation(edgeAnimation, completionCriteria: .removed, {
+                close()
+                guard !isPresented else { return }
+                backdropDismissal = dismissal
+                endEditingAfterBackdropClose()
+            }, completion: {
+                if backdropDismissal == dismissal { notifyEdgeDismissal(of: presentation) }
             })
             return
         }
         #endif
-        endEditingBeforeBackdropDismissal()
         close()
+        if !isPresented { endEditingAfterBackdropClose() }
     }
 
     @MainActor
-    private func endEditingBeforeBackdropDismissal() {
+    private func endEditingAfterBackdropClose() {
         #if os(macOS)
         if let window = NSApplication.shared.keyWindow,
            let editor = window.firstResponder as? NSTextView, editor.isFieldEditor {
@@ -345,6 +365,14 @@ public struct Sheet<SheetContent: View>: ViewModifier {
 
     private func close() {
         if isPresented { isPresented = false }
+    }
+}
+
+private struct SheetContentHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 

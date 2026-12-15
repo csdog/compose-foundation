@@ -8,6 +8,8 @@ private final class PresentationResult: ObservableObject {
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
+    var rejectsDismissal = false
+    var dismissalRequests = 0
 }
 
 private enum PresentationKind: String {
@@ -68,7 +70,7 @@ private struct PresentationProbe: View {
             .shadcnTheme(useNova ? Theme(preset: .nova) : theme)
         case .sheetTrailing, .sheetLeading, .sheetTop, .sheetBottom:
             trigger.modifier(Sheet(
-                isPresented: $state.presented, title: "Audit sheet", description: "An edge presentation",
+                isPresented: edgePresentation, title: "Audit sheet", description: "An edge presentation",
                 side: kind.sheetEdge, onDismiss: dismissed
             ) {
                 TextField("Name", text: $state.name)
@@ -80,6 +82,16 @@ private struct PresentationProbe: View {
                 content
             })
         }
+    }
+
+    private var edgePresentation: Binding<Bool> {
+        Binding(get: { state.presented }, set: { presented, transaction in
+            if !presented {
+                state.dismissalRequests += 1
+                if state.rejectsDismissal { return }
+            }
+            withTransaction(transaction) { state.presented = presented }
+        })
     }
 
     private var trigger: some View {
@@ -173,6 +185,19 @@ struct MacPresentationFocusAudit {
                 }
                 if kind == .dialogCentered, (window.firstResponder as? NSTextView)?.isFieldEditor != true {
                     fail("The centered form must hold its AppKit field editor before the backdrop click", state)
+                }
+                if kind == .sheetTrailing {
+                    guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else {
+                        fail("The sheet must hold its AppKit field editor before the backdrop click", state)
+                    }
+                    state.rejectsDismissal = true
+                    let requests = state.dismissalRequests
+                    click(NSPoint(x: 10, y: 10), app: app)
+                    guard await waitUntil({ state.dismissalRequests == requests + 1 }), state.presented,
+                          state.dismissals == 2, window.firstResponder === editor else {
+                        fail("Rejecting the backdrop close must leave the sheet and its editor active", state)
+                    }
+                    state.rejectsDismissal = false
                 }
                 click(NSPoint(x: 10, y: 10), app: app)
                 guard await waitUntil({ !state.presented && state.dismissals == 3 && state.triggerFocused }),
