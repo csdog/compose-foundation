@@ -828,7 +828,7 @@ private struct EmptyScreenshotFixture: View {
                 }
             }
         }
-        .font(.custom("Geist-Medium", size: 14))
+        .font(.custom("Geist-Regular", size: 14))
         .shadcnTheme(theme)
         .frame(width: 672)
         .padding(24)
