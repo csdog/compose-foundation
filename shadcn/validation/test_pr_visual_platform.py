@@ -23,11 +23,28 @@ DRAWER = REGISTRY.replace(
 FIELD = REGISTRY.replace(b'\n}\n', b'\n    "field": ("FoundationLabel.swift",),\n}\n', 1)
 SWIFT_FILE = "shadcn/iosApp/Sources/ComposeFoundationSwiftUI/FoundationField.swift"
 COMPOSE_FILE = "shadcn/shared/src/commonMain/kotlin/Field.kt"
+WORKFLOW = b"""name: Component baselines
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: capture-components
+  swift-logic:
+    if: needs.baseline.outputs.has_scope
+    runs-on: macos-15
+    steps:
+      - run: swift build
+
+  report:
+    runs-on: ubuntu-24.04
+"""
+SWIFT_WORKFLOW = WORKFLOW.replace(b"      - run: swift build\n", b"      - run: swift build\n      - run: test-swiftui\n")
 
 
 class VisualPlatformTest(unittest.TestCase):
     def selected(self, paths, *, registry=FIELD, mode=b"100644",
-                 parents=b"base head", checkout=b"merge", shared_plan=False, github_ref=None):
+                 parents=b"base head", checkout=b"merge", shared_plan=False, github_ref=None,
+                 workflow=SWIFT_WORKFLOW):
         plan = {"platforms": {"swiftui-ios": "automated", "cmp-android": "automated"}, "components": {}}
         changed_plan = {
             **plan, "components": {"field": {"platforms": ["cmp-android" if shared_plan else "swiftui-ios"]}},
@@ -44,6 +61,10 @@ class VisualPlatformTest(unittest.TestCase):
             ("show", f"merge:{scope.REGISTRY}"): registry,
             ("show", f"{first_parent}:{scope.PLAN}"): json.dumps(plan).encode(),
             ("show", f"merge:{scope.PLAN}"): json.dumps(changed_plan).encode(),
+            ("ls-tree", first_parent, "--", scope.COMPONENT_WORKFLOW): b"100644 blob previous",
+            ("ls-tree", "merge", "--", scope.COMPONENT_WORKFLOW): b"100644 blob current",
+            ("show", f"{first_parent}:{scope.COMPONENT_WORKFLOW}"): WORKFLOW,
+            ("show", f"merge:{scope.COMPONENT_WORKFLOW}"): workflow,
         }
         with patch.object(scope, "git", side_effect=lambda *args: results[args]):
             return scope.selected_platform("merge", "base", "head", github_ref)
@@ -78,6 +99,23 @@ class VisualPlatformTest(unittest.TestCase):
         self.assertEqual(self.selected([SWIFT_FILE, scope.REGISTRY, scope.PLAN]), scope.SWIFTUI)
         self.assertEqual(self.selected([SWIFT_FILE]), scope.SWIFTUI)
         self.assertEqual(self.selected(["docs/swiftui-parity-audit.md"]), "")
+
+    def test_swift_logic_step_changes_keep_swiftui_scope(self):
+        paths = [SWIFT_FILE, scope.COMPONENT_WORKFLOW, ".claude/AGENTS.md", *scope.SCOPE_FILES]
+        self.assertEqual(self.selected(paths), scope.SWIFTUI)
+        self.assertEqual(self.selected([scope.COMPONENT_WORKFLOW]), scope.SWIFTUI)
+        self.assertEqual(self.selected(list(scope.SCOPE_FILES)), "")
+        self.assertEqual(self.selected([*paths, COMPOSE_FILE]), "")
+
+    def test_shared_or_unrecognized_workflow_edits_keep_the_full_matrix(self):
+        for workflow in (
+            SWIFT_WORKFLOW.replace(b"capture-components", b"capture-other-components"),
+            SWIFT_WORKFLOW.replace(b"if: needs.baseline.outputs.has_scope", b"if: always()"),
+            SWIFT_WORKFLOW.replace(b"runs-on: macos-15", b"runs-on: macos-latest"),
+            SWIFT_WORKFLOW.replace(b"  swift-logic:", b"  renamed-swift-logic:"),
+        ):
+            with self.subTest(workflow=workflow):
+                self.assertEqual(self.selected([SWIFT_FILE, scope.COMPONENT_WORKFLOW], workflow=workflow), "")
 
     def test_merge_must_be_the_checked_out_pr_with_matching_parents(self):
         paths = [SWIFT_FILE, scope.REGISTRY]
