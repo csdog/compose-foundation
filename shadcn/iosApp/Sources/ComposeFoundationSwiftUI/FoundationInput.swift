@@ -51,7 +51,7 @@ public struct Input: View {
             .padding(.vertical, fieldHeight == nil ? 6 : 0)
             .frame(minHeight: max(44, fieldHeight ?? 0))
             .contentShape(Rectangle())
-            .background(shape.fill(underlined ? Color.clear : palette.card).frame(height: fieldHeight))
+            .background(shape.fill(backgroundFill(palette)).frame(height: fieldHeight))
             .overlay(
                 Group {
                     if underlined {
@@ -67,6 +67,20 @@ public struct Input: View {
                 alignment: fieldHeight == nil ? .bottom : .center
             )
             .opacity(isEnabled ? 1 : 0.5)
+    }
+
+    private func backgroundFill(_ palette: Palette) -> Color {
+        switch theme.preset {
+        case .sera:
+            return .clear
+        case .nova:
+            if !isEnabled {
+                return palette.input.opacity(colorScheme == .dark ? 0.8 : 0.5)
+            }
+            return colorScheme == .dark ? palette.novaDarkOutlineFill : .clear
+        default:
+            return palette.card
+        }
     }
 }
 

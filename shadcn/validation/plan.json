@@ -356,6 +356,25 @@
       "accessibility": "named heading buttons with expanded, collapsed, and disabled states",
       "motion": "static settled frames"
     },
+    "input": {
+      "title": "Input",
+      "variant": "basic",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "basic", "status": "initial", "viewport": [720, 520]},
+          {"variant": "disabled", "status": "initial", "viewport": [720, 520]},
+          {"variant": "invalid", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/input-basic.tsx",
+      "visual": "compare the standalone, disabled, and invalid text fields in light and dark with the native Nova palette",
+      "behavior": "use the native Input text binding, disabled state, and invalid border",
+      "accessibility": "keep the visible field name associated with its editor",
+      "motion": "static settled frames; verify focus through the separate input audit"
+    },
     "switch": {
       "title": "Switch",
       "variant": "default",

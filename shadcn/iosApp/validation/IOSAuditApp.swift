@@ -288,11 +288,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "chart", "collapsible", "switch", "table", "toast"].contains(name),
+        guard ["accordion", "chart", "collapsible", "input", "switch", "table", "toast"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && name != "toast" {
-            // Table and Chart viewports require the tablet configured in the capture plan.
-            if ["table", "chart"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            // These comparison viewports require the tablet selected by the capture plan.
+            if ["chart", "input", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -322,6 +322,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 else { throw invalidCase }
                 return ("table-\(item.caseName)", item.viewport, {
                     AnyView(TableScreenshotFixture(example: example))
+                })
+            case "input":
+                guard item.status == "initial", let variant = InputComparisonFixture.Variant(rawValue: item.variant)
+                else { throw invalidCase }
+                return ("input-\(item.caseName)", item.viewport, {
+                    AnyView(InputComparisonFixture(variant: variant))
                 })
             case "switch":
                 guard let example = SwitchScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
@@ -1184,6 +1190,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let table: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
+        case "input":
+            struct Components: Decodable { let input: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.input?.platformCases?.swiftUIiOS ?? []
         case "switch":
             struct Components: Decodable {
                 let switchComponent: Component?
@@ -1566,6 +1576,65 @@ private struct PopoverAuditTextField: UIViewRepresentable {
     }
 }
 
+private struct InputComparisonFixture: View {
+    enum Variant: String {
+        case basic, disabled, invalid
+
+        var placeholder: String {
+            switch self {
+            case .basic: return "Enter text"
+            case .disabled: return "Email"
+            case .invalid: return "Error"
+            }
+        }
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var value = ""
+    let variant: Variant
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        let disabled = variant == .disabled
+        let invalid = variant == .invalid
+        let title = invalid ? "Invalid Input" : variant.placeholder
+        return VStack(alignment: .leading, spacing: 0) {
+            if disabled {
+                Shadcn.Label(title)
+                    .font(.custom("Geist-Medium", size: 14))
+                    .disabled(true)
+                    .frame(height: 19)
+                    .accessibilityHidden(true)
+            } else if invalid {
+                Text(title)
+                    .font(.custom("Geist-Medium", size: 14))
+                    .foregroundColor(palette.destructive)
+                    .frame(height: 19)
+                    .accessibilityHidden(true)
+            }
+            Input(variant.placeholder, text: $value, invalid: invalid)
+                .accessibilityLabel(Text(title))
+                .disabled(disabled)
+                .padding(.top, variant == .basic ? 0 : 2)
+            if variant != .basic {
+                Text(disabled ? "This field is currently disabled." : "This field contains validation errors.")
+                    .foregroundColor(palette.mutedForeground)
+                    .frame(height: 20)
+                    .padding(.top, 3)
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .frame(width: 672, alignment: .leading)
+        .padding(.leading, 24)
+        .padding(.top, variant == .basic ? 18 : 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+}
+
 private struct TabsInitialScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
     @State private var selection = "home"
@@ -1703,6 +1772,7 @@ private struct CardScreenshotFixture: View {
 
     private func passwordField(theme: Theme, palette: Palette) -> some View {
         // Match the adjacent Input's resting chrome for the native secure editor.
+        let fill = scheme == .dark ? palette.novaDarkOutlineFill : Color.clear
         let fieldHeight = theme.preset.map { preset in
             let height = preset.metrics.inputHeight
             return max(height, scaledFieldHeight * height / 32)
@@ -1716,7 +1786,7 @@ private struct CardScreenshotFixture: View {
             .padding(.vertical, fieldHeight == nil ? 6 : 0)
             .frame(minHeight: max(44, fieldHeight ?? 0))
             .contentShape(Rectangle())
-            .background(shape.fill(palette.card).frame(height: fieldHeight))
+            .background(shape.fill(fill).frame(height: fieldHeight))
             .overlay(shape.strokeBorder(palette.input).frame(height: fieldHeight).allowsHitTesting(false))
             .accessibilityLabel(Text("Password"))
     }
