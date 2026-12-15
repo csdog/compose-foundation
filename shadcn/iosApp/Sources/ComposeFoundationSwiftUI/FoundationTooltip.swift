@@ -242,6 +242,13 @@ final class FoundationTooltipInteraction: ObservableObject {
 
     @MainActor
     func pointerChanged(_ inside: Bool, presented: Binding<Bool>, delay: UInt64) {
+        if inside && isLongPressVisible {
+            // An already visible hint can transfer directly to hover. A rejected
+            // presentation leaves the touch hint and its original timeout active.
+            if !presented.wrappedValue { presented.wrappedValue = true }
+            if presented.wrappedValue { cancel() }
+            return
+        }
         cancel()
         if inside && delay > 0 {
             let startingVisibility = presented.wrappedValue
