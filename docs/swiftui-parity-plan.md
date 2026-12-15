@@ -29,6 +29,10 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 在 macOS 验证 Nova 提示的悬停延迟、移出取消、Escape 关闭以及按键透传，并保留非 Nova 调用的系统帮助。在 iOS 核对短按、长按、超时关闭、禁用和无障碍提示，分别采集深浅色的展开与收起画面。RTL、窄窗口避让和实际 VoiceOver 分别记录结果。 [PR #34](https://github.com/csdog/compose-foundation/pull/34)
 
+## Sidebar 验收
+
+在紧凑和宽窗口中分别检查 LTR／RTL 的逻辑起止边。通过鼠标和默认 Command-B 核对受控状态切换，验证紧凑态 Escape 和点遮罩关闭，并保留原初始化器以及关闭快捷键的配置。iOS 采集收起态的深浅色截图。 [PR #69](https://github.com/csdog/compose-foundation/pull/69)
+
 ## Theme 与 Input 预设验收
 
 Input 的绘制高度走每套固定 shadcn 样式的尺寸角色，并随 Dynamic Type 调整。独立验收最小 44 pt 触控范围、错误与编辑状态、切换预设后的文本及保存计数。中心点击继续由原生编辑器处理，并验证公开调用方的 `.focused` 可以在已编辑状态请求或清除焦点。iOS 15 起额外验收未绘制区域收到的触摸。保留 iOS 14 与 macOS 11 的现有安装目标。 [固定上游样式](https://github.com/shadcn-ui/ui/tree/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles)
