@@ -148,7 +148,7 @@ public struct AlertDialog: ViewModifier {
 
     #if os(macOS)
     private var usesNativePanelFocus: Bool {
-        if #available(macOS 14, *) { return theme.preset == .nova }
+        if #available(macOS 12, *) { return theme.preset == .nova }
         return false
     }
     #endif
@@ -289,8 +289,9 @@ public struct AlertDialog: ViewModifier {
         return VStack(spacing: 0) {
             if #available(iOS 15, macOS 12, *) {
                 FoundationAlertDialogFocus(
-                    heading: heading, cancel: cancel, isPresented: isPresented, dismiss: { finish(with: onCancel) }
-                ) { heading, cancel in
+                    heading: heading, cancel: cancel, confirm: confirm, isPresented: isPresented,
+                    dismiss: { finish(with: onCancel) }
+                ) { heading, cancel, confirm in
                     sections(heading: heading, actions: footer(cancel: cancel, confirm: confirm,
                                                                 wide: wide, equalActions: equalActions),
                              palette: palette, wide: wide, availableHeight: availableHeight)
@@ -448,21 +449,28 @@ private struct AlertDialogFocusAnchor: NSViewRepresentable {
 #endif
 
 @available(iOS 15, macOS 12, *)
-private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: View>: View {
+private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Confirm: View, Layout: View>: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @FocusState private var cancelFocused: Bool
+    #if os(iOS)
+    @FocusState private var confirmFocused: Bool
+    #endif
     @AccessibilityFocusState(for: .voiceOver) private var headingFocused: Bool
 
     let heading: Heading
     let cancel: Cancel
+    let confirm: Confirm
     let isPresented: Bool
     let dismiss: () -> Void
-    @ViewBuilder let layout: (AnyView, AnyView) -> Layout
+    @ViewBuilder let layout: (AnyView, AnyView, AnyView) -> Layout
 
     var body: some View {
         focusablePanel.task(id: isPresented) {
             guard isPresented else {
                 cancelFocused = false
+                #if os(iOS)
+                confirmFocused = false
+                #endif
                 headingFocused = false
                 return
             }
@@ -496,21 +504,27 @@ private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: V
                         }
                         dismiss()
                         return .handled
-                    })
+                    }),
+                AnyView(confirm)
             )
             .defaultFocus($cancelFocused, isPresented && !voiceOverEnabled)
         } else {
             #if os(macOS)
             let focusTarget = cancel.focusable(isPresented)
+            let confirmTarget = confirm
+            let acceptsDefaultAction = cancelFocused
             #else
             let focusTarget = cancel
+            let confirmTarget = confirm.focused($confirmFocused)
+            // Legacy iOS buttons may not take focus when the panel opens.
+            let acceptsDefaultAction = !confirmFocused
             #endif
-            layout(focusedHeading, AnyView(focusTarget.focused($cancelFocused)))
+            layout(focusedHeading, AnyView(focusTarget.focused($cancelFocused)), AnyView(confirmTarget))
                 .background(
                     // Return is a separate key equivalent on older SwiftUI versions.
                     Button(action: dismiss) { Color.clear }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!isPresented || !cancelFocused || voiceOverEnabled)
+                        .disabled(!isPresented || !acceptsDefaultAction || voiceOverEnabled)
                         .frame(width: 0, height: 0)
                         .accessibilityHidden(true)
                         .allowsHitTesting(false)
