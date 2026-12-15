@@ -12,6 +12,8 @@ public struct AlertDialog: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @ScaledMetric(relativeTo: .body) private var novaTitleSize: CGFloat = 16
+    @ScaledMetric(relativeTo: .subheadline) private var novaMessageSize: CGFloat = 14
     @Binding private var isPresented: Bool
     @State private var retainsNovaOverlay = false
     @State private var presentationID = UUID()
@@ -102,14 +104,14 @@ public struct AlertDialog: ViewModifier {
                     retainsNovaOverlay = preset == .nova && isPresented
                 }
                 .onChange(of: blocksBackground) { blocked in
-                    guard !blocked, let panelDismissal else { return }
+                    guard !blocked else { return }
                     let dismissed = presentationID
                     DispatchQueue.main.async {
                         guard presentationID == dismissed, !isPresented, !retainsNovaOverlay else { return }
                         #if os(macOS)
                         focusHost.restoreContentResponderIfNeeded()
                         #endif
-                        panelDismissal()
+                        panelDismissal?()
                     }
                 }
                 .onDisappear {
@@ -135,12 +137,10 @@ public struct AlertDialog: ViewModifier {
     @ViewBuilder
     private var focusAnchor: some View {
         #if os(macOS)
-        if usesNativePanelFocus || panelDismissal != nil {
-            AlertDialogFocusAnchor(host: focusHost)
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
+        AlertDialogFocusAnchor(host: focusHost)
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         #else
         EmptyView()
         #endif
@@ -275,7 +275,8 @@ public struct AlertDialog: ViewModifier {
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.popoverCornerRadius + 2)
         let heading = Text(title)
-            .font(theme.font(.body, weight: .medium, heading: true))
+            .font(theme.preset == .nova ? .system(size: novaTitleSize, weight: .medium)
+                  : theme.font(.body, weight: .medium, heading: true))
             .accessibilityAddTraits(.isHeader)
         let cancel = Button { finish(with: onCancel) } label: {
             actionLabel(cancelTitle, flexible: !wide)
@@ -308,14 +309,13 @@ public struct AlertDialog: ViewModifier {
         .accessibilityAction(.escape) { finish(with: onCancel) }
     }
 
-    @ViewBuilder
     private func sections<Heading: View, Actions: View>(
         heading: Heading, actions: Actions, palette: Palette, wide: Bool, availableHeight: CGFloat
     ) -> some View {
         let header = VStack(alignment: wide ? .leading : .center, spacing: 6) {
             heading
             Text(message)
-                .font(theme.font(.subheadline))
+                .font(theme.preset == .nova ? .system(size: novaMessageSize) : theme.font(.subheadline))
                 .foregroundColor(palette.mutedForeground)
                 .multilineTextAlignment(wide ? .leading : .center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -328,17 +328,7 @@ public struct AlertDialog: ViewModifier {
         }
         .background((theme.preset == .nova ? palette.muted : palette.secondary).opacity(0.5))
 
-        if #available(iOS 16, macOS 13, *) {
-            VStack(spacing: 0) {
-                ViewThatFits(in: .vertical) {
-                    header
-                    ScrollView { header }
-                }
-                footer
-            }
-        } else {
-            LegacyAlertDialogSections(header: header, footer: footer, availableHeight: availableHeight)
-        }
+        return AlertDialogSections(header: header, footer: footer, availableHeight: availableHeight)
     }
 
     @ViewBuilder
@@ -383,7 +373,7 @@ public struct AlertDialog: ViewModifier {
     }
 }
 
-private struct LegacyAlertDialogSections<Header: View, Footer: View>: View {
+private struct AlertDialogSections<Header: View, Footer: View>: View {
     let header: Header
     let footer: Footer
     let availableHeight: CGFloat
