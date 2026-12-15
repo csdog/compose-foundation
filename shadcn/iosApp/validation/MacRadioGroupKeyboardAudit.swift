@@ -91,9 +91,16 @@ enum MacRadioGroupKeyboardAudit {
                 fatalError("The radio group must have an AppKit pointer target")
             }
             let x = rightToLeft ? state.groupFrame.maxX - 20 : state.groupFrame.minX + 20
-            let y = content.bounds.height - (state.groupFrame.maxY - 22)
-            await click(content.convert(NSPoint(x: x, y: y), to: nil), in: window)
-            require(state.selection == "compact" && state.writes == 6, "Clicking Compact selects it once")
+            let yFromTop = state.groupFrame.maxY - 22
+            let pointInView = NSPoint(
+                x: content.bounds.minX + x,
+                y: content.isFlipped ? content.bounds.minY + yFromTop : content.bounds.maxY - yFromTop
+            )
+            let clickPoint = content.convert(pointInView, to: nil)
+            await click(clickPoint, in: window)
+            require(state.selection == "compact" && state.writes == 6,
+                    "Compact click at \(clickPoint), flipped=\(content.isFlipped), resolved selection "
+                        + "\(state.selection ?? "nil") and \(state.writes) writes")
             await press(forward, in: window)
             require(state.selection == "regular" && state.writes == 7, "An arrow after a click starts at the clicked option")
             sendKey(forward, in: window)
