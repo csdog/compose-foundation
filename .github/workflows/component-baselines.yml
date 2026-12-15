@@ -585,7 +585,8 @@ jobs:
           open -n -W --stdout "$log" --stderr "$log" "$app" || status=$?
           cat "$log"
           test "$status" -eq 0
-          test "$(grep -c '^PASS:' "$log")" -eq 3
+          if grep -q '^FAIL:' "$log"; then exit 1; fi
+          grep -Fxq 'PASS: Alert Dialog keyboard, pointer, and focus audit completed' "$log"
 
       - name: Verify Sidebar shortcuts and logical edges on macOS
         if: contains(needs.baseline.outputs.matrix, '"sidebar"')

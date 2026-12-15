@@ -106,6 +106,7 @@ enum MacAlertDialogAudit {
             await verifyAnimatedExit(state, in: window)
             await verifyInterruptedExit(state, in: window)
             await verifyResponderWithoutCallback(in: window)
+            print("PASS: Alert Dialog keyboard, pointer, and focus audit completed")
             exit(0)
         }
         app.run()
