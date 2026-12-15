@@ -105,7 +105,11 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var hasFocus: Bool
-    @State private var cursor: Value?
+    private final class NavigationState: ObservableObject {
+        @Published var cursor: Value?
+    }
+
+    @StateObject private var navigationState = NavigationState()
     let choices: [Choice<Value>]
     @Binding var selection: Value?
     let spacing: CGFloat
@@ -118,7 +122,7 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
             ForEach(choices) { choice in
                 row(choice, hasFocus && target == choice.value) {
                     guard navigation.enabledValues.contains(choice.value) else { return }
-                    cursor = choice.value
+                    navigationState.cursor = choice.value
                     selection = choice.value
                     hasFocus = true
                 }
@@ -134,12 +138,12 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
             handle(key, navigation: navigation)
         }
         .onChange(of: selection) { _, selected in
-            if selected != cursor { cursor = nil }
+            if selected != navigationState.cursor { navigationState.cursor = nil }
         }
     }
 
     private func activeChoice(in navigation: FoundationTabsNavigation<Value>) -> Value? {
-        if let cursor, navigation.enabledValues.contains(cursor) { return cursor }
+        if let cursor = navigationState.cursor, navigation.enabledValues.contains(cursor) { return cursor }
         return selection.flatMap { navigation.entryFocus(for: $0) } ?? navigation.enabledValues.first
     }
 
@@ -156,15 +160,19 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
             move = key.key == .upArrow ? .left : .right
             rightToLeft = false
         case .space:
-            if key.phase == .down, selection != current { selection = current }
+            if key.phase == .down, (navigationState.cursor ?? selection) != current {
+                navigationState.cursor = current
+                selection = current
+            }
             return .handled
         default:
             return .ignored
         }
         if let destination = navigation.destination(for: move, from: current, rightToLeft: rightToLeft),
            destination != current {
-            cursor = destination
-            if selection != destination { selection = destination }
+            // A second key event can arrive before SwiftUI refreshes the view and its binding.
+            navigationState.cursor = destination
+            selection = destination
         }
         return .handled
     }
