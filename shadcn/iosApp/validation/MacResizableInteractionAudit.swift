@@ -70,13 +70,15 @@ enum MacResizableInteractionAudit {
             let vegaStart = vertical
                 ? CGPoint(x: size.width / 2, y: size.height - vegaDivider)
                 : CGPoint(x: rightToLeft ? size.width - vegaDivider : vegaDivider, y: size.height / 2)
-            let vegaDelta = vegaAvailable * 0.05
-            let vegaEnd = vertical ? CGPoint(x: vegaStart.x, y: vegaStart.y + vegaDelta)
-                : CGPoint(x: vegaStart.x + (rightToLeft ? vegaDelta : -vegaDelta), y: vegaStart.y)
+            // Move past DragGesture's activation distance on both axes, including the short vertical fixture.
+            let vegaDelta = vegaAvailable * 0.125
+            let vegaEnd = vertical ? CGPoint(x: vegaStart.x, y: vegaStart.y - vegaDelta)
+                : CGPoint(x: vegaStart.x + (rightToLeft ? -vegaDelta : vegaDelta), y: vegaStart.y)
             await drag(vegaStart, vegaEnd, window)
-            require(state, 0.25, "The Vega divider drag target follows the panel boundary")
-            await press(forward, window)
-            require(state, 0.30, "The Vega divider can still be adjusted after dragging")
+            require(state, 0.425, "The Vega divider drag target follows the panel boundary")
+            await press(backward, window)
+            require(state, 0.375, "The Vega divider can still be adjusted after dragging")
+            state.fraction = 0.30
             state.preset = .nova
             try? await Task.sleep(for: .milliseconds(250))
             await press(backward, window)
