@@ -11,8 +11,6 @@ private final class PresentationResult: ObservableObject {
 
 private enum PresentationKind: String {
     case drawer, dialog, sheet
-    case drawerNova = "drawer-nova"
-    case drawerRhea = "drawer-rhea"
 }
 
 @available(macOS 14, *)

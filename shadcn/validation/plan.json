@@ -23,24 +23,6 @@
     "swiftui-ios": "automated"
   },
   "components": {
-    "drawer": {
-      "title": "Drawer",
-      "variant": "default",
-      "status": "initial",
-      "platforms": ["swiftui-ios"],
-      "swiftuiDevice": "iPad-mini-A17-Pro",
-      "platformCases": {
-        "swiftui-ios": [
-          {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "default", "status": "open", "viewport": [720, 520]}
-        ]
-      },
-      "reference": "apps/v4/examples/base/drawer-demo.tsx",
-      "visual": "compare the Rhea delivery drawer, its handle, body and pinned actions",
-      "behavior": "preserve initial close focus, Escape, background dismissal and drag-to-close",
-      "accessibility": "hide obscured controls and preserve the heading and close action",
-      "motion": "static settled frames"
-    },
     "alert-dialog": {
       "title": "Alert Dialog",
       "variant": "default",
@@ -84,6 +66,18 @@
       "behavior": "open after the hover delay, cancel on exit, and support long press on iOS",
       "accessibility": "expose the message as the native trigger hint",
       "motion": "static settled frames"
+    },
+    "sidebar": {
+      "title": "Sidebar",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/sidebar-demo.tsx",
+      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
+      "visual": "compare the closed compact sidebar trigger",
+      "behavior": "toggle controlled sidebar with the trigger or keyboard shortcut",
+      "accessibility": "named sidebar trigger with expanded or collapsed value",
+      "motion": "compact rail appears from its logical edge"
     },
     "chip": {
       "title": "Chip",
