@@ -9,6 +9,7 @@ private final class ToggleResult: ObservableObject {
     @Published var isEnabled = true
     @Published var underlineEnabled = true
     @Published var showsFirstChoice = false
+    @Published var requestsOutsideFocus = false
     var outsideFocused = false
 }
 
@@ -60,6 +61,9 @@ private struct ToggleKeyboardProbe: View {
                 .focusable()
                 .focused($outsideFocused)
                 .onChange(of: outsideFocused) { _, focused in result.outsideFocused = focused }
+                .onChange(of: result.requestsOutsideFocus) { _, request in
+                    if request { outsideFocused = true }
+                }
         }
         .shadcnTheme(Theme(preset: .nova))
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
@@ -203,6 +207,13 @@ enum MacToggleInteractionAudit {
         try? await Task.sleep(for: .milliseconds(180))
         await press(space, in: window)
         require(result.selection == ["bold"], "Inserting an earlier enabled choice preserves initial focus")
+        await press(space, in: window)
+        result.requestsOutsideFocus = true
+        try? await Task.sleep(for: .milliseconds(180))
+        require(result.outsideFocused, "Programmatic blur moves focus outside the group")
+        await press((48, "\u{19}"), modifiers: .shift, in: window)
+        await press(space, in: window)
+        require(result.selection == ["bold"], "Shift-Tab returns to the initial focus after a choice is inserted")
         await press(space, in: window)
         result.showsFirstChoice = false
         try? await Task.sleep(for: .milliseconds(180))
