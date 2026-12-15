@@ -85,8 +85,9 @@ public struct Textarea: View {
 
     @ViewBuilder
     private func editor(hideBackground: Bool) -> some View {
-        if hideBackground, #available(iOS 16, macOS 13, *) {
-            TextEditor(text: $text).scrollContentBackground(.hidden)
+        if #available(iOS 16, macOS 13, *) {
+            TextEditor(text: $text)
+                .scrollContentBackground(hideBackground ? .hidden : .automatic)
         } else {
             TextEditor(text: $text)
         }
