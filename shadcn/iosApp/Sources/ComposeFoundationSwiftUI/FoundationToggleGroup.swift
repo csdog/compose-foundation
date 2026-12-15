@@ -188,9 +188,12 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
                     moveFocus(to: choice.value)
                     activate(choice.value)
                 }
-                .focusable(target == choice.value)
+                .focusable(navigation.enabledValues.contains(choice.value)
+                    && (choice.value == (focused ?? target)
+                        || (choice.value == target && choice.value == pendingFocus)))
                 .focused($focused, equals: choice.value)
                 .onKeyPress(.tab) {
+                    cursor = choice.value
                     pendingFocus = nil
                     return .ignored
                 }
@@ -205,13 +208,17 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
             if let cursor, !navigation.enabledValues.contains(cursor) { self.cursor = next }
             if let pendingFocus {
                 if !navigation.enabledValues.contains(pendingFocus) { self.pendingFocus = next }
-            } else if previous != nil, focused == previous {
+            } else if let previous, !navigation.enabledValues.contains(previous), focused == previous {
                 pendingFocus = next
             }
         }
         .onChange(of: focused) { previous, current in
-            // Restore focus only when the former stop became unavailable.
-            if current == nil, let previous, !navigation.enabledValues.contains(previous), pendingFocus == nil {
+            guard current == nil, let previous else { return }
+            if navigation.enabledValues.contains(previous) {
+                // A handoff keeps its source focusable until the destination is ready.
+                // Losing an enabled stop therefore means that focus has left the group.
+                pendingFocus = nil
+            } else if pendingFocus == nil {
                 pendingFocus = target
             }
         }
