@@ -8,6 +8,7 @@ private final class ToggleResult: ObservableObject {
     @Published var allowsMultiple = false
     @Published var isEnabled = true
     @Published var underlineEnabled = true
+    @Published var showsFirstChoice = false
     var outsideFocused = false
 }
 
@@ -48,7 +49,7 @@ private struct ToggleKeyboardProbe: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            ToggleGroup([
+            ToggleGroup((result.showsFirstChoice ? [Choice("New choice", value: "new")] : []) + [
                 Choice("Bold", value: "bold"),
                 Choice("Italic", value: "italic", isEnabled: false),
                 Choice("Underline", value: "underline", isEnabled: result.underlineEnabled),
@@ -198,6 +199,13 @@ enum MacToggleInteractionAudit {
     private static func verifyKeyboard(_ result: ToggleResult, in window: NSWindow, vertical: Bool, rightToLeft: Bool) async {
         let forward: (UInt16, String) = vertical ? (125, "\u{F701}") : rightToLeft ? (123, "\u{F702}") : (124, "\u{F703}")
         let space: (UInt16, String) = (49, " ")
+        result.showsFirstChoice = true
+        try? await Task.sleep(for: .milliseconds(180))
+        await press(space, in: window)
+        require(result.selection == ["bold"], "Inserting an earlier enabled choice preserves initial focus")
+        await press(space, in: window)
+        result.showsFirstChoice = false
+        try? await Task.sleep(for: .milliseconds(180))
         await press(forward, in: window)
         require(result.selection.isEmpty, "An arrow should move focus without pressing an item")
         await press(space, in: window)

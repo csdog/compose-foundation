@@ -180,7 +180,9 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
 
     var body: some View {
         let navigation = FoundationTabsNavigation(enabledValues: isEnabled ? choices.filter(\.isEnabled).map(\.value) : [])
-        let target = cursor.flatMap { navigation.entryFocus(for: $0) } ?? navigation.enabledValues.first
+        // Initial and Tab focus can arrive before the user moves the roving cursor.
+        let target = [cursor, focused].compactMap { $0 }.first(where: navigation.enabledValues.contains)
+            ?? navigation.enabledValues.first
         let readyFocus = pendingFocus == target ? pendingFocus : nil
         ToggleGroupLayout(orientation: orientation, usesLegacyStyle: usesLegacyStyle) {
             ForEach(choices) { choice in
