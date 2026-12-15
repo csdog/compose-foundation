@@ -29,6 +29,10 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 按水平 LTR、水平 RTL 和竖直布局验收分隔线拖动、比例边界和禁用状态。macOS 同时验证方向键每次调整 5 个百分点，按住 Shift 时保持同一步长，以及 Home、End、边界和切换主题后的焦点。焦点环按 Nova 的 `ring` 角色另行验收深浅色。iOS Review 保存原生触控 XCTest、四个例子的深浅色截图和 shadcn 对照。保留 iOS 14 和 macOS 11 的部署目标。 [PR #66](https://github.com/csdog/compose-foundation/pull/66)
 
+## Chart 轴线验收
+
+用 iPad mini 对照六个月柱形图的五条等距水平线、纵轴范围和月份缩写。网格使用当前主题边框色的 50% 不透明度。另用 300 pt 宽度、完整月份名和大字体检查截断后的仍可读文字与刻度居中对齐，标签不会重叠或超出图表。未配置轴线的调用保持既有布局。选点和无障碍摘要继续使用完整月份及序列名。 [PR #73](https://github.com/csdog/compose-foundation/pull/73)
+
 ## Sidebar 验收
 
 在紧凑和宽窗口中分别检查 LTR／RTL 的逻辑起止边。通过鼠标和默认 Command-B 核对受控状态切换，验证紧凑态 Escape 和点遮罩关闭，并保留原初始化器以及关闭快捷键的配置。iOS 采集收起态的深浅色截图。 [PR #69](https://github.com/csdog/compose-foundation/pull/69)

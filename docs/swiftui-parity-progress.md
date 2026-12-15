@@ -4,6 +4,7 @@
 
 | 工作项 | 当前证据 | 待验收或交付 |
 | --- | --- | --- |
+| SwiftUI Chart 坐标轴 | #73 向 `Shadcn.Chart` 迁入可选轴线及六个月示例，保留原有选择绑定和默认布局。 | 720 × 520 的深浅色截图均已采集，平台基准尚未发布。审查发现长标签在窄图表上会重叠，现按刻度间距和两侧边界限制标签宽度并随 Dynamic Type 调整。后续复审发现截断文字会偏离刻度，极窄时字形可能越界，已将文字居中并限定在标签框内。复审确认示例使用五条水平线及 border/50，已应用到新增网格。修订后的原生复验待运行。 [PR #73](https://github.com/csdog/compose-foundation/pull/73) · [标签审查](https://github.com/csdog/compose-foundation/pull/73#discussion_r4925073693) |
 | Nova Resizable | #66 继续使用公开的 `ResizablePanelGroup`，迁入四个截图用例和原生输入验收。历史 macOS 作业覆盖水平 LTR／RTL、竖直拖动和按键边界。 [macOS 原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 当前提交待 macOS 原生检查、iOS 双遍截图和真实拖动 XCTest。 [PR #66](https://github.com/csdog/compose-foundation/pull/66) |
 | Resizable 主题切换 | 共享布局保留两个面板和分隔条的视图身份，Nova 的分隔线与拖动区域随主题更新。 | 键盘与无障碍共用 5 个百分点的步长。macOS 夹具覆盖 Shift 和 Nova → Vega → Nova 切换后的键盘焦点。原生复验待运行。 [PR #66](https://github.com/csdog/compose-foundation/pull/66) |
 | Nova Sidebar 边缘与快捷键 | #69 迁入逻辑起止边和 `SidebarTrigger`，沿用 `Sidebar` 原初始化器。 历史 macOS 运行覆盖八组宽窄窗口与 LTR／RTL 组合。 [原始记录](https://github.com/csdog/compose-foundation/actions/runs/47277265406/artifacts/15816122981) | 新主线候选待紧凑和宽窗口的双向快捷键检查，以及 iOS 深浅色截图。 [PR #69](https://github.com/csdog/compose-foundation/pull/69) |
