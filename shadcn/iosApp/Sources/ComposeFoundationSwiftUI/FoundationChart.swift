@@ -276,16 +276,17 @@ public extension Shadcn {
 
         private func legend(palette: Palette) -> some View {
             let items = legendItems(palette: palette)
+            let scrollingItems = ScrollView(.horizontal, showsIndicators: false) { items }
+                .fixedSize(horizontal: false, vertical: true)
+                .clipped()
             return Group {
                 if #available(iOS 16, macOS 13, *) {
                     ViewThatFits(in: .horizontal) {
                         items.fixedSize(horizontal: true, vertical: false)
-                        ScrollView(.horizontal, showsIndicators: false) { items }
-                            .clipped()
+                        scrollingItems
                     }
                 } else {
-                    ScrollView(.horizontal, showsIndicators: false) { items }
-                        .clipped()
+                    scrollingItems
                 }
             }
             .frame(maxWidth: .infinity)

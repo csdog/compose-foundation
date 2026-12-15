@@ -45,7 +45,7 @@ Input 的绘制高度走每套固定 shadcn 样式的尺寸角色，并随 Dynam
 
 ## Chart 图例验收
 
-在常用宽度核对两组系列的图例位置、系列色和字号。用 160 pt 宽度、八个系列及辅助字号验证图例保持单行，可滚动查看每项，图例绘制不超出图表宽度。固定 shadcn 图例同样是单行，SwiftUI 通过原生横向滚动容纳超宽内容。 [PR #74](https://github.com/csdog/compose-foundation/pull/74)
+在常用宽度核对两组系列的图例位置、系列色和字号。用 160 pt 宽度、八个系列及辅助字号验证图例保持单行，可滚动查看每项，图例绘制不超出图表宽度。核对滚动分支保持图例行的内容高度，绘图区留出原有空间。固定 shadcn 图例同样是单行，SwiftUI 通过原生横向滚动容纳超宽内容。 [PR #74](https://github.com/csdog/compose-foundation/pull/74)
 
 ## SwiftUI 动画对齐
 
