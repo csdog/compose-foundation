@@ -567,7 +567,7 @@ jobs:
           xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
             "$sources"/Foundation{Theme,RadioGroup,TabsNavigation}.swift \
             "$swiftui/validation/MacRadioGroupKeyboardAudit.swift" -o "$app/Contents/MacOS/RadioGroupAudit"
-          for mode in ltr rtl descriptions; do
+          for mode in ltr rtl descriptions vega; do
             log="$RUNNER_TEMP/radio-group-$mode.log"
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$mode"
             cat "$log"
