@@ -54,7 +54,7 @@ enum MacStylePresetAudit {
             require(window.isKeyWindow, "The audit window needs focus")
 
             await click(x: 151, y: 158, in: window)
-            typeLetter(in: window)
+            press(4, characters: "h", in: window)
             try? await Task.sleep(for: .milliseconds(150))
             require(state.name == "h", "Typing must update the input binding")
             await click(x: 240, y: 102, in: window)
@@ -72,7 +72,32 @@ enum MacStylePresetAudit {
                     require(state.name == "h" && state.saves == 1, "Changing the preset or appearance must preserve form state")
                 }
             }
-            print("PASS: Eight style presets in both themes preserve live input and save state")
+            state.scheme = .light
+            state.preset = .nova
+            try? await Task.sleep(for: .milliseconds(140))
+            await click(x: 151, y: 158, in: window)
+            press(124, characters: "\u{F703}", in: window)
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let editor = window.firstResponder else {
+                require(false, "The native field must be editing before switching presets")
+                return
+            }
+
+            for scheme in [ColorScheme.light, ColorScheme.dark] {
+                state.scheme = scheme
+                for preset in StylePreset.allCases {
+                    state.preset = preset
+                    try? await Task.sleep(for: .milliseconds(140))
+                    require(window.firstResponder === editor,
+                            "The editor must keep focus in \(preset) / \(scheme)")
+                }
+            }
+
+            press(4, characters: "h", in: window)
+            try? await Task.sleep(for: .milliseconds(150))
+            require(state.name == "hh" && state.saves == 1,
+                    "Typing after switching must extend the existing text without another click")
+            print("PASS: Eight style presets in both themes preserve editor focus, live input, and save state")
             exit(0)
         }
         app.run()
@@ -91,12 +116,12 @@ enum MacStylePresetAudit {
         return png
     }
 
-    private static func typeLetter(in window: NSWindow) {
+    private static func press(_ keyCode: UInt16, characters: String, in window: NSWindow) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, characters: "h", charactersIgnoringModifiers: "h", isARepeat: false, keyCode: 4
+                context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode
             ) else { continue }
             NSApplication.shared.postEvent(event, atStart: false)
         }
