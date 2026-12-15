@@ -27,6 +27,9 @@ private struct CarouselAuditFixture: View {
 @main @MainActor
 enum MacCarouselDragAudit {
     static func main() {
+        verifyDragBounds()
+        if CommandLine.arguments.contains("--bounds-only") { return }
+
         let app = NSApplication.shared
         let state = CarouselAuditState()
         let rtl = CommandLine.arguments.contains("--rtl")
@@ -89,6 +92,24 @@ enum MacCarouselDragAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyDragBounds() {
+        let pull = CGFloat(200) / 272
+        let edgeOffset = (pull - 0.1) * 0.26
+        let first = CarouselDragBounds.position(from: 0.1, offset: -pull, lastPage: 2)
+        let last = CarouselDragBounds.position(from: 1.9, offset: pull, lastPage: 2)
+        require(abs(first + edgeOffset) < 0.0001, "An interrupted drag resists beyond the first page")
+        require(abs(last - (2 + edgeOffset)) < 0.0001, "The last page applies the same bound")
+        require(CarouselDragBounds.position(from: 0.1, offset: -8, lastPage: 2) == -0.18,
+                "The first-page overscroll never exceeds 18% of the viewport")
+        require(CarouselDragBounds.position(from: 1.9, offset: 8, lastPage: 2) == 2.18,
+                "The last-page overscroll never exceeds 18% of the viewport")
+        require(CarouselDragBounds.position(from: 0.25, offset: 0.5, lastPage: 2) == 0.75,
+                "Interior drags retain the full pointer displacement")
+        require(abs(CarouselDragBounds.position(from: -0.1, offset: 0.04, lastPage: 2) + 0.06) < 0.0001,
+                "Grabbing an overscrolled page does not apply resistance on the way back")
+        print("PASS: Interrupted Carousel drags respect both viewport boundaries")
     }
 
     private static func renderedBitmap(of view: NSView) -> NSBitmapImageRep? {

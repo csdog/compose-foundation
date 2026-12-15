@@ -19,6 +19,16 @@ private let novaCarouselDecay: (slow: Double, fast: Double) = {
     return (slowDecay, fastDecay)
 }()
 
+enum CarouselDragBounds {
+    static func position(from origin: CGFloat, offset: CGFloat, lastPage: CGFloat) -> CGFloat {
+        let requested = origin + min(max(-1, offset), 1)
+        // A held spring can already be outside an edge. Allow it to move back freely.
+        let edge = min(max(requested, min(0, origin)), max(lastPage, origin))
+        let resisted = edge + (requested - edge) * 0.26
+        return min(max(-0.18, resisted), lastPage + 0.18)
+    }
+}
+
 public enum CarouselNavigationPlacement: Sendable {
     case below, sides
 }
@@ -223,19 +233,26 @@ public struct Carousel<Page: View>: View {
             }
             drag = PageDrag(index: index, horizontal: horizontal, displayedOrigin: novaDisplayedPage ?? CGFloat(index))
         }
-        guard drag?.horizontal == true, drag?.index == index, width > 0 else { return }
+        guard let drag, drag.horizontal, drag.index == index, width > 0 else { return }
         let displacement = translation.width
-        let delta = displacement * direction < 0 ? 1 : -1
-        let hasNeighbor = (0..<pageCount).contains(index + delta)
-        let limit = width * (hasNeighbor ? 1 : 0.18)
-        let offset = hasNeighbor ? displacement : displacement * 0.26
-        let bounded = min(max(-limit, offset), limit)
-        if drag?.translation != bounded {
-            drag?.translation = bounded
-            drag?.lastMovement = ProcessInfo.processInfo.systemUptime
+        let bounded: CGFloat
+        if usesNovaMotion {
+            let page = CarouselDragBounds.position(
+                from: drag.displayedOrigin, offset: -displacement * direction / width,
+                lastPage: CGFloat(pageCount - 1)
+            )
+            novaDisplayedPage = page
+            bounded = (drag.displayedOrigin - page) * direction * width
+        } else {
+            let delta = displacement * direction < 0 ? 1 : -1
+            let hasNeighbor = (0..<pageCount).contains(index + delta)
+            let limit = width * (hasNeighbor ? 1 : 0.18)
+            let offset = hasNeighbor ? displacement : displacement * 0.26
+            bounded = min(max(-limit, offset), limit)
         }
-        if usesNovaMotion, let drag {
-            novaDisplayedPage = drag.displayedOrigin - bounded * direction / width
+        if drag.translation != bounded {
+            self.drag?.translation = bounded
+            self.drag?.lastMovement = ProcessInfo.processInfo.systemUptime
         }
     }
 

@@ -519,6 +519,15 @@ jobs:
         if: contains(needs.baseline.outputs.matrix, '"progress"')
         run: bash shadcn/iosApp/validation/verify_progress_motion_macos.sh "$RUNNER_TEMP/progress-motion" hosted-modes
 
+      - name: Verify SwiftUI Carousel interrupted drag bounds
+        if: contains(needs.baseline.outputs.matrix, '"carousel"')
+        run: |
+          swiftui=shadcn/iosApp
+          xcrun swiftc -swift-version 6 -parse-as-library \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,Carousel}.swift \
+            "$swiftui/validation/MacCarouselDragAudit.swift" -o "$RUNNER_TEMP/carousel-drag"
+          "$RUNNER_TEMP/carousel-drag" --bounds-only
+
       - name: Verify SwiftUI Button and Tabs typography
         run: |
           swiftui=shadcn/iosApp
