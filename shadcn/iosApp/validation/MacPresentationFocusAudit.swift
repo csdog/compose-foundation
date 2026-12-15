@@ -4,7 +4,6 @@ import SwiftUI
 @MainActor
 private final class PresentationResult: ObservableObject {
     @Published var presented = false
-    @Published var name = "Pedro"
     var triggerFocused = false
     var dismissals = 0
     var backgroundActivations = 0
@@ -12,9 +11,6 @@ private final class PresentationResult: ObservableObject {
 
 private enum PresentationKind: String {
     case drawer, dialog, sheet
-    case drawerNova = "drawer-nova"
-    case drawerRhea = "drawer-rhea"
-    case dialogCentered = "dialog-centered"
 }
 
 @available(macOS 14, *)
@@ -193,20 +189,6 @@ struct MacPresentationFocusAudit {
     private static func fail(_ message: String, _ state: PresentationResult) -> Never {
         print("FAIL \(message): presented=\(state.presented), triggerFocused=\(state.triggerFocused), dismissals=\(state.dismissals)")
         exit(1)
-    }
-
-    @MainActor
-    private static func click(_ point: NSPoint, app: NSApplication) {
-        guard let window = app.keyWindow else { return }
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            if let event = NSEvent.mouseEvent(
-                with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
-            ) {
-                app.postEvent(event, atStart: false)
-            }
-        }
     }
 
     @MainActor

@@ -14,6 +14,7 @@ private final class AlertDialogAuditState: ObservableObject {
 
 private struct AlertDialogAuditFixture: View {
     @ObservedObject var state: AlertDialogAuditState
+    var hasDismissalCallback = true
     @FocusState private var triggerFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -21,6 +22,15 @@ private struct AlertDialogAuditFixture: View {
         var palette = Palette.neutralLight
         palette.muted = .blue
         palette.secondary = .red
+        let dialog = AlertDialog(
+            isPresented: $state.visible, title: "Are you absolutely sure?",
+            message: "This action cannot be undone. This will permanently delete your account from our servers.",
+            size: .regular, onCancel: { state.cancelled += 1 }, onConfirm: { state.confirmed += 1 }
+        )
+        let presentation = hasDismissalCallback ? dialog.onDismiss {
+            state.dismissals += 1
+            triggerFocused = true
+        } : dialog
         return ZStack(alignment: .topLeading) {
             Button("Open") {
                 state.backgroundClicks += 1
@@ -38,14 +48,7 @@ private struct AlertDialogAuditFixture: View {
         }
         .frame(width: 720, height: 400, alignment: .topLeading)
         .background(Color.white)
-        .modifier(AlertDialog(
-            isPresented: $state.visible, title: "Are you absolutely sure?",
-            message: "This action cannot be undone. This will permanently delete your account from our servers.",
-            size: .regular, onCancel: { state.cancelled += 1 }, onConfirm: { state.confirmed += 1 }
-        ).onDismiss {
-            state.dismissals += 1
-            triggerFocused = true
-        })
+        .modifier(presentation)
         .shadcnTheme(Theme(preset: .nova, light: palette))
         .environment(\.colorScheme, .light)
         .onAppear { state.reduceMotion = reduceMotion }
@@ -130,6 +133,7 @@ enum MacAlertDialogAudit {
             await verifyAnimatedExit(state, triggerX: triggerX, in: window)
             await verifyInterruptedExit(state, in: window)
             if !rightToLeft {
+                await verifyResponderWithoutCallback(in: window)
                 for preset in [StylePreset.nova, .vega] {
                     let media = NSHostingView(rootView: AlertDialogMediaFixture(preset: preset))
                     window.contentView = media
@@ -139,9 +143,25 @@ enum MacAlertDialogAudit {
                     print("PASS: Alert Dialog \(preset.rawValue) media badge uses its expected theme role")
                 }
             }
+            print("PASS: Alert Dialog keyboard, pointer, focus, and media audit completed")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyResponderWithoutCallback(in window: NSWindow) async {
+        let state = AlertDialogAuditState()
+        window.contentView = NSHostingView(rootView: AlertDialogAuditFixture(state: state, hasDismissalCallback: false))
+        try? await Task.sleep(for: .milliseconds(150))
+        state.visible = true
+        try? await Task.sleep(for: .milliseconds(240))
+        require(window.makeFirstResponder(nil) && window.firstResponder === window,
+                "The no-callback audit must start with the AppKit window as first responder")
+        state.visible = false
+        try? await Task.sleep(for: .milliseconds(300))
+        require(window.firstResponder !== window && state.dismissals == 0,
+                "Closing without a callback must reconnect the content responder")
+        print("PASS: Alert Dialog repairs the content responder without a dismissal callback")
     }
 
     private static func verifyAnimatedExit(_ state: AlertDialogAuditState, triggerX: CGFloat, in window: NSWindow) async {
