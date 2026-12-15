@@ -27,7 +27,7 @@ internal class BrowserDocumentScrollHost(
     private val viewportRoot: Element,
 ) : DocumentScrollHost {
     override fun captureNativeLinkSpace(): () -> Unit {
-        val canvas = nativeLinkSpaceCanvas() ?: return {}
+        val canvas = composeCanvas() ?: return {}
         // Target capture precedes Compose's handler and leaves native scrolling available.
         val listener: (Event) -> Unit = { raw ->
             val event = raw as KeyboardEvent
@@ -41,7 +41,11 @@ internal class BrowserDocumentScrollHost(
         }
     }
 
-    private fun nativeLinkSpaceCanvas(): HTMLCanvasElement? {
+    fun focusCanvasIfUnfocused() {
+        if (document.activeElement === document.body) composeCanvas()?.focus()
+    }
+
+    private fun composeCanvas(): HTMLCanvasElement? {
         val shadow =
             viewportRoot.firstElementChild
                 ?.takeIf { viewportRoot.children.length == 1 && it.tagName == "COMPOSE-COMPONENT" }

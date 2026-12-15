@@ -1,11 +1,11 @@
 import SwiftUI
 
-public struct FoundationInputOtp: View {
+public struct InputOTP: View {
     public enum Pattern: Sendable {
         case digits, alphanumeric
     }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.font) private var font
@@ -21,6 +21,7 @@ public struct FoundationInputOtp: View {
         self.init(code: code, length: length, groupBreaks: [], accessibilityLabel: accessibilityLabel)
     }
 
+    /// Inserts a separator before each valid zero-based slot index in `groupBreaks`.
     /// Inserts a separator before each valid zero-based slot index in `groupBreaks`.
     public init(
         code: Binding<String>,
@@ -94,13 +95,13 @@ public struct FoundationInputOtp: View {
         return zip(boundaries, boundaries.dropFirst()).map { $0..<$1 }
     }
 
-    private func separator(palette: FoundationPalette) -> some View {
+    private func separator(palette: Palette) -> some View {
         Capsule().fill(palette.foreground).frame(width: 10, height: 1.33)
             .frame(width: 16)
     }
 
     private func novaGroup(
-        _ group: Range<Int>, characters: [Character], palette: FoundationPalette, shape: RoundedRectangle
+        _ group: Range<Int>, characters: [Character], palette: Palette, shape: RoundedRectangle
     ) -> some View {
         let fill = colorScheme == .dark ? palette.novaDarkOutlineFill : Color.clear
         let active = isEnabled && isEditing ? min(characters.count, length - 1) : nil
