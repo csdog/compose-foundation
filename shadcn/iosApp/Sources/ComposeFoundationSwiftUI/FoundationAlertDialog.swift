@@ -1,6 +1,8 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
 #endif
 
 public struct AlertDialog: ViewModifier {
@@ -289,9 +291,8 @@ public struct AlertDialog: ViewModifier {
         return VStack(spacing: 0) {
             if #available(iOS 15, macOS 12, *) {
                 FoundationAlertDialogFocus(
-                    heading: heading, cancel: cancel, confirm: confirm, isPresented: isPresented,
-                    dismiss: { finish(with: onCancel) }
-                ) { heading, cancel, confirm in
+                    heading: heading, cancel: cancel, isPresented: isPresented, dismiss: { finish(with: onCancel) }
+                ) { heading, cancel in
                     sections(heading: heading, actions: footer(cancel: cancel, confirm: confirm,
                                                                 wide: wide, equalActions: equalActions),
                              palette: palette, wide: wide, availableHeight: availableHeight)
@@ -449,28 +450,21 @@ private struct AlertDialogFocusAnchor: NSViewRepresentable {
 #endif
 
 @available(iOS 15, macOS 12, *)
-private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Confirm: View, Layout: View>: View {
+private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Layout: View>: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @FocusState private var cancelFocused: Bool
-    #if os(iOS)
-    @FocusState private var confirmFocused: Bool
-    #endif
     @AccessibilityFocusState(for: .voiceOver) private var headingFocused: Bool
 
     let heading: Heading
     let cancel: Cancel
-    let confirm: Confirm
     let isPresented: Bool
     let dismiss: () -> Void
-    @ViewBuilder let layout: (AnyView, AnyView, AnyView) -> Layout
+    @ViewBuilder let layout: (AnyView, AnyView) -> Layout
 
     var body: some View {
         focusablePanel.task(id: isPresented) {
             guard isPresented else {
                 cancelFocused = false
-                #if os(iOS)
-                confirmFocused = false
-                #endif
                 headingFocused = false
                 return
             }
@@ -504,31 +498,101 @@ private struct FoundationAlertDialogFocus<Heading: View, Cancel: View, Confirm: 
                         }
                         dismiss()
                         return .handled
-                    }),
-                AnyView(confirm)
+                    })
             )
             .defaultFocus($cancelFocused, isPresented && !voiceOverEnabled)
         } else {
             #if os(macOS)
-            let focusTarget = cancel.focusable(isPresented)
-            let confirmTarget = confirm
-            let acceptsDefaultAction = cancelFocused
-            #else
-            let focusTarget = cancel
-            let confirmTarget = confirm.focused($confirmFocused)
-            // Legacy iOS buttons may not take focus when the panel opens.
-            let acceptsDefaultAction = !confirmFocused
-            #endif
-            layout(focusedHeading, AnyView(focusTarget.focused($cancelFocused)), AnyView(confirmTarget))
+            layout(focusedHeading, AnyView(cancel.focusable(isPresented).focused($cancelFocused)))
                 .background(
-                    // Return is a separate key equivalent on older SwiftUI versions.
                     Button(action: dismiss) { Color.clear }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!isPresented || !acceptsDefaultAction || voiceOverEnabled)
+                        .disabled(!isPresented || !cancelFocused || voiceOverEnabled)
                         .frame(width: 0, height: 0)
                         .accessibilityHidden(true)
                         .allowsHitTesting(false)
                 )
+            #else
+            layout(focusedHeading, AnyView(cancel.focused($cancelFocused)))
+                .background(
+                    LegacyAlertDialogReturnShortcut(isEnabled: isPresented && !voiceOverEnabled, dismiss: dismiss)
+                )
+            #endif
         }
     }
 }
+
+#if os(iOS)
+@available(iOS 15, *)
+private struct LegacyAlertDialogReturnShortcut: View {
+    @StateObject private var focus = LegacyAlertDialogKeyboardFocus()
+    let isEnabled: Bool
+    let dismiss: () -> Void
+
+    var body: some View {
+        Button {
+            // Read live focus too, in case the shortcut arrived before SwiftUI rendered the latest update.
+            guard isEnabled, focus.permitsDefaultAction else { return }
+            dismiss()
+        } label: {
+            Color.clear
+        }
+        .keyboardShortcut(.defaultAction)
+        .disabled(!isEnabled || !focus.defaultActionAvailable)
+        .frame(width: 0, height: 0)
+        .background(FocusAnchor(focus: focus))
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+        .onReceive(NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)) { _ in
+            focus.refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { _ in
+            focus.refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIWindow.didResignKeyNotification)) { _ in
+            focus.refresh()
+        }
+        .onChange(of: isEnabled) { _ in focus.refresh() }
+    }
+
+    private struct FocusAnchor: UIViewRepresentable {
+        let focus: LegacyAlertDialogKeyboardFocus
+
+        func makeUIView(context: Context) -> WindowProbe {
+            let view = WindowProbe()
+            view.focus = focus
+            focus.anchor = view
+            return view
+        }
+
+        func updateUIView(_ view: WindowProbe, context: Context) {}
+    }
+
+    private final class WindowProbe: UIView {
+        weak var focus: LegacyAlertDialogKeyboardFocus?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            DispatchQueue.main.async { [weak self] in self?.focus?.refresh() }
+        }
+    }
+}
+
+@available(iOS 15, *)
+@MainActor
+private final class LegacyAlertDialogKeyboardFocus: ObservableObject {
+    weak var anchor: UIView?
+    @Published private(set) var defaultActionAvailable = false
+
+    var permitsDefaultAction: Bool {
+        // A native focused item owns Return. Use the shortcut only as the no-focus fallback.
+        guard let window = anchor?.window, window.isKeyWindow else { return false }
+        return UIFocusSystem.focusSystem(for: window)?.focusedItem == nil
+    }
+
+    func refresh() {
+        let available = permitsDefaultAction
+        if available != defaultActionAvailable { defaultActionAvailable = available }
+    }
+}
+#endif
