@@ -229,27 +229,7 @@ public struct Command<Value: Hashable>: View {
                     // Keep the start addressable when the lazy sections have scrolled away.
                     Color.clear.frame(height: 0).accessibilityHidden(true).id(ResultsAnchor.top)
                     LazyVStack(alignment: .leading, spacing: nova ? 0 : 3) {
-                        ForEach(matches) { section in
-                            if nova && section.id != matches.first?.id {
-                                Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
-                            }
-                            VStack(alignment: .leading, spacing: nova ? 0 : 3) {
-                                if let title = section.title {
-                                    Text(title)
-                                        .font(.caption.weight(nova ? .medium : .regular))
-                                        .foregroundColor(palette.mutedForeground)
-                                        .padding(.horizontal, nova ? 8 : 0)
-                                        .frame(minHeight: nova ? novaHeadingHeight : nil)
-                                        .accessibilityAddTraits(.isHeader)
-                                }
-                                ForEach(section.actions) { choice in
-                                    let id = RowID(section: section.id, value: choice.value)
-                                    row(choice, highlighted: highlighted == id, palette: palette)
-                                        .id(id)
-                                }
-                            }
-                            .padding(nova ? 4 : 0)
-                        }
+                        resultRows(matches, highlighted: highlighted, palette: palette)
                     }
                 }
             }
@@ -262,6 +242,34 @@ public struct Command<Value: Hashable>: View {
                 } else {
                     scroll.scrollTo(ResultsAnchor.top, anchor: .top)
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func resultRows(_ matches: [Section], highlighted: RowID?, palette: Palette) -> some View {
+        // Emit rows directly into the lazy stack so ScrollViewReader can find offscreen targets.
+        ForEach(matches) { section in
+            if nova && section.id != matches.first?.id {
+                Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
+            }
+            if let title = section.title {
+                Text(title)
+                    .font(.caption.weight(nova ? .medium : .regular))
+                    .foregroundColor(palette.mutedForeground)
+                    .padding(.horizontal, nova ? 8 : 0)
+                    .frame(minHeight: nova ? novaHeadingHeight : nil)
+                    .padding(.horizontal, nova ? 4 : 0)
+                    .padding(.top, nova ? 4 : 0)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            ForEach(section.actions) { choice in
+                let id = RowID(section: section.id, value: choice.value)
+                row(choice, highlighted: highlighted == id, palette: palette)
+                    .padding(.horizontal, nova ? 4 : 0)
+                    .padding(.top, nova && section.title == nil && choice.id == section.actions.first?.id ? 4 : 0)
+                    .padding(.bottom, nova && choice.id == section.actions.last?.id ? 4 : 0)
+                    .id(id)
             }
         }
     }
