@@ -19,15 +19,26 @@ private let novaCarouselDecay: (slow: Double, fast: Double) = {
     return (slowDecay, fastDecay)
 }()
 
-public enum FoundationCarouselNavigationPlacement: Sendable {
+enum CarouselDragBounds {
+    static func position(from origin: CGFloat, offset: CGFloat, lastPage: CGFloat) -> CGFloat {
+        let requested = origin + min(max(-1, offset), 1)
+        // A held spring can already be outside an edge. Allow it to move back freely.
+        let edge = min(max(requested, min(0, origin)), max(lastPage, origin))
+        let resisted = edge + (requested - edge) * 0.26
+        return min(max(-0.18, resisted), lastPage + 0.18)
+    }
+}
+
+public enum CarouselNavigationPlacement: Sendable {
     case below, sides
 }
 
-public struct FoundationCarousel<Page: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Carousel<Page: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
     @Binding private var selection: Int
     @GestureState private var tracking = false
     @State private var width: CGFloat = 0
@@ -37,7 +48,7 @@ public struct FoundationCarousel<Page: View>: View {
     @State private var novaHolding = false
 
     private let pageCount: Int
-    private let navigation: FoundationCarouselNavigationPlacement
+    private let navigation: CarouselNavigationPlacement
     private let page: (Int) -> Page
 
     private struct PageDrag {
@@ -53,7 +64,7 @@ public struct FoundationCarousel<Page: View>: View {
     }
 
     public init(
-        pageCount: Int, selection: Binding<Int>, navigation: FoundationCarouselNavigationPlacement,
+        pageCount: Int, selection: Binding<Int>, navigation: CarouselNavigationPlacement,
         @ViewBuilder page: @escaping (Int) -> Page
     ) {
         self.pageCount = max(0, pageCount)
@@ -68,19 +79,17 @@ public struct FoundationCarousel<Page: View>: View {
             let index = currentPage
 
             if navigation == .sides {
-                let targetSize: CGFloat = 44
-                HStack(spacing: 12) {
-                    VStack(spacing: 0) {
-                        // Keep the status clear of slide controls and balance the column around Previous.
-                        Color.clear
-                            .frame(width: targetSize, height: targetSize)
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(Text("Page \(index + 1) of \(pageCount)"))
-                            .accessibilityAdjustableAction(adjustPage)
-                        arrow("chevron.backward", label: "Previous", change: -1, enabled: index > 0)
-                        Color.clear.frame(width: targetSize, height: targetSize).accessibilityHidden(true)
-                    }
+                let spacing: CGFloat = 12
+                HStack(spacing: 0) {
+                    arrow("chevron.backward", label: "Previous", change: -1, enabled: index > 0)
+                    // Give the adjustable status its own element in the existing gap.
+                    Color.clear
+                        .frame(width: spacing, height: 44)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text("Page \(index + 1) of \(pageCount)"))
+                        .accessibilityAdjustableAction(adjustPage)
                     viewport(at: index)
+                    Color.clear.frame(width: spacing, height: 0).accessibilityHidden(true)
                     arrow("chevron.forward", label: "Next", change: 1, enabled: index + 1 < pageCount)
                 }
             } else {
@@ -141,6 +150,9 @@ public struct FoundationCarousel<Page: View>: View {
             .foundationOnChange(of: tracking) { isTracking in
                 if !isTracking, drag != nil { move(by: 0) }
             }
+            .foundationOnChange(of: isEnabled) { enabled in
+                if !enabled, drag != nil || novaHolding { move(by: 0) }
+            }
             .onAppear { novaDisplayedPage = CGFloat(index) }
             .onDisappear {
                 novaSettleTask?.cancel()
@@ -165,7 +177,7 @@ public struct FoundationCarousel<Page: View>: View {
 
     @ViewBuilder private var novaPointerObserver: some View {
         #if os(macOS) || os(iOS)
-        if usesNovaMotion {
+        if usesNovaMotion && isEnabled {
             NovaCarouselPointerObserver(pressed: holdNovaPosition, released: releaseNovaPosition)
         }
         #else
@@ -175,9 +187,11 @@ public struct FoundationCarousel<Page: View>: View {
 
     @ViewBuilder
     private func dragSurface<Slides: View>(_ slides: Slides, at index: Int) -> some View {
+        let mask: GestureMask = isEnabled ? .all : .subviews
         #if os(iOS)
         if #available(iOS 18, *) {
             slides.gesture(FoundationCarouselPan(
+                isEnabled: isEnabled,
                 changed: { updateDrag(at: index, translation: $0) },
                 ended: { finishDrag(at: index, projected: $0) },
                 cancelled: {
@@ -190,10 +204,10 @@ public struct FoundationCarousel<Page: View>: View {
                 }
             ))
         } else {
-            slides.simultaneousGesture(pageDrag(at: index))
+            slides.simultaneousGesture(pageDrag(at: index), including: mask)
         }
         #else
-        slides.simultaneousGesture(pageDrag(at: index))
+        slides.simultaneousGesture(pageDrag(at: index), including: mask)
         #endif
     }
 
@@ -210,7 +224,7 @@ public struct FoundationCarousel<Page: View>: View {
     }
 
     private func updateDrag(at index: Int, translation: CGSize) {
-        guard translation != .zero || drag != nil else { return }
+        guard isEnabled, translation != .zero || drag != nil else { return }
         if drag == nil {
             let horizontal = abs(translation.width) > abs(translation.height)
             if horizontal && usesNovaMotion {
@@ -219,19 +233,26 @@ public struct FoundationCarousel<Page: View>: View {
             }
             drag = PageDrag(index: index, horizontal: horizontal, displayedOrigin: novaDisplayedPage ?? CGFloat(index))
         }
-        guard drag?.horizontal == true, drag?.index == index, width > 0 else { return }
+        guard let drag, drag.horizontal, drag.index == index, width > 0 else { return }
         let displacement = translation.width
-        let delta = displacement * direction < 0 ? 1 : -1
-        let hasNeighbor = (0..<pageCount).contains(index + delta)
-        let limit = width * (hasNeighbor ? 1 : 0.18)
-        let offset = hasNeighbor ? displacement : displacement * 0.26
-        let bounded = min(max(-limit, offset), limit)
-        if drag?.translation != bounded {
-            drag?.translation = bounded
-            drag?.lastMovement = ProcessInfo.processInfo.systemUptime
+        let bounded: CGFloat
+        if usesNovaMotion {
+            let page = CarouselDragBounds.position(
+                from: drag.displayedOrigin, offset: -displacement * direction / width,
+                lastPage: CGFloat(pageCount - 1)
+            )
+            novaDisplayedPage = page
+            bounded = (drag.displayedOrigin - page) * direction * width
+        } else {
+            let delta = displacement * direction < 0 ? 1 : -1
+            let hasNeighbor = (0..<pageCount).contains(index + delta)
+            let limit = width * (hasNeighbor ? 1 : 0.18)
+            let offset = hasNeighbor ? displacement : displacement * 0.26
+            bounded = min(max(-limit, offset), limit)
         }
-        if usesNovaMotion, let drag {
-            novaDisplayedPage = drag.displayedOrigin - bounded * direction / width
+        if drag.translation != bounded {
+            self.drag?.translation = bounded
+            self.drag?.lastMovement = ProcessInfo.processInfo.systemUptime
         }
     }
 
@@ -251,6 +272,7 @@ public struct FoundationCarousel<Page: View>: View {
     }
 
     private func move(by delta: Int) {
+        guard isEnabled || delta == 0 else { return }
         if usesNovaMotion {
             let destination = min(max(0, currentPage + delta), pageCount - 1)
             drag = nil
@@ -267,7 +289,7 @@ public struct FoundationCarousel<Page: View>: View {
     }
 
     private func holdNovaPosition() {
-        guard novaSettleTask != nil, drag == nil else { return }
+        guard isEnabled, novaSettleTask != nil, drag == nil else { return }
         novaHolding = true
         novaSettleTask?.cancel()
         novaSettleTask = nil
@@ -471,6 +493,7 @@ private struct NovaCarouselPointerObserver: UIViewRepresentable {
 
 @available(iOS 18, *)
 private struct FoundationCarouselPan: UIGestureRecognizerRepresentable {
+    let isEnabled: Bool
     let changed: (CGSize) -> Void
     let ended: (CGFloat) -> Void
     let cancelled: () -> Void
@@ -481,7 +504,12 @@ private struct FoundationCarouselPan: UIGestureRecognizerRepresentable {
         let pan = UIPanGestureRecognizer()
         pan.delegate = context.coordinator
         pan.maximumNumberOfTouches = 1
+        pan.isEnabled = isEnabled
         return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) {
+        pan.isEnabled = isEnabled
     }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {

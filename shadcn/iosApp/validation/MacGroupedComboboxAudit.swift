@@ -16,7 +16,7 @@ private struct ChoiceAuditFixture: View {
             if state.showsNarrowTrigger {
                 narrowTrigger
             } else {
-                FoundationCombobox("Choose produce", groups: [
+                Combobox("Choose produce", groups: [
                     .init("Fruit", choices: [.init("Apple", value: "apple"), .init("Apricot", value: "apricot", isEnabled: false)]),
                     .init("Empty group", choices: []),
                     .init("Vegetables", choices: [.init("Carrot", value: "carrot"), .init("Celery", value: "celery")]),
@@ -27,15 +27,15 @@ private struct ChoiceAuditFixture: View {
         }
         .padding(.top, 70)
         .frame(width: 360, height: 400)
-        .foundationTheme(FoundationTheme(preset: .nova))
+        .shadcnTheme(Theme(preset: .nova))
     }
 
     private var narrowTrigger: some View {
-        var palette = FoundationPalette.neutralLight
+        var palette = Palette.neutralLight
         palette.foreground = .red
         palette.mutedForeground = .red
         palette.input = Color(red: 0, green: 0, blue: 1)
-        return FoundationCombobox(
+        return Combobox(
             "Choose a very long value from the narrow Combobox to verify the placeholder",
             choices: [.init("This currently selected value also needs the full width of the Combobox trigger",
                             value: "long")],
@@ -43,7 +43,7 @@ private struct ChoiceAuditFixture: View {
         )
         .frame(width: 144)
         .background(Color.white)
-        .foundationTheme(FoundationTheme(preset: .nova, light: palette))
+        .shadcnTheme(Theme(preset: .nova, light: palette))
         .environment(\.colorScheme, .light)
         .environment(\.layoutDirection, .leftToRight)
     }

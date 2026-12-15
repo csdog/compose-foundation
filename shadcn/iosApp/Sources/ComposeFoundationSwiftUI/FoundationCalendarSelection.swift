@@ -2,7 +2,7 @@ import Foundation
 import SwiftUI
 
 /// A calendar range. A nil end means the user has started choosing a range.
-public struct FoundationCalendarRange: Equatable, Sendable {
+public struct CalendarRange: Equatable, Sendable {
     public let start: Date
     public let end: Date?
 
@@ -19,7 +19,7 @@ public struct FoundationCalendarRange: Equatable, Sendable {
 
 enum FoundationCalendarSelection: Equatable {
     case single(Date?)
-    case range(FoundationCalendarRange?)
+    case range(CalendarRange?)
     case multiple(Set<Date>)
 
     enum DayPresentation: Equatable {
@@ -51,9 +51,9 @@ enum FoundationCalendarSelection: Equatable {
             return .single(day)
         case let .range(range):
             guard let range, range.end == nil else {
-                return .range(FoundationCalendarRange(start: day))
+                return .range(CalendarRange(start: day))
             }
-            return .range(FoundationCalendarRange(start: calendar.startOfDay(for: range.start), end: day))
+            return .range(CalendarRange(start: calendar.startOfDay(for: range.start), end: day))
         case let .multiple(dates):
             let matches = dates.filter { calendar.isDate($0, inSameDayAs: day) }
             return .multiple(matches.isEmpty ? dates.union([day]) : dates.subtracting(matches))
@@ -80,17 +80,19 @@ enum FoundationCalendarSelection: Equatable {
     }
 
     func endpointConnection(
-        for presentation: DayPresentation, on date: Date, column: Int, calendar: Calendar
+        for presentation: DayPresentation, at index: Int, in days: [Date?], calendar: Calendar
     ) -> RangeConnection? {
         guard case let .range(range?) = self, range.end != nil else { return nil }
+        let column = index % 7
         let offset: Int
         switch presentation {
         case .rangeStart where column < 6: offset = 1
         case .rangeEnd where column > 0: offset = -1
         default: return nil
         }
-        guard let neighbor = calendar.date(byAdding: .day, value: offset, to: date),
-              calendar.isDate(neighbor, equalTo: date, toGranularity: .month) else { return nil }
+        let neighborIndex = index + offset
+        guard days.indices.contains(neighborIndex), let neighbor = days[neighborIndex],
+              self.presentation(of: neighbor, calendar: calendar) != .ordinary else { return nil }
         return offset == 1 ? .next : .previous
     }
 
@@ -104,7 +106,7 @@ enum FoundationCalendarSelection: Equatable {
 @MainActor
 enum FoundationCalendarBinding {
     case single(Binding<Date?>)
-    case range(Binding<FoundationCalendarRange?>)
+    case range(Binding<CalendarRange?>)
     case multiple(Binding<Set<Date>>)
 
     var value: FoundationCalendarSelection {

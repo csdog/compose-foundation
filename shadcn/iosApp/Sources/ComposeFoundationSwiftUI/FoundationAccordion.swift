@@ -1,18 +1,18 @@
 import SwiftUI
 
-public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
-    @Environment(\.foundationTheme) private var theme
+public struct Accordion<Value: Hashable, Panel: View>: View {
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var fontSize = 14.0
     @Binding private var expanded: Set<Value>
 
-    private let choices: [FoundationChoice<Value>]
+    private let choices: [Choice<Value>]
     private let allowsMultiple: Bool
     private let panel: (Value) -> Panel
 
     public init(
-        _ choices: [FoundationChoice<Value>],
+        _ choices: [Choice<Value>],
         expanded: Binding<Set<Value>>,
         allowsMultiple: Bool = false,
         @ViewBuilder panel: @escaping (Value) -> Panel
@@ -49,17 +49,21 @@ public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
         .accentColor(palette.primary)
     }
 
-    private func novaItem(_ choice: FoundationChoice<Value>, palette: FoundationPalette) -> some View {
+    private func novaItem(_ choice: Choice<Value>, palette: Palette) -> some View {
         let expansion = expansion(for: choice.value)
         let isOpen = expansion.wrappedValue
 
         return VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                if #available(iOS 16, macOS 13, *) {
                     expansion.wrappedValue.toggle()
+                } else {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        expansion.wrappedValue.toggle()
+                    }
                 }
             } label: {
-                HStack(spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
                     Text(choice.title)
                         .font(.system(size: fontSize, weight: .medium))
                         .multilineTextAlignment(.leading)
@@ -76,19 +80,26 @@ public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PlainButtonStyle())
+            .disabled(!choice.isEnabled)
             .accessibilityAddTraits(.isHeader)
             .accessibilityValue(isOpen ? Text("Expanded") : Text("Collapsed"))
 
-            if isOpen {
-                panel(choice.value)
-                    .font(.system(size: fontSize))
-                    .padding(.horizontal, 1)
-                    .padding(.bottom, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .transition(.opacity)
+            if #available(iOS 16, macOS 13, *) {
+                NovaAccordionPanel(isOpen: isOpen, reduceMotion: reduceMotion) {
+                    novaPanelContent(choice.value)
+                }
+            } else if isOpen {
+                novaPanelContent(choice.value)
+                    .transition(reduceMotion ? .identity : .opacity)
             }
         }
-        .disabled(!choice.isEnabled)
+    }
+
+    private func novaPanelContent(_ value: Value) -> some View {
+        panel(value)
+            .padding(.horizontal, 1)
+            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func expansion(for value: Value) -> Binding<Bool> {
@@ -104,5 +115,90 @@ public struct FoundationAccordion<Value: Hashable, Panel: View>: View {
                 expanded = next
             }
         )
+    }
+}
+
+@available(iOS 16, macOS 13, *)
+private struct NovaAccordionPanel<PanelContent: View>: View {
+    let isOpen: Bool
+    let reduceMotion: Bool
+    @ViewBuilder let content: () -> PanelContent
+
+    @State private var retainsContent = false
+    private let duration = 0.2
+
+    private enum Lifecycle: Hashable { case open, closing, closed }
+
+    private var lifecycle: Lifecycle {
+        if isOpen { return .open }
+        return reduceMotion ? .closed : .closing
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if isOpen || (!reduceMotion && retainsContent) {
+                content().transition(.identity)
+            }
+        }
+        .modifier(NovaAccordionReveal(progress: isOpen ? 1 : 0))
+        .disabled(!isOpen)
+        .allowsHitTesting(isOpen)
+        .accessibilityHidden(!isOpen)
+        .animation(reduceMotion ? nil : .timingCurve(0, 0, 0.58, 1, duration: duration), value: isOpen)
+        .task(id: lifecycle) {
+            switch lifecycle {
+            case .open:
+                retainsContent = true
+            case .closed:
+                retainsContent = false
+            case .closing:
+                guard retainsContent else { return }
+                // Keep the subtree available to layout through the final animation frame.
+                let retention = duration + 1.0 / 30
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(retention * 1_000_000_000))
+                } catch {
+                    // Reopening preserves the same panel and cancels its removal.
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                retainsContent = false
+            }
+        }
+    }
+}
+
+@available(iOS 16, macOS 13, *)
+private struct NovaAccordionReveal: Animatable {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+}
+
+@available(iOS 16, macOS 13, *)
+extension NovaAccordionReveal: ViewModifier {
+    @MainActor
+    func body(content: Content) -> some View {
+        NovaAccordionPanelLayout(progress: progress) { content }
+            .clipped()
+            .contentShape(Rectangle())
+    }
+}
+
+@available(iOS 16, macOS 13, *)
+private struct NovaAccordionPanelLayout: Layout {
+    var progress: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let panel = subviews.first else { return .zero }
+        let size = panel.sizeThatFits(proposal)
+        return CGSize(width: size.width, height: size.height * min(1, max(0, progress)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: proposal)
     }
 }

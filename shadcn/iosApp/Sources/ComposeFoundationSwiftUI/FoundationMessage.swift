@@ -1,9 +1,9 @@
 import SwiftUI
 
-public struct FoundationMessage<Content: View>: View {
+public struct Message<Content: View>: View {
     public enum Alignment: Sendable { case incoming, outgoing }
 
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
 
     private let alignment: Alignment
