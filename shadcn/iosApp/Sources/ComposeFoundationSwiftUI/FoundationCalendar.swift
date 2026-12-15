@@ -1,9 +1,13 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 public extension Shadcn {
     struct Calendar: View {
         @Environment(\.calendar) private var calendar
         @Environment(\.locale) private var locale
+        @Environment(\.layoutDirection) private var layoutDirection
         @Environment(\.shadcnTheme) private var theme
         @Environment(\.colorScheme) private var colorScheme
         @ScaledMetric(relativeTo: .subheadline) private var cellTextSize: CGFloat = 14
@@ -11,6 +15,7 @@ public extension Shadcn {
         @State private var visibleDate: Date
         @State private var selectionWrite: SelectionWrite?
         @State private var keyboardFocusRevision: UInt = 0
+        @State private var nextMonthPosition: CGPoint?
 
         private struct SelectionWrite {
             let id = UUID()
@@ -151,6 +156,8 @@ public extension Shadcn {
 
         private var dayRowHeight: CGFloat { max(44, dayHighlightSize ?? 0) }
 
+        private var dayCornerRadius: CGFloat { isNova ? max(0, theme.cornerRadius - 2) : theme.cornerRadius }
+
         private var navigation: FoundationCalendarNavigation {
             FoundationCalendarNavigation(calendar: calendar, bounds: bounds, numberOfMonths: numberOfMonths)
         }
@@ -161,21 +168,78 @@ public extension Shadcn {
             decorate: @escaping (Date, Bool) -> Day
         ) -> some View {
             if months.count == 1, let month = months.first {
-                monthView(month, offset: 0, last: true, visibleMonths: months,
+                monthView(month, offset: 0, showsNext: true, visibleMonths: months,
                           selection: selection, palette: palette, decorate: decorate)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 264), spacing: 16)], alignment: .leading, spacing: 16) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 264), spacing: 16, alignment: isNova ? .top : nil)],
+                          alignment: .leading, spacing: 16) {
                     ForEach(months.indices, id: \.self) { index in
-                        monthView(months[index], offset: index, last: index == months.count - 1, visibleMonths: months,
-                                  selection: selection, palette: palette, decorate: decorate)
+                        monthView(months[index], offset: index, showsNext: !isNova && index == months.count - 1,
+                                  visibleMonths: months, selection: selection, palette: palette, decorate: decorate)
+                            .transformAnchorPreference(key: CalendarMonthFrames.self, value: .bounds) { frames, anchor in
+                                if isNova { frames[.month(index)] = anchor }
+                            }
                     }
                 }
+                .backgroundPreferenceValue(CalendarMonthFrames.self) { anchors in
+                    if isNova {
+                        GeometryReader { geometry in
+                            let frames = Dictionary(uniqueKeysWithValues: months.indices.compactMap { index in
+                                anchors[.month(index)].map { (index, geometry[$0]) }
+                            })
+                            let slot = CalendarMonthLayout.trailingFirstRowOffset(in: frames)
+                                .flatMap { anchors[.nextSlot($0)] }.map { geometry[$0] }
+                            // These anchors are physical. SwiftUI mirrors the button's position in RTL.
+                            let position = slot.map {
+                                CGPoint(x: layoutDirection == .rightToLeft ? geometry.size.width - $0.midX : $0.midX, y: $0.midY)
+                            }
+                            Color.clear.preference(key: CalendarNextMonthPosition.self, value: position)
+                        }
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                    }
+                }
+                .onPreferenceChange(CalendarNextMonthPosition.self) { [nextMonthPosition = $nextMonthPosition] position in
+                    if let position { nextMonthPosition.wrappedValue = position }
+                }
+                .overlay(
+                    GeometryReader { _ in
+                        if isNova {
+                            // Keep the focusable view outside the preference reader during live resize.
+                            nextMonthButton(palette: palette)
+                                .position(x: nextMonthPosition?.x ?? 0, y: nextMonthPosition?.y ?? 0)
+                                .opacity(nextMonthPosition == nil ? 0 : 1)
+                                .allowsHitTesting(nextMonthPosition != nil)
+                                .accessibilityHidden(nextMonthPosition == nil)
+                                .disabled(nextMonthPosition == nil)
+                        }
+                    }
+                )
                 .frame(maxWidth: CGFloat(months.count) * 344 - 16)
             }
         }
 
+        @ViewBuilder
+        private func nextMonthButton(palette: Palette) -> some View {
+            #if os(macOS)
+            let destination = navigation.step(from: visibleDate, by: 1)
+            CalendarNativeNextButton(
+                isEnabled: destination != nil,
+                foreground: palette.foreground,
+                symbol: layoutDirection == .rightToLeft ? "chevron.left" : "chevron.right"
+            ) {
+                if let destination { showMonth(destination) }
+            }
+            .focusable(destination != nil)
+            .frame(width: 44, height: 44)
+            .opacity(destination == nil ? 0.4 : 1)
+            #else
+            monthButton("chevron.forward", label: "Next month", offset: 1)
+            #endif
+        }
+
         private func monthView<Day: ViewModifier>(
-            _ month: Date, offset: Int, last: Bool, visibleMonths: [Date],
+            _ month: Date, offset: Int, showsNext: Bool, visibleMonths: [Date],
             selection: FoundationCalendarSelection, palette: Palette,
             decorate: @escaping (Date, Bool) -> Day
         ) -> some View {
@@ -195,10 +259,13 @@ public extension Shadcn {
                     Spacer(minLength: 0)
                     caption(for: month, offset: offset)
                     Spacer(minLength: 0)
-                    if last {
+                    if showsNext {
                         monthButton("chevron.forward", label: "Next month", offset: 1)
                     } else {
                         Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+                            .anchorPreference(key: CalendarMonthFrames.self, value: .bounds) { anchor in
+                                isNova ? [.nextSlot(offset): anchor] : [:]
+                            }
                     }
                 }
                 LazyVGrid(columns: columns, spacing: 2) {
@@ -338,11 +405,12 @@ public extension Shadcn {
             return isNova && locale.languageCode == "en" ? ordered.map { String($0.prefix(2)) } : ordered
         }
 
-        private func monthButton(_ symbol: String, label: String, offset: Int) -> some View {
+        @ViewBuilder private func monthButton(_ symbol: String, label: String, offset: Int) -> some View {
             let destination = navigation.step(from: visibleDate, by: offset)
-            return SwiftUI.Button {
+            let activate = {
                 if let destination { showMonth(destination) }
-            } label: {
+            }
+            let button = SwiftUI.Button(action: activate) {
                 Image(systemName: symbol)
                     .font(isNova ? .system(size: 12, weight: .medium) : nil)
                     .frame(minWidth: 44, minHeight: 44)
@@ -350,8 +418,17 @@ public extension Shadcn {
             }
             .buttonStyle(PlainButtonStyle())
             .accessibilityLabel(SwiftUI.Text(label))
-            .disabled(destination == nil)
             .opacity(destination == nil ? 0.4 : 1)
+            #if os(macOS)
+            if #available(macOS 14, *) {
+                button.modifier(CalendarMonthButtonKeyboard(activate: activate))
+                    .disabled(destination == nil)
+            } else {
+                button.disabled(destination == nil)
+            }
+            #else
+            button.disabled(destination == nil)
+            #endif
         }
 
         private func dayButton(
@@ -374,7 +451,8 @@ public extension Shadcn {
                     .font(isNova ? .system(size: cellTextSize) : .subheadline)
                     .foregroundColor(presentation.hasPrimaryFill ? palette.primaryForeground : foreground)
                     .frame(maxWidth: .infinity, minHeight: dayRowHeight)
-                    .background(dayBackground(presentation, connection: connection, today: today, palette: palette))
+                    .background(dayBackground(presentation, column: column, connection: connection,
+                                              today: today, palette: palette))
                     .contentShape(Rectangle())
             }
             .buttonStyle(PlainButtonStyle())
@@ -396,11 +474,20 @@ public extension Shadcn {
 
         @ViewBuilder
         private func dayBackground(
-            _ presentation: FoundationCalendarSelection.DayPresentation,
+            _ presentation: FoundationCalendarSelection.DayPresentation, column: Int,
             connection: FoundationCalendarSelection.RangeConnection?, today: Bool, palette: Palette
         ) -> some View {
             if presentation == .rangeInterior {
-                Rectangle().fill(palette.secondary).frame(height: dayHighlightSize)
+                Group {
+                    if isNova && (column == 0 || column == 6) {
+                        let roundsLeft = (column == 0) == (layoutDirection == .leftToRight)
+                        CalendarRangeWeekCap(radius: dayCornerRadius, roundsLeft: roundsLeft)
+                            .fill(palette.secondary)
+                    } else {
+                        Rectangle().fill(palette.secondary)
+                    }
+                }
+                .frame(height: dayHighlightSize)
             } else if presentation.hasPrimaryFill || today {
                 ZStack {
                     if let connection {
@@ -411,7 +498,7 @@ public extension Shadcn {
                         }
                         .frame(height: dayHighlightSize)
                     }
-                    RoundedRectangle(cornerRadius: isNova ? max(0, theme.cornerRadius - 2) : theme.cornerRadius)
+                    RoundedRectangle(cornerRadius: dayCornerRadius)
                         .fill(presentation.hasPrimaryFill ? palette.primary : palette.secondary)
                         .frame(maxWidth: dayHighlightSize, maxHeight: dayHighlightSize)
                 }
@@ -426,6 +513,104 @@ public extension Shadcn {
             formatter.setLocalizedDateFormatFromTemplate(template)
             return formatter
         }
+    }
+}
+
+private struct CalendarMonthFrames: PreferenceKey {
+    enum Slot: Hashable { case month(Int), nextSlot(Int) }
+
+    static var defaultValue: [Slot: Anchor<CGRect>] { [:] }
+
+    static func reduce(value: inout [Slot: Anchor<CGRect>], nextValue: () -> [Slot: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, current in current })
+    }
+}
+
+private struct CalendarNextMonthPosition: PreferenceKey {
+    static var defaultValue: CGPoint? { nil }
+
+    static func reduce(value: inout CGPoint?, nextValue: () -> CGPoint?) {
+        value = nextValue() ?? value
+    }
+}
+
+#if os(macOS)
+private struct CalendarNativeNextButton: NSViewRepresentable {
+    let isEnabled: Bool
+    let foreground: Color
+    let symbol: String
+    let activate: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = CalendarNextAppKitButton(title: "", target: context.coordinator, action: #selector(Coordinator.press))
+        button.setButtonType(.momentaryPushIn)
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.setAccessibilityIdentifier("chevron.forward")
+        button.setAccessibilityLabel("Next month")
+        return button
+    }
+
+    func updateNSView(_ button: NSButton, context: Context) {
+        context.coordinator.activate = activate
+        button.isEnabled = isEnabled && context.environment.isEnabled
+        button.contentTintColor = NSColor(foreground)
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var activate: () -> Void = {}
+
+        @objc func press() { activate() }
+    }
+}
+
+private final class CalendarNextAppKitButton: NSButton {
+    override func keyDown(with event: NSEvent) {
+        let modifiers: NSEvent.ModifierFlags = [.capsLock, .shift, .control, .option, .command, .function]
+        guard event.charactersIgnoringModifiers == "\r",
+              event.modifierFlags.intersection(modifiers).isEmpty,
+              isEnabled, window?.isKeyWindow == true, window?.firstResponder === self else {
+            super.keyDown(with: event)
+            return
+        }
+        if !event.isARepeat { performClick(nil) }
+    }
+}
+#endif
+
+private struct CalendarRangeWeekCap: Shape {
+    let radius: CGFloat
+    let roundsLeft: Bool
+
+    // The calendar resolves logical edges before creating the shape on every supported OS.
+    @available(iOS 17, macOS 14, *)
+    nonisolated var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
+
+    func path(in rect: CGRect) -> Path {
+        let radius = min(radius, min(rect.width, rect.height) / 2)
+        let left = roundsLeft ? radius : 0
+        let right = roundsLeft ? 0 : radius
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + left, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - right, y: rect.minY))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX, y: rect.minY + right),
+                          control: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - right))
+        path.addQuadCurve(to: CGPoint(x: rect.maxX - right, y: rect.maxY),
+                          control: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX + left, y: rect.maxY))
+        path.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - left),
+                          control: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + left))
+        path.addQuadCurve(to: CGPoint(x: rect.minX + left, y: rect.minY),
+                          control: CGPoint(x: rect.minX, y: rect.minY))
+        path.closeSubpath()
+        return path
     }
 }
 
@@ -487,6 +672,23 @@ private struct FoundationCalendarKeyboardGrid<Content: View>: View {
         return focused ?? responder
     }
 }
+
+#if os(macOS)
+@available(macOS 14, *)
+private struct CalendarMonthButtonKeyboard: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    let activate: () -> Void
+
+    func body(content: Content) -> some View {
+        content.focusable(isEnabled, interactions: .activate)
+            .onKeyPress(keys: [.return, .space], phases: .down) { key in
+                guard isEnabled, key.modifiers.isEmpty else { return .ignored }
+                activate()
+                return .handled
+            }
+    }
+}
+#endif
 
 @available(iOS 17, macOS 14, *)
 private struct FoundationCalendarKeyboardDay: ViewModifier {
