@@ -85,9 +85,8 @@ public struct RadioGroup<Value: Hashable>: View {
 private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.layoutDirection) private var layoutDirection
-    @FocusState private var focused: Value?
+    @FocusState private var hasFocus: Bool
     @State private var cursor: Value?
-    @State private var pendingFocus: Value?
     let choices: [Choice<Value>]
     @Binding var selection: Value?
     let usesCustomFocusEffect: Bool
@@ -95,63 +94,39 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
 
     var body: some View {
         let navigation = FoundationTabsNavigation(enabledValues: isEnabled ? choices.filter(\.isEnabled).map(\.value) : [])
-        let entry = selection.flatMap { navigation.entryFocus(for: $0) } ?? navigation.enabledValues.first
-        let target = cursor.flatMap { navigation.enabledValues.contains($0) ? $0 : nil } ?? entry
+        let target = activeChoice(in: navigation)
         VStack(alignment: .leading, spacing: 2) {
             ForEach(choices) { choice in
-                row(choice, focused == choice.value) {
+                row(choice, hasFocus && target == choice.value) {
                     guard navigation.enabledValues.contains(choice.value) else { return }
-                    moveFocus(to: choice.value)
+                    cursor = choice.value
                     selection = choice.value
+                    hasFocus = true
                 }
-                // Keep the current key responder until SwiftUI applies the requested focus move.
-                .focusable(target == choice.value || (pendingFocus != nil && focused == choice.value
-                    && navigation.enabledValues.contains(choice.value)))
-                .focused($focused, equals: choice.value)
-                .focusEffectDisabled(usesCustomFocusEffect)
-                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .space],
-                            phases: [.down, .repeat]) { key in
-                    handle(key, from: choice.value, navigation: navigation)
-                }
+                .focusable(false)
             }
         }
-        .defaultFocus($focused, target)
+        .focusable(target != nil)
+        .focused($hasFocus)
+        .focusEffectDisabled(usesCustomFocusEffect)
+        .defaultFocus($hasFocus, target != nil)
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .space],
+                    phases: [.down, .repeat]) { key in
+            handle(key, navigation: navigation)
+        }
         .onChange(of: selection) { _, selected in
-            if selected != cursor {
-                cursor = nil
-                if pendingFocus != nil { pendingFocus = entry }
-            }
-        }
-        .onChange(of: target) { previous, next in
-            if let cursor, !navigation.enabledValues.contains(cursor) { self.cursor = nil }
-            if let pendingFocus {
-                if !navigation.enabledValues.contains(pendingFocus) { self.pendingFocus = next }
-            } else if previous != nil, focused == previous {
-                pendingFocus = next
-            }
-        }
-        .onChange(of: focused) { previous, current in
-            if current == nil, let previous, previous != target, pendingFocus == nil {
-                pendingFocus = target
-            }
-        }
-        .task(id: pendingFocus) {
-            guard let request = pendingFocus, request == target else { return }
-            await Task.yield()
-            guard !Task.isCancelled, pendingFocus == request else { return }
-            focused = request
-            pendingFocus = nil
+            if selected != cursor { cursor = nil }
         }
     }
 
-    private func moveFocus(to value: Value) {
-        cursor = value
-        pendingFocus = value
+    private func activeChoice(in navigation: FoundationTabsNavigation<Value>) -> Value? {
+        if let cursor, navigation.enabledValues.contains(cursor) { return cursor }
+        return selection.flatMap { navigation.entryFocus(for: $0) } ?? navigation.enabledValues.first
     }
 
-    private func handle(_ key: KeyPress, from value: Value, navigation: FoundationTabsNavigation<Value>) -> KeyPress.Result {
+    private func handle(_ key: KeyPress, navigation: FoundationTabsNavigation<Value>) -> KeyPress.Result {
         guard key.modifiers.intersection([.command, .control, .option]).isEmpty,
-              let current = navigation.entryFocus(for: cursor ?? value) else { return .ignored }
+              let current = activeChoice(in: navigation) else { return .ignored }
         let move: FoundationTabsNavigation<Value>.Move
         let rightToLeft: Bool
         switch key.key {
@@ -169,7 +144,7 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
         }
         if let destination = navigation.destination(for: move, from: current, rightToLeft: rightToLeft),
            destination != current {
-            moveFocus(to: destination)
+            cursor = destination
             if selection != destination { selection = destination }
         }
         return .handled
