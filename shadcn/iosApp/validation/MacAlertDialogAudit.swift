@@ -131,6 +131,7 @@ enum MacAlertDialogAudit {
                         "The \(preset) media badge did not use its expected theme role")
                 print("PASS: Alert Dialog \(preset) media badge uses its expected theme role")
             }
+            print("PASS: Alert Dialog keyboard, pointer, focus, and media audit completed")
             exit(0)
         }
         app.run()
