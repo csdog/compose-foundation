@@ -40,9 +40,9 @@ public struct Command<Value: Hashable>: View {
 
     private enum ResultsAnchor { case top }
 
-    private struct ResultsPosition: Equatable {
+    private struct ResultsLayout: Equatable {
         let query: String
-        let highlighted: RowID?
+        let rows: [RowID]
     }
 
     @Environment(\.shadcnTheme) private var theme
@@ -195,7 +195,9 @@ public struct Command<Value: Hashable>: View {
     }
 
     private func results(_ matches: [Section], query: String, highlighted: RowID?, palette: Palette) -> some View {
-        let position = ResultsPosition(query: query, highlighted: highlighted)
+        let layout = ResultsLayout(query: query, rows: matches.flatMap { section in
+            section.actions.map { RowID(section: section.id, value: $0.value) }
+        })
         return ScrollViewReader { scroll in
             ScrollView(showsIndicators: !nova) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -228,9 +230,16 @@ public struct Command<Value: Hashable>: View {
             }
             .frame(height: nova ? min(288, resultsHeight(matches)) : nil)
             .frame(maxHeight: nova ? nil : 280)
-            .foundationOnChange(of: position) { position in
-                if let target = position.highlighted {
+            .foundationOnChange(of: highlighted) { target in
+                if let target {
                     scroll.scrollTo(target)
+                } else {
+                    scroll.scrollTo(ResultsAnchor.top, anchor: .top)
+                }
+            }
+            .foundationOnChange(of: layout) { layout in
+                if let highlighted, highlighted != layout.rows.first {
+                    scroll.scrollTo(highlighted, anchor: .top)
                 } else {
                     scroll.scrollTo(ResultsAnchor.top, anchor: .top)
                 }
