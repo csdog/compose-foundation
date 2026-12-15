@@ -216,6 +216,12 @@ enum MacToggleInteractionAudit {
         await press(space, in: window)
         require(result.selection == ["bold"], "Two rapid arrows wrap before Space activates Bold")
         await press(space, in: window)
+        sendKey(forward, in: window)
+        await press((48, "\t"), in: window)
+        require(result.outsideFocused && result.selection.isEmpty,
+                "Tab leaves the group even when an arrow move is still pending")
+        await press((48, "\u{19}"), modifiers: .shift, in: window)
+        require(!result.outsideFocused, "Shift-Tab returns to the group")
         await press((119, "\u{F72B}"), in: window)
         result.underlineEnabled = false
         try? await Task.sleep(for: .milliseconds(180))

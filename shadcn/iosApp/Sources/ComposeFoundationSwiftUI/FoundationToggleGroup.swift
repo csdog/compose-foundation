@@ -190,6 +190,10 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
                 }
                 .focusable(target == choice.value)
                 .focused($focused, equals: choice.value)
+                .onKeyPress(.tab) {
+                    pendingFocus = nil
+                    return .ignored
+                }
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space],
                             phases: [.down, .repeat]) { key in
                     handle(key, from: choice.value, navigation: navigation)
@@ -206,8 +210,8 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
             }
         }
         .onChange(of: focused) { previous, current in
-            // SwiftUI may clear focus before reporting the new tab stop.
-            if current == nil, let previous, previous != target, pendingFocus == nil {
+            // Restore focus only when the former stop became unavailable.
+            if current == nil, let previous, !navigation.enabledValues.contains(previous), pendingFocus == nil {
                 pendingFocus = target
             }
         }
