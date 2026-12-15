@@ -4,7 +4,7 @@ import QuartzCore
 import UIKit
 #endif
 
-public struct FoundationMenuAction: Identifiable {
+public struct MenuAction: Identifiable {
     public let id: String
     public let title: String
     public let isEnabled: Bool
@@ -18,13 +18,13 @@ public struct FoundationMenuAction: Identifiable {
     }
 }
 
-public struct FoundationMenuGroup: Identifiable {
+public struct MenuGroup: Identifiable {
     public let id: String
     public let title: String
     public let isEnabled: Bool
-    public let actions: [FoundationMenuAction]
+    public let actions: [MenuAction]
 
-    public init(id: String, title: String, isEnabled: Bool = true, actions: [FoundationMenuAction]) {
+    public init(id: String, title: String, isEnabled: Bool = true, actions: [MenuAction]) {
         self.id = id
         self.title = title
         self.isEnabled = isEnabled
@@ -32,8 +32,8 @@ public struct FoundationMenuGroup: Identifiable {
     }
 }
 
-public enum FoundationNavigationMenuItem: Identifiable {
-    case group(FoundationMenuGroup)
+public enum NavigationMenuItem: Identifiable {
+    case group(MenuGroup)
     case link(id: String, title: String, destination: URL, isEnabled: Bool = true)
 
     public var id: String {
@@ -50,7 +50,7 @@ public enum FoundationNavigationMenuItem: Identifiable {
         }
     }
 
-    var group: FoundationMenuGroup? {
+    var group: MenuGroup? {
         if case .group(let group) = self { return group }
         return nil
     }
@@ -60,17 +60,34 @@ enum FoundationMenuTriggerStyle {
     case standard, novaMenubar, novaNavigation
 }
 
+#if os(iOS)
+private enum FoundationNavigationTriggerScrollKey: EnvironmentKey {
+    static var defaultValue: ScrollViewProxy? { nil }
+}
+
+extension EnvironmentValues {
+    var foundationNavigationTriggerScroll: ScrollViewProxy? {
+        get { self[FoundationNavigationTriggerScrollKey.self] }
+        set { self[FoundationNavigationTriggerScrollKey.self] = newValue }
+    }
+}
+
+private struct FoundationNavigationTriggerScrollID: Hashable {
+    let itemID: String
+}
+#endif
+
 struct FoundationMenuGroups: View {
-    @Environment(\.foundationTheme) private var theme
-    let items: [FoundationNavigationMenuItem]
+    @Environment(\.shadcnTheme) private var theme
+    let items: [NavigationMenuItem]
     let spacing: CGFloat
     let novaStyle: FoundationMenuTriggerStyle
 
-    init(groups: [FoundationMenuGroup], spacing: CGFloat, novaStyle: FoundationMenuTriggerStyle = .standard) {
+    init(groups: [MenuGroup], spacing: CGFloat, novaStyle: FoundationMenuTriggerStyle = .standard) {
         self.init(items: groups.map { .group($0) }, spacing: spacing, novaStyle: novaStyle)
     }
 
-    init(items: [FoundationNavigationMenuItem], spacing: CGFloat, novaStyle: FoundationMenuTriggerStyle) {
+    init(items: [NavigationMenuItem], spacing: CGFloat, novaStyle: FoundationMenuTriggerStyle) {
         self.items = items
         self.spacing = spacing
         self.novaStyle = novaStyle
@@ -84,7 +101,9 @@ struct FoundationMenuGroups: View {
         case .novaNavigation: 0
         }
         if #available(iOS 17, macOS 14, *) {
-            FoundationKeyboardMenuGroups(items: items, spacing: triggerSpacing, style: style)
+            FoundationKeyboardMenuGroups(
+                items: items, spacing: triggerSpacing, style: style, isNavigationMenu: novaStyle == .novaNavigation
+            )
         } else {
             HStack(spacing: triggerSpacing) {
                 ForEach(items) { item in
@@ -112,6 +131,7 @@ private struct FoundationKeyboardMenuGroups: View {
     @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.foundationNavigationTriggerScroll) private var navigationTriggerScroll
     @State private var popoverAnchorID: String?
     @State private var popoverAnchorIdentity: (system: ObjectIdentifier, item: ObjectIdentifier)?
     @State private var triggerHost = FoundationMenuTriggerHost()
@@ -127,12 +147,13 @@ private struct FoundationKeyboardMenuGroups: View {
     @State private var entryActionID: String?
     @State private var returnID: String?
 
-    let items: [FoundationNavigationMenuItem]
+    let items: [NavigationMenuItem]
     let spacing: CGFloat
     let style: FoundationMenuTriggerStyle
+    let isNavigationMenu: Bool
 
-    private var enabledItems: [FoundationNavigationMenuItem] { isEnabled ? items.filter(\.isEnabled) : [] }
-    private var openGroup: FoundationMenuGroup? { enabledItems.first { $0.id == openID }?.group }
+    private var enabledItems: [NavigationMenuItem] { isEnabled ? items.filter(\.isEnabled) : [] }
+    private var openGroup: MenuGroup? { enabledItems.first { $0.id == openID }?.group }
 
     #if os(iOS)
     private var usesRegularPadPopover: Bool {
@@ -141,7 +162,7 @@ private struct FoundationKeyboardMenuGroups: View {
     #endif
 
     #if os(macOS)
-    private var activeTrigger: FoundationNavigationMenuItem? {
+    private var activeTrigger: NavigationMenuItem? {
         enabledItems.first { $0.id == activeTriggerID } ?? enabledItems.first
     }
     #endif
@@ -154,6 +175,11 @@ private struct FoundationKeyboardMenuGroups: View {
         #if os(iOS)
         if horizontalSizeClass == .compact {
             triggers.sheet(isPresented: isPresented, onDismiss: restoreFocus) { panel }
+                .onChange(of: focus) { _, target in
+                    guard isNavigationMenu, openID == nil, let target,
+                          enabledItems.contains(where: { $0.id == target }) else { return }
+                    navigationTriggerScroll?.scrollTo(FoundationNavigationTriggerScrollID(itemID: target))
+                }
         } else {
             popover
         }
@@ -172,6 +198,7 @@ private struct FoundationKeyboardMenuGroups: View {
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space]) {
                     handleTrigger($0, item: item)
                 }
+                .id(FoundationNavigationTriggerScrollID(itemID: item.id))
                 #endif
             }
         }
@@ -192,7 +219,7 @@ private struct FoundationKeyboardMenuGroups: View {
         }
     }
 
-    @ViewBuilder private func trigger(_ item: FoundationNavigationMenuItem) -> some View {
+    @ViewBuilder private func trigger(_ item: NavigationMenuItem) -> some View {
         switch item {
         case .group(let group):
             FoundationMenuGroupButton(
@@ -231,7 +258,7 @@ private struct FoundationKeyboardMenuGroups: View {
 
     @ViewBuilder private var popover: some View {
         #if os(macOS)
-        triggers.modifier(FoundationPopover(isPresented: isPresented, onDismiss: restoreFocus) { panel })
+        triggers.modifier(Popover(isPresented: isPresented, onDismiss: restoreFocus) { panel })
         #else
         if usesRegularPadPopover {
             triggers.background {
@@ -326,7 +353,7 @@ private struct FoundationKeyboardMenuGroups: View {
         #endif
     }
 
-    private func open(_ group: FoundationMenuGroup, atEnd: Bool = false, fromKeyboard: Bool = false) {
+    private func open(_ group: MenuGroup, atEnd: Bool = false, fromKeyboard: Bool = false) {
         guard isEnabled, group.isEnabled else { return }
         #if os(macOS)
         activeTriggerID = group.id
@@ -348,7 +375,7 @@ private struct FoundationKeyboardMenuGroups: View {
         openID = group.id
     }
 
-    private func handleTrigger(_ press: KeyPress, item: FoundationNavigationMenuItem) -> KeyPress.Result {
+    private func handleTrigger(_ press: KeyPress, item: NavigationMenuItem) -> KeyPress.Result {
         guard isEnabled, item.isEnabled, menuAccepts(press) else { return .ignored }
         #if os(iOS)
         popoverFocusRecovery?.cancel()
@@ -580,17 +607,17 @@ private final class FoundationMenuPopoverFocusRecovery: NSObject {
 @available(iOS 17, macOS 14, *)
 private struct FoundationMenuGroupPanel: View {
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     #if os(macOS)
-    // Retain the same focus owner when the popover replaces the visible menu group.
-    @FocusState private var panelFocused: Bool
+    // The popover reuses its focus surface, but each visible group needs its own focus target.
+    @FocusState private var focusedGroup: String?
     @State private var activeActionID: String?
     #else
     @FocusState private var focus: String?
     #endif
 
-    let group: FoundationMenuGroup
+    let group: MenuGroup
     let entryID: String?
     let dismiss: () -> Void
     let moveAcrossTriggers: (KeyEquivalent) -> Void
@@ -624,15 +651,15 @@ private struct FoundationMenuGroupPanel: View {
             #if os(macOS)
             .focusable()
             .focusEffectDisabled()
-            .focused($panelFocused)
-            .defaultFocus($panelFocused, true)
+            .focused($focusedGroup, equals: group.id)
+            .defaultFocus($focusedGroup, group.id)
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end, .return, .space, .escape]) {
                 handle($0, action: nil, scroll: scroll)
             }
             .task(id: group.id) {
                 activeActionID = entryID
                 if let entryID { scroll.scrollTo(entryID) }
-                panelFocused = true
+                focusedGroup = group.id
             }
             #else
             .onChange(of: focus) { _, target in
@@ -663,13 +690,13 @@ private struct FoundationMenuGroupPanel: View {
         #endif
     }
 
-    private func activate(_ action: FoundationMenuAction) {
+    private func activate(_ action: MenuAction) {
         guard isEnabled, action.isEnabled else { return }
         dismiss()
         action.perform()
     }
 
-    private func handle(_ press: KeyPress, action: FoundationMenuAction?, scroll: ScrollViewProxy) -> KeyPress.Result {
+    private func handle(_ press: KeyPress, action: MenuAction?, scroll: ScrollViewProxy) -> KeyPress.Result {
         guard isEnabled, menuAccepts(press) else { return .ignored }
         let enabled = group.actions.filter(\.isEnabled)
         let active = enabled.first { $0.id == highlightedActionID } ?? action ?? enabled.first
@@ -734,7 +761,7 @@ private struct FoundationMenuLink: View {
 
 private struct FoundationMenuTriggerLabel: View {
     @Environment(\.isEnabled) private var ancestorEnabled
-    @Environment(\.foundationTheme) private var theme
+    @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @State private var hovered = false
 
