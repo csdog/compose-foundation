@@ -163,6 +163,12 @@ enum MacCommandAudit {
                 "The long Command list search must have focus")
         await press(126, "\u{F700}", in: window)
         require(abs(results.contentView.bounds.minY - start) > 100, "Up wraps to the last result and scrolls")
+        state.query = "Comman"
+        try? await Task.sleep(for: .milliseconds(180))
+        require(abs(results.contentView.bounds.minY - start) < 1,
+                "Changing a non-empty query returns the list to its first highlighted result")
+        await press(126, "\u{F700}", in: window)
+        require(abs(results.contentView.bounds.minY - start) > 100, "The filtered list still supports wrapping")
         state.query = ""
         try? await Task.sleep(for: .milliseconds(180))
         guard let restored = resultsScrollView(in: view) else {
