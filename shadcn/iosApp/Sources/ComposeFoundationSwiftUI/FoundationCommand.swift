@@ -172,7 +172,7 @@ public struct Command<Value: Hashable>: View {
         } else if dismiss != nil {
             LegacyCommandSearch(prompt: searchPrompt, query: search, fontSize: nova ? novaFontSize : nil,
                                 foreground: palette.foreground, focusSearchOnOpen: focusSearchOnOpen,
-                                submit: submitHighlighted(matching:))
+                                move: moveHighlight, submit: submitHighlighted(matching:), dismiss: dismiss)
         } else {
             TextField(searchPrompt, text: search, onCommit: submitHighlighted)
         }
@@ -184,6 +184,7 @@ public struct Command<Value: Hashable>: View {
         CommandSearch(prompt: searchPrompt, query: search, fontSize: nova ? novaFontSize : nil,
                       foreground: palette.foreground, focusSearchOnOpen: focusSearchOnOpen,
                       move: moveHighlight, submit: submitHighlighted, dismiss: dismiss)
+            .frame(maxWidth: .infinity)
     }
     #endif
 
@@ -345,6 +346,9 @@ private struct CommandSearch: UIViewRepresentable {
     func makeUIView(context: Context) -> FoundationSearchTextField {
         let field = FoundationSearchTextField()
         field.activatesOnAttach = focusSearchOnOpen
+        if #unavailable(iOS 16) {
+            field.expandsHorizontally = true
+        }
         field.borderStyle = .none
         field.autocapitalizationType = .none
         field.returnKeyType = .search
@@ -381,7 +385,9 @@ private struct LegacyCommandSearch: NSViewRepresentable {
     let fontSize: CGFloat?
     let foreground: Color
     let focusSearchOnOpen: Bool
+    let move: (Int) -> Bool
     let submit: (String) -> Void
+    let dismiss: (() -> Void)?
 
     func makeNSView(context: Context) -> SearchField {
         let field = SearchField()
@@ -406,20 +412,47 @@ private struct LegacyCommandSearch: NSViewRepresentable {
         field.setAccessibilityLabel(prompt)
         field.isEnabled = isEnabled
         field.writeQuery = { query = $0 }
+        field.move = move
         field.submit = submit
+        field.dismiss = dismiss
     }
 
     final class SearchField: NSTextField, NSTextFieldDelegate {
         var activatesOnAttach = false
         var writeQuery: ((String) -> Void)?
+        var move: ((Int) -> Bool)?
         var submit: ((String) -> Void)?
+        var dismiss: (() -> Void)?
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if let window, window !== newWindow {
+                NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: window)
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard activatesOnAttach, let attachedWindow = window else { return }
+            guard activatesOnAttach, let window else { return }
+            NotificationCenter.default.addObserver(self, selector: #selector(windowBecameKey(_:)),
+                                                   name: NSWindow.didBecomeKeyNotification, object: window)
+            requestInitialFocus(in: window)
+        }
+
+        @objc private func windowBecameKey(_ notification: Notification) {
+            guard let window = notification.object as? NSWindow else { return }
+            requestInitialFocus(in: window)
+        }
+
+        private func requestInitialFocus(in attachedWindow: NSWindow) {
             DispatchQueue.main.async { [weak self, weak attachedWindow] in
-                guard let self, let attachedWindow, window === attachedWindow, isEnabled else { return }
-                if attachedWindow.makeFirstResponder(self) { activatesOnAttach = false }
+                guard let self, let attachedWindow, window === attachedWindow, attachedWindow.isKeyWindow,
+                      activatesOnAttach, isEnabled, !NSWorkspace.shared.isVoiceOverEnabled else { return }
+                if attachedWindow.makeFirstResponder(self) {
+                    activatesOnAttach = false
+                    NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification,
+                                                              object: attachedWindow)
+                }
             }
         }
 
@@ -428,10 +461,25 @@ private struct LegacyCommandSearch: NSViewRepresentable {
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else {
+            guard !textView.hasMarkedText() else { return false }
+            if let event = NSApp.currentEvent, event.type == .keyDown,
+               !event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
                 return false
             }
-            submit?(textView.string)
+            switch selector {
+            case #selector(NSResponder.moveUp(_:)):
+                return move?(-1) ?? false
+            case #selector(NSResponder.moveDown(_:)):
+                return move?(1) ?? false
+            case #selector(NSResponder.insertNewline(_:)):
+                guard let submit else { return false }
+                submit(textView.string)
+            case #selector(NSResponder.cancelOperation(_:)):
+                guard let dismiss else { return false }
+                dismiss()
+            default:
+                return false
+            }
             return true
         }
     }
