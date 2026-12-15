@@ -132,7 +132,9 @@ public extension Shadcn {
                         .font(.caption)
                         .foregroundColor(palette.mutedForeground)
                         .lineLimit(1)
+                        .multilineTextAlignment(.center)
                         .frame(width: width)
+                        .clipped()
                         .position(x: center, y: geometry.size.height / 2)
                 }
             }
