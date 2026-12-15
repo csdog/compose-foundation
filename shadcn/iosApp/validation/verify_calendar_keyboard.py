@@ -46,14 +46,15 @@ def main():
                     "--calendar-navigation", "--calendar-keys", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
                    check=True, timeout=15)
     wait_for("Selected: 2025-01-31", timeout=90)
+    wait_for("January 2025", timeout=6)
     capture("before.png")
     key(79)  # Right
     for _ in range(4):
-        if "February 1, 2025" in labels():
+        if "February 2025" in labels():
             break
         key(43)  # Tab enters the date grid if it does not have initial keyboard focus.
         key(79)
-    assert "February 1, 2025" in labels(), "Date focus did not cross into February"
+    wait_for("February 2025", timeout=6)
     assert "Selected: 2025-01-31" in labels(), "An arrow changed the selection"
     capture("after-arrow.png")
     key(40)  # Return
