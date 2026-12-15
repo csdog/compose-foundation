@@ -8,6 +8,7 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
     @Binding private var fraction: CGFloat
     @GestureState private var displacement: CGFloat = 0
 
+    private let adjustmentStep: CGFloat = 0.05
     private let axis: Axis
     private let limits: ClosedRange<CGFloat>
     private let showsHandle: Bool
@@ -118,8 +119,8 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
         .accessibilityAdjustableAction { direction in
             guard isEnabled, available > 0 else { return }
             switch direction {
-            case .increment: adjust(by: 0.05)
-            case .decrement: adjust(by: -0.05)
+            case .increment: adjust(by: adjustmentStep)
+            case .decrement: adjust(by: -adjustmentStep)
             @unknown default: break
             }
         }
@@ -134,15 +135,15 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
                 .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end],
                             phases: [.down, .repeat]) { press in
                     guard isEnabled, available > 0,
-                          press.modifiers.intersection([.control, .command, .option, .shift]).isEmpty else {
+                          press.modifiers.intersection([.control, .command, .option]).isEmpty else {
                         return .ignored
                     }
-                    let forward: CGFloat = layoutDirection == .rightToLeft ? -0.1 : 0.1
+                    let forward = layoutDirection == .rightToLeft ? -adjustmentStep : adjustmentStep
                     switch press.key {
                     case .leftArrow where axis == .horizontal: adjust(by: -forward)
                     case .rightArrow where axis == .horizontal: adjust(by: forward)
-                    case .upArrow where axis == .vertical: adjust(by: -0.1)
-                    case .downArrow where axis == .vertical: adjust(by: 0.1)
+                    case .upArrow where axis == .vertical: adjust(by: -adjustmentStep)
+                    case .downArrow where axis == .vertical: adjust(by: adjustmentStep)
                     case .home: fraction = limits.lowerBound
                     case .end: fraction = limits.upperBound
                     default: return .ignored

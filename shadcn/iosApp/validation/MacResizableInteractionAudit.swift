@@ -54,13 +54,17 @@ enum MacResizableInteractionAudit {
             let backward: (UInt16, String) = vertical ? (126, "\u{F700}") :
                 rightToLeft ? (124, "\u{F703}") : (123, "\u{F702}")
             await press(forward, window)
-            require(state, 0.35, "Forward arrow resizes by one step")
+            require(state, 0.30, "Forward arrow resizes by five percentage points")
             await press(backward, window)
             require(state, 0.25, "Backward arrow returns to the original size")
+            await press(forward, window, modifiers: .shift)
+            require(state, 0.30, "Shift preserves the five-point arrow step")
+            await press(backward, window)
+            require(state, 0.25, "Backward arrow reverses the shifted step")
             state.preset = .vega
             try? await Task.sleep(for: .milliseconds(250))
             await press(forward, window)
-            require(state, 0.35, "The divider retains keyboard focus when switching to Vega")
+            require(state, 0.30, "The divider retains keyboard focus when switching to Vega")
             state.preset = .nova
             try? await Task.sleep(for: .milliseconds(250))
             await press(backward, window)
@@ -96,9 +100,10 @@ enum MacResizableInteractionAudit {
         app.run()
     }
 
-    private static func press(_ key: (UInt16, String), _ window: NSWindow) async {
+    private static func press(_ key: (UInt16, String), _ window: NSWindow,
+                              modifiers: NSEvent.ModifierFlags = []) async {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
-            if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+            if let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
                                            timestamp: ProcessInfo.processInfo.systemUptime,
                                            windowNumber: window.windowNumber, context: nil,
                                            characters: key.1, charactersIgnoringModifiers: key.1,

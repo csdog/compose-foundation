@@ -27,7 +27,7 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 ## Resizable 验收
 
-按水平 LTR、水平 RTL 和竖直布局验收分隔线拖动、比例边界和禁用状态。macOS 同时验证方向键、Home、End 和边界行为。iOS Review 保存原生触控 XCTest、四个例子的深浅色截图和 shadcn 对照。保留 iOS 14 和 macOS 11 的部署目标。 [PR #66](https://github.com/csdog/compose-foundation/pull/66)
+按水平 LTR、水平 RTL 和竖直布局验收分隔线拖动、比例边界和禁用状态。macOS 同时验证方向键每次调整 5 个百分点，按住 Shift 时保持同一步长，以及 Home、End、边界和切换主题后的焦点。焦点环按 Nova 的 `ring` 角色另行验收深浅色。iOS Review 保存原生触控 XCTest、四个例子的深浅色截图和 shadcn 对照。保留 iOS 14 和 macOS 11 的部署目标。 [PR #66](https://github.com/csdog/compose-foundation/pull/66)
 
 ## Sidebar 验收
 
