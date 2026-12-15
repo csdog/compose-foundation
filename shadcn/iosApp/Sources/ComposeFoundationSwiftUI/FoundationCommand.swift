@@ -376,7 +376,6 @@ private struct CommandSearch: UIViewRepresentable {
 #else
 private struct LegacyCommandSearch: NSViewRepresentable {
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     let prompt: String
     @Binding var query: String
     let fontSize: CGFloat?
@@ -386,7 +385,7 @@ private struct LegacyCommandSearch: NSViewRepresentable {
 
     func makeNSView(context: Context) -> SearchField {
         let field = SearchField()
-        field.activatesOnAttach = focusSearchOnOpen && !voiceOverEnabled
+        field.activatesOnAttach = focusSearchOnOpen && !NSWorkspace.shared.isVoiceOverEnabled
         field.isBordered = false
         field.isBezeled = false
         field.drawsBackground = false
