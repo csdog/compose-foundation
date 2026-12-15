@@ -21,6 +21,7 @@ SWIFT_FILENAMES = {
 SWIFT_SUPPORT_FILES = {
     "button-group": ("FoundationButtonStyle.swift",),
     "calendar": ("FoundationCalendarSelection.swift", "FoundationCalendarNavigation.swift"),
+    "code-block": ("FoundationButtonStyle.swift",),
     "combobox": ("FoundationSearchTextField.swift",),
     "dialog": ("FoundationPresentationHeader.swift",),
     "drawer": ("FoundationPresentationHeader.swift", "FoundationButtonStyle.swift"),

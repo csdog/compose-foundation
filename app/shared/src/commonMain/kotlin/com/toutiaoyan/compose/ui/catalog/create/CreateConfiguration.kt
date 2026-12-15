@@ -12,7 +12,6 @@ internal val ICON_LIBRARIES = listOf("Lucide", "Hugeicons", "Tabler", "Phosphor"
 private const val DEFAULT_RADIUS = 10f
 private const val SMALL_RADIUS = 7.2f
 private const val LARGE_RADIUS = 14f
-private const val FULL_RADIUS = 999f
 private val radiusValues =
     mapOf(
         "Default" to DEFAULT_RADIUS,
@@ -20,7 +19,6 @@ private val radiusValues =
         "Small" to SMALL_RADIUS,
         "Medium" to DEFAULT_RADIUS,
         "Large" to LARGE_RADIUS,
-        "Full" to FULL_RADIUS,
     )
 internal val RADII = radiusValues.keys.toList()
 private const val PRESET_VERSION = "cf1"
@@ -92,7 +90,8 @@ internal data class CreateConfiguration(
 
     val hasBoldMenuAccent: Boolean get() = effectiveMenuAccent == "Bold" || effectiveMenuAccent == "Primary"
 
-    fun canChooseRadius(choice: String): Boolean = !isRadiusFixed && (style != StylePreset.Rhea || choice != "Large")
+    fun canChooseRadius(choice: String): Boolean =
+        choice in RADII && !isRadiusFixed && (style != StylePreset.Rhea || choice != "Large")
 
     fun canChooseMenuAccent(choice: String): Boolean = !hasTranslucentMenu || choice == effectiveMenuAccent
 
