@@ -61,7 +61,8 @@ enum MacTableInteractionAudit {
             require(window.isKeyWindow, "The audit window needs focus")
             guard let viewport = scrollView(in: host) else { fail("Expected a native scroll viewport") }
             let actionX = isRTL ? host.bounds.width - 144 : 144
-            let sortX = isRTL ? host.bounds.width - 39 : 39
+            // Click well outside the header label but inside its sortable column.
+            let sortX = isRTL ? host.bounds.width - 82 : 82
             print("Table initial viewport \(viewport.documentVisibleRect), action x=\(actionX), sort x=\(sortX)")
             await click(x: actionX, y: 137, in: window)
             require(result.choices == ["Zulu"], "The first row's native action receives the click")

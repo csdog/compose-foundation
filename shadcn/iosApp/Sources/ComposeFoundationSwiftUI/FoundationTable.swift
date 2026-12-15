@@ -203,7 +203,8 @@ public extension Shadcn {
                             Image(systemName: ascending ? "arrow.up" : "arrow.down").accessibilityHidden(true)
                         }
                     }
-                    .frame(minHeight: height)
+                    .frame(maxWidth: height == nil ? nil : .infinity, minHeight: height,
+                           alignment: column.alignment)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PlainButtonStyle())
