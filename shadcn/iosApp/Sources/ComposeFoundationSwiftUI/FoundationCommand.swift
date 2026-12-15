@@ -270,6 +270,8 @@ public struct Command<Value: Hashable>: View {
             }
             .frame(height: nova ? min(288, resultsHeight(matches)) : nil)
             .frame(maxHeight: nova ? nil : 280)
+            // A query change starts the new result list at its natural top.
+            .id(query)
             .foundationOnChange(of: position) { position in
                 if let target = position.highlighted {
                     scroll.scrollTo(target)
