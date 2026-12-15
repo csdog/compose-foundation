@@ -45,6 +45,11 @@ public struct Command<Value: Hashable>: View {
         let rows: [RowID]
     }
 
+    private struct ResultsViewport: Equatable {
+        let layout: ResultsLayout
+        let highlighted: RowID?
+    }
+
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
@@ -187,6 +192,7 @@ public struct Command<Value: Hashable>: View {
         let layout = ResultsLayout(query: query, rows: matches.flatMap { section in
             section.actions.map { RowID(section: section.id, value: $0.value) }
         })
+        let viewport = ResultsViewport(layout: layout, highlighted: highlighted)
         return ScrollViewReader { scroll in
             ScrollView(showsIndicators: !nova) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -219,16 +225,10 @@ public struct Command<Value: Hashable>: View {
             }
             .frame(height: nova ? min(288, resultsHeight(matches)) : nil)
             .frame(maxHeight: nova ? nil : 280)
-            .foundationOnChange(of: highlighted) { target in
-                if let target {
-                    scroll.scrollTo(target)
-                } else {
-                    scroll.scrollTo(ResultsAnchor.top, anchor: .top)
-                }
-            }
-            .foundationOnChange(of: layout) { layout in
-                if let highlighted, highlighted != layout.rows.first {
-                    scroll.scrollTo(highlighted, anchor: .top)
+            .foundationOnChange(of: viewport) { previous, current in
+                let layoutChanged = previous.layout != current.layout
+                if let target = current.highlighted, !layoutChanged || target != current.layout.rows.first {
+                    scroll.scrollTo(target, anchor: layoutChanged ? .top : nil)
                 } else {
                     scroll.scrollTo(ResultsAnchor.top, anchor: .top)
                 }
