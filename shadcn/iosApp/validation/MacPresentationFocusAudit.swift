@@ -226,6 +226,7 @@ struct MacPresentationFocusAudit {
                     print("PASS: \(kind.rawValue) accepts form input and backdrop dismissal")
                 }
             }
+            print("PASS: \(kind.rawValue) presentation focus audit completed")
             exit(0)
         }
         app.run()

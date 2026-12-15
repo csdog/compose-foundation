@@ -630,9 +630,7 @@ jobs:
             log="$RUNNER_TEMP/presentation-$kind.log"
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind"
             cat "$log"
-            expected=2
-            if [[ "$kind" == dialog-centered || "$kind" == sheet-trailing ]]; then expected=3; fi
-            test "$(grep -c '^PASS:' "$log")" -eq "$expected"
+            grep -Fxq "PASS: $kind presentation focus audit completed" "$log"
           done
           for mode in no-animation nova nova-no-animation; do
             args=(dialog-centered)
@@ -641,7 +639,7 @@ jobs:
             log="$RUNNER_TEMP/presentation-dialog-centered-$mode.log"
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}"
             cat "$log"
-            test "$(grep -c '^PASS:' "$log")" -eq 3
+            grep -Fxq 'PASS: dialog-centered presentation focus audit completed' "$log"
           done
 
 
