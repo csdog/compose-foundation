@@ -78,6 +78,7 @@ public extension Shadcn {
 
         @Environment(\.shadcnTheme) private var theme
         @Environment(\.colorScheme) private var colorScheme
+        @Environment(\.layoutDirection) private var layoutDirection
         @Binding private var selection: Int?
         @State private var hoverLocation: CGPoint?
 
@@ -232,7 +233,8 @@ public extension Shadcn {
         private func tooltip(at index: Int, size: CGSize, palette: Palette) -> some View {
             let width = min(128, size.width - 16)
             let center = size.width * (CGFloat(index) + 0.5) / CGFloat(labels.count)
-            let leading = min(max(center + 12, 8), size.width - width - 8)
+            let left = min(max(center + 12, 8), size.width - width - 8)
+            let leading = layoutDirection == .rightToLeft ? size.width - left - width : left
             let top = hoverLocation.map { $0.y + 12 } ?? size.height * 0.55
             let lastTop = max(8, size.height - 32 - CGFloat(series.count) * 20)
             let shape = RoundedRectangle(cornerRadius: 8)
