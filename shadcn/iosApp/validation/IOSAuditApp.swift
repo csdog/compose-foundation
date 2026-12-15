@@ -1968,7 +1968,7 @@ private struct StatusInitialScreenshotFixture: View {
                     }
                     HStack(spacing: 4) {
                         Kbd("Ctrl")
-                        Text("+").font(.system(size: 14))
+                        Text("+").font(.system(size: 14, design: .monospaced))
                         Kbd("B")
                     }
                 }
