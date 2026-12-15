@@ -88,9 +88,12 @@ enum MacRadioGroupKeyboardAudit {
                 fatalError("The radio group must have an AppKit pointer target")
             }
             let x = rightToLeft ? state.groupFrame.maxX - 20 : state.groupFrame.minX + 20
-            let y = content.bounds.height - (state.groupFrame.maxY - 22)
-            await click(content.convert(NSPoint(x: x, y: y), to: nil), in: window)
-            require(state.selection == "compact" && state.writes == 6, "Clicking Compact selects it once")
+            let topOriginY = state.groupFrame.maxY - 22
+            let y = content.isFlipped ? content.bounds.minY + topOriginY : content.bounds.maxY - topOriginY
+            let target = content.convert(NSPoint(x: content.bounds.minX + x, y: y), to: nil)
+            await click(target, in: window)
+            require(state.selection == "compact" && state.writes == 6,
+                    "Clicking Compact at \(target) selects it once: selection=\(state.selection ?? "none"), writes=\(state.writes)")
             await press(forward, in: window)
             require(state.selection == "regular" && state.writes == 7, "An arrow after a click starts at the clicked option")
             sendKey(forward, in: window)
@@ -172,9 +175,9 @@ enum MacRadioGroupKeyboardAudit {
                 with: type, location: point, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                 eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
-            ) { NSApp.sendEvent(event) }
-            try? await Task.sleep(for: .milliseconds(180))
+            ) { NSApp.postEvent(event, atStart: false) }
         }
+        try? await Task.sleep(for: .milliseconds(180))
     }
 
     private static func require(_ condition: Bool, _ message: String) {
