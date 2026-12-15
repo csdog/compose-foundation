@@ -27,6 +27,14 @@ enum CarouselDragBounds {
         let resisted = edge + (requested - edge) * 0.26
         return min(max(-0.18, resisted), lastPage + 0.18)
     }
+
+    static func destination(from origin: CGFloat, releaseOffset: CGFloat, threshold: CGFloat,
+                            selectedPage: Int, lastPage: Int) -> Int {
+        guard abs(releaseOffset) > threshold else { return selectedPage }
+        // A re-grab starts at the visible position, which can be between pages.
+        let next = releaseOffset > 0 ? floor(origin) + 1 : ceil(origin) - 1
+        return Int(min(max(0, next), CGFloat(lastPage)))
+    }
 }
 
 public enum CarouselNavigationPlacement: Sendable {
@@ -267,25 +275,35 @@ public struct Carousel<Page: View>: View {
         }
         let logical = release * direction
         let threshold = max(30, width * 0.25)
-        let delta = horizontal && abs(logical) > threshold ? (logical < 0 ? 1 : -1) : 0
-        move(by: delta)
+        if usesNovaMotion, horizontal, let drag, width > 0 {
+            moveNova(to: CarouselDragBounds.destination(
+                from: drag.displayedOrigin, releaseOffset: -logical / width, threshold: threshold / width,
+                selectedPage: currentPage, lastPage: pageCount - 1
+            ))
+        } else {
+            let delta = horizontal && abs(logical) > threshold ? (logical < 0 ? 1 : -1) : 0
+            move(by: delta)
+        }
     }
 
     private func move(by delta: Int) {
         guard isEnabled || delta == 0 else { return }
         if usesNovaMotion {
-            let destination = min(max(0, currentPage + delta), pageCount - 1)
-            drag = nil
-            novaHolding = false
-            if destination != currentPage { selection = destination }
-            // A controlled binding can reject or normalize the proposed page.
-            settleNova(to: currentPage)
+            moveNova(to: min(max(0, currentPage + delta), pageCount - 1))
             return
         }
         withAnimation(settleAnimation) {
             drag = nil
             if delta != 0 { selection = min(max(0, currentPage + delta), pageCount - 1) }
         }
+    }
+
+    private func moveNova(to destination: Int) {
+        drag = nil
+        novaHolding = false
+        if isEnabled && destination != currentPage { selection = destination }
+        // A controlled binding can reject or normalize the proposed page.
+        settleNova(to: currentPage)
     }
 
     private func holdNovaPosition() {

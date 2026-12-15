@@ -109,6 +109,21 @@ enum MacCarouselDragAudit {
                 "Interior drags retain the full pointer displacement")
         require(abs(CarouselDragBounds.position(from: -0.1, offset: 0.04, lastPage: 2) + 0.06) < 0.0001,
                 "Grabbing an overscrolled page does not apply resistance on the way back")
+        require(CarouselDragBounds.destination(from: 0.1, releaseOffset: 0.3, threshold: 0.25,
+                                               selectedPage: 1, lastPage: 2) == 1,
+                "A forward drag near the previous page must not skip the adjacent page")
+        require(CarouselDragBounds.destination(from: 1.9, releaseOffset: -0.3, threshold: 0.25,
+                                               selectedPage: 1, lastPage: 2) == 1,
+                "A reverse drag near the previous page must not skip the adjacent page")
+        require(CarouselDragBounds.destination(from: 0.8, releaseOffset: 0.8, threshold: 0.25,
+                                               selectedPage: 1, lastPage: 2) == 1,
+                "A projected release may advance only to the next visible snap point")
+        require(CarouselDragBounds.destination(from: 1, releaseOffset: 0.3, threshold: 0.25,
+                                               selectedPage: 1, lastPage: 2) == 2,
+                "A drag from a settled page advances normally")
+        require(CarouselDragBounds.destination(from: 0.1, releaseOffset: 0.12, threshold: 0.25,
+                                               selectedPage: 1, lastPage: 2) == 1,
+                "A below-threshold release resumes the interrupted selection")
         print("PASS: Interrupted Carousel drags respect both viewport boundaries")
     }
 
