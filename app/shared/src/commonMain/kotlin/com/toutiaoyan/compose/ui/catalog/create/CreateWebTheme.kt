@@ -25,7 +25,6 @@ internal class CreateWebTheme(private val palettes: Map<String, Map<String, Map<
         light["radius"] =
             when (val radius = configuration.effectiveRadius) {
                 "Default" -> light["radius"] ?: "0.625rem"
-                "Full" -> "${configuration.radiusDp.toInt()}px"
                 else -> radiusValues.getValue(radius)
             }
         return cssBlock(":root", light) + "\n\n" + cssBlock(".dark", variables("dark"))

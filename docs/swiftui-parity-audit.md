@@ -56,6 +56,12 @@ Button 的文字尺寸由 `Size` 设定基准字号，再随 Dynamic Type 缩放
 
 iPhone 17 Pro（iOS 26.2）使用默认配色复拍两轮，每轮四张原图，两轮逐文件一致。禁用标签以半透明绘制，模拟器验证了禁用项不会切换面板。深色 Tabs 用 `input.opacity(0.3)` 合成选中填充，浅色沿用默认前景。取样值记录在 [对齐计划](swiftui-parity-plan.md)。macOS 排版检查通过，确认主题字体、显式按钮尺寸及标签自己的字体均按预期生效。
 
+### Badge 和 Separator 初始态
+
+Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整行。Separator 对照标题、分隔线和下方正文。iOS 采集计划从上游原图分别以 x=159、x=6 裁取 402 × 520 区域，完整保留所有可见内容。
+
+较早的 Geist 和调色板覆盖用例在 iPhone 17 Pro（iOS 26.2）对深浅色各拍两遍，四个用例均可复拍。当前用例使用默认 Nova 配色和原生字体。Badge 从 12 pt / medium 起按 Dynamic Type 缩放，macOS 排版回归检查祖先字号和标签自己的字体。默认 Nova 的 Badge 和 Separator 深浅色四张实拍已复拍一致。macOS 排版回归确认 Badge 组件字号不会被祖先字体覆盖，并保留标签显式字体。 [iOS 复拍](https://github.com/csdog/compose-foundation/actions/runs/46393385036/job/141761281483) · [macOS 排版](https://github.com/csdog/compose-foundation/actions/runs/46394588148/job/141783562307)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
@@ -320,6 +326,8 @@ done
 启动 iOS 审计应用时传入 `--popover-interaction` 可打开 Popover 测试页。在 iPhone 17 Pro 模拟器上，已确认无箭头面板显示在触发器下方，无障碍树包含内容和关闭按钮。点击关闭按钮、点击面板外部或发送硬件 Escape 后，触发器重新出现在无障碍树中。macOS 实现已通过类型检查。
 
 启动 iOS 审计应用时传入 `--popover-focus`，再运行 `validation/verify_popover_focus.py`。在开启完全键盘控制的 iPhone 17 Pro 模拟器上，面板内的 `FocusState` 获取初始焦点，Return、Escape、点外侧和点关闭按钮均各触发一次 `onDismiss`。测试页用仅由已聚焦触发器处理的 P 键复验重新打开。macOS 15.6.1 修复了子面板显示后仍未取得键盘焦点的问题。独立 AppKit 测试通过实际窗口派发按键事件，验证了面板和内容取得初始焦点、Escape 和 Return 各触发一次关闭回调、父窗口及原触发器恢复焦点，以及按 P 重新打开。macOS VoiceOver 播报待验。
+
+Nova 动效候选的同一原生源码在 iPhone 17 Pro（iOS 26.2）完成了正常开合与退出中反向重开。浅色录屏开场可读的中间帧显示面板向触发器偏移 3.3 pt、宽度约为稳定态的 97.7%、估计不透明度为 0.57，随后达到稳定位置。关闭时连续三帧上边缘保持在同一位置，宽度和不透明度同时下降。录像标记到首次可读画面的区间包含窗口挂载及采样延时，无法据此校准 100 ms 动画曲线。反向在关闭请求约 54 ms 后发生，复用了原来的托管窗口。正常及反向用例最后都只执行一次 `onDismiss`，原窗口恢复为 key window。仍需在该候选上验收硬件键盘、系统减少动态效果、VoiceOver 和翻转放置。 [原生日志](https://github.com/csdog/compose-foundation/actions/runs/46607922352/job/142505360133) · [录屏和时间轴](https://github.com/csdog/compose-foundation/actions/runs/46607922352/artifacts/15467739253)
 
 上面构建的 macOS 审计程序也接受 `--drawer-focus` 和 `--popover-focus`，可打开同一套焦点测试页。两种模式均已通过 macOS 11 部署目标构建，实际按键和焦点行为可在 macOS 14 及以上验证。
 
