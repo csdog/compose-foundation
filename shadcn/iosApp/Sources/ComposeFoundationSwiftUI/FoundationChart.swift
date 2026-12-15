@@ -134,6 +134,25 @@ public extension Shadcn {
         }
 
         private func legend(palette: Palette) -> some View {
+            let items = legendItems(palette: palette)
+            return Group {
+                if #available(iOS 16, macOS 13, *) {
+                    ViewThatFits(in: .horizontal) {
+                        items.fixedSize(horizontal: true, vertical: false)
+                        ScrollView(.horizontal, showsIndicators: false) { items }
+                            .clipped()
+                    }
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) { items }
+                        .clipped()
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+            .accessibilityHidden(true)
+        }
+
+        private func legendItems(palette: Palette) -> some View {
             HStack(spacing: 16) {
                 ForEach(series.indices, id: \.self) { index in
                     HStack(spacing: 6) {
@@ -148,9 +167,6 @@ public extension Shadcn {
                     }
                 }
             }
-            .frame(maxWidth: .infinity)
-            .padding(.top, 8)
-            .accessibilityHidden(true)
         }
 
         private func seriesColor(at index: Int, palette: Palette) -> Color {
