@@ -472,6 +472,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()))]
                 case "badge": comparisonCases = [(name, AnyView(BadgeInitialScreenshotFixture()))]
                 case "separator": comparisonCases = [(name, AnyView(SeparatorInitialScreenshotFixture()))]
+                case "sidebar": comparisonCases = [(name, AnyView(SidebarInitialScreenshotFixture()))]
                 case "progress" where hasComparisonPlan:
                     comparisonCases = ProgressScreenshotFixture.Example.allCases.map { example in
                         ("progress-\(example.rawValue)-initial", AnyView(ProgressScreenshotFixture(example: example)))
@@ -481,7 +482,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(palette.background)))]
                 }
-                let useComparisonViewport = ["tabs", "button", "badge", "separator"].contains(name)
+                let useComparisonViewport = ["tabs", "button", "badge", "separator", "sidebar"].contains(name)
                     || (name == "progress" && hasComparisonPlan)
                 for (key, content) in comparisonCases {
                     let host = UIHostingController(rootView: content
@@ -2047,6 +2048,29 @@ private struct ResizableScreenshotFixture: View {
     private func label(_ text: String) -> some View {
         Text(text)
             .font(example == .rtl ? .system(size: 16, weight: .semibold) : .custom("Geist-SemiBold", size: 16))
+    }
+}
+
+private struct SidebarInitialScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen = false
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        Sidebar(isOpen: $isOpen) {
+            Text("Projects")
+        } content: {
+            SidebarTrigger(isOpen: $isOpen) {
+                Label("Toggle Sidebar", systemImage: "sidebar.left")
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 16, weight: .medium))
+            }
+            .buttonStyle(Shadcn.ButtonStyle(.ghost, size: .iconSmall))
+            .position(x: 50, y: 56)
+        }
+        .shadcnTheme(theme)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
     }
 }
 

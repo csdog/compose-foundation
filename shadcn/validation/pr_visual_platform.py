@@ -9,13 +9,23 @@ import sys
 
 PLAN = "shadcn/validation/plan.json"
 REGISTRY = "shadcn/registry/build.py"
+COMPONENT_WORKFLOW = ".github/workflows/component-baselines.yml"
 SWIFTUI = "swiftui-ios"
 PLATFORM_OVERRIDES = (
     "platformCases", "platformStatus", "shadcnComparisonViewport", "shadcnComparisonOrigin",
 )
 PARITY_RECORDS = {
+    ".claude/AGENTS.md",
     "docs/swiftui-parity-audit.md", "docs/swiftui-parity-plan.md", "docs/swiftui-parity-progress.md",
 }
+
+
+SCOPE_FILES = {"shadcn/validation/pr_visual_platform.py", "shadcn/validation/test_pr_visual_platform.py"}
+SWIFT_LOGIC_STEPS = re.compile(
+    rb"^  swift-logic:\n(?: {4,}[^\n]*\n|\n)*?    steps:\n"
+    rb"(?P<steps>(?: {6,}[^\n]*\n|\n)+)",
+    re.MULTILINE,
+)
 
 
 def git(*args):
@@ -89,6 +99,20 @@ def registry_projection(revision):
     return mode, shared_source
 
 
+def workflow_projection(revision):
+    mode = git("ls-tree", revision, "--", COMPONENT_WORKFLOW).split(b" ", 1)[0]
+    if mode != b"100644":
+        return None
+    source = git("show", f"{revision}:{COMPONENT_WORKFLOW}")
+    matches = list(SWIFT_LOGIC_STEPS.finditer(source))
+    if len(matches) != 1:
+        return None
+    first, last = matches[0].span("steps")
+    # Compare everything outside SwiftUI's step list, including the job's
+    # platform guard, permissions, runners, shared jobs, and publish workflow.
+    return source[:first], source[last:]
+
+
 def selected_platform(revision, base, head, github_ref=None):
     if not revision or not base or not head:
         return ""
@@ -106,11 +130,16 @@ def selected_platform(revision, base, head, github_ref=None):
         "diff", "--no-renames", "--name-only", "-z", tested_base, revision, "--",
     ).split(b"\0") if path]
     swiftui_changes = [path for path in paths if path.startswith("shadcn/iosApp/")]
-    allowed = PARITY_RECORDS | {PLAN, REGISTRY}
+    allowed = PARITY_RECORDS | {PLAN, REGISTRY, COMPONENT_WORKFLOW} | SCOPE_FILES
     if any(path not in allowed and path not in swiftui_changes for path in paths):
         return ""
-    if not swiftui_changes and not {PLAN, REGISTRY}.intersection(paths):
+    if not swiftui_changes and not {PLAN, REGISTRY, COMPONENT_WORKFLOW}.intersection(paths):
         return ""
+    if COMPONENT_WORKFLOW in paths:
+        previous_workflow = workflow_projection(tested_base)
+        current_workflow = workflow_projection(revision)
+        if previous_workflow is None or previous_workflow != current_workflow:
+            return ""
     if REGISTRY in paths:
         previous_registry = registry_projection(tested_base)
         current_registry = registry_projection(revision)
