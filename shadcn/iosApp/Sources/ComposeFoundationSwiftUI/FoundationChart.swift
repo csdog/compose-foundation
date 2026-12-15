@@ -34,6 +34,8 @@ public extension Shadcn {
 
         @Environment(\.shadcnTheme) private var theme
         @Environment(\.colorScheme) private var colorScheme
+        @ScaledMetric(relativeTo: .caption) private var minimumAxisLabelSpacing: CGFloat = 40
+        @ScaledMetric(relativeTo: .caption) private var axisLabelHeight: CGFloat = 20
         @Binding private var selection: Int?
 
         private let labels: [String]
@@ -118,18 +120,23 @@ public extension Shadcn {
 
         private func axisLabels(_ axes: Axes, palette: Palette) -> some View {
             GeometryReader { geometry in
-                let step = geometry.size.width / CGFloat(labels.count)
-                let stride = max(1, Int(ceil(40 / max(step, 1))))
+                let plotWidth = geometry.size.width
+                let step = plotWidth / CGFloat(labels.count)
+                let stride = max(1, Int(ceil(minimumAxisLabelSpacing / max(step, 1))))
+                let spacing = step * CGFloat(stride)
                 let shown = labels.indices.filter { $0.isMultiple(of: stride) }
                 ForEach(shown, id: \.self) { index in
+                    let center = step * (CGFloat(index) + 0.5)
+                    let width = max(0, min(spacing, 2 * center, 2 * (plotWidth - center)))
                     SwiftUI.Text(axes.xLabel(labels[index]))
                         .font(.caption)
                         .foregroundColor(palette.mutedForeground)
                         .lineLimit(1)
-                        .position(x: step * (CGFloat(index) + 0.5), y: geometry.size.height / 2)
+                        .frame(width: width)
+                        .position(x: center, y: geometry.size.height / 2)
                 }
             }
-            .frame(height: 20)
+            .frame(height: axisLabelHeight)
             .accessibilityHidden(true)
         }
 
