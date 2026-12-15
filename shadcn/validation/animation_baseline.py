@@ -189,11 +189,14 @@ def matching_sheet_text(reference, candidate, width):
     for correction in (0, 1, -1):
         expected = blank_row + reference if correction > 0 else reference
         observed = blank_row + ink if correction < 0 else ink
-        overlap = union = 0
+        overlap = expected_ink = observed_ink = 0
         for a, b in zip_longest(expected, observed, fillvalue=0):
             overlap += bool(a and b)
-            union += bool(a or b)
-        if overlap * 10 >= union * 9:
+            expected_ink += bool(a)
+            observed_ink += bool(b)
+        # Antialiasing can remove and add different edge pixels between refreshes.
+        # Require 90% coverage in both masks before comparing the registered frames.
+        if overlap * 10 >= max(expected_ink, observed_ink) * 9:
             return position + correction
     return None
 
@@ -218,15 +221,27 @@ def aligned_clipped_sheet_pixels(reference, neighbors, threshold):
         return reference.width * reference.height
     anchor, ink = text
     text_width = reference.width * 3 // 4 - reference.width // 4
+    # The samples that bracket a clipped reference can straddle the crop edge.
+    # The text landmark remains visible on both sides of that transition.
     positions = [
         matching_sheet_text(ink, sheet_panel_text(frame), text_width)
-        if frame.size == reference.size and sheet_panel_top(frame) is None else None
+        if frame.size == reference.size else None
         for frame in neighbors
     ]
+    clipped = [sheet_panel_top(frame) is None for frame in neighbors]
     scores = []
     for index, (before, after) in enumerate(zip(positions, positions[1:])):
         if before is None or after is None or before == after or not after <= anchor <= before:
             continue
+        if not clipped[index + 1]:
+            continue
+        if not clipped[index]:
+            # Confirm the clipped pose on the next sample inside the timing window.
+            # A single frame at the window boundary cannot confirm this transition.
+            following = index + 2
+            if (following >= len(neighbors) or not clipped[following]
+                    or positions[following] is None or positions[following] > after):
+                continue
         for frame, position in zip(neighbors[index:index + 2], (before, after)):
             scores.append(shifted_sheet_pixels(reference, frame, position - anchor, threshold))
     return min(scores, default=reference.width * reference.height)
