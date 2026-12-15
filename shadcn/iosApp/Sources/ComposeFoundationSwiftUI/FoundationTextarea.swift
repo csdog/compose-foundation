@@ -28,7 +28,8 @@ public struct Textarea: View {
         let nova = theme.preset == .nova
         let fill = nova ? (colorScheme == .dark ? palette.novaDarkOutlineFill : .clear) : palette.card
         let editorFont = nova ? (font ?? .system(size: novaFontSize)) : theme.font(.body)
-        let usesNativePlaceholder = if #available(iOS 16, macOS 13, *) {
+        // Use a text overlay on iOS 16, where TextEditor cannot opt out of keyboard focus.
+        let usesNativePlaceholder = if #available(iOS 17, macOS 13, *) {
             nova
         } else {
             false
@@ -36,12 +37,10 @@ public struct Textarea: View {
 
         editor(hideBackground: nova)
             .background(Group {
-                if #available(iOS 16, macOS 13, *), usesNativePlaceholder, text.isEmpty, !placeholder.isEmpty {
+                if #available(iOS 17, macOS 13, *), usesNativePlaceholder, text.isEmpty, !placeholder.isEmpty {
                     // Typeset the placeholder in the same native layout, behind the editable caret.
-                    TextEditor(text: .constant(placeholder))
-                        .scrollContentBackground(.hidden)
+                    placeholderEditor
                         .foregroundColor(palette.mutedForeground)
-                        .disabled(true)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -70,10 +69,18 @@ public struct Textarea: View {
             .accessibilityLabel(Text(title))
     }
 
+    @available(iOS 17, macOS 13, *)
+    private var placeholderEditor: some View {
+        TextEditor(text: .constant(placeholder))
+            .scrollContentBackground(.hidden)
+            .focusable(false)
+    }
+
     @ViewBuilder
     private func editor(hideBackground: Bool) -> some View {
-        if hideBackground, #available(iOS 16, macOS 13, *) {
-            TextEditor(text: $text).scrollContentBackground(.hidden)
+        if #available(iOS 16, macOS 13, *) {
+            TextEditor(text: $text)
+                .scrollContentBackground(hideBackground ? .hidden : .automatic)
         } else {
             TextEditor(text: $text)
         }
