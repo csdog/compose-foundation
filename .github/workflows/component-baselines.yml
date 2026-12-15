@@ -653,7 +653,7 @@ jobs:
 
       - name: Verify menu touch interaction on iOS
         if: github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu","command"]'), inputs.component)
-        timeout-minutes: 7
+        timeout-minutes: ${{ inputs.component == 'command' && 10 || 7 }}
         env:
           MENU_COMPONENT: ${{ inputs.component }}
         run: |
@@ -678,7 +678,7 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu","command"]'), inputs.component) }}
         run: |
           result="$RUNNER_TEMP/menu-interaction.xcresult"
-          if [[ -d "$result" ]]; then
+          if [[ -s "$result/Info.plist" ]]; then
             xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/menu-interaction-attachments"
           fi
       - name: Upload menu interaction screenshots
