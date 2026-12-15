@@ -286,7 +286,7 @@ public extension Shadcn {
                                 : nil
                             let button = dayButton(
                                 date, title: dayNumbers.string(from: date), accessibilityLabel: dayLabels.string(from: date),
-                                presentation: presentation, connection: connection, palette: palette,
+                                column: index % 7, presentation: presentation, connection: connection, palette: palette,
                                 enabled: enabled, isOutside: isOutside
                             )
                             if isOutside {
@@ -435,6 +435,7 @@ public extension Shadcn {
             _ date: Date,
             title: String,
             accessibilityLabel: String,
+            column: Int,
             presentation: FoundationCalendarSelection.DayPresentation,
             connection: FoundationCalendarSelection.RangeConnection?,
             palette: Palette,
