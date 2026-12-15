@@ -62,6 +62,10 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 
 较早的 Geist 和调色板覆盖用例在 iPhone 17 Pro（iOS 26.2）对深浅色各拍两遍，四个用例均可复拍。当前用例使用默认 Nova 配色和原生字体。Badge 从 12 pt / medium 起按 Dynamic Type 缩放，macOS 排版回归检查祖先字号和标签自己的字体。默认 Nova 的 Badge 和 Separator 深浅色四张实拍已复拍一致。macOS 排版回归确认 Badge 组件字号不会被祖先字体覆盖，并保留标签显式字体。 [iOS 复拍](https://github.com/csdog/compose-foundation/actions/runs/46393385036/job/141761281483) · [macOS 排版](https://github.com/csdog/compose-foundation/actions/runs/46394588148/job/141783562307)
 
+### Alert Dialog 退场动效复核
+
+macOS 专项验证退出动画仍挂载面板时会拦截鼠标按下和抬起，移除后恢复背景交互。其余用例验证更换预设、退出中重开并恢复面板焦点、最终关闭只通知一次，以及系统减少动态效果与调用方禁用动画。原生日志由 Component baselines 保留七天。本地可执行 `bash shadcn/iosApp/validation/verify_alert_dialog_exit_macos.sh <日志目录> normal` 或 `reduced`，按所选用例启用相应的系统设置。当前提交的原生检查待验收。[先前 iPhone 快速重开](https://github.com/csdog/compose-foundation/actions/runs/46635357154)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |

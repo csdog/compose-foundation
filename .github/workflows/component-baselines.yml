@@ -633,6 +633,20 @@ jobs:
             "$swiftui/validation/MacControlTypographyAudit.swift" -o "$RUNNER_TEMP/control-typography"
           "$RUNNER_TEMP/control-typography"
 
+      - name: Verify Alert Dialog exit animation and focus on macOS
+        if: contains(needs.baseline.outputs.matrix, '"alert-dialog"')
+        timeout-minutes: 3
+        run: bash shadcn/iosApp/validation/verify_alert_dialog_exit_macos.sh "$RUNNER_TEMP/alert-dialog-exit" hosted-modes
+
+      - name: Upload Alert Dialog exit audit logs
+        if: ${{ !cancelled() && contains(needs.baseline.outputs.matrix, '"alert-dialog"') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-alert-dialog-exit-macos
+          path: ${{ runner.temp }}/alert-dialog-exit/
+          retention-days: 7
+          if-no-files-found: ignore
+
   report:
     name: Component parity report
     needs: [baseline, capture, capture-animation, cmp-behavior, swift-logic, publish]
