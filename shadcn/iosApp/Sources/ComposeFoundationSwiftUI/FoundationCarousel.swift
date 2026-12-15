@@ -301,7 +301,7 @@ public struct Carousel<Page: View>: View {
     private func moveNova(to destination: Int) {
         drag = nil
         novaHolding = false
-        if destination != currentPage { selection = destination }
+        if isEnabled && destination != currentPage { selection = destination }
         // A controlled binding can reject or normalize the proposed page.
         settleNova(to: currentPage)
     }
