@@ -30,6 +30,27 @@ private struct CommandAuditFixture: View {
     }
 }
 
+private struct CommandScrollAuditFixture: View {
+    @ObservedObject var state: CommandAuditState
+
+    private let sections = (0..<2).map { section in
+        Command<String>.Section(id: String(section), title: "Section \(section)", actions: (0..<12).map { row in
+            .init("Command \(section)-\(row)", value: "\(section)-\(row)")
+        })
+    }
+
+    var body: some View {
+        VStack {
+            Command(sections: sections, query: $state.query) { state.actions.append($0) }
+                .frame(width: 360)
+            Spacer()
+        }
+        .padding(.top, 24)
+        .frame(width: 480, height: 400)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
 @main @MainActor
 enum MacCommandAudit {
     static func main() {
@@ -88,18 +109,7 @@ enum MacCommandAudit {
     private static func verifyScrollReset(in window: NSWindow) async {
         let state = CommandAuditState()
         state.query = "Command"
-        let view = NSHostingView(rootView: VStack {
-            Command(sections: (0..<2).map { section in
-                .init(id: String(section), title: "Section \(section)", actions: (0..<12).map { row in
-                    .init("Command \(section)-\(row)", value: "\(section)-\(row)")
-                })
-            }, query: $state.query) { state.actions.append($0) }
-            .frame(width: 360)
-            Spacer()
-        }
-        .padding(.top, 24)
-        .frame(width: 480, height: 400)
-        .shadcnTheme(Theme(preset: .nova)))
+        let view = NSHostingView(rootView: CommandScrollAuditFixture(state: state))
         window.contentView = view
         try? await Task.sleep(for: .milliseconds(150))
         guard let results = resultsScrollView(in: view) else {
