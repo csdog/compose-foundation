@@ -36,7 +36,7 @@ public struct HoverCard<Card: View>: ViewModifier {
             .onChange(of: presented.wrappedValue) { visible in
                 if visible == presented.wrappedValue { interaction.presentationChanged(visible) }
             }
-            .onDisappear { interaction.cancel() }
+            .onDisappear { interaction.disappear() }
 
         if theme.preset == .nova {
             trigger.modifier(Popover(
@@ -59,16 +59,27 @@ public struct HoverCard<Card: View>: ViewModifier {
 final class FoundationHoverCardInteraction: ObservableObject {
     @Published private(set) var openedByHover = false
     private var transition: (opens: Bool, task: Task<Void, Never>)?
+    private var pointerInsideTrigger = false
+    private var pointerInsidePanel = false
 
     @MainActor
     func pointerChanged(_ inside: Bool, isTrigger: Bool, presented: Binding<Bool>, closeDelay: UInt64) {
-        // An outgoing panel can report a hover exit after the trigger has scheduled its next open.
-        guard isTrigger || presented.wrappedValue else { return }
-        cancel()
+        if isTrigger {
+            pointerInsideTrigger = inside
+        } else {
+            pointerInsidePanel = inside && presented.wrappedValue
+            // A dismissed panel can report an exit after a new trigger entry.
+            guard presented.wrappedValue else { return }
+        }
+
         if inside {
+            cancel()
             if isTrigger && !presented.wrappedValue { schedule(true, presented: presented, delay: 250_000_000) }
-        } else if presented.wrappedValue && openedByHover {
-            schedule(false, presented: presented, delay: closeDelay)
+        } else if !pointerInsideTrigger && !pointerInsidePanel {
+            cancel()
+            if presented.wrappedValue && openedByHover {
+                schedule(false, presented: presented, delay: closeDelay)
+            }
         }
     }
 
@@ -84,11 +95,21 @@ final class FoundationHoverCardInteraction: ObservableObject {
         // The binding has already reached this transition's destination. An opposite
         // pending transition may belong to newer input and must stay scheduled.
         if transition?.opens == visible { cancel() }
-        if !visible && openedByHover { openedByHover = false }
+        if !visible {
+            pointerInsidePanel = false
+            if openedByHover { openedByHover = false }
+        }
     }
 
     @MainActor
-    func cancel() {
+    func disappear() {
+        cancel()
+        pointerInsideTrigger = false
+        pointerInsidePanel = false
+    }
+
+    @MainActor
+    private func cancel() {
         transition?.task.cancel()
         transition = nil
     }
