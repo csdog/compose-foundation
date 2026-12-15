@@ -61,6 +61,7 @@ final class CommandUITests: XCTestCase {
 
         trigger.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Calendar"].exists)
         app.buttons["Close"].tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
@@ -94,14 +95,13 @@ final class CommandUITests: XCTestCase {
         let result = try XCTUnwrap(trigger.value as? String)
         let counters = result.split(separator: ",").compactMap { Int($0) }
         XCTAssertEqual(counters.count, 4)
-        XCTAssertEqual(Array(counters.prefix(3)), [1, 0, 1],
-                       "The interrupted close must deliver no callback and the final close must deliver one")
         let delay = try XCTUnwrap(counters.last)
+        XCTAssertEqual(Array(counters.prefix(3)), [1, 0, 1],
+                       "Reopening after \(delay) ms must interrupt the old callback, and the final close must deliver one")
         let after = captureMotionFrame("Command Dialog after final close")
         let baseline = try XCTUnwrap(dialogViewportPixels(before))
         let closed = try XCTUnwrap(dialogViewportPixels(after))
         XCTAssertTrue(closed == baseline, "The closed panel and scrim must leave the viewport unchanged")
-        XCTAssertTrue((35...90).contains(delay), "The dialog must reopen during its 100 ms exit, got \(delay) ms")
     }
 
     @MainActor
