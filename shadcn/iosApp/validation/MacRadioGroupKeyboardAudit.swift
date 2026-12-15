@@ -107,12 +107,18 @@ enum MacRadioGroupKeyboardAudit {
             await press(forward, in: window)
             require(state.selection == "regular" && state.writes == 9,
                     "Two rapid arrows selected \(state.selection ?? "nil") with \(state.writes) writes")
+            sendKey(forward, in: window)
+            await press((48, "\t"), in: window)
+            require(state.outsideFocused && state.selection == "compact" && state.writes == 10,
+                    "An immediate Tab leaves the group after the arrow changes the selection")
+            await press((48, "\u{19}"), modifiers: .shift, in: window)
+            require(!state.outsideFocused && state.writes == 10, "Reverse Tab returns without writing again")
 
             state.enabled = false
             try? await Task.sleep(for: .milliseconds(180))
             await press(forward, in: window)
             await press(space, in: window)
-            require(state.selection == "regular" && state.writes == 9, "A disabled group does not write the binding")
+            require(state.selection == "compact" && state.writes == 10, "A disabled group does not write the binding")
             await verifyDisabledOpacity(in: window)
             print("PASS: \(rightToLeft ? "RTL" : "LTR") Radio Group carries focus from clicks through repeated arrows and leaves with Tab")
             exit(0)
