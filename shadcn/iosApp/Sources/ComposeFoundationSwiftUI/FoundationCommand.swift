@@ -153,7 +153,7 @@ public struct Command<Value: Hashable>: View {
             CommandSearch(prompt: searchPrompt, query: search, fontSize: nova ? novaFontSize : nil,
                           foreground: palette.foreground, move: moveHighlight, submit: submitHighlighted)
             #else
-            CommandSearch(prompt: searchPrompt, query: search, move: moveHighlight, submit: submitHighlighted)
+            CommandSearch(prompt: searchPrompt, query: search, move: moveHighlight, submit: submitHighlighted(matching:))
             #endif
         } else {
             TextField(searchPrompt, text: search, onCommit: submitHighlighted)
@@ -182,7 +182,10 @@ public struct Command<Value: Hashable>: View {
     }
 
     private func submitHighlighted() {
-        let query = search.wrappedValue
+        submitHighlighted(matching: search.wrappedValue)
+    }
+
+    private func submitHighlighted(matching query: String) {
         let enabled = enabledRows(in: filteredSections(matching: query))
         guard isEnabled, let target = highlightedRow(in: enabled, query: query) ?? enabled.first else { return }
         onAction(target.value)
@@ -338,23 +341,32 @@ private struct CommandSearch: View {
     let prompt: String
     @Binding var query: String
     let move: (Int) -> Bool
-    let submit: () -> Void
+    let submit: (String) -> Void
 
-    private var hasMarkedText: Bool {
-        (NSApplication.shared.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() == true
+    private var fieldEditor: NSTextView? {
+        guard let editor = NSApplication.shared.keyWindow?.firstResponder as? NSTextView,
+              editor.isFieldEditor else { return nil }
+        return editor
+    }
+
+    private var hasMarkedText: Bool { fieldEditor?.hasMarkedText() == true }
+
+    private func submitCurrentText() {
+        // Return can arrive before the field's latest text reaches the SwiftUI binding.
+        submit(fieldEditor?.string ?? query)
     }
 
     var body: some View {
         TextField(prompt, text: $query)
             .focused($focused)
             .onSubmit {
-                if !hasMarkedText { submit() }
+                if !hasMarkedText { submitCurrentText() }
             }
             .onKeyPress(keys: [.upArrow, .downArrow, .return], phases: [.down, .repeat]) { press in
                 guard !hasMarkedText,
                       press.modifiers.intersection([.control, .command, .option, .shift]).isEmpty else { return .ignored }
                 if press.key == .return {
-                    if press.phase == .down { submit() }
+                    if press.phase == .down { submitCurrentText() }
                     return .handled
                 }
                 return move(press.key == .downArrow ? 1 : -1) ? .handled : .ignored
