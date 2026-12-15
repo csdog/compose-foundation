@@ -7,6 +7,7 @@ private final class RadioGroupAuditState: ObservableObject {
     @Published var enabled = true
     var writes = 0
     var outsideFocused = false
+    var groupFrame: CGRect = .zero
 
     func select(_ value: String?) {
         selection = value
@@ -30,6 +31,11 @@ private struct RadioGroupAuditFixture: View {
             ], selection: Binding(get: { state.selection }, set: { value in state.select(value) }),
                descriptions: descriptions)
                 .disabled(!state.enabled)
+                .background(GeometryReader { geometry in
+                    let frame = geometry.frame(in: .named("radio-audit"))
+                    Color.clear.onAppear { state.groupFrame = frame }
+                        .onChange(of: frame) { _, updated in state.groupFrame = updated }
+                })
             Text("After radio group")
                 .focusable()
                 .focused($outsideFocused)
@@ -37,6 +43,7 @@ private struct RadioGroupAuditFixture: View {
         }
         .padding(24)
         .frame(width: 300, height: 230)
+        .coordinateSpace(name: "radio-audit")
         .shadcnTheme(Theme(preset: .nova))
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
     }
@@ -79,18 +86,37 @@ enum MacRadioGroupKeyboardAudit {
             require(state.outsideFocused, "Tab leaves the group after one stop")
             await press((48, "\u{19}"), modifiers: .shift, in: window)
             require(!state.outsideFocused && state.writes == 5, "Reverse Tab returns without writing the binding")
+
+            guard let content = window.contentView, !state.groupFrame.isEmpty else {
+                fatalError("The radio group must have an AppKit pointer target")
+            }
+            let x = rightToLeft ? state.groupFrame.maxX - 20 : state.groupFrame.minX + 20
+            let y = content.bounds.height - (state.groupFrame.maxY - 22)
+            await click(content.convert(NSPoint(x: x, y: y), to: nil), in: window)
+            require(state.selection == "compact" && state.writes == 6, "Clicking Compact selects it once")
+            await press(forward, in: window)
+            require(state.selection == "regular" && state.writes == 7, "An arrow after a click starts at the clicked option")
+            sendKey(forward, in: window)
+            await press(forward, in: window)
+            require(state.selection == "regular" && state.writes == 9, "Two rapid arrows both update automatic selection")
+
             state.enabled = false
             try? await Task.sleep(for: .milliseconds(180))
             await press(forward, in: window)
             await press(space, in: window)
-            require(state.selection == "regular" && state.writes == 5, "A disabled group does not write the binding")
-            print("PASS: \(rightToLeft ? "RTL" : "LTR") Radio Group selects by arrow, skips disabled options and exits with Tab")
+            require(state.selection == "regular" && state.writes == 9, "A disabled group does not write the binding")
+            print("PASS: \(rightToLeft ? "RTL" : "LTR") Radio Group carries focus from clicks through repeated arrows and leaves with Tab")
             exit(0)
         }
         app.run()
     }
 
     private static func press(_ key: (UInt16, String), modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) async {
+        sendKey(key, modifiers: modifiers, in: window)
+        try? await Task.sleep(for: .milliseconds(180))
+    }
+
+    private static func sendKey(_ key: (UInt16, String), modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             if let event = NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: modifiers,
@@ -98,7 +124,17 @@ enum MacRadioGroupKeyboardAudit {
                 characters: key.1, charactersIgnoringModifiers: key.1, isARepeat: false, keyCode: key.0
             ) { NSApp.sendEvent(event) }
         }
-        try? await Task.sleep(for: .milliseconds(180))
+    }
+
+    private static func click(_ point: NSPoint, in window: NSWindow) async {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            ) { NSApp.sendEvent(event) }
+            try? await Task.sleep(for: .milliseconds(180))
+        }
     }
 
     private static func require(_ condition: Bool, _ message: String) {
