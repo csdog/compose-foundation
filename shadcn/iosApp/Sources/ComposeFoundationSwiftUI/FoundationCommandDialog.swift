@@ -51,21 +51,24 @@ public struct CommandDialog<Value: Hashable>: ViewModifier {
     }
 
     public func body(content: Content) -> some View {
-        let presentation: DialogPresentation
         #if os(macOS)
-        presentation = .sheet
+        let presentation = DialogPresentation.sheet
+        let fixedFooter: AnyView? = nil
+        let embeddedFooter = footerContent
         #else
-        presentation = .centered
+        let presentation = DialogPresentation.centered
+        let fixedFooter = footerContent.map { AnyView($0.frame(maxWidth: .infinity, alignment: .leading)) }
+        let embeddedFooter: AnyView? = nil
         #endif
-        return content.modifier(Dialog(isPresented: $isPresented, title: title, presentation: presentation,
-                                                 onDismiss: onDismiss) {
+        return content.modifier(Dialog(isPresented: $isPresented, title: title, description: nil,
+                                      presentation: presentation, onDismiss: onDismiss, footer: fixedFooter) {
             Command(sections: sections, query: $query, searchPrompt: searchPrompt,
                               emptyMessage: emptyMessage, actionAppearance: actionAppearance) { value in
                 close()
                 onAction(value)
             }
             .loading(loadingMessage)
-            .settingFooter(footerContent)
+            .settingFooter(embeddedFooter)
             .presentedInDialog(focusSearch: focusSearchOnOpen, dismiss: close)
             .id(presentationID)
         }.commandPresentation(focusSearchOnOpen: focusSearchOnOpen))

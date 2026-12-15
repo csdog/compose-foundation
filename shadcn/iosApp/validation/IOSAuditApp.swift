@@ -159,11 +159,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
-        if ProcessInfo.processInfo.arguments.contains("--command-dialog-interaction") {
-            let arguments = ProcessInfo.processInfo.arguments
+        let commandDialogArguments = ProcessInfo.processInfo.arguments
+        let compactCommandDialog = commandDialogArguments.contains("--command-dialog-footer-interaction")
+        if compactCommandDialog || commandDialogArguments.contains("--command-dialog-interaction") {
             window.rootViewController = UIHostingController(rootView: CommandDialogInteractionFixture(
-                reopenAfterAction: arguments.contains("--command-dialog-reopen"),
-                focusSearchOnOpen: !arguments.contains("--command-dialog-focus-close")
+                reopenAfterAction: commandDialogArguments.contains("--command-dialog-reopen"),
+                focusSearchOnOpen: !commandDialogArguments.contains("--command-dialog-focus-close"),
+                compact: compactCommandDialog
             ))
             window.makeKeyAndVisible()
             return
@@ -2242,6 +2244,7 @@ private struct CommandInteractionFixture: View {
 private struct CommandDialogInteractionFixture: View {
     let reopenAfterAction: Bool
     let focusSearchOnOpen: Bool
+    let compact: Bool
     @State private var presented = false
     @State private var result = "No action"
     @State private var actionCount = 0
@@ -2259,19 +2262,11 @@ private struct CommandDialogInteractionFixture: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            SwiftUI.Button("Open command palette") { presented = true }
-                .keyboardShortcut("j")
-                .accessibilityValue("\(actionCount),\(dismissalsBeforeFinalClose),\(dismissalCount),\(reopenDelayMilliseconds)")
-            if !reopenAfterAction {
-                Text(result).accessibilityIdentifier("command-dialog-result")
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(CommandDialog(isPresented: presentation, sections: [
-            .init(id: "suggestions", title: "Suggestions", actions: [.init("Calendar", value: "Calendar")]),
+        let entries: [Choice<String>] = compact ? (1...30).map {
+            Choice("Command \($0)", value: "Command \($0)")
+        } : [.init("Calendar", value: "Calendar")]
+        let dialog = CommandDialog(isPresented: presentation, sections: [
+            .init(id: "suggestions", title: "Suggestions", actions: entries),
             .init(id: "settings", title: "Settings", actions: [.init("Billing", value: "Billing")]),
         ], focusSearchOnOpen: focusSearchOnOpen, onDismiss: { dismissalCount += 1 }) { selection in
             result = selection
@@ -2283,7 +2278,23 @@ private struct CommandDialogInteractionFixture: View {
                     presented = true
                 }
             }
-        })
+        }
+        return VStack(spacing: 16) {
+            SwiftUI.Button("Open command palette") { presented = true }
+                .keyboardShortcut("j")
+                .accessibilityValue("\(actionCount),\(dismissalsBeforeFinalClose),\(dismissalCount),\(reopenDelayMilliseconds)")
+            if !reopenAfterAction {
+                Text(result).accessibilityIdentifier("command-dialog-result")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: compact ? 320 : .infinity)
+        .modifier(compact ? dialog.footer {
+            SwiftUI.Button(result == "Help selected" ? result : "Command Dialog help") {
+                result = "Help selected"
+            }
+        } : dialog)
         .shadcnTheme(Theme(preset: .nova))
     }
 }

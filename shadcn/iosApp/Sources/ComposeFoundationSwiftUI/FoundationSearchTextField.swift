@@ -73,6 +73,7 @@ final class FoundationSearchTextField: UITextField, UITextFieldDelegate {
         #if CHOICE_KEY_TRACE
         ChoiceKeyTrace.record("textFieldShouldReturn")
         #endif
+        guard textField.markedTextRange == nil else { return true }
         submit?()
         return false
     }
