@@ -29,6 +29,10 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 用 iPad mini 对照六个月柱形图的五条等距水平线、纵轴范围和月份缩写。网格使用当前主题边框色的 50% 不透明度。另用 300 pt 宽度、完整月份名和大字体检查截断后的仍可读文字与刻度居中对齐，标签不会重叠或超出图表。未配置轴线的调用保持既有布局。选点和无障碍摘要继续使用完整月份及序列名。 [PR #73](https://github.com/csdog/compose-foundation/pull/73)
 
+## Chart 图例与图内提示验收
+
+iPad mini 对照图例及提示牌的深浅色、系列色和数值格式。用较长的系列名和分组数字核对窄提示牌，检查数值保持单行、色块维持原尺寸、内容不越界。iPhone 或 iPad 模拟器验证触控选点及更新后的无障碍标签。使用 macOS 指针检查悬停预览、移出后恢复选择与连点。单独验证实际 VoiceOver。RTL 下分别选择首、中、末数据点，检查提示框定位与选点使用同一坐标，左右边界留在绘图区。保持 iOS 14 和 macOS 11 的组件入口，在支持 `onContinuousHover` 的系统提供定位到数据点的悬停预览。 [图例 #74](https://github.com/csdog/compose-foundation/pull/74) · [图内提示 #75](https://github.com/csdog/compose-foundation/pull/75)
+
 ## Sidebar 验收
 
 在紧凑和宽窗口中分别检查 LTR／RTL 的逻辑起止边。通过鼠标和默认 Command-B 核对受控状态切换，验证紧凑态 Escape 和点遮罩关闭，并保留原初始化器以及关闭快捷键的配置。iOS 采集收起态的深浅色截图。 [PR #69](https://github.com/csdog/compose-foundation/pull/69)

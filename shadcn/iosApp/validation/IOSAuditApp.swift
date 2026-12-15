@@ -75,7 +75,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
         if ProcessInfo.processInfo.arguments.contains("--chart-interaction") {
             window.rootViewController = UIHostingController(rootView: ChartAxesScreenshotFixture(
-                showsLegend: true, fixedViewport: false
+                showsLegend: true, fixedViewport: false,
+                showsTooltip: ProcessInfo.processInfo.arguments.contains("--chart-tooltip")
             ))
             window.makeKeyAndVisible()
             return
@@ -316,11 +317,22 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     AnyView(AccordionScreenshotFixture(example: example))
                 })
             case "chart":
-                guard item.status == "initial", ["example-axis", "example-legend"].contains(item.variant)
-                else { throw invalidCase }
-                return ("chart-\(item.caseName)", item.viewport, {
-                    AnyView(ChartAxesScreenshotFixture(showsLegend: item.variant == "example-legend"))
-                })
+                let fixture: () -> AnyView
+                switch (item.variant, item.status) {
+                case ("example-axis", "initial"):
+                    fixture = { AnyView(ChartAxesScreenshotFixture(showsLegend: false)) }
+                case ("example-legend", "initial"):
+                    fixture = { AnyView(ChartAxesScreenshotFixture(showsLegend: true)) }
+                case ("example-tooltip", "initial"):
+                    fixture = { AnyView(ChartAxesScreenshotFixture(showsLegend: false, showsTooltip: true)) }
+                case ("example-tooltip", "selected"):
+                    fixture = { AnyView(ChartAxesScreenshotFixture(
+                        showsLegend: false, showsTooltip: true, initialSelection: 1
+                    )) }
+                default:
+                    throw invalidCase
+                }
+                return ("chart-\(item.caseName)", item.viewport, fixture)
             case "collapsible":
                 guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
                 return ("collapsible-\(item.caseName)", item.viewport, {
@@ -1966,17 +1978,25 @@ private struct SeparatorInitialScreenshotFixture: View {
 
 private struct ChartAxesScreenshotFixture: View {
     let showsLegend: Bool
-    var fixedViewport = true
+    let fixedViewport: Bool
+    let showsTooltip: Bool
     @Environment(\.colorScheme) private var scheme
     @State private var selection: Int?
 
+    init(showsLegend: Bool, fixedViewport: Bool = true, showsTooltip: Bool = false, initialSelection: Int? = nil) {
+        self.showsLegend = showsLegend
+        self.fixedViewport = fixedViewport
+        self.showsTooltip = showsTooltip
+        _selection = State(initialValue: initialSelection)
+    }
+
     var body: some View {
         let theme = Theme(preset: .nova)
-        Shadcn.Chart(labels: ["January", "February", "March", "April", "May", "June"], series: [
+        BarChart(labels: ["January", "February", "March", "April", "May", "June"], series: [
             .init("Desktop", values: [186, 305, 237, 73, 209, 214], color: Color(.sRGB, red: 37 / 255, green: 99 / 255, blue: 235 / 255)),
             .init("Mobile", values: [80, 200, 120, 190, 130, 140], color: Color(.sRGB, red: 96 / 255, green: 165 / 255, blue: 250 / 255)),
-        ], selection: $selection, axes: Shadcn.Chart.Axes(preferredUpperBound: 320) { String($0.prefix(3)) },
-           showsLegend: showsLegend)
+        ], selection: $selection, axes: BarChart.Axes(preferredUpperBound: 320) { String($0.prefix(3)) },
+           showsLegend: showsLegend, showsTooltip: showsTooltip)
             .frame(width: fixedViewport ? 662 : nil, height: fixedViewport ? 364 : 260)
             .padding(.leading, 29)
             .padding(.trailing, fixedViewport ? 0 : 29)

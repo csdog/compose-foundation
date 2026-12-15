@@ -80,7 +80,7 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 | calendar | 支持本地化单月和连续多月，窄布局纵向排列，宽布局并排。支持日期单选、区间、多选、月份和年份菜单。日期上下限约束菜单和翻页，区间跨月时保留中间日期的选中样式。Compose 另有独立网格 slots。 |
 | card | 支持主题背景、边框和内容。Compose 的 header/footer/image/action slots、尺寸与卡片变体需由 SwiftUI 调用方组装。 |
 | carousel | 当前页和相邻页随横向拖动连续移动，松手后吸附到当前或相邻页。支持 RTL、前后按钮、页码无障碍调节和减少动态效果。视口高度由当前页决定。Compose 另有纵向模式、部分页宽及 dots API。 |
-| chart | 支持柱形、折线、面积、多序列和选点摘要。可选横向网格线和格式化 X 轴，标签会在窄宽度自动抽样。可选底部图例显示与图形一致的颜色和完整系列名称，并通过图表无障碍摘要公开系列名称。轴标签和图例的深浅色截图待验。工具提示样式和 RTL 仍待对齐。 |
+| chart | SwiftUI 的 `BarChart` 和 `LineChart` 沿用 Compose 的组件名，同时保留 `Shadcn.Chart` 原有 API 和面积图。支持多序列和选点摘要。可选横向网格线和格式化 X 轴，标签会在窄宽度自动抽样。可选底部图例显示与图形一致的颜色和完整系列名称，并通过图表无障碍摘要公开系列名称。轴标签、图例与提示牌的深浅色有历史集成截图。可选的图内提示牌复用系列颜色和数值格式。触控提交选择，指针悬停只预览，移出后恢复已选值。历史 iPhone XCTest 通过触控选点和无障碍标签检查。当前候选使用主题 `muted`、`background` 与 `border/50`，阴影使用 SwiftUI 默认颜色。当前候选的 Apple 原生、实际 VoiceOver 和 RTL 待验。[固定 Chart 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L277-L280) · [Chart 专项](https://github.com/csdog/compose-foundation/actions/runs/46136797811) |
 | checkbox | 支持未选中、已选中和部分选中。部分选中使用减号、独立无障碍值和点按转全选。保留原有 Bool ToggleStyle API，支持 SwiftUI 提供的混合状态。 |
 | chip | 可切换选中状态，支持内容标签和选中语义。缺少 Compose 的独立 chip 样式变体。 |
 | code-block | 主线支持横向滚动、语言标签和行号。草稿 #117 增加与 Compose 同名的 `CodeBlockCopyButton`，可放入调用者的操作区。iPhone 原生测试已验证 Unicode 和空白逐字节复制、禁用时保留剪贴板，以及内容替换后的反馈复位。macOS 原生窗口也通过字节复制、内容替换和禁用断言。行状态和独立页脚、操作栏 slot 继续跟踪。 [#117](https://github.com/csdog/compose-foundation/pull/117) · [iPhone 测试](https://github.com/csdog/compose-foundation/actions/runs/47442965300/artifacts/15898689307) · [AppKit 测试](https://github.com/csdog/compose-foundation/actions/runs/47446061582/artifacts/15900536776) |
