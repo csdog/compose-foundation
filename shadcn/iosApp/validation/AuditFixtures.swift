@@ -456,7 +456,6 @@ struct RheaConversationFixture: View {
                 Bubble(.outgoing) { Text("It worked yesterday. You broke it!") }
                 Bubble(.outgoing) { Text("Find the bug and fix it.") }
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
             Bubble(.muted) {
                 Text("Want me to diff yesterday's you against today's you? It's a bit embarrassing.")
             }

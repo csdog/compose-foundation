@@ -34,7 +34,7 @@ public struct Bubble<Content: View>: View {
     }
 }
 
-/// A vertical group of related bubbles with logical leading or trailing alignment.
+/// A vertical group of related bubbles aligned within the available width.
 public struct BubbleGroup<Content: View>: View {
     private let alignment: HorizontalAlignment
     private let content: Content
@@ -46,5 +46,6 @@ public struct BubbleGroup<Content: View>: View {
 
     public var body: some View {
         VStack(alignment: alignment, spacing: 8) { content }
+            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
     }
 }
