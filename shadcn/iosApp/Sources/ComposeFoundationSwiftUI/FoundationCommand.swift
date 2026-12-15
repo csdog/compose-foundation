@@ -46,10 +46,11 @@ public struct Command<Value: Hashable>: View {
         let row: RowID
     }
 
+    private enum ResultsAnchor { case top }
+
     private struct ResultsPosition: Equatable {
         let query: String
         let highlighted: RowID?
-        let firstSection: String?
     }
 
     @Environment(\.shadcnTheme) private var theme
@@ -254,29 +255,31 @@ public struct Command<Value: Hashable>: View {
     }
 
     private func results(_ matches: [Section], query: String, highlighted: RowID?, palette: Palette) -> some View {
-        let position = ResultsPosition(query: query, highlighted: highlighted, firstSection: matches.first?.id)
+        let position = ResultsPosition(query: query, highlighted: highlighted)
         return ScrollViewReader { scroll in
             ScrollView(showsIndicators: !nova) {
-                if actionAppearance.values.contains(where: { $0.shortcut != nil }) {
-                    // Keep native key equivalents registered for matching rows outside the viewport.
-                    VStack(alignment: .leading, spacing: nova ? 0 : 3) {
-                        resultSections(matches, highlighted: highlighted, palette: palette)
-                    }
-                } else {
-                    LazyVStack(alignment: .leading, spacing: nova ? 0 : 3) {
-                        resultSections(matches, highlighted: highlighted, palette: palette)
+                VStack(alignment: .leading, spacing: 0) {
+                    // Keep the start addressable when the lazy sections have scrolled away.
+                    Color.clear.frame(height: 0).accessibilityHidden(true).id(ResultsAnchor.top)
+                    if actionAppearance.values.contains(where: { $0.shortcut != nil }) {
+                        // Keep native key equivalents registered for matching rows outside the viewport.
+                        VStack(alignment: .leading, spacing: nova ? 0 : 3) {
+                            resultSections(matches, highlighted: highlighted, palette: palette)
+                        }
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: nova ? 0 : 3) {
+                            resultSections(matches, highlighted: highlighted, palette: palette)
+                        }
                     }
                 }
             }
             .frame(height: nova ? min(288, resultsHeight(matches)) : nil)
             .frame(maxHeight: nova ? nil : 280)
-            // A query change starts the new result list at its natural top.
-            .id(query)
             .foundationOnChange(of: position) { position in
                 if let target = position.highlighted {
                     scroll.scrollTo(target)
-                } else if let firstSection = position.firstSection {
-                    scroll.scrollTo(firstSection, anchor: .top)
+                } else {
+                    scroll.scrollTo(ResultsAnchor.top, anchor: .top)
                 }
             }
         }
@@ -303,7 +306,6 @@ public struct Command<Value: Hashable>: View {
                 }
             }
             .padding(nova ? 4 : 0)
-            .id(section.id)
         }
     }
 
