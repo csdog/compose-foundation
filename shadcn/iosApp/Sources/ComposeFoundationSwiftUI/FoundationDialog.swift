@@ -76,7 +76,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
                   presentation: presentation, onDismiss: onDismiss, footer: AnyView(footer()), content: content)
     }
 
-    private init(
+    init(
         isPresented: Binding<Bool>, title: String, description: String?, presentation: DialogPresentation,
         onDismiss: @escaping () -> Void, footer: AnyView?, @ViewBuilder content: @escaping () -> DialogContent
     ) {

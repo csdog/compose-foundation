@@ -159,8 +159,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
-        if ProcessInfo.processInfo.arguments.contains("--command-dialog-interaction") {
-            window.rootViewController = UIHostingController(rootView: CommandDialogInteractionFixture())
+        let compactCommandDialog = ProcessInfo.processInfo.arguments.contains("--command-dialog-footer-interaction")
+        if compactCommandDialog || ProcessInfo.processInfo.arguments.contains("--command-dialog-interaction") {
+            window.rootViewController = UIHostingController(
+                rootView: CommandDialogInteractionFixture(compact: compactCommandDialog)
+            )
             window.makeKeyAndVisible()
             return
         }
@@ -2236,22 +2239,31 @@ private struct CommandInteractionFixture: View {
 }
 
 private struct CommandDialogInteractionFixture: View {
+    let compact: Bool
     @State private var presented = false
     @State private var result = "No action"
 
     var body: some View {
-        VStack(spacing: 16) {
+        let entries: [Choice<String>] = compact ? (1...30).map {
+            Choice("Command \($0)", value: "Command \($0)")
+        } : [.init("Calendar", value: "Calendar")]
+        let dialog = CommandDialog(isPresented: $presented, sections: [
+            .init(id: "suggestions", title: "Suggestions", actions: entries),
+            .init(id: "settings", title: "Settings", actions: [.init("Billing", value: "Billing")]),
+        ]) { result = $0 }
+        return VStack(spacing: 16) {
             SwiftUI.Button("Open command palette") { presented = true }
                 .keyboardShortcut("j")
             Text(result).accessibilityIdentifier("command-dialog-result")
             Spacer(minLength: 0)
         }
         .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(CommandDialog(isPresented: $presented, sections: [
-            .init(id: "suggestions", title: "Suggestions", actions: [.init("Calendar", value: "Calendar")]),
-            .init(id: "settings", title: "Settings", actions: [.init("Billing", value: "Billing")]),
-        ]) { result = $0 })
+        .frame(maxWidth: .infinity, maxHeight: compact ? 280 : .infinity)
+        .modifier(compact ? dialog.footer {
+            SwiftUI.Button(result == "Help selected" ? result : "Command Dialog help") {
+                result = "Help selected"
+            }
+        } : dialog)
         .shadcnTheme(Theme(preset: .nova))
     }
 }
