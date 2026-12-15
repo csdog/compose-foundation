@@ -40,6 +40,7 @@ enum MacEmptyInteractionAudit {
                 "An inherited font should change the rendered Nova Empty title")
         require(normalCopy.message > 0 && customCopy.message > normalCopy.message,
                 "An inherited font should change the rendered Nova Empty description")
+        require(normalCopy.mutedMedia, "The Nova Empty icon tile should honor a custom muted surface")
         let result = EmptyResult()
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 300, height: 220),
@@ -65,27 +66,30 @@ enum MacEmptyInteractionAudit {
             await click(x: 194, in: window)
             await click(x: 106, in: window)
             require(result.actions == ["Create", "Import", "Create"], "Disabling import leaves create usable")
-            print("PASS: Nova Empty copy inherits typography and outline actions retain independent hit targets")
+            print("PASS: Nova Empty inherits typography, uses the muted surface, and keeps independent action hit targets")
             exit(0)
         }
         application.run()
     }
 
-    private static func copyWidths(ancestor: Font?) -> (title: Int, message: Int) {
+    private static func copyWidths(ancestor: Font?) -> (title: Int, message: Int, mutedMedia: Bool) {
         var light = Palette.neutralLight
         light.foreground = .black
         light.mutedForeground = Color(red: 1, green: 0, blue: 0)
-        let sample = Shadcn.Empty("Sample", message: "Sample")
+        light.secondary = Color(red: 0, green: 0, blue: 1)
+        light.muted = Color(red: 0, green: 1, blue: 0)
+        let sample = Shadcn.Empty("Sample", message: "Sample", symbol: "folder")
             .font(ancestor)
             .shadcnTheme(Theme(preset: .nova, light: light))
             .environment(\.colorScheme, .light)
-            .frame(width: 300, height: 160)
+            .frame(width: 300, height: 220)
         guard let image = ImageRenderer(content: sample).cgImage else {
             preconditionFailure("Could not render the Nova Empty copy")
         }
         let bitmap = NSBitmapImageRep(cgImage: image)
         var titleColumns: Set<Int> = []
         var messageColumns: Set<Int> = []
+        var mutedMedia = false
         for x in 0..<bitmap.pixelsWide {
             for y in 0..<bitmap.pixelsHigh {
                 guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.9 else {
@@ -95,10 +99,12 @@ enum MacEmptyInteractionAudit {
                     titleColumns.insert(x)
                 } else if color.redComponent > 0.8 && color.greenComponent < 0.2 && color.blueComponent < 0.2 {
                     messageColumns.insert(x)
+                } else if color.redComponent < 0.2 && color.greenComponent > 0.8 && color.blueComponent < 0.2 {
+                    mutedMedia = true
                 }
             }
         }
-        return (titleColumns.count, messageColumns.count)
+        return (titleColumns.count, messageColumns.count, mutedMedia)
     }
 
     private static func require(_ condition: Bool, _ message: String) {

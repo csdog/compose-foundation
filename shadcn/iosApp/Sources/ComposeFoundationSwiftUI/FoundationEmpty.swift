@@ -80,7 +80,7 @@ public extension Shadcn {
                     Image(systemName: symbol)
                         .font(.system(size: 16))
                         .frame(width: 32, height: 32)
-                        .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.secondary))
+                        .background(RoundedRectangle(cornerRadius: theme.cornerRadius).fill(palette.muted))
                         .accessibilityHidden(true)
                 }
                 VStack(spacing: 8) {

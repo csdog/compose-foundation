@@ -60,6 +60,14 @@ enum MacHoverCardAudit {
             require(!state.presented, "Leaving early cancels delayed open")
 
             state.hover(true, trigger: true)
+            state.presented = true
+            require(await waitUntil({ window.childWindows?.first != nil }), "A controlled presentation opens the card")
+            state.presented = false
+            try? await Task.sleep(for: .milliseconds(320))
+            require(!state.presented && window.childWindows?.isEmpty != false,
+                    "A delayed hover cannot reopen a dismissed controlled card")
+
+            state.hover(true, trigger: true)
             guard await waitUntil({ state.presented && window.childWindows?.first != nil }),
                   let card = window.childWindows?.first else { fail("The trigger hover handler did not open a card") }
             require(window.isKeyWindow && !card.isKeyWindow, "Pointer hover must keep the parent key")

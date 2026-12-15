@@ -93,7 +93,8 @@ public struct Popover<PopoverContent: View>: ViewModifier {
         #elseif os(iOS)
         content.background(FoundationPopoverAnchor(
             isPresented: $isPresented, placement: placement, takesFocus: takesFocus, panel: panel,
-            animatesNova: environment.shadcnTheme.preset == .nova && !environment.accessibilityReduceMotion,
+            animatesNova: takesFocus && environment.shadcnTheme.preset == .nova
+                && !environment.accessibilityReduceMotion,
             onDismiss: onDismiss
         ).allowsHitTesting(false).accessibilityHidden(true))
         .background(Group {
@@ -366,8 +367,10 @@ private struct FoundationPopoverAnchor<Panel: View>: UIViewRepresentable {
 
             if !configuration.isPresented {
                 removeOutsideTap()
-                if overlayWindow != nil {
-                    close(from: anchor, animates: configuration.animatesNova)
+                if let overlayWindow {
+                    // A passive card can reset to the focus-taking configuration as it closes.
+                    let animates = configuration.animatesNova && overlayWindow.passiveHitRegion == nil
+                    close(from: anchor, animates: animates)
                 }
                 return
             }
