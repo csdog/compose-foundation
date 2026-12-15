@@ -217,19 +217,34 @@ public struct Command<Value: Hashable>: View {
 
     @ViewBuilder
     private func keyboardSearch(_ palette: Palette) -> some View {
-        if #available(iOS 17, macOS 14, *) {
-            #if os(iOS)
-            CommandSearch(prompt: searchPrompt, query: search, fontSize: nova ? novaFontSize : nil,
-                          foreground: palette.foreground, focusSearchOnOpen: focusSearchOnOpen,
-                          move: moveHighlight, submit: submitHighlighted, dismiss: dismiss)
-            #else
-            CommandSearch(prompt: searchPrompt, query: search, focusSearchOnOpen: focusSearchOnOpen,
-                          move: moveHighlight, submit: submitHighlighted(matching:), dismiss: dismiss)
-            #endif
+        #if os(iOS)
+        if #available(iOS 17, *) {
+            nativeSearch(palette)
+        } else if dismiss != nil {
+            nativeSearch(palette)
         } else {
             TextField(searchPrompt, text: search, onCommit: submitHighlighted)
         }
+        #else
+        if #available(macOS 14, *) {
+            CommandSearch(prompt: searchPrompt, query: search, focusSearchOnOpen: focusSearchOnOpen,
+                          move: moveHighlight, submit: submitHighlighted(matching:), dismiss: dismiss)
+        } else if dismiss != nil {
+            LegacyCommandSearch(prompt: searchPrompt, query: search, fontSize: nova ? novaFontSize : nil,
+                                focusSearchOnOpen: focusSearchOnOpen, submit: submitHighlighted(matching:))
+        } else {
+            TextField(searchPrompt, text: search, onCommit: submitHighlighted)
+        }
+        #endif
     }
+
+    #if os(iOS)
+    private func nativeSearch(_ palette: Palette) -> some View {
+        CommandSearch(prompt: searchPrompt, query: search, fontSize: nova ? novaFontSize : nil,
+                      foreground: palette.foreground, focusSearchOnOpen: focusSearchOnOpen,
+                      move: moveHighlight, submit: submitHighlighted, dismiss: dismiss)
+    }
+    #endif
 
     private func highlightedRow(in enabled: [RowID], query: String) -> RowID? {
         if let activeHighlight, activeHighlight.query == query, enabled.contains(activeHighlight.row) {
@@ -392,7 +407,6 @@ public struct Command<Value: Hashable>: View {
 }
 
 #if os(iOS)
-@available(iOS 17, *)
 private struct CommandSearch: UIViewRepresentable {
     @Environment(\.isEnabled) private var isEnabled
     let prompt: String
@@ -429,12 +443,75 @@ private struct CommandSearch: UIViewRepresentable {
         field.dismiss = dismiss
     }
 
+    @available(iOS 16, *)
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: FoundationSearchTextField, context: Context) -> CGSize? {
         guard let width = proposal.width else { return nil }
         return CGSize(width: width, height: uiView.intrinsicContentSize.height)
     }
 }
 #else
+private struct LegacyCommandSearch: NSViewRepresentable {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    let prompt: String
+    @Binding var query: String
+    let fontSize: CGFloat?
+    let focusSearchOnOpen: Bool
+    let submit: (String) -> Void
+
+    func makeNSView(context: Context) -> SearchField {
+        let field = SearchField()
+        field.activatesOnAttach = focusSearchOnOpen && !voiceOverEnabled
+        field.isBordered = false
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.isEditable = true
+        field.isSelectable = true
+        field.delegate = field
+        return field
+    }
+
+    func updateNSView(_ field: SearchField, context: Context) {
+        if field.stringValue != query,
+           (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
+            field.stringValue = query
+        }
+        field.font = .systemFont(ofSize: fontSize ?? NSFont.systemFontSize)
+        field.placeholderString = prompt
+        field.setAccessibilityLabel(prompt)
+        field.isEnabled = isEnabled
+        field.writeQuery = { query = $0 }
+        field.submit = submit
+    }
+
+    final class SearchField: NSTextField, NSTextFieldDelegate {
+        var activatesOnAttach = false
+        var writeQuery: ((String) -> Void)?
+        var submit: ((String) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard activatesOnAttach, let attachedWindow = window else { return }
+            DispatchQueue.main.async { [weak self, weak attachedWindow] in
+                guard let self, let attachedWindow, window === attachedWindow, isEnabled else { return }
+                if attachedWindow.makeFirstResponder(self) { activatesOnAttach = false }
+            }
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            writeQuery?(stringValue)
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            guard selector == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else {
+                return false
+            }
+            submit?(textView.string)
+            return true
+        }
+    }
+}
+
 @available(macOS 14, *)
 private struct CommandSearch: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
