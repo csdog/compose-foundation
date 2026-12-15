@@ -366,6 +366,33 @@ struct MacPresentationFocusAudit {
                             }
                         }
                         print("PASS: The open RTL Sheet preserves its editor and selection across themes")
+                        if CommandLine.arguments.contains("--marked-text") {
+                            let composition = "入力"
+                            editor.setMarkedText(
+                                composition,
+                                selectedRange: NSRange(location: 0, length: 1),
+                                replacementRange: NSRange(location: state.name.utf16.count, length: 0)
+                            )
+                            guard editor.hasMarkedText() else {
+                                fail("The field editor did not begin marked-text composition", state)
+                            }
+                            let range = editor.markedRange()
+                            let selection = editor.selectedRange()
+                            for preset in [StylePreset.vega, .nova] {
+                                state.rtlPreset = preset
+                                try? await Task.sleep(for: .milliseconds(140))
+                                let text = editor.string as NSString
+                                guard state.presented, state.dismissals == 2,
+                                      window.firstResponder === editor, editor.hasMarkedText(),
+                                      editor.markedRange() == range, editor.selectedRange() == selection,
+                                      NSMaxRange(range) <= text.length, text.substring(with: range) == composition else {
+                                    fail("Changing the open RTL Sheet theme must preserve marked text and its selection", state)
+                                }
+                            }
+                            editor.unmarkText()
+                            print("PASS: The open RTL Sheet preserves marked text across themes")
+                            exit(0)
+                        }
                     }
                     editor.setSelectedRange(NSRange(location: state.name.utf16.count, length: 0))
                     press(123, String(UnicodeScalar(NSLeftArrowFunctionKey)!), app: app)

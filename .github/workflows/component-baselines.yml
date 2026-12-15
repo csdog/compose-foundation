@@ -670,6 +670,10 @@ jobs:
           open -n -W --stdout "$log" --stderr "$log" "$app" --args sheet-rtl --nova || failed=1
           cat "$log" || failed=1
           grep -Fxq 'PASS: sheet-rtl presentation focus audit completed' "$log" || failed=1
+          log="$RUNNER_TEMP/presentation-sheet-rtl-marked-text.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app" --args sheet-rtl --nova --marked-text || failed=1
+          cat "$log" || failed=1
+          grep -Fxq 'PASS: The open RTL Sheet preserves marked text across themes' "$log" || failed=1
           exit "$failed"
 
       - name: Verify Alert Dialog exit animation and focus on macOS
