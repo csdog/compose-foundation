@@ -100,6 +100,7 @@ enum MacInputGroupFocusAudit {
             verifyVerticalAddonSpacing()
             return
         }
+        verifyHorizontalBorder()
         app.setActivationPolicy(.regular)
         let result = InputGroupResult()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
@@ -141,6 +142,51 @@ enum MacInputGroupFocusAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyHorizontalBorder() {
+        var palette = Palette.neutralLight
+        palette.input = Color(.sRGB, red: 1, green: 0, blue: 0)
+        palette.primary = Color(.sRGB, red: 0, green: 0, blue: 1)
+        let editorColor = Color(.sRGB, red: 0, green: 1, blue: 0)
+
+        for editorHeight: CGFloat in [20, 54] {
+            let group = InputGroup {
+                editorColor.frame(width: 80, height: editorHeight)
+            } leading: {
+                EmptyView()
+            } trailing: {
+                Button {} label: { Color.clear.frame(width: 32, height: 12) }
+                    .buttonStyle(Shadcn.ButtonStyle(.primary, size: .regular))
+            }
+            .shadcnTheme(Theme(preset: .nova, light: palette))
+            .environment(\.colorScheme, .light)
+            guard let image = ImageRenderer(content: group).cgImage else {
+                fatalError("Could not render the horizontal Input Group")
+            }
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            var border: Set<Int> = []
+            var editor: Set<Int> = []
+            var button: Set<Int> = []
+            for y in 0..<bitmap.pixelsHigh {
+                for x in 0..<bitmap.pixelsWide {
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                          color.alphaComponent > 0.9 else { continue }
+                    if color.redComponent > 0.8 && color.greenComponent < 0.2 && color.blueComponent < 0.2 {
+                        border.insert(y)
+                    } else if color.greenComponent > 0.8 && color.redComponent < 0.2 && color.blueComponent < 0.2 {
+                        editor.insert(y)
+                    } else if color.blueComponent > 0.8 && color.redComponent < 0.2 && color.greenComponent < 0.2 {
+                        button.insert(y)
+                    }
+                }
+            }
+            let contents = editor.union(button)
+            require(!editor.isEmpty && !button.isEmpty && (border.min() ?? .max) < (contents.min() ?? .min)
+                    && (border.max() ?? .min) > (contents.max() ?? .max),
+                    "The group border must enclose the regular addon and the \(editorHeight) pt editor")
+        }
+        print("PASS: Nova Input Group encloses both the regular button and taller editor content")
     }
 
     private static func verifyVerticalAddonSpacing() {

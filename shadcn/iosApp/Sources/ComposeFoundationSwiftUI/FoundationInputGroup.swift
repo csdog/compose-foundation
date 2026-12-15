@@ -47,7 +47,6 @@ public struct InputGroup<Leading: View, Content: View, Trailing: View>: View {
         let novaDisabled = nova && !isEnabled
         let dimsDisabledControls = novaDisabled && !ancestorDimsDisabledControls
         let showsFocus = isFocused && !novaDisabled
-        let inset: CGFloat = nova && axis == .horizontal ? 6 : 0
         let invalidRingOpacity = nova && colorScheme == .dark ? 0.4 : 0.2
         let border = isInvalid ? palette.destructive : showsFocus ? palette.ring : palette.input
         let ring = isInvalid ? palette.destructive.opacity(invalidRingOpacity) : showsFocus ? palette.ring.opacity(0.5) : .clear
@@ -76,14 +75,14 @@ public struct InputGroup<Leading: View, Content: View, Trailing: View>: View {
                     trailing.foregroundColor(palette.mutedForeground)
                 }
                 .padding(.horizontal, nova ? 9 : 12)
+                .padding(.vertical, nova ? 1 : 0)
             }
         }
         .frame(minHeight: 44)
-        .background(shape.fill(fill).padding(.vertical, inset))
+        .background(shape.fill(fill))
         .overlay(
             shape.strokeBorder(border)
                 .background(shape.inset(by: -1.5).stroke(ring, lineWidth: 3))
-                .padding(.vertical, inset)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         )

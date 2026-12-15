@@ -34,7 +34,7 @@ public struct HoverCard<Card: View>: ViewModifier {
             .onHover { interaction.pointerChanged($0, isTrigger: true, presented: presented, closeDelay: delay) }
             .simultaneousGesture(LongPressGesture().onEnded { _ in interaction.openFromTouch(presented) })
             .onChange(of: presented.wrappedValue) { visible in
-                if !visible && !presented.wrappedValue { interaction.presentationClosed() }
+                if visible == presented.wrappedValue { interaction.presentationChanged(visible) }
             }
             .onDisappear { interaction.cancel() }
 
@@ -80,9 +80,11 @@ final class FoundationHoverCardInteraction: ObservableObject {
     }
 
     @MainActor
-    func presentationClosed() {
-        if transition?.opens == false { cancel() }
-        if openedByHover { openedByHover = false }
+    func presentationChanged(_ visible: Bool) {
+        // The binding has already reached this transition's destination. An opposite
+        // pending transition may belong to newer input and must stay scheduled.
+        if transition?.opens == visible { cancel() }
+        if !visible && openedByHover { openedByHover = false }
     }
 
     @MainActor
@@ -97,6 +99,7 @@ final class FoundationHoverCardInteraction: ObservableObject {
             do { try await Task.sleep(nanoseconds: delay) } catch { return }
             guard !Task.isCancelled, let self else { return }
             self.transition = nil
+            guard presented.wrappedValue != show else { return }
             self.openedByHover = show
             presented.wrappedValue = show
         }
