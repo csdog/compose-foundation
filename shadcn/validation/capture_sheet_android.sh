@@ -50,11 +50,33 @@ adb shell pm clear "$package"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell cmd statusbar collapse
-result="$(adb shell am instrument -w -e class "$test_class" "$test_package/androidx.test.runner.AndroidJUnitRunner")"
+instrument() {
+  adb shell am instrument -w -e class "$test_class" "$test_package/androidx.test.runner.AndroidJUnitRunner"
+}
+
+status=0
+result="$(instrument)" || status=$?
 printf '%s\n' "$result"
-if ! grep -Fq 'OK (1 test)' <<<"$result"; then
-  adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
-  exit 1
+if [[ "$status" != 0 ]] || ! grep -Fq 'OK (1 test)' <<<"$result"; then
+  focus="$(adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true)"
+  printf '%s\n' "$focus"
+  if [[ "${SHEET_RETRY_EMULATOR_LAUNCHER_ANR:-}" != 1 ]] ||
+    ! grep -Eq '^emulator-[0-9]+$' <<<"$(adb get-serialno)" ||
+    ! grep -Fq "the Sheet fixture owns the active window for $package" <<<"$result" ||
+    ! grep -Eq 'mCurrentFocus=.*Application Not Responding: com\.google\.android\.apps\.nexuslauncher' <<<"$focus"; then
+    exit 1
+  fi
+  echo 'Retrying capture after the hosted emulator launcher blocked the fixture window'
+  adb shell am force-stop com.google.android.apps.nexuslauncher
+  adb shell wm dismiss-keyguard
+  adb shell pm clear "$package"
+  status=0
+  result="$(instrument)" || status=$?
+  printf '%s\n' "$result"
+  if [[ "$status" != 0 ]] || ! grep -Fq 'OK (1 test)' <<<"$result"; then
+    adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+    exit 1
+  fi
 fi
 mkdir -p "$output"
 adb pull "/sdcard/Android/data/$package/files/sheet-animation/." "$output"
