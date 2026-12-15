@@ -12,6 +12,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 14
     @Binding private var isPresented: Bool
     @State private var edgePresentation: UUID?
+    @State private var legacyContentHeight: CGFloat?
     @State private var novaHostShield = false
     @State private var novaShieldRelease: Task<Void, Never>?
     #if os(macOS)
@@ -87,7 +88,8 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         self.sheetContent = content
     }
 
-    /// Caps an edge presentation's height. Its body scrolls when content exceeds the available space.
+    /// Caps an edge presentation's height. Side panels remain anchored to the top corner.
+    /// The body scrolls when content exceeds the available space.
     public func maximumPanelHeight(_ height: CGFloat) -> Self {
         var sheet = self
         sheet.panelHeightLimit = height.isFinite && height > 0 ? height : nil
@@ -341,8 +343,8 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         switch edge {
         case .top: return .top
         case .bottom: return .bottom
-        case .leading: return .leading
-        case .trailing: return .trailing
+        case .leading: return .topLeading
+        case .trailing: return .topTrailing
         }
     }
 
@@ -414,7 +416,17 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     ScrollView { content }
                 }
             } else {
-                ScrollView { content }
+                ScrollView {
+                    content.background(
+                        GeometryReader { geometry in
+                            Color.clear.preference(key: SheetContentHeight.self, value: geometry.size.height)
+                        }
+                    )
+                }
+                .frame(maxHeight: legacyContentHeight)
+                .onPreferenceChange(SheetContentHeight.self) { [measuredHeight = $legacyContentHeight] height in
+                    if height > 0 { measuredHeight.wrappedValue = height }
+                }
             }
 
             if let footer {
@@ -505,6 +517,14 @@ private struct EdgeSheetPanelAttachment: NSViewRepresentable {
     func updateNSView(_ nsView: AttachmentView, context: Context) {}
 }
 #endif
+
+private struct SheetContentHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
 
 /// A button that toggles the same presentation binding used by a `Sheet`.
 public struct SheetTrigger<Label: View>: View {
