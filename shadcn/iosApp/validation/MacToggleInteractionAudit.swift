@@ -223,7 +223,8 @@ enum MacToggleInteractionAudit {
         require(result.selection == ["underline"], "The first arrow skips disabled Italic before activation")
         await press(forward, in: window)
         await press((36, "\r"), in: window)
-        require(result.selection == ["bold", "underline"], "Focus wraps and Return presses Bold")
+        require(result.selection == ["bold", "underline"],
+                "Focus wraps and Return presses Bold (selection: \(result.selection.sorted()), outside focus: \(result.outsideFocused))")
         await press((119, "\u{F72B}"), in: window)
         await press(space, in: window)
         require(result.selection == ["bold"], "End moves to Underline and Space releases it")

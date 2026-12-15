@@ -214,8 +214,9 @@ private struct FoundationKeyboardToggleGroup<Value: Hashable, Item: View>: View 
             }
         }
         .onChange(of: focused) { previous, current in
-            // Restore focus only when the previous item became unavailable.
-            if let current, navigation.enabledValues.contains(current), pendingFocus == nil || pendingFocus == current {
+            // Remember the initial focus. Subsequent commands set the cursor
+            // synchronously, before the focus system reports their transitions.
+            if cursor == nil, let current, navigation.enabledValues.contains(current) {
                 cursor = current
             } else if current == nil, let previous, !navigation.enabledValues.contains(previous), pendingFocus == nil {
                 pendingFocus = target
