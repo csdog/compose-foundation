@@ -16,6 +16,7 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     @State private var legacyContentHeight: CGFloat?
     #if os(macOS)
     @State private var edgeDismissalTask: Task<Void, Never>?
+    @State private var edgeDismissalNotification: DispatchWorkItem?
     @State private var panelAttachment = EdgeSheetPanelAttachment.Tracker()
     #endif
 
@@ -138,7 +139,12 @@ public struct Sheet<SheetContent: View>: ViewModifier {
                     }
                 }
                 .onChange(of: edgePresentation) { presentation in
-                    if presentation == nil, !isPresented { onDismiss() }
+                    guard presentation == nil, !isPresented else { return }
+                    #if os(macOS)
+                    notifyEdgeDismissalAfterEnablingBackground()
+                    #else
+                    onDismiss()
+                    #endif
                 }
         } else {
             systemSheetBody(content: content)
@@ -218,6 +224,8 @@ public struct Sheet<SheetContent: View>: ViewModifier {
         #if os(macOS)
         edgeDismissalTask?.cancel()
         edgeDismissalTask = nil
+        edgeDismissalNotification?.cancel()
+        edgeDismissalNotification = nil
         #endif
     }
 
@@ -252,6 +260,18 @@ public struct Sheet<SheetContent: View>: ViewModifier {
     }
 
     #if os(macOS)
+    private func notifyEdgeDismissalAfterEnablingBackground() {
+        edgeDismissalNotification?.cancel()
+        let notification = DispatchWorkItem { [self] in
+            edgeDismissalNotification = nil
+            guard !isPresented, edgePresentation == nil else { return }
+            onDismiss()
+        }
+        edgeDismissalNotification = notification
+        // Let SwiftUI apply the enabled state before the callback restores keyboard focus.
+        DispatchQueue.main.async(execute: notification)
+    }
+
     private func finishEdgePresentationAfterPanelDetach(_ presentation: UUID) {
         edgeDismissalTask?.cancel()
         let panel = panelAttachment.view
