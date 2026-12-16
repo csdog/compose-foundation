@@ -288,11 +288,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "chart", "collapsible", "switch", "table", "toast", "tooltip"].contains(name),
+        guard ["accordion", "chart", "collapsible", "empty", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && !["toast", "tooltip"].contains(name) {
             // The Table comparison viewport requires the tablet selected by the capture plan.
-            if ["chart", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            if ["chart", "empty", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -322,6 +322,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 else { throw invalidCase }
                 return ("table-\(item.caseName)", item.viewport, {
                     AnyView(TableScreenshotFixture(example: example))
+                })
+            case "empty":
+                guard item.status == "initial", ["default", "outline"].contains(item.variant) else { throw invalidCase }
+                return ("empty-\(item.caseName)", item.viewport, {
+                    AnyView(EmptyScreenshotFixture(outlined: item.variant == "outline"))
                 })
             case "switch":
                 guard let example = SwitchScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
@@ -796,6 +801,54 @@ private struct ToastScreenshotFixture: View {
     }
 }
 
+private struct EmptyScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    let outlined: Bool
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+
+        return Shadcn.Empty(
+            outlined ? "Cloud Storage Empty" : "No Projects Yet",
+            message: outlined
+                ? "Upload files to your cloud storage to access them anywhere."
+                : "You haven't created any projects yet. Get started by creating your first project.",
+            symbol: outlined ? "cloud" : "folder",
+            variant: outlined ? .outline : .standard
+        ) {
+            if outlined {
+                Button("Upload Files") {}
+                    .buttonStyle(Shadcn.ButtonStyle(.outline, size: .small))
+            } else {
+                VStack(spacing: 16) {
+                    HStack(spacing: 8) {
+                        Button("Create Project") {}
+                            .buttonStyle(Shadcn.ButtonStyle(.primary, size: .regular))
+                        Button("Import Project") {}
+                            .buttonStyle(Shadcn.ButtonStyle(.outline, size: .regular))
+                    }
+                    Button {} label: {
+                        HStack(spacing: 4) {
+                            Text("Learn More")
+                            Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                        }
+                        .foregroundColor(palette.mutedForeground)
+                    }
+                    .buttonStyle(Shadcn.ButtonStyle(.link, size: .small))
+                }
+            }
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .shadcnTheme(theme)
+        .frame(width: 672)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+}
+
 private struct CalendarScreenshotFixture: View {
     enum Example: String, Decodable { case `default`, basic, caption, range, rtl }
 
@@ -1189,6 +1242,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let table: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
+        case "empty":
+            struct Components: Decodable { let empty: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.empty?.platformCases?.swiftUIiOS ?? []
         case "switch":
             struct Components: Decodable {
                 let switchComponent: Component?

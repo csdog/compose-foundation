@@ -92,7 +92,7 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 | drawer | 支持底部面板、遮罩点击、拖动关闭、减少动态效果和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和键盘关闭后归还焦点。macOS 已验证向下拖动关闭和向上拖动边界。Nova 原生窗口还覆盖同轮程序化关闭、退场按键拦截、反向期间松键配对和归还焦点后的直接复开。Compose 另有多方向、吸附点和背景缩进。 |
 | dropdown-menu | 自定义外部触发器外观，菜单内容走 SwiftUI Menu。Compose 可控制菜单锚点、portal、焦点和自定义条目状态。 |
 | emoji-text | Apple 系统彩色 emoji，可保留 ZWJ 等 Unicode 序列。Compose 使用自己的 emoji 图形与替换逻辑。 |
-| empty | 支持符号、标题、说明和操作 slot。缺少 Compose 的默认/虚线框变体和说明换行策略。 |
+| empty | 支持标题、说明、装饰图标和操作。Nova 补齐默认和虚线边框样例，iOS 深浅色与 macOS 操作待复验。 |
 | field | 纵向显示标题、说明、错误及任意输入。缺少 FieldSet/Legend、横向/响应式排列及 Compose 的分组语义。 |
 | hover-card | 触发器和卡片有延迟打开、指针离开后延迟关闭，并支持触摸长按。Compose 另有共享 provider、位置和更完整的指针过渡控制。 |
 | icon | 支持 SF Symbols、动态字号和可选无障碍标签。Compose 可传入任意 ImageVector 并选择图标变体。 |
@@ -386,6 +386,18 @@ bash shadcn/iosApp/validation/with_simulator_hid.sh "$simulator_udid" \
 脚本先验证滑向旧消息后暂停跟随、追加时保留可见行的位置，以及滑回底部后恢复跟随。随后在持续追加时暂停，停止后测试长记录中的“跳到最新”。末条消息必须完整出现在视口内并保持可见。日志保存在 `verification.log`，设备驱动诊断保存在 `companion.log`。
 
 iPhone 17 Pro／iOS 26.2 实测暂停跟随时，第 44 条消息保持在 y=502.8 pt。继续追加期间可以暂停。停止后点击“跳到最新”，第 1,364 条消息完整可见并恢复跟随。 [iPhone 实测日志](https://github.com/csdog/compose-foundation/actions/runs/47025365829/artifacts/15682285093)
+
+### Empty 默认与虚线边框
+
+对照 shadcn Base UI / Nova 的 `empty-demo.tsx` 和 `empty-outline.tsx`。默认示例保留新建、导入和帮助入口，边框示例保留上传操作。Nova 使用 32 pt 的装饰图标区域、14 pt 的标题与说明，以及独立的操作区。标题有原生无障碍 heading 语义，图标和虚线边框从无障碍树隐藏。传入 `variant: .outline` 可选择边框，原有带或不带 `actions` 的初始化方式仍可使用。
+
+历史集成在 iPad mini（iPadOS 26.2）上的四张深浅色图在 720 × 520 画布上复拍逐字节一致。图标底色取样与 shadcn 一致，浅色为 `#f5f5f5`，深色为 `#262626`。虚线边框的左右边界与参考相差最多 1 pt。SwiftUI 说明使用自然换行，保留原生 SF Symbols 和 44 pt 按钮操作高度。默认样例末行低 12–13 pt，边框样例下沿低 4–5 pt。[最终 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46048600511/artifacts/15222394857)
+
+上游图标前景和默认操作按钮分别使用 `foreground` 与 `primary`。采集用例沿用默认 Nova 配色，移除了旧实拍对这两个浅色 token 的覆盖。默认配色的深浅色复拍待验。 [上游 Nova 图标样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L598-L612) · [上游默认按钮样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L150-L156)
+
+历史 macOS Swift Package 构建和 AppKit 点击回归通过。虚线边框内两个按钮可分别操作，禁用其中一个时另一个仍能响应。iOS 触控、硬件键盘、VoiceOver、RTL 和动态字体待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46048600511/job/140674068424)
+
+当前候选需要重新验收默认与虚线边框的 iOS 深浅色和 macOS 操作。
 
 ### Tooltip 样式、悬停与关闭
 
