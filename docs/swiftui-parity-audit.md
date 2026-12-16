@@ -92,7 +92,7 @@ macOS 专项验证退出动画仍挂载面板时会拦截鼠标按下和抬起�
 | combobox | 支持搜索、空态、禁用选项、分组、单选和可移除的多选 chips。iOS 模拟器和 macOS 已验证方向键跨组、跳过禁用项、Return 选择、Escape 关闭、多选、移除 chips 和搜索隐藏空分组。iOS 平铺模式此前还验证了软键盘提交和 VoiceOver 朗读。 |
 | command | 支持分组过滤、空态、禁用项和回车选择首个可用结果。缺少对话框、加载状态、footer 和逐项快捷键。 |
 | context-menu | 使用系统右键或长按菜单。调用方可传入系统菜单视图，Compose 的位置、portal、子菜单和条目 DSL 有独立 API。 |
-| dialog | 原生 sheet 显示标题、说明、内容和关闭按钮。iOS 模拟器与 macOS 已验证 Return、Escape 和关闭后的触发器焦点。Compose 另有遮罩、portal、尺寸与页脚控制。 |
+| dialog | 支持系统 sheet 和带遮罩的可选居中面板，包含滚动内容和固定页脚。系统 sheet 已验证 Return、Escape 和触发器焦点恢复。当前居中版的截图和 macOS 表单关闭待复验。 |
 | drawer | 支持底部面板、遮罩点击、拖动关闭、减少动态效果和 `onDismiss`。iOS 模拟器与 macOS 已验证初始关闭焦点、Return、Escape 和键盘关闭后归还焦点。macOS 已验证向下拖动关闭和向上拖动边界。Nova 原生窗口还覆盖同轮程序化关闭、退场按键拦截、反向期间松键配对和归还焦点后的直接复开。Compose 另有多方向、吸附点和背景缩进。 |
 | dropdown-menu | 自定义外部触发器外观，菜单内容走 SwiftUI Menu。Compose 可控制菜单锚点、portal、焦点和自定义条目状态。 |
 | emoji-text | Apple 系统彩色 emoji，可保留 ZWJ 等 Unicode 序列。Compose 使用自己的 emoji 图形与替换逻辑。 |
@@ -446,3 +446,13 @@ Nova 纵排媒体与标题的间距来自 6 pt 标题组行距与 8 pt 媒体下
 历史 macOS 实际窗口复跑原版 Drawer、Nova Drawer、Rhea Drawer、Dialog 和 Sheet。五种面板均通过初始 Return、Escape、单次回调和触发器焦点归还。Drawer 回调在关闭及背景更新后执行，触发器可再次从键盘打开面板。新版布局的触控拖动和 VoiceOver 待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46073531801/job/140755923260)
 
 当前候选使用 Rhea 主题配色和 `DrawerTrigger`、`DrawerClose`，需要复验两种主题及五组 macOS 焦点检查。
+
+### Dialog 居中面板、表单与固定页脚
+
+对照 shadcn Base UI / Nova 的 `dialog-demo.tsx`。编辑资料示例使用 `Field` 和 `Input`，保留已有 Name、Username、Cancel 和 Save changes 内容。`presentation: .centered` 在填满呈现区域的容器上启用遮罩、居中面板和可选固定页脚。内容超出时单独滚动，原初始化器继续走系统 sheet。居中面板初始关闭焦点复用已有的呈现组件逻辑。
+
+历史集成在 iPad mini（A17 Pro，iOS 26.2）上以 720 × 520 画布拍摄开合的四张深浅色图，复拍逐字节一致。两种主题的面板和页脚填色取样与参考一致。SwiftUI 的两个输入框和页脚按钮保留 44 pt 操作区，面板比参考高约 37–39 pt。Web 展开图显示 Name 输入框焦点环，SwiftUI 初始焦点放在关闭按钮。[截图与差异报告](https://github.com/csdog/compose-foundation/actions/runs/46075322227/artifacts/15235260515)
+
+历史 macOS 实际窗口验证原生表单输入、遮罩关闭、Return 和 Escape，并检查每次关闭后触发器恢复焦点。关闭回调在面板退出和输入控件释放焦点后执行。原系统 Dialog、三种 Drawer、Sheet 和 Tabs 的回归通过。iOS 触控、键盘焦点归还及 VoiceOver 待独立验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46075322227/job/140762633510)
+
+当前提交沿用主线的 Dialog 焦点与关闭行为，需复验 Nova 开合截图和 macOS 表单关闭。

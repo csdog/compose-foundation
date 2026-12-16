@@ -288,11 +288,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "alert-dialog", "chart", "collapsible", "drawer", "switch", "table", "toast", "tooltip"].contains(name),
+        guard ["accordion", "alert-dialog", "chart", "collapsible", "dialog", "drawer", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && !["alert-dialog", "toast", "tooltip"].contains(name) {
             // These comparison viewports require the tablet selected by the capture plan.
-            if ["chart", "drawer", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            if ["chart", "dialog", "drawer", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -333,6 +333,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let viewport = CGSize(width: item.viewport[0], height: item.viewport[1])
                 return ("toast-\(item.caseName)", item.viewport, {
                     AnyView(ToastScreenshotFixture(example: example, viewport: viewport))
+                })
+            case "dialog":
+                guard item.variant == "default", item.status == "initial" || item.status == "open" else {
+                    throw invalidCase
+                }
+                return ("dialog-\(item.caseName)", item.viewport, {
+                    AnyView(DialogScreenshotFixture(isOpen: item.status == "open"))
                 })
             case "drawer":
                 guard item.variant == "default", item.status == "initial" || item.status == "open" else {
@@ -1229,6 +1236,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let toast: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.toast?.platformCases?.swiftUIiOS ?? []
+        case "dialog":
+            struct Components: Decodable { let dialog: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.dialog?.platformCases?.swiftUIiOS ?? []
         case "drawer":
             struct Components: Decodable { let drawer: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
@@ -1998,6 +2009,56 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct DialogScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen: Bool
+    @State private var name = "Pedro Duarte"
+    @State private var username = "@peduarte"
+
+    init(isOpen: Bool) {
+        _isOpen = State(initialValue: isOpen)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+
+        return Button("Open Dialog") { isOpen = true }
+            .buttonStyle(Shadcn.ButtonStyle(.outline))
+            .padding(.top, 18)
+            .padding(.horizontal, 24)
+            .frame(width: 720, height: 520, alignment: .topLeading)
+            .background(palette.background)
+            .modifier(Dialog(
+                isPresented: $isOpen, title: "Edit profile",
+                description: "Make changes to your profile here. Click save when you're done.", presentation: .centered
+            ) {
+                HStack(spacing: 8) {
+                    Button("Cancel") { isOpen = false }
+                        .buttonStyle(Shadcn.ButtonStyle(.outline))
+                    Button("Save changes") { isOpen = false }
+                        .buttonStyle(Shadcn.ButtonStyle(.primary))
+                }
+            } content: {
+                VStack(alignment: .leading, spacing: 16) {
+                    Field("Name") {
+                        Input("Name", text: $name)
+                            .font(.custom("Geist-Regular", size: 16))
+                    }
+                    Field("Username") {
+                        Input("Username", text: $username)
+                            .font(.custom("Geist-Regular", size: 16))
+                    }
+                }
+                .font(.custom("Geist-Regular", size: 14))
+            })
+            .shadcnTheme(theme)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.background)
+            .ignoresSafeArea()
     }
 }
 
