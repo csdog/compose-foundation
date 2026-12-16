@@ -292,11 +292,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "carousel", "collapsible", "switch", "table", "theme", "toast"].contains(name),
+        guard ["accordion", "chart", "carousel", "collapsible", "switch", "table", "theme", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
-        if !explicit && !["carousel", "theme", "toast"].contains(name) {
+        if !explicit && !["carousel", "theme", "toast", "tooltip"].contains(name) {
             // The Table comparison viewport requires the tablet selected by the capture plan.
-            if name == "table" || ["geist_regular", "geist_medium"].contains(where: {
+            if ["chart", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -310,6 +310,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 guard let example = AccordionScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
                 return ("accordion-\(item.caseName)", item.viewport, {
                     AnyView(AccordionScreenshotFixture(example: example))
+                })
+            case "chart":
+                guard item.variant == "example-axis", item.status == "initial" else { throw invalidCase }
+                return ("chart-\(item.caseName)", item.viewport, {
+                    AnyView(ChartAxesScreenshotFixture())
                 })
             case "collapsible":
                 guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
@@ -342,6 +347,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let viewport = CGSize(width: item.viewport[0], height: item.viewport[1])
                 return ("toast-\(item.caseName)", item.viewport, {
                     AnyView(ToastScreenshotFixture(example: example, viewport: viewport))
+                })
+            case "tooltip":
+                guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
+                return ("tooltip-\(item.caseName)", item.viewport, {
+                    AnyView(TooltipScreenshotFixture(isOpen: item.status == "open"))
                 })
             default:
                 throw invalidCase
@@ -425,7 +435,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         for name in names.sorted() {
             let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
             if !plannedCaptures.isEmpty {
-                if !["carousel", "table", "theme", "toast"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
+                if !["chart", "carousel", "table", "theme", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in plannedCaptures {
                     for dark in [false, true] {
                         try await capturePlannedScreenshot(item, dark: dark, root: root, window: window,
@@ -1227,6 +1237,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let accordion: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.accordion?.platformCases?.swiftUIiOS ?? []
+        case "chart":
+            struct Components: Decodable { let chart: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.chart?.platformCases?.swiftUIiOS ?? []
         case "collapsible":
             struct Components: Decodable { let collapsible: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
@@ -1257,6 +1271,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let toast: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.toast?.platformCases?.swiftUIiOS ?? []
+        case "tooltip":
+            struct Components: Decodable { let tooltip: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.tooltip?.platformCases?.swiftUIiOS ?? []
         default:
             return []
         }
@@ -2011,6 +2029,48 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct TooltipScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen: Bool
+
+    init(isOpen: Bool) {
+        _isOpen = State(initialValue: isOpen)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return Button("Hover") {}
+            .buttonStyle(Shadcn.ButtonStyle(.outline))
+            .modifier(Tooltip("Add to library", isPresented: $isOpen, side: .bottom))
+            .shadcnTheme(theme)
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+}
+
+private struct ChartAxesScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: Int?
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        Shadcn.Chart(labels: ["January", "February", "March", "April", "May", "June"], series: [
+            .init("Desktop", values: [186, 305, 237, 73, 209, 214], color: Color(.sRGB, red: 37 / 255, green: 99 / 255, blue: 235 / 255)),
+            .init("Mobile", values: [80, 200, 120, 190, 130, 140], color: Color(.sRGB, red: 96 / 255, green: 165 / 255, blue: 250 / 255)),
+        ], selection: $selection, axes: Shadcn.Chart.Axes(preferredUpperBound: 320) { String($0.prefix(3)) })
+            .frame(width: 662, height: 364)
+            .padding(.leading, 29)
+            .padding(.top, 29)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .shadcnTheme(theme)
+            .ignoresSafeArea()
     }
 }
 

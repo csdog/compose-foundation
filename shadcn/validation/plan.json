@@ -23,6 +23,23 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "chart": {
+      "title": "Chart",
+      "variant": "example-axis",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "example-axis", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/chart-example-axis.tsx",
+      "visual": "compare the six-month bar chart, horizontal guide lines and month labels",
+      "behavior": "optionally format the horizontal axis and set the minimum positive extent",
+      "accessibility": "existing adjustable point selection with full month and series names",
+      "motion": "static settled frames"
+    },
     "theme": {
       "title": "Theme",
       "variant": "nova",
@@ -64,6 +81,23 @@
       "behavior": "track the drag before updating selection, snap on release, and stop at the boundary",
       "accessibility": "label previous and next and retain an adjustable page announcement",
       "motion": "static initial frames"
+    },
+    "tooltip": {
+      "title": "Tooltip",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "default", "status": "initial", "viewport": [402, 520]},
+          {"variant": "default", "status": "open", "viewport": [402, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/tooltip-demo.tsx",
+      "visual": "compare the default outline trigger and settled open inverse-color hint",
+      "behavior": "open after the hover delay, cancel on exit, and support long press on iOS",
+      "accessibility": "expose the message as the native trigger hint",
+      "motion": "static settled frames"
     },
     "sidebar": {
       "title": "Sidebar",
