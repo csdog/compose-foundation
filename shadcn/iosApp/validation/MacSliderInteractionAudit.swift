@@ -92,10 +92,41 @@ enum MacSliderInteractionAudit {
             await mouse(.leftMouseUp, at: 180, window: window)
             await press(124, "\u{F703}", window: window)
             expect(disabledValue, after: "Disabled click and key press")
+            await verifyUnfilledTrack(in: window, rtl: rtl)
             print("PASS: Nova Slider mouse and keyboard \(rtl ? "RTL" : "LTR")")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyUnfilledTrack(in window: NSWindow, rtl: Bool) async {
+        var palette = Palette.neutralLight
+        palette.secondary = Color(.sRGB, red: 1, green: 0, blue: 0)
+        palette.muted = Color(.sRGB, red: 0, green: 1, blue: 0)
+        let host = NSHostingView(rootView:
+            Shadcn.Slider("Value", value: .constant(50.0), in: 0...100)
+                .shadcnTheme(Theme(preset: .nova, light: palette))
+                .environment(\.colorScheme, .light)
+                .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+                .frame(width: 320)
+                .frame(width: 360, height: 120)
+                .background(Color.white)
+        )
+        window.contentView = host
+        try? await Task.sleep(for: .milliseconds(100))
+        host.layoutSubtreeIfNeeded()
+        guard let image = host.bitmapImageRepForCachingDisplay(in: host.bounds), image.pixelsHigh >= 8 else {
+            fail("The Nova Slider did not render for the custom palette check")
+        }
+        host.cacheDisplay(in: host.bounds, to: image)
+        let x = image.pixelsWide * (rtl ? 5 : 11) / 16
+        let center = image.pixelsHigh / 2
+        let hasMuted = ((center - 3)...(center + 3)).contains { y in
+            guard let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { return false }
+            return color.greenComponent > 0.65 && color.redComponent < 0.2 && color.blueComponent < 0.2
+        }
+        guard hasMuted else { fail("The unfilled Nova track must render the overridden muted color") }
+        print("PASS: Nova Slider uses the muted token for its unfilled track")
     }
 
     private static func fail(_ message: String) -> Never {
