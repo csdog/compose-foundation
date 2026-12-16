@@ -650,21 +650,35 @@ jobs:
             "$sources"/*.swift \
             "$swiftui/validation/MacPresentationFocusAudit.swift" \
             -o "$app/Contents/MacOS/PresentationFocusAudit"
-          for kind in drawer drawer-nova drawer-rhea dialog dialog-centered sheet sheet-trailing sheet-leading sheet-top sheet-bottom; do
+          failed=0
+          for kind in drawer drawer-nova drawer-rhea dialog dialog-centered sheet sheet-trailing sheet-trailing-nova sheet-leading sheet-top sheet-bottom sheet-rtl; do
             log="$RUNNER_TEMP/presentation-$kind.log"
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind"
-            cat "$log"
-            grep -Fxq "PASS: $kind presentation focus audit completed" "$log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "$kind" || failed=1
+            cat "$log" || failed=1
+            grep -Fxq "PASS: $kind presentation focus audit completed" "$log" || failed=1
           done
           for mode in no-animation nova nova-no-animation; do
             args=(dialog-centered)
             if [[ "$mode" == *nova* ]]; then args+=(--nova); fi
             if [[ "$mode" == *no-animation* ]]; then args+=(--no-animation); fi
             log="$RUNNER_TEMP/presentation-dialog-centered-$mode.log"
-            open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}"
-            cat "$log"
-            grep -Fxq 'PASS: dialog-centered presentation focus audit completed' "$log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
+            cat "$log" || failed=1
+            grep -Fxq 'PASS: dialog-centered presentation focus audit completed' "$log" || failed=1
           done
+          log="$RUNNER_TEMP/presentation-sheet-rtl-nova.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app" --args sheet-rtl --nova || failed=1
+          cat "$log" || failed=1
+          grep -Fxq 'PASS: sheet-rtl presentation focus audit completed' "$log" || failed=1
+          log="$RUNNER_TEMP/presentation-sheet-rtl-marked-text.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app" --args sheet-rtl --nova --marked-text || failed=1
+          cat "$log" || failed=1
+          grep -Fxq 'PASS: The open RTL Sheet preserves marked text across themes' "$log" || failed=1
+          log="$RUNNER_TEMP/presentation-sheet-rtl-scroll-position.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app" --args sheet-rtl --nova --scroll-position || failed=1
+          cat "$log" || failed=1
+          grep -Fxq 'PASS: The open RTL Sheet preserves its scroll position across themes' "$log" || failed=1
+          exit "$failed"
 
       - name: Verify Alert Dialog exit animation and focus on macOS
         if: contains(needs.baseline.outputs.matrix, '"alert-dialog"')

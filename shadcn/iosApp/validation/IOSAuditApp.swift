@@ -288,11 +288,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "alert-dialog", "chart", "collapsible", "dialog", "drawer", "sheet", "switch", "table", "toast", "tooltip"].contains(name),
+        guard ["accordion", "alert-dialog", "chart", "collapsible", "dialog", "drawer", "input", "sheet", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && !["alert-dialog", "toast", "tooltip"].contains(name) {
             // These comparison viewports require the tablet selected by the capture plan.
-            if ["chart", "dialog", "drawer", "sheet", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            if ["chart", "dialog", "drawer", "input", "sheet", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -334,13 +334,30 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 return ("toast-\(item.caseName)", item.viewport, {
                     AnyView(ToastScreenshotFixture(example: example, viewport: viewport))
                 })
+            case "input":
+                guard item.caseName == "rtl-initial" else { throw invalidCase }
+                return ("input-\(item.caseName)", item.viewport, {
+                    AnyView(ArabicSecureInputScreenshotFixture())
+                })
             case "sheet":
-                guard item.variant == "default", item.status == "initial" || item.status == "open" else {
+                let fixture: () -> AnyView
+                switch item.caseName {
+                case "default-initial", "default-open", "rtl-initial", "rtl-open":
+                    fixture = {
+                        AnyView(SheetScreenshotFixture(isOpen: item.status == "open", rightToLeft: item.variant == "rtl"))
+                    }
+                case "side-initial":
+                    fixture = { AnyView(SheetSidesScreenshotFixture(open: nil)) }
+                case "side-open":
+                    fixture = { AnyView(SheetSidesScreenshotFixture(open: .top)) }
+                case "side-bottom-open":
+                    fixture = { AnyView(SheetSidesScreenshotFixture(open: .bottom)) }
+                case "side-left-open":
+                    fixture = { AnyView(SheetSidesScreenshotFixture(open: .left)) }
+                default:
                     throw invalidCase
                 }
-                return ("sheet-\(item.caseName)", item.viewport, {
-                    AnyView(SheetScreenshotFixture(isOpen: item.status == "open"))
-                })
+                return ("sheet-\(item.caseName)", item.viewport, fixture)
             case "dialog":
                 guard item.variant == "default", item.status == "initial" || item.status == "open" else {
                     throw invalidCase
@@ -1243,6 +1260,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let toast: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.toast?.platformCases?.swiftUIiOS ?? []
+        case "input":
+            struct Components: Decodable { let input: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.input?.platformCases?.swiftUIiOS ?? []
         case "sheet":
             struct Components: Decodable { let sheet: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
@@ -2027,57 +2048,204 @@ private struct SheetScreenshotFixture: View {
     @Environment(\.colorScheme) private var scheme
     @State private var isOpen: Bool
     @State private var name = "Pedro Duarte"
-    @State private var username = "@peduarte"
+    @State private var username: String
+    private let rightToLeft: Bool
 
-    init(isOpen: Bool) {
+    init(isOpen: Bool, rightToLeft: Bool = false) {
+        self.rightToLeft = rightToLeft
         _isOpen = State(initialValue: isOpen)
+        _username = State(initialValue: rightToLeft ? "peduarte" : "@peduarte")
     }
 
     var body: some View {
         let theme = Theme(preset: .nova)
         let palette = theme.palette(for: scheme)
 
-        return SheetTrigger(isPresented: $isOpen) { Text("Open") }
+        return SheetTrigger(isPresented: $isOpen) { Text(rightToLeft ? "فتح" : "Open") }
             .buttonStyle(Shadcn.ButtonStyle(.outline))
             .padding(.top, 18)
             .padding(.horizontal, 24)
             .frame(width: 720, height: 520, alignment: .topLeading)
             .background(palette.background)
+            .environment(\.layoutDirection, .leftToRight)
             .modifier(Sheet(
-                isPresented: $isOpen, title: "Edit profile",
-                description: "Make changes to your profile here. Click save when you're done.", side: .trailing
+                isPresented: $isOpen, title: rightToLeft ? "تعديل الملف الشخصي" : "Edit profile",
+                description: rightToLeft ? "قم بإجراء تغييرات على ملفك الشخصي هنا. انقر حفظ عند الانتهاء."
+                    : "Make changes to your profile here. Click save when you're done.",
+                side: .trailing
             ) {
                 VStack(spacing: 8) {
                     Button {
                         isOpen = false
                     } label: {
-                        Text("Save changes").frame(maxWidth: .infinity)
+                        Text(rightToLeft ? "حفظ التغييرات" : "Save changes").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(Shadcn.ButtonStyle(.primary))
                     Button {
                         isOpen = false
                     } label: {
-                        Text("Close").frame(maxWidth: .infinity)
+                        Text(rightToLeft ? "إغلاق" : "Close").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(Shadcn.ButtonStyle(.outline))
                 }
             } content: {
                 VStack(alignment: .leading, spacing: 24) {
-                    Field("Name") {
-                        Input("Name", text: $name)
+                    Field(rightToLeft ? "الاسم" : "Name") {
+                        Input(rightToLeft ? "الاسم" : "Name", text: $name)
                             .font(.custom("Geist-Regular", size: 16))
                     }
-                    Field("Username") {
-                        Input("Username", text: $username)
+                    Field(rightToLeft ? "اسم المستخدم" : "Username") {
+                        Input(rightToLeft ? "اسم المستخدم" : "Username", text: $username)
                             .font(.custom("Geist-Regular", size: 16))
                     }
                 }
                 .font(.custom("Geist-Regular", size: 14))
             })
+            .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+            .environment(\.locale, Locale(identifier: rightToLeft ? "ar" : "en_US"))
             .shadcnTheme(theme)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(palette.background)
             .ignoresSafeArea()
+    }
+}
+
+private struct SheetSidesScreenshotFixture: View {
+    enum Side: String, CaseIterable {
+        case top, right, bottom, left
+
+        var edge: Edge {
+            switch self {
+            case .top: return .top
+            case .right: return .trailing
+            case .bottom: return .bottom
+            case .left: return .leading
+            }
+        }
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var selected: Side
+    @State private var isOpen: Bool
+
+    private let paragraph = """
+        Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. \
+        Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. \
+        Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. \
+        Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum.
+        """
+
+    init(open: Side?) {
+        _selected = State(initialValue: open ?? .top)
+        _isOpen = State(initialValue: open != nil)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+
+        return HStack(spacing: 8) {
+            ForEach(Side.allCases, id: \.self) { side in
+                Button(side.rawValue.capitalized) {
+                    selected = side
+                    isOpen = true
+                }
+                .buttonStyle(Shadcn.ButtonStyle(.outline))
+            }
+        }
+        .padding(.top, 18)
+        .padding(.horizontal, 24)
+        .frame(width: 720, height: 520, alignment: .topLeading)
+        .background(palette.background)
+        .modifier(Sheet(
+            isPresented: $isOpen, title: "Edit profile",
+            description: "Make changes to your profile here. Click save when you're done.", side: selected.edge
+        ) {
+            VStack(spacing: 8) {
+                Button {
+                    isOpen = false
+                } label: {
+                    Text("Save changes").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(Shadcn.ButtonStyle(.primary))
+                Button {
+                    isOpen = false
+                } label: {
+                    Text("Cancel").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(Shadcn.ButtonStyle(.outline))
+            }
+        } content: {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(0..<10) { _ in
+                    Text(paragraph)
+                        .font(.custom("Geist-Regular", size: 14))
+                        .lineSpacing(4)
+                }
+            }
+        }
+        .maximumPanelHeight(selected == .top || selected == .bottom ? 260 : 520))
+        .shadcnTheme(theme)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct ArabicSecureInputScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var value = ""
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        let label = "مفتاح API"
+        let shape = RoundedRectangle(cornerRadius: min(theme.cornerRadius, 22))
+
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label).font(.custom("Geist-Medium", size: 14)).frame(height: 19)
+            secureEditor
+                .textFieldStyle(.plain)
+                .padding(.horizontal, theme.preset?.metrics.inputPadding ?? 12)
+                .frame(minHeight: 44)
+                .background(
+                    shape.fill(palette.card)
+                        .overlay(shape.strokeBorder(palette.input))
+                        .frame(height: theme.preset?.metrics.inputHeight ?? 32)
+                )
+                .accessibilityLabel(Text(label))
+                .font(.custom("Geist-Regular", size: 16))
+                .padding(.top, 2)
+            Text("مفتاح API الخاص بك مشفر ومخزن بأمان.")
+                .foregroundColor(palette.mutedForeground)
+                .frame(height: 20)
+                .padding(.top, 3)
+        }
+        .font(.custom("Geist-Regular", size: 14))
+        .foregroundColor(palette.foreground)
+        .frame(width: 672, alignment: .leading)
+        .padding(.leading, 24)
+        .padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .environment(\.layoutDirection, .rightToLeft)
+        .environment(\.locale, Locale(identifier: "ar"))
+        .shadcnTheme(theme)
+        .ignoresSafeArea()
+    }
+
+    @ViewBuilder
+    private var secureEditor: some View {
+        let field = SecureField("sk-...", text: $value)
+        #if compiler(>=6.2)
+        if #available(iOS 26, *) {
+            field.multilineTextAlignment(strategy: .layoutBased)
+        } else {
+            field
+        }
+        #else
+        field
+        #endif
     }
 }
 

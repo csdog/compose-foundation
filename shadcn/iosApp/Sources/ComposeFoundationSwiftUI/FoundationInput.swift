@@ -4,6 +4,7 @@ public struct Input: View {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.layoutDirection) private var layoutDirection
     @ScaledMetric(relativeTo: .subheadline) private var scaledFieldHeight: CGFloat = 32
     @State private var isEditing = false
     @Binding private var text: String
@@ -43,7 +44,7 @@ public struct Input: View {
         let border = invalid ? palette.destructive : (isEditing ? palette.ring : palette.input)
         let underlined = theme.preset == .sera
 
-        return field
+        return alignedField(field)
             .textFieldStyle(.plain)
             .font(theme.font(.body))
             .foregroundColor(palette.foreground)
@@ -67,6 +68,20 @@ public struct Input: View {
                 alignment: fieldHeight == nil ? .bottom : .center
             )
             .opacity(isEnabled ? 1 : 0.5)
+    }
+
+    @ViewBuilder
+    private func alignedField<Field: View>(_ field: Field) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, macOS 26, *) {
+            field.multilineTextAlignment(strategy: theme.preset == .nova && layoutDirection == .rightToLeft
+                ? .layoutBased : .default)
+        } else {
+            field
+        }
+        #else
+        field
+        #endif
     }
 }
 
