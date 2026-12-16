@@ -172,7 +172,7 @@ python3 shadcn/iosApp/validation/verify_input_otp.py --device "$ios_device" --co
 | icon | 支持 SF Symbols、动态字号和可选无障碍标签。Compose 可传入任意 ImageVector 并选择图标变体。 |
 | input | 原生单行输入，支持错误、禁用和编辑时的边框反馈。预设控制绘制高度并随 Dynamic Type 放大，整体最小高度为 44 pt。iOS 15 起，未绘制的上下触控区域也能聚焦。iPhone 已验证 Mira 外缘输入、中心点击和外部 `.focused` 聚焦及清除。密码、数字等内建类型和其余 Compose 输入样式另见待验能力。 [iPhone 焦点 A/B](https://github.com/csdog/compose-foundation/actions/runs/47258720411/artifacts/15806273572) · [几何与字号](https://github.com/csdog/compose-foundation/actions/runs/47261720590/artifacts/15806858467) |
 | input-group | 横向 leading/content/trailing slots。Compose 还支持上下 addon、组合焦点及明确的 input/textarea/button slots。 |
-| input-otp | 使用一个定长数字绑定和原生编辑字段，iOS 字段标记为一次性验证码。Nova 使用连续的 32 pt 格，可通过 `groupBreaks` 加入分隔符。字母数字模式及逐槽选区控制仍待补齐。 |
+| input-otp | 默认保留数字模式，可选 `.alphanumeric` 接受 ASCII 字母和数字。共用一个原生编辑器，iOS 保留一次性验证码语义。Nova 的 32 pt 默认格随 Dynamic Type 缩放，`groupBreaks` 可插入分隔符。逐槽选区和 VoiceOver 待专项验收。 |
 | item | 支持媒体、标题、说明、操作。Compose 有尺寸、变体、群组和独立 header/footer。 |
 | kbd | 显示单个键符及 themed 键帽。Compose 另有组合键分组 slot。 |
 | label | 主题文本，支持禁用降权。Compose 的可点击、自定义内容和关联输入行为需要用原生可访问性 API 或外部容器提供。 |

@@ -4,6 +4,7 @@
 
 | 工作项 | 当前证据 | 待验收或交付 |
 | --- | --- | --- |
+| InputOTP 字母数字 | #72 引入可选的 `.alphanumeric` 模式。较早的 iPhone XCTest 通过三加三分组键入 `Ab-3 Z9x0`，原生绑定收到 `Ab3Z9x`，保留大小写并按长度截断。 [历史 iPhone XCTest](https://github.com/csdog/compose-foundation/actions/runs/46130067740/job/140933103602) | 当前提交需复验 iPhone 实际键入、辅助字号和深浅色截图。macOS 原生输入、旧系统与 VoiceOver 待验收。 [PR #72](https://github.com/csdog/compose-foundation/pull/72) |
 | SwiftUI Chart 坐标轴 | #73 向 `Shadcn.Chart` 迁入可选轴线及六个月示例，保留原有选择绑定和默认布局。 | 720 × 520 的深浅色截图均已采集，平台基准尚未发布。审查发现长标签在窄图表上会重叠，现按刻度间距和两侧边界限制标签宽度并随 Dynamic Type 调整。后续复审发现截断文字会偏离刻度，极窄时字形可能越界，已将文字居中并限定在标签框内。复审确认示例使用五条水平线及 border/50，已应用到新增网格。修订后的原生复验待运行。 [PR #73](https://github.com/csdog/compose-foundation/pull/73) · [标签审查](https://github.com/csdog/compose-foundation/pull/73#discussion_r4925073693) |
 | SwiftUI Nova Tooltip | #34 迁入原生悬停和关闭交互，以及 iOS 深浅色展开与收起截图。原同组件的 iPhone 专项通过短按、长按自动关闭和禁用检查。 [iPhone 专项](https://github.com/csdog/compose-foundation/actions/runs/47382213098/artifacts/15877848879) | 主线上的新提交待 macOS 原生验收和 iOS 复拍。窄窗口避让和实际 VoiceOver 待验证。 [主线复验](https://github.com/csdog/compose-foundation/actions/runs/49436921189) |
 | Tooltip 禁用组合 | 对照固定上游示例，禁用内层按钮时保留外层提示，禁用整个 Tooltip 触发区域时关闭提示。将两种调用方式记入计划。 | 已在原有 macOS 指针验收中补充禁用按钮用例。全部断言完成后才输出唯一的通过标记。首次复验在临时提示关闭后比对像素时失败；已分别核对计时器状态、绑定和重绘结果。原生复验待运行。 [失败日志](https://github.com/csdog/compose-foundation/actions/runs/49473533371/job/152300719054) [PR #34](https://github.com/csdog/compose-foundation/pull/34) |
