@@ -48,8 +48,9 @@ public struct Tooltip: ViewModifier {
     @ViewBuilder
     public func body(content: Content) -> some View {
         #if os(macOS)
-        if theme.preset != .nova && usesSystemHelp {
-            content.help(title)
+        if usesSystemHelp {
+            let nativeHelp = theme.preset != .nova
+            hint(around: content.help(nativeHelp ? title : ""), usesNativeHelp: nativeHelp)
         } else {
             hint(around: content)
         }
@@ -59,9 +60,9 @@ public struct Tooltip: ViewModifier {
     }
 
     @ViewBuilder
-    private func hint(around content: Content) -> some View {
+    private func hint<Trigger: View>(around content: Trigger, usesNativeHelp: Bool = false) -> some View {
         let presented = presentation ?? $isVisible
-        let showsHint = isEnabled && (presented.wrappedValue || interaction.isLongPressVisible)
+        let showsHint = !usesNativeHelp && isEnabled && (presented.wrappedValue || interaction.isLongPressVisible)
         let positionedBubble = bubble
             .fixedSize()
             .accessibilityHidden(true)
@@ -74,10 +75,17 @@ public struct Tooltip: ViewModifier {
 
         let trigger = content
             .accessibilityHint(Text(title))
-            .onHover { interaction.pointerChanged($0 && isEnabled, presented: presented, delay: delay) }
+            .onHover { inside in
+                if !usesNativeHelp {
+                    interaction.pointerChanged(inside && isEnabled, presented: presented, delay: delay)
+                }
+            }
             .overlay(positionedBubble, alignment: alignment)
             .onChange(of: isEnabled) { enabled in
                 if !enabled { interaction.pointerChanged(false, presented: presented, delay: 0) }
+            }
+            .onChange(of: usesNativeHelp) { nativeHelp in
+                if nativeHelp { interaction.pointerChanged(false, presented: presented, delay: 0) }
             }
             .onChange(of: presented.wrappedValue) { interaction.visibilityChanged($0) }
             .onDisappear { interaction.cancel() }
