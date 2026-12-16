@@ -310,9 +310,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
         guard ["accordion", "chart", "button-group", "checkbox", "collapsible", "input", "input-otp", "radio-group",
-               "slider", "switch", "table", "textarea", "toast", "toggle", "toggle-group"].contains(name),
+               "slider", "switch", "table", "textarea", "toast", "toggle", "toggle-group", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
-        if !explicit && name != "toast" {
+        if !explicit && !["toast", "tooltip"].contains(name) {
             // These viewports require the tablet selected by the capture plan.
             if ["chart", "input", "table", "textarea"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
@@ -400,6 +400,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let viewport = CGSize(width: item.viewport[0], height: item.viewport[1])
                 return ("toast-\(item.caseName)", item.viewport, {
                     AnyView(ToastScreenshotFixture(example: example, viewport: viewport))
+                })
+            case "tooltip":
+                guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
+                return ("tooltip-\(item.caseName)", item.viewport, {
+                    AnyView(TooltipScreenshotFixture(isOpen: item.status == "open"))
                 })
             default:
                 throw invalidCase
@@ -489,7 +494,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         for name in names.sorted() {
             let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
             if !plannedCaptures.isEmpty {
-                if !["chart", "table", "toast"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
+                if !["chart", "table", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in plannedCaptures {
                     for dark in [false, true] {
                         try await capturePlannedScreenshot(item, dark: dark, root: root, window: window,
@@ -1323,6 +1328,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let toast: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.toast?.platformCases?.swiftUIiOS ?? []
+        case "tooltip":
+            struct Components: Decodable { let tooltip: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.tooltip?.platformCases?.swiftUIiOS ?? []
         default:
             return []
         }
@@ -3086,6 +3095,28 @@ private struct StatusInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct TooltipScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen: Bool
+
+    init(isOpen: Bool) {
+        _isOpen = State(initialValue: isOpen)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return Button("Hover") {}
+            .buttonStyle(Shadcn.ButtonStyle(.outline))
+            .modifier(Tooltip("Add to library", isPresented: $isOpen, side: .bottom))
+            .shadcnTheme(theme)
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
     }
 }
 
