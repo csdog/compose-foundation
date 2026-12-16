@@ -163,6 +163,10 @@ SwiftUI 的普通圆角矩形和分组使用的不等半径圆角矩形默认都
 
 iPhone 17 Pro（iOS 26.2）以 402 × 520 画布采集四张深浅色图，复拍逐字节一致。包含独立 Button 在内的原有 90 张图与上一轮逐字节一致。macOS 窗口回归分别点按横向和纵向接缝两侧，验证只触发对应按钮，且禁用 Next 后 Back 仍可操作。iOS 实际触控、键盘、VoiceOver、RTL 和混合子控件的布局仍待验收。[完整 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46031332393/artifacts/15214938905) · [macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46031332393/job/140615958625)
 
+### Toggle Group 排列与键盘焦点
+
+默认横排。纵向通过 `orientation` 启用，保留原有多选与空选择策略。组内只占一个 Tab 停靠点。方向键按排列方向循环并跳过禁用项，Home 和 End 移到首尾，按 Space 或 Return 才切换状态。横排左右键随布局方向变化。macOS 专项保留现有鼠标与禁用透明度检查，并补横向 LTR、RTL 及纵向键盘路径。iPhone 截图增加纵向深浅色。可在 Component baselines 用 `update=review`、`platform=swiftui-ios`、`component=toggle-group` 复验 iPad 键盘与触控。当前提交的原生检查和 VoiceOver 待验收。[先前 iPad 验证](https://github.com/csdog/compose-foundation/actions/runs/46127910706/job/140926530635)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |

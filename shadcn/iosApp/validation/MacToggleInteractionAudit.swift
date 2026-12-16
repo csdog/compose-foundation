@@ -7,6 +7,10 @@ private final class ToggleResult: ObservableObject {
     @Published var selection: Set<String> = []
     @Published var allowsMultiple = false
     @Published var isEnabled = true
+    @Published var underlineEnabled = true
+    @Published var showsFirstChoice = false
+    @Published var requestsOutsideFocus = false
+    var outsideFocused = false
 }
 
 private struct ToggleProbe: View {
@@ -38,17 +42,54 @@ private struct ToggleProbe: View {
     }
 }
 
+private struct ToggleKeyboardProbe: View {
+    @ObservedObject var result: ToggleResult
+    @FocusState private var outsideFocused: Bool
+    let vertical: Bool
+    let rightToLeft: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ToggleGroup((result.showsFirstChoice ? [Choice("New choice", value: "new")] : []) + [
+                Choice("Bold", value: "bold"),
+                Choice("Italic", value: "italic", isEnabled: false),
+                Choice("Underline", value: "underline", isEnabled: result.underlineEnabled),
+            ], selection: $result.selection, orientation: vertical ? .vertical : .horizontal,
+               allowsMultiple: true)
+                .disabled(!result.isEnabled)
+            Text("After toggle group")
+                .focusable()
+                .focused($outsideFocused)
+                .onChange(of: outsideFocused) { _, focused in result.outsideFocused = focused }
+                .onChange(of: result.requestsOutsideFocus) { _, request in
+                    if request { outsideFocused = true }
+                }
+        }
+        .shadcnTheme(Theme(preset: .nova))
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+        .frame(width: 360, height: 210)
+    }
+}
+
 @main @MainActor
 enum MacToggleInteractionAudit {
     static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let result = ToggleResult()
+        let keyboard = CommandLine.arguments.contains("--keyboard")
+        let vertical = CommandLine.arguments.contains("--vertical")
+        let rightToLeft = CommandLine.arguments.contains("--rtl")
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 140),
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: keyboard ? 210 : 140),
             styleMask: [.titled, .closable], backing: .buffered, defer: false
         )
-        window.contentView = NSHostingView(rootView: ToggleProbe(result: result))
+        if keyboard {
+            window.contentView = NSHostingView(rootView: ToggleKeyboardProbe(result: result, vertical: vertical,
+                                                                           rightToLeft: rightToLeft))
+        } else {
+            window.contentView = NSHostingView(rootView: ToggleProbe(result: result))
+        }
         window.center()
         window.makeKeyAndOrderFront(nil)
 
@@ -58,6 +99,12 @@ enum MacToggleInteractionAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(nanoseconds: 400_000_000)
             require(window.isKeyWindow, "The audit window needs focus")
+
+            if keyboard {
+                await verifyKeyboard(result, in: window, vertical: vertical, rightToLeft: rightToLeft)
+                print("PASS: Nova Toggle Group keyboard navigation, vertical=\(vertical), RTL=\(rightToLeft)")
+                exit(0)
+            }
 
             await click(180, 100, window: window)
             require(result.bookmark, "Clicking Bookmark selects it")
@@ -79,6 +126,10 @@ enum MacToggleInteractionAudit {
             require(result.selection == ["bold", "italic"], "Multiple selection keeps Italic")
             await click(180, 40, window: window)
             require(result.selection == ["bold"], "Removing Italic preserves Bold")
+            await click(180, 40, window: window)
+            require(result.selection == ["bold", "italic"], "Clicking Italic selects it again")
+            await press((49, " "), in: window)
+            require(result.selection == ["bold"], "Space acts on the most recently clicked item")
 
             result.isEnabled = false
             try? await Task.sleep(nanoseconds: 180_000_000)
@@ -187,6 +238,80 @@ enum MacToggleInteractionAudit {
         }
         host.cacheDisplay(in: host.bounds, to: bitmap)
         return bitmap
+    }
+
+    private static func verifyKeyboard(_ result: ToggleResult, in window: NSWindow, vertical: Bool, rightToLeft: Bool) async {
+        let forward: (UInt16, String) = vertical ? (125, "\u{F701}") : rightToLeft ? (123, "\u{F702}") : (124, "\u{F703}")
+        let space: (UInt16, String) = (49, " ")
+        result.showsFirstChoice = true
+        try? await Task.sleep(for: .milliseconds(180))
+        await press(space, in: window)
+        require(result.selection == ["bold"], "Inserting an earlier enabled choice preserves initial focus")
+        await press(space, in: window)
+        result.requestsOutsideFocus = true
+        try? await Task.sleep(for: .milliseconds(180))
+        require(result.outsideFocused, "Programmatic blur moves focus outside the group")
+        await press((48, "\u{19}"), modifiers: .shift, in: window)
+        await press(space, in: window)
+        require(result.selection == ["bold"], "Shift-Tab returns to the initial focus after a choice is inserted")
+        await press(space, in: window)
+        result.showsFirstChoice = false
+        try? await Task.sleep(for: .milliseconds(180))
+        await press(forward, in: window)
+        require(result.selection.isEmpty, "An arrow should move focus without pressing an item")
+        await press(space, in: window)
+        require(result.selection == ["underline"], "The first arrow skips disabled Italic before activation")
+        await press(forward, in: window)
+        await press((36, "\r"), in: window)
+        require(result.selection == ["bold", "underline"],
+                "Focus wraps and Return presses Bold (selection: \(result.selection.sorted()), outside focus: \(result.outsideFocused))")
+        await press((119, "\u{F72B}"), in: window)
+        await press(space, in: window)
+        require(result.selection == ["bold"], "End moves to Underline and Space releases it")
+        await press((115, "\u{F729}"), in: window)
+        await press(space, in: window)
+        require(result.selection.isEmpty, "Home moves to Bold and Space releases it")
+        sendKey(forward, in: window)
+        sendKey(forward, in: window)
+        await press(space, in: window)
+        require(result.selection == ["bold"], "Two rapid arrows wrap before Space activates Bold")
+        await press(space, in: window)
+        sendKey(forward, in: window)
+        await press((48, "\t"), in: window)
+        require(result.outsideFocused && result.selection.isEmpty,
+                "Tab leaves the group even when an arrow move is still pending")
+        await press((48, "\u{19}"), modifiers: .shift, in: window)
+        require(!result.outsideFocused, "Shift-Tab returns to the group")
+        await press((119, "\u{F72B}"), in: window)
+        result.underlineEnabled = false
+        try? await Task.sleep(for: .milliseconds(180))
+        await press(space, in: window)
+        require(result.selection == ["bold"], "Disabling the focused item restores focus to Bold")
+        await press(space, in: window)
+        await press((48, "\t"), in: window)
+        require(result.outsideFocused, "Tab exits the group after one tab stop")
+        await press((48, "\u{19}"), modifiers: .shift, in: window)
+        require(!result.outsideFocused && result.selection.isEmpty, "Shift-Tab returns without pressing an item")
+        result.isEnabled = false
+        try? await Task.sleep(for: .milliseconds(180))
+        await press(forward, in: window)
+        await press(space, in: window)
+        require(result.selection.isEmpty, "A disabled group leaves the selection alone")
+    }
+
+    private static func press(_ key: (UInt16, String), modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) async {
+        sendKey(key, modifiers: modifiers, in: window)
+        try? await Task.sleep(for: .milliseconds(180))
+    }
+
+    private static func sendKey(_ key: (UInt16, String), modifiers: NSEvent.ModifierFlags = [], in window: NSWindow) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            if let event = NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: key.1, charactersIgnoringModifiers: key.1, isARepeat: false, keyCode: key.0
+            ) { NSApp.sendEvent(event) }
+        }
     }
 
     private static func require(_ condition: Bool, _ message: String) {

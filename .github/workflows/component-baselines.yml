@@ -538,7 +538,7 @@ jobs:
             grep -q '^PASS:' "$log"
           done
 
-      - name: Verify Nova Toggle bindings on macOS
+      - name: Verify Nova Toggle bindings and Toggle Group keyboard navigation on macOS
         if: contains(needs.baseline.outputs.matrix, '"toggle"') || contains(needs.baseline.outputs.matrix, '"toggle-group"')
         timeout-minutes: 2
         run: |
@@ -554,12 +554,19 @@ jobs:
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationToggle.swift" \
             "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationToggleGroup.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTabsNavigation.swift" \
             "$swiftui/validation/MacToggleInteractionAudit.swift" \
             -o "$app/Contents/MacOS/ToggleAudit"
           log="$RUNNER_TEMP/toggle.log"
           open -n -W --stdout "$log" --stderr "$log" "$app"
           cat "$log"
           grep -q '^PASS:' "$log"
+          for direction in ltr rtl vertical; do
+            log="$RUNNER_TEMP/toggle-group-$direction.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args --keyboard "--$direction"
+            cat "$log"
+            grep -q '^PASS:' "$log"
+          done
 
       - name: Verify Nova Button Group hit regions on macOS
         if: contains(needs.baseline.outputs.matrix, '"button-group"')
@@ -659,6 +666,19 @@ jobs:
           contains(needs.baseline.outputs.matrix, '"skeleton"') ||
           contains(needs.baseline.outputs.matrix, '"spinner"')
         run: bash shadcn/iosApp/validation/verify_status_motion_macos.sh "$RUNNER_TEMP/status-motion"
+
+      - name: Verify Toggle Group keyboard and touch on iPad
+        if: github.event_name == 'workflow_dispatch' && inputs.update == 'review' && inputs.component == 'toggle-group'
+        timeout-minutes: 7
+        run: bash shadcn/iosApp/validation/probe_toggle_group_hid.sh
+      - name: Upload iPad Toggle Group keyboard screenshots
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update == 'review' && inputs.component == 'toggle-group' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-toggle-group-ipad-keyboard
+          retention-days: 7
+          path: ${{ runner.temp }}/toggle-hid/
+          if-no-files-found: ignore
 
   report:
     name: Component parity report
