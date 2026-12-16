@@ -62,6 +62,23 @@ private struct RadioGroupAuditFixture: View {
     }
 }
 
+private struct ProjectedRadioGroupAuditFixture: View {
+    @State private var selection: String? = "regular"
+    let rightToLeft: Bool
+    let selectionChanged: (String?) -> Void
+
+    var body: some View {
+        RadioGroup([
+            Choice("Regular", value: "regular"),
+            Choice("Restricted", value: "restricted", isEnabled: false),
+            Choice("Compact", value: "compact"),
+            Choice("Spacious", value: "spacious"),
+        ], selection: $selection)
+        .onChange(of: selection) { _, value in selectionChanged(value) }
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+    }
+}
+
 @main @MainActor
 enum MacRadioGroupKeyboardAudit {
     static func main() {
@@ -168,10 +185,26 @@ enum MacRadioGroupKeyboardAudit {
             await press(space, in: window)
             require(state.selection == "compact" && state.writes == 11, "A disabled group does not write the binding")
             await verifyDisabledOpacity(in: window)
+            await verifyRapidProjectedBinding(forward: forward, rightToLeft: rightToLeft, in: window)
             print("PASS: \(rightToLeft ? "RTL" : "LTR") Radio Group carries focus from clicks through repeated arrows and leaves with Tab")
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyRapidProjectedBinding(
+        forward: (UInt16, String), rightToLeft: Bool, in window: NSWindow
+    ) async {
+        var selected: String?
+        window.contentView = NSHostingView(rootView: ProjectedRadioGroupAuditFixture(rightToLeft: rightToLeft) {
+            selected = $0
+        })
+        window.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(for: .milliseconds(350))
+        sendKey(forward, in: window)
+        await press(forward, in: window)
+        require(selected == "spacious",
+                "Two rapid arrows must move across two available choices through a projected State binding")
     }
 
     private static func focusRingBounds(in window: NSWindow) -> CGRect? {

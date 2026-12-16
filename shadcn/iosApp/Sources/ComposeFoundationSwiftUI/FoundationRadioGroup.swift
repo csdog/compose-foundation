@@ -138,11 +138,9 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
     }
 
     private func handle(_ key: KeyPress, navigation: FoundationTabsNavigation<Value>) -> KeyPress.Result {
-        guard key.modifiers.intersection([.command, .control, .option]).isEmpty else { return .ignored }
-        // Read the controlled value for each event, including repeated keys before the next render.
-        let selected = selection
-        guard let current = activeChoice(for: selected, in: navigation) else { return .ignored }
-        let move: FoundationTabsNavigation<Value>.Move
+        guard key.modifiers.intersection([.command, .control, .option]).isEmpty,
+              !navigation.enabledValues.isEmpty else { return .ignored }
+        let move: FoundationTabsNavigation<Value>.Move?
         let rightToLeft: Bool
         switch key.key {
         case .leftArrow, .rightArrow:
@@ -152,14 +150,21 @@ private struct FoundationKeyboardRadioGroup<Value: Hashable, Row: View>: View {
             move = key.key == .upArrow ? .left : .right
             rightToLeft = false
         case .space:
-            if key.phase == .down, selected != current { selection = current }
-            return .handled
+            guard key.phase == .down else { return .handled }
+            move = nil
+            rightToLeft = false
         default:
             return .ignored
         }
-        if let destination = navigation.destination(for: move, from: current, rightToLeft: rightToLeft),
-           destination != selected {
-            selection = destination
+        // The focus callback can observe a render snapshot of the binding. Apply input
+        // in order after it returns so each key uses the last accepted selection.
+        DispatchQueue.main.async {
+            let selected = selection
+            guard let current = activeChoice(for: selected, in: navigation) else { return }
+            let destination = move.flatMap {
+                navigation.destination(for: $0, from: current, rightToLeft: rightToLeft)
+            } ?? current
+            if destination != selected { selection = destination }
         }
         return .handled
     }
