@@ -288,9 +288,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "chart", "collapsible", "menubar", "switch", "table", "toast", "tooltip"].contains(name),
+        guard ["accordion", "chart", "collapsible", "menubar", "navigation-menu", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
-        if !explicit && !["menubar", "toast", "tooltip"].contains(name) {
+        if !explicit && !["menubar", "navigation-menu", "toast", "tooltip"].contains(name) {
             // The Table comparison viewport requires the tablet selected by the capture plan.
             if ["chart", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
@@ -322,6 +322,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 else { throw invalidCase }
                 return ("table-\(item.caseName)", item.viewport, {
                     AnyView(TableScreenshotFixture(example: example))
+                })
+            case "navigation-menu":
+                guard item.status == "initial", ["default", "rtl"].contains(item.variant) else { throw invalidCase }
+                return ("navigation-menu-\(item.caseName)", item.viewport, {
+                    AnyView(NavigationMenuScreenshotFixture(rightToLeft: item.variant == "rtl"))
                 })
             case "menubar":
                 guard item.status == "initial", ["default", "rtl"].contains(item.variant) else { throw invalidCase }
@@ -426,7 +431,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         for name in names.sorted() {
             let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
             if !plannedCaptures.isEmpty {
-                if !["chart", "menubar", "table", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
+                if !["chart", "menubar", "navigation-menu", "table", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in plannedCaptures {
                     for dark in [false, true] {
                         try await capturePlannedScreenshot(item, dark: dark, root: root, window: window,
@@ -798,6 +803,29 @@ private struct ToastScreenshotFixture: View {
     private static func showEvent(in toasts: ToastState) {
         toasts.show("Event created", message: "Sunday, December 3 at 9:00 AM", durationMilliseconds: 0,
                     action: ToastAction("Undo") {})
+    }
+}
+
+private struct NavigationMenuScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    let rightToLeft: Bool
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        NavigationMenu(items: [
+            .group(.init(id: "start", title: rightToLeft ? "البدء" : "Getting started",
+                         actions: [.init(id: "intro", title: rightToLeft ? "مقدمة" : "Introduction") {}])),
+            .group(.init(id: "icons", title: rightToLeft ? "مع أيقونة" : "With Icon",
+                         actions: [.init(id: "resources", title: rightToLeft ? "الموارد" : "Resources") {}])),
+            .link(id: "docs", title: rightToLeft ? "الوثائق" : "Docs", destination: URL(string: "https://ui.shadcn.com/docs")!),
+        ])
+        .frame(width: 320)
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+        .shadcnTheme(theme)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
     }
 }
 
@@ -1215,6 +1243,13 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let table: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
+        case "navigation-menu":
+            struct Components: Decodable {
+                let navigationMenu: Component?
+                enum CodingKeys: String, CodingKey { case navigationMenu = "navigation-menu" }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.navigationMenu?.platformCases?.swiftUIiOS ?? []
         case "menubar":
             struct Components: Decodable { let menubar: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)

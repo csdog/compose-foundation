@@ -520,7 +520,7 @@ jobs:
         run: bash shadcn/iosApp/validation/verify_progress_motion_macos.sh "$RUNNER_TEMP/progress-motion" hosted-modes
 
       - name: Verify Menubar and Navigation Menu keyboard interaction on macOS
-        if: contains(needs.baseline.outputs.matrix, '"menubar"')
+        if: contains(needs.baseline.outputs.matrix, '"menubar"') || contains(needs.baseline.outputs.matrix, '"navigation-menu"')
         timeout-minutes: 3
         run: |
           swiftui=shadcn/iosApp
@@ -536,9 +536,10 @@ jobs:
             "$sources"/*.swift \
             "$swiftui/validation/MacMenuKeyboardAudit.swift" -o "$app/Contents/MacOS/MenuKeyboardAudit"
           failed=0
-          for mode in ltr rtl navigation navigation-rtl; do
+          for mode in ltr rtl navigation navigation-rtl mixed-navigation mixed-navigation-rtl; do
             args=(--ltr)
             if [[ "$mode" == navigation* ]]; then args+=(--navigation); fi
+            if [[ "$mode" == mixed-navigation* ]]; then args+=(--mixed-navigation); fi
             if [[ "$mode" == *rtl ]]; then args+=(--rtl); fi
             log="$RUNNER_TEMP/menu-$mode.log"
             open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1

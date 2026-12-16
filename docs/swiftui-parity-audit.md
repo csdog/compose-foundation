@@ -397,6 +397,18 @@ iPhone 17 Pro／iOS 26.2 实测暂停跟随时，第 44 条消息保持在 y=502
 
 当前候选使用 Nova 主题配色，需复验 iOS 默认与 RTL 截图及 macOS 的两种布局方向。
 
+### Navigation Menu Nova 默认和阿拉伯语 RTL
+
+对照 shadcn Base UI / Nova 的 `navigation-menu-demo.tsx`、RTL 示例和同版本样式。Nova 横排使用可缩放的 14 pt Medium 字号、零列间距和 10 pt 触发器水平内边距。分组箭头位于逻辑末端，展开时翻转，辅助技术以按钮的展开值读取状态。iOS 触发器至少高 44 pt，macOS 至少高 36 pt。截图用例混排两个分组按钮和一个原生 `Link`。
+
+macOS 实际窗口通过了 Navigation Menu 和 Menubar 各自的 LTR、RTL 按键回归。测试覆盖按布局方向移动、跳过禁用组和禁用项、用 Return 执行、Escape 收起并归还焦点，以及停用整栏时关闭当前面板。[macOS 键盘日志](https://github.com/csdog/compose-foundation/actions/runs/46087089785/job/140799174351)
+
+历史集成在 iPad mini（A17 Pro，iOS 26.2）上的 4 张 720 × 520 候选图复拍逐字节一致。浅色画布与参考同为 `#FFFFFF`，深色同为 `#0A0A0A`。iOS 使用系统字形和 44 pt 触控行，RTL 内容在该截图中比参考右移约 9 pt。审计应用以 iOS 14 模拟器部署目标编译。[iOS 截图与 shadcn 对照](https://github.com/csdog/compose-foundation/actions/runs/46087089785/artifacts/15239234065)
+
+`FoundationNavigationMenu(items:)` 让分组按钮与原生链接共用方向键顺序。焦点从已打开的分组移到独立链接时关闭面板，Return 打开链接。从链接可继续移动到下一分组。已补充 macOS 和 iOS 的 LTR／RTL 回归入口，覆盖禁用链接跳过、Return、触控打开链接、Escape 和选中后的焦点归还。该混排用例的 macOS 与 iPhone／iPad 实测、VoiceOver 和更新后的默认配色截图待验。
+
+当前候选复用主线的菜单导航和 iOS 焦点归还实现。需复验 iPad 默认与 RTL 截图及 macOS 混排链接回归。
+
 ### Tooltip 样式、悬停与关闭
 
 对照 shadcn Base UI / Nova 的 `tooltip-demo.tsx`，保留 Hover 按钮和 Add to library 提示。Nova 使用反色圆角气泡、指向触发器的箭头和可配置的悬停延迟。原初始化器继续可用。iOS 保留长按和原生无障碍提示，macOS 的非 Nova 原有调用沿用系统帮助。调用方也可以绑定显示状态，例如在已有键盘焦点状态变化时显示提示。
