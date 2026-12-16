@@ -536,7 +536,7 @@ struct MacPresentationFocusAudit {
         }
         await verifyNovaBackdropReversal(at: background, state: state, app: app)
         guard hostResult == .blocked && underlyingResult == .blocked else {
-            fail("Nova Sheet did not observe both exit taps within the measured window: " +
+            fail("Inconclusive Nova Sheet exit probe: both taps must be observed within the measured window. " +
                  "host=\(hostResult), underlying=\(underlyingResult)", state)
         }
         print("PASS: sheet-trailing-nova blocks the background during panel exit and restores hit testing afterward")
@@ -638,9 +638,11 @@ struct MacPresentationFocusAudit {
                 print("Nova Sheet accepted \(name) probe at \(delivered[0].elapsed * 1_000) ms, activated=\(activated)")
                 return activated ? .activated : .blocked
             }
-            if let first = delivered.first {
-                // Calibrate from actual delivery without changing the accepted 150–195 ms interval.
-                delay = min(max(delay + target - first.elapsed, 0.105), 0.190)
+            if let first = delivered.first, let last = delivered.last {
+                // Center both phases in the interval so a late mouse-up does not
+                // keep missing the window after a correctly timed mouse-down.
+                let midpoint = first.elapsed + (last.elapsed - first.elapsed) / 2
+                delay = min(max(delay + target - midpoint, 0.105), 0.190)
             }
         }
         print("UNOBSERVED: Nova Sheet \(name) did not see both pointer phases in the measured exit window")
