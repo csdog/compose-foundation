@@ -33,12 +33,15 @@ private struct RadioGroupAuditFixture: View {
     }
 
     var body: some View {
+        let descriptions = CommandLine.arguments.contains("--descriptions")
+            ? ["regular": "Standard spacing", "compact": "Dense spacing"] : [:]
         VStack(alignment: .leading, spacing: 10) {
             RadioGroup([
                 Choice("Regular", value: "regular", isEnabled: !state.onlyCompactEnabled),
                 Choice("Restricted", value: "restricted", isEnabled: false),
                 Choice("Compact", value: "compact"),
-            ], selection: Binding(get: { state.selection }, set: { value in state.select(value) }))
+            ], selection: Binding(get: { state.selection }, set: { value in state.select(value) }),
+               descriptions: descriptions)
                 .disabled(!state.enabled)
                 .background(GeometryReader { geometry in
                     let frame = geometry.frame(in: .named("radio-audit"))
@@ -131,12 +134,16 @@ enum MacRadioGroupKeyboardAudit {
                 fatalError("The radio group must have an AppKit pointer target")
             }
             let x = rightToLeft ? state.groupFrame.maxX - 20 : state.groupFrame.minX + 20
-            let topOriginY = state.groupFrame.maxY - 22
-            let y = content.isFlipped ? content.bounds.minY + topOriginY : content.bounds.maxY - topOriginY
-            let target = content.convert(NSPoint(x: content.bounds.minX + x, y: y), to: nil)
-            await click(target, in: window)
+            let yFromTop = state.groupFrame.maxY - 22
+            let pointInView = NSPoint(
+                x: content.bounds.minX + x,
+                y: content.isFlipped ? content.bounds.minY + yFromTop : content.bounds.maxY - yFromTop
+            )
+            let clickPoint = content.convert(pointInView, to: nil)
+            await click(clickPoint, in: window)
             require(state.selection == "compact" && state.writes == 6,
-                    "Clicking Compact at \(target) selects it once: selection=\(state.selection ?? "none"), writes=\(state.writes)")
+                    "Compact click at \(clickPoint), flipped=\(content.isFlipped), resolved selection "
+                        + "\(state.selection ?? "nil") and \(state.writes) writes")
             await press(forward, in: window)
             require(state.selection == "regular" && state.writes == 7, "An arrow after a click starts at the clicked option")
             sendKey(forward, in: window)

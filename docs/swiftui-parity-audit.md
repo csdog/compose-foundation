@@ -68,6 +68,8 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 
 macOS 专项覆盖 LTR、RTL、Tab 与 Shift-Tab、整组禁用及绑定写入次数。iPhone 截图覆盖默认、Compact 选中和首项禁用的深浅色。当前提交的原生运行、iPad 触控和硬件键盘、VoiceOver 仍待验收。[先前 macOS 验证](https://github.com/csdog/compose-foundation/actions/runs/46120905530/job/140905026114) · [先前 iPad 验证](https://github.com/csdog/compose-foundation/actions/runs/46121823678/job/140907836094)
 
+Radio Group 可按选项提供说明，标签和说明由同一个选项读出，原有不带说明的调用仍可使用。iPhone 截图增加带说明的深浅色用例，macOS 专项增加带说明的键盘路径。当前提交的原生检查和实际 VoiceOver 待验收。
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
