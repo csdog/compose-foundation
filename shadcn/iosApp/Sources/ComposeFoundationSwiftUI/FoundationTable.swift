@@ -7,8 +7,10 @@ public extension Shadcn {
             public let title: String
             public let width: CGFloat
             public let alignment: Alignment
+            public let weight: Font.Weight?
             public let value: (Row) -> String
             public let areInIncreasingOrder: ((Row, Row) -> Bool)?
+            fileprivate let content: ((Row) -> AnyView)?
 
             public init(
                 id: String,
@@ -18,12 +20,54 @@ public extension Shadcn {
                 order: ((Row, Row) -> Bool)? = nil,
                 value: @escaping (Row) -> String
             ) {
+                self.init(id: id, title: title, width: width, alignment: alignment, weight: nil, order: order, value: value)
+            }
+
+            public init(
+                id: String,
+                title: String,
+                width: CGFloat = 120,
+                alignment: Alignment = .leading,
+                weight: Font.Weight?,
+                order: ((Row, Row) -> Bool)? = nil,
+                value: @escaping (Row) -> String
+            ) {
+                self.init(id: id, title: title, width: width, alignment: alignment, weight: weight,
+                          order: order, value: value, content: nil)
+            }
+
+            /// Renders interactive or formatted body cells. The footer uses the column's text value.
+            public init<Cell: View>(
+                id: String,
+                title: String,
+                width: CGFloat = 120,
+                alignment: Alignment = .leading,
+                order: ((Row, Row) -> Bool)? = nil,
+                value: @escaping (Row) -> String,
+                @ViewBuilder cell: @escaping (Row) -> Cell
+            ) {
+                self.init(id: id, title: title, width: width, alignment: alignment, weight: nil,
+                          order: order, value: value, content: { AnyView(cell($0)) })
+            }
+
+            private init(
+                id: String,
+                title: String,
+                width: CGFloat,
+                alignment: Alignment,
+                weight: Font.Weight?,
+                order: ((Row, Row) -> Bool)?,
+                value: @escaping (Row) -> String,
+                content: ((Row) -> AnyView)?
+            ) {
                 self.id = id
                 self.title = title
                 self.width = width.isFinite ? max(width, 44) : 120
                 self.alignment = alignment
+                self.weight = weight
                 self.value = value
                 self.areInIncreasingOrder = order
+                self.content = content
             }
         }
 
@@ -37,6 +81,8 @@ public extension Shadcn {
         private let caption: String?
         private let footer: Row?
         private let columnInset: CGFloat = 8
+
+        private var usesCustomCells: Bool { columns.contains { $0.content != nil } }
 
         public init(columns: [Column], rows: [Row]) {
             self.init(columns: columns, rows: rows, caption: nil)
@@ -57,15 +103,16 @@ public extension Shadcn {
             let sortedRows = orderedRows
             let lastRowID = sortedRows.last?.id
             let headerFont: Font = nova ? .subheadline.weight(.medium) : .caption.weight(.semibold)
+            let headerHeight: CGFloat = nova ? (usesCustomCells && columns.contains { $0.areInIncreasingOrder != nil } ? 44 : 40) : 38
 
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 0) {
                         ForEach(columns) { column in
-                            columnCell(header(column).font(headerFont), column: column)
+                            columnCell(header(column, height: usesCustomCells ? headerHeight : nil).font(headerFont), column: column)
                         }
                     }
-                    .frame(minHeight: nova ? 40 : 38)
+                    .frame(minHeight: headerHeight)
                     .background(nova ? Color.clear : palette.secondary)
                     if nova && !columns.isEmpty { divider(palette) }
                     if rows.isEmpty || columns.isEmpty {
@@ -83,7 +130,7 @@ public extension Shadcn {
                     if let footer, !columns.isEmpty {
                         VStack(alignment: .leading, spacing: 0) {
                             if rows.isEmpty { divider(palette) }
-                            rowCells(footer, font: .subheadline.weight(.medium))
+                            rowCells(footer, font: .subheadline.weight(.medium), isFooter: true)
                         }
                         .background(palette.muted.opacity(0.5))
                     }
@@ -116,14 +163,27 @@ public extension Shadcn {
                 .padding(.horizontal, columnInset)
         }
 
-        private func rowCells(_ row: Row, font: Font) -> some View {
-            HStack(alignment: .top, spacing: 0) {
+        private func rowCells(_ row: Row, font: Font, isFooter: Bool = false) -> some View {
+            let interactive = usesCustomCells && !isFooter
+            let customNovaLayout = usesCustomCells && theme.preset == .nova
+            return HStack(alignment: customNovaLayout ? .center : .top, spacing: 0) {
                 ForEach(columns) { column in
-                    columnCell(SwiftUI.Text(column.value(row)).font(font), column: column)
+                    if !isFooter, let content = column.content {
+                        columnCell(content(row).padding(.vertical, 2), column: column)
+                    } else {
+                        let resolvedFont = column.weight.map { font.weight($0) } ?? font
+                        let label = SwiftUI.Text(column.value(row)).font(resolvedFont)
+                        if customNovaLayout {
+                            columnCell(label.lineLimit(1).padding(.vertical, 8), column: column)
+                        } else {
+                            columnCell(label, column: column)
+                        }
+                    }
                 }
             }
-            .padding(.vertical, 8)
-            .accessibilityElement(children: .combine)
+            .padding(.vertical, customNovaLayout ? 0 : 8)
+            .frame(minHeight: customNovaLayout ? 36 : nil)
+            .accessibilityElement(children: interactive ? .contain : .combine)
         }
 
         private func divider(_ palette: Palette) -> some View {
@@ -131,7 +191,7 @@ public extension Shadcn {
         }
 
         @ViewBuilder
-        private func header(_ column: Column) -> some View {
+        private func header(_ column: Column, height: CGFloat?) -> some View {
             if column.areInIncreasingOrder != nil {
                 SwiftUI.Button {
                     ascending = sortColumn == column.id ? !ascending : true
@@ -143,6 +203,8 @@ public extension Shadcn {
                             Image(systemName: ascending ? "arrow.up" : "arrow.down").accessibilityHidden(true)
                         }
                     }
+                    .frame(maxWidth: height == nil ? nil : .infinity, minHeight: height,
+                           alignment: column.alignment)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PlainButtonStyle())

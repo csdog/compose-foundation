@@ -125,7 +125,7 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 | spinner | 系统不定进度控件及无障碍标签。Compose 提供原有旋转外观和 size 参数。 |
 | stepper | 支持当前、已完成状态和点击回调。Compose 的横向排列、连接线与描述 slots 未移植。 |
 | switch | 原生 SwiftUI 开关，使用主题 tint；尺寸和交互由平台决定。Compose 提供专有 size 和轨道样式。 |
-| table | 支持标题、数据行、列宽、排序与水平滚动。Compose 有任意内容单元格、caption/footer 和独立表结构 slots。 |
+| table | 支持列标题、列宽、排序、水平滚动、说明、页脚和可操作的正文单元格。Nova 的发票、紧凑页脚、阿拉伯语和行操作例子待复验。 |
 | tabs | 支持选择绑定、禁用、横向 tabs 与内容切换。iOS 17 / macOS 14 起提供左右键、Home / End、禁用项跳过，以及自动或手动激活。iOS 26.2 模拟器已验证 LTR、RTL、跨组 Tab、长列表滚动、自动激活及手动模式的独立焦点与提交。macOS 15.6.1 已验证自动模式跳过禁用项、跨组 Tab 和手动激活。Compose 另有纵向、list variant 和独立焦点移动 API。 |
 | text | 支持标题、headline、正文、caption 和 muted 文本。Compose 有更多主题字体角色及自定义内容和样式参数。 |
 | textarea | 原生 TextEditor，多行绑定与错误边框齐备。Compose 的变体、placeholder/尺寸参数及自定义焦点样式未对齐。 |
@@ -486,3 +486,13 @@ macOS 实际窗口回归以 AppKit 点击和按键验证编辑器获得焦点、
 Nova 整组禁用时，现有 SwiftUI `.disabled` 继续阻止编辑和按钮激活。组统一降低不透明度，嵌套的 `Input` 和 `Shadcn.ButtonStyle` 继承组的透明度。组启用时，控件单独禁用仍保留原样式。现有 macOS 检查新增了对两种禁用方式和恢复后颜色的比对，待当前提交运行。 [PR #31](https://github.com/csdog/compose-foundation/pull/31)
 
 当前提交保留主线 Input 的触控和布局，组级禁用统一降低不透明度。待复验 iOS 深浅色截图和 macOS 焦点、纵向间距与单独禁用。
+
+### Table RTL 与行操作
+
+另外对照 `table-rtl.tsx` 和 `table-actions.tsx`。阿拉伯语发票通过 SwiftUI 的布局方向镜像列次序，金额沿参考图的物理右侧对齐。商品表示例使用原生行菜单，含 Edit、Duplicate 和 Delete。新增 `Column` 的 `cell` 渲染闭包，调用方可传入菜单、按钮或格式化视图。正文行将操作控件保留为独立的无障碍子元素，页脚使用列的文本值。
+
+历史集成在 iPad mini（A17 Pro，iOS 26.2）上复拍四个变体的八张深浅色图，全部逐字节一致。完整发票与紧凑页脚的四张图也与上一轮逐字节一致。RTL 首行金额和发票编号的文字右缘与参考相差 1 pt，商品行菜单图标向左约 6 pt，对应原生 44 pt 触控区域。[截图与差异报告](https://github.com/csdog/compose-foundation/actions/runs/46065612262/artifacts/15231470214)
+
+历史 macOS 真实窗口中，排序前后点击同一位置的按钮，分别执行 Zulu 和 Alpha 的操作。升降序、页脚位置、横向滚动及 Tabs 回归通过。iOS 菜单展开、选择和 VoiceOver 待实机交互验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46065612262/job/140730127707)
+
+当前候选保留完整发票和紧凑页脚的主线布局以及各自参考图。新增列权重、行操作与 RTL 的截图、macOS 排序后交互和横向滚动待复验。

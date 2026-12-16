@@ -413,12 +413,14 @@
       "platformCases": {
         "swiftui-ios": [
           {"variant": "default", "status": "initial", "viewport": [720, 520]},
-          {"variant": "footer", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/examples/base/table-footer.tsx"}
+          {"variant": "footer", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/examples/base/table-footer.tsx"},
+          {"variant": "rtl", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/examples/base/table-rtl.tsx"},
+          {"variant": "actions", "status": "initial", "viewport": [720, 520], "reference": "apps/v4/examples/base/table-actions.tsx"}
         ]
       },
-      "visual": "compare the seven-invoice example and the three-invoice footer example in both themes",
+      "visual": "compare the complete invoice table, compact footer, Arabic RTL, and product actions in both themes",
       "behavior": "keep the caption and total aligned with the data columns",
-      "accessibility": "column headers and invoice values remain readable",
+      "accessibility": "column headers, readable invoice values, and independently accessible row controls",
       "motion": "static initial frames"
     },
     "button": {
