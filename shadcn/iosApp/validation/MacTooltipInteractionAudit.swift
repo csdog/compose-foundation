@@ -119,6 +119,30 @@ private struct TooltipArrowFixture: View {
     }
 }
 
+@MainActor
+private final class TooltipThemeProbeState: ObservableObject {
+    @Published var preset: StylePreset = .vega
+    var activations: [Int] = []
+}
+
+private struct TooltipThemeProbe: View {
+    @ObservedObject var state: TooltipThemeProbeState
+    @State private var activations = 0
+
+    var body: some View {
+        Button {
+            activations += 1
+            state.activations.append(activations)
+        } label: {
+            Text("Activate").frame(width: 100, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .modifier(Tooltip("Action hint"))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .shadcnTheme(Theme(preset: state.preset))
+    }
+}
+
 @main @MainActor
 enum MacTooltipInteractionAudit {
     static func main() {
@@ -295,6 +319,7 @@ enum MacTooltipInteractionAudit {
             try? await Task.sleep(for: .milliseconds(250))
             await verifyNativeHover(in: window, state: disabledButtonState)
             await verifyWrapping(in: window)
+            await verifyTriggerStateAcrossPresets(in: window)
             print("PASS: Tooltip verifies hover, keyboard dismissal, disabled-button hints, wrapping, and LTR/RTL placement")
             exit(0)
         }
@@ -385,6 +410,27 @@ enum MacTooltipInteractionAudit {
             print("TRACE: AppKit mouse move window=\(event.windowNumber) screen=\(position) local=\(location) time=\(event.timestamp)")
             NSApp.postEvent(event, atStart: false)
         }
+    }
+
+    private static func verifyTriggerStateAcrossPresets(in window: NSWindow) async {
+        let state = TooltipThemeProbeState()
+        let host = NSHostingView(rootView: TooltipThemeProbe(state: state))
+        window.contentView = host
+        for preset in [StylePreset.vega, .nova, .vega] {
+            state.preset = preset
+            try? await Task.sleep(for: .milliseconds(220))
+            let center = host.convert(NSPoint(x: host.bounds.midX, y: host.bounds.midY), to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(
+                    with: type, location: center, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+                ) else { continue }
+                NSApp.postEvent(event, atStart: false)
+            }
+            try? await Task.sleep(for: .milliseconds(220))
+        }
+        require(state.activations == [1, 2, 3], "Changing the Tooltip preset preserves the original trigger state")
     }
 
     private static func verifyWrapping(in window: NSWindow) async {
