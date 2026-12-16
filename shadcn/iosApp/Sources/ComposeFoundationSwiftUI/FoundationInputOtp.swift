@@ -9,6 +9,8 @@ public struct InputOTP: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.font) private var font
+    @ScaledMetric(relativeTo: .body) private var digitSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .body) private var slotSize: CGFloat = 32
     @State private var isEditing = false
     @Binding private var code: String
 
@@ -101,9 +103,10 @@ public struct InputOTP: View {
         return HStack(spacing: 0) {
             ForEach(group, id: \.self) { index in
                 Text(index < characters.count ? String(characters[index]) : " ")
-                    .font(font ?? .system(size: 14).monospacedDigit())
+                    .font(font ?? .system(size: digitSize).monospacedDigit())
                     .foregroundColor(palette.foreground)
-                    .frame(minWidth: 0, idealWidth: 32, maxWidth: 32, minHeight: 32, maxHeight: 32)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 0, idealWidth: slotSize, maxWidth: slotSize, minHeight: slotSize)
                     .overlay(
                         Group {
                             if index < group.upperBound - 1 {
