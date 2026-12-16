@@ -536,8 +536,8 @@ struct MacPresentationFocusAudit {
         }
         await verifyNovaBackdropReversal(at: background, state: state, app: app)
         guard hostResult == .blocked && underlyingResult == .blocked else {
-            print("UNOBSERVED: sheet-trailing-nova window for both exit taps was not established")
-            return
+            fail("Nova Sheet did not observe both exit taps within the measured window: " +
+                 "host=\(hostResult), underlying=\(underlyingResult)", state)
         }
         print("PASS: sheet-trailing-nova blocks the background during panel exit and restores hit testing afterward")
     }
