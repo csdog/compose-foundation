@@ -57,6 +57,8 @@ Input 的绘制高度走每套固定 shadcn 样式的尺寸角色，并随 Dynam
 
 Sheet 的首个参考用例使用默认右侧面板。固定上游的 Nova 面板在开合时同时过渡透明度和位移，位移量为 `2.5rem`，时长为 200 ms，缓动为 `ease-in-out`。遮罩单独做 150 ms 的透明度过渡。先按这两个时间轴分别测量，再验证其他边缘和 RTL。当前 `main` 的 SwiftUI Sheet 由系统 `.sheet` 呈现，先记录系统动画的实测表现，再评估自定义边缘面板的对齐与兼容路径。 [上游 Sheet](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/sheet.tsx#L26-L57) · [Nova 样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css#L1080-L1086)
 
+#40 的边缘 Sheet 在启用 Nova 时，面板沿所选逻辑边移动 40 pt 并淡入或淡出，采用 200 ms 的 ease-in-out。遮罩单独淡入淡出 150 ms。降低动态效果时省略这些过渡。背景从打开起到退出结束都不可通过触控、快捷键或辅助功能访问，退出后再归还触发器焦点。现有系统 Sheet 继续沿用系统呈现。四边、RTL、退出中重开和减少动态效果都需原生复验。 [PR #40](https://github.com/csdog/compose-foundation/pull/40)
+
 Popover 的 iOS 候选沿用单一托管窗口，只对定位后的 SwiftUI 面板做 100 ms 的缩放、透明度和开场位移。先按原规则计算实际方向和夹紧位置，再把已有锚点间距纳入缩放原点。固定上游在 Chromium 156 的中断对照中，开场 40 毫秒时位移约为 −2.54 CSS px、不透明度约为 0.683，Escape 后从退场的零位移和不透明度 1 开始。退场 40 毫秒时重开，重新从 −8 CSS px、95% 缩放和不透明度 0 开始。SwiftUI 候选从当前呈现连续过渡到目标，避免窗口状态或焦点在反向时跳变。iOS 17 的动画完成回调用于清理窗口。更早系统和开启减少动态效果时即时呈现。动画关闭回调只属于仍有效的呈现。离线 Swift 状态模拟核对了重复关闭、反向取消、回调排队后重开、父窗口隐藏及同一场景其他窗口接管 key 的边界。iOS 26.2 已验证 UIKit 窗口的正常关闭、退出中反向和最终归还。硬件键盘、系统减少动态效果、翻转、RTL、外点和实际辅助功能仍需在此候选上复验。当前主分支的 iOS 菜单使用系统呈现，Hover Card 仍走系统 Popover。 [固定上游入口](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/popover.tsx)
 
 - **原生交互和辅助功能。** 按组件适用范围覆盖触控、硬件键盘、RTL 和 VoiceOver。普通模式与系统“减少动态效果”分别验证，减少或去除非必要运动时，最终状态、焦点、手势结果和回调仍应正确。验证 iOS 14 和 macOS 11 的兼容路径，并在适用的 macOS 原生窗口中验证生命周期与焦点。

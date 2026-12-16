@@ -456,3 +456,13 @@ Nova 纵排媒体与标题的间距来自 6 pt 标题组行距与 8 pt 媒体下
 历史 macOS 实际窗口验证原生表单输入、遮罩关闭、Return 和 Escape，并检查每次关闭后触发器恢复焦点。关闭回调在面板退出和输入控件释放焦点后执行。原系统 Dialog、三种 Drawer、Sheet 和 Tabs 的回归通过。iOS 触控、键盘焦点归还及 VoiceOver 待独立验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46075322227/job/140762633510)
 
 当前提交沿用主线的 Dialog 焦点与关闭行为，需复验 Nova 开合截图和 macOS 表单关闭。
+
+### Sheet 方位、表单与固定页脚
+
+对照 shadcn Base UI / Nova 的 `sheet-demo.tsx`。编辑资料示例保留 Name、Username、Save changes 和 Close。新增 `side:` 入口在占满呈现区域的容器上沿逻辑边显示面板，支持 `top`、`bottom`、`leading`、`trailing`。侧边内容可以滚动，页脚固定。原有初始化器继续使用系统 sheet。新面板复用呈现组件的关闭按钮焦点逻辑。
+
+历史集成在 iPad mini（A17 Pro，iOS 26.2）上以 720 × 520 画布采集开合的四张深浅色图，复拍逐字节一致。侧边面板的分界线在 x=336 pt，两种主题的面板填色取样与参考一致，遮罩背景每通道相差 1。SwiftUI 保留 44 pt 输入和按钮操作区。Web 展开图显示 Name 焦点环，SwiftUI 初始焦点位于关闭按钮。[截图与差异报告](https://github.com/csdog/compose-foundation/actions/runs/46078074006/artifacts/15234969638)
+
+历史 macOS 实际窗口验证四个逻辑边的初始关闭焦点、Return、Escape、单次回调和触发器焦点归还。右侧面板另验收输入表单后点击遮罩，先释放 macOS 文本编辑器焦点，再在关闭后归还焦点。系统 Sheet、居中和系统 Dialog、Drawer 及 Tabs 回归通过。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46078074006/job/140771605885)
+
+当前候选需重新验收原生 Sheet 的单次关闭、边缘面板的键盘与遮罩关闭，以及 iPad 的触发器焦点。
