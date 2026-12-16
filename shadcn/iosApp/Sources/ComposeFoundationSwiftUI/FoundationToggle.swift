@@ -14,8 +14,6 @@ public enum ToggleSize: Sendable {
         case .large: 36
         }
     }
-
-    fileprivate var fontSize: CGFloat { self == .small ? 12.8 : 14 }
 }
 
 public extension Shadcn {
@@ -24,6 +22,8 @@ public extension Shadcn {
         @Environment(\.colorScheme) private var colorScheme
         @Environment(\.isEnabled) private var isEnabled
         @Environment(\.font) private var font
+        @ScaledMetric(relativeTo: .subheadline) private var smallLabelSize: CGFloat = 12.8
+        @ScaledMetric(relativeTo: .subheadline) private var regularLabelSize: CGFloat = 14
         @Binding private var isOn: Bool
 
         private let label: Label
@@ -61,8 +61,8 @@ public extension Shadcn {
                     let outline = appearance == .outline
                     let styledShape = RoundedRectangle(cornerRadius: size == .small ? min(theme.cornerRadius, 8) : theme.cornerRadius)
                     label
-                        .font(font ?? .system(size: size.fontSize, weight: .medium))
-                        .foregroundColor(palette.foreground)
+                        .font(font ?? .system(size: size == .small ? smallLabelSize : regularLabelSize, weight: .medium))
+                        .foregroundColor(isOn ? palette.secondaryForeground : palette.foreground)
                         .padding(.horizontal, outline ? 11 : 10)
                         .frame(minWidth: size.height, minHeight: size.height)
                         .background(styledShape.fill(isOn ? palette.secondary : .clear))

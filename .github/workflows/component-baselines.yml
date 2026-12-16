@@ -595,6 +595,52 @@ jobs:
         if: contains(needs.baseline.outputs.matrix, '"progress"')
         run: bash shadcn/iosApp/validation/verify_progress_motion_macos.sh "$RUNNER_TEMP/progress-motion" hosted-modes
 
+      - name: Verify Tooltip hover timing and dismissal on macOS
+        if: contains(needs.baseline.outputs.matrix, '"tooltip"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/TooltipInteractionAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string TooltipInteractionAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.tooltip-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTheme.swift" \
+            "$swiftui/Sources/ComposeFoundationSwiftUI/FoundationTooltip.swift" \
+            "$swiftui/validation/MacTooltipInteractionAudit.swift" \
+            -o "$app/Contents/MacOS/TooltipInteractionAudit"
+          log="$RUNNER_TEMP/tooltip.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app"
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
+      - name: Verify Sidebar shortcuts and logical edges on macOS
+        if: contains(needs.baseline.outputs.matrix, '"sidebar"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/SidebarAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string SidebarAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.sidebar-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos13.0" \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,Sidebar}.swift \
+            "$swiftui/validation/MacSidebarInteractionAudit.swift" -o "$app/Contents/MacOS/SidebarAudit"
+          for size in compact wide; do
+            for direction in ltr rtl; do
+              log="$RUNNER_TEMP/sidebar-$size-$direction.log"
+              open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$size" "--$direction"
+              cat "$log"
+              grep -q '^PASS:' "$log"
+            done
+          done
+
       - name: Verify SwiftUI Button and Tabs typography
         run: |
           swiftui=shadcn/iosApp

@@ -137,6 +137,7 @@ enum MacToggleInteractionAudit {
             await click(180, 40, window: window)
             require(!result.bookmark && result.selection == ["bold"], "Disabled controls never write")
             await verifyDisabledOpacity(in: window)
+            await verifyLabelColors(in: window)
             print("PASS: Nova Toggle and Toggle Group mouse selection")
             exit(0)
         }
@@ -174,10 +175,57 @@ enum MacToggleInteractionAudit {
         }
     }
 
+    private static func verifyLabelColors(in window: NSWindow) async {
+        var palette = Palette.neutralLight
+        palette.foreground = Color(.sRGB, red: 0.9, green: 0, blue: 0)
+        palette.secondary = .black
+        palette.secondaryForeground = Color(.sRGB, red: 0, green: 0.9, blue: 0)
+        let theme = Theme(preset: .nova, light: palette)
+
+        for selected in [false, true] {
+            let toggle = Shadcn.Toggle(isOn: .constant(selected)) { Text("Test") }
+            let group = ToggleGroup(
+                [Choice("Test", value: "test")],
+                selection: .constant(selected ? Set(["test"]) : Set<String>())
+            )
+            let samples = [
+                ("Toggle", await render(toggle, theme: theme, in: window)),
+                ("Toggle Group", await render(group, theme: theme, in: window)),
+            ]
+            for (name, bitmap) in samples {
+                var hasForeground = false
+                var hasSecondaryForeground = false
+                for y in 0..<bitmap.pixelsHigh {
+                    for x in 0..<bitmap.pixelsWide {
+                        guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                        if color.redComponent - color.greenComponent > 0.35 { hasForeground = true }
+                        if color.greenComponent - color.redComponent > 0.35 { hasSecondaryForeground = true }
+                    }
+                }
+                require(hasForeground == !selected && hasSecondaryForeground == selected,
+                        "\(name) must use its surface's foreground when selected=\(selected)")
+            }
+        }
+        print("PASS: Nova Toggle and Toggle Group use the foreground of their current surface")
+    }
+
     private static func darkestPixel<Content: View>(of content: Content, in window: NSWindow) async -> CGFloat {
+        let bitmap = await render(content, theme: Theme(preset: .nova), in: window)
+        var darkest: CGFloat = 1
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
+                    darkest = min(darkest, color.redComponent)
+                }
+            }
+        }
+        return darkest
+    }
+
+    private static func render<Content: View>(_ content: Content, theme: Theme, in window: NSWindow) async -> NSBitmapImageRep {
         // A ToggleGroup contains an AppKit-backed ScrollView, so sample it in a live window.
         let host = NSHostingView(rootView: content
-            .shadcnTheme(Theme(preset: .nova))
+            .shadcnTheme(theme)
             .environment(\.colorScheme, .light)
             .frame(width: 100, height: 64)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -189,15 +237,7 @@ enum MacToggleInteractionAudit {
             preconditionFailure("The Toggle audit window must render")
         }
         host.cacheDisplay(in: host.bounds, to: bitmap)
-        var darkest: CGFloat = 1
-        for y in 0..<bitmap.pixelsHigh {
-            for x in 0..<bitmap.pixelsWide {
-                if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
-                    darkest = min(darkest, color.redComponent)
-                }
-            }
-        }
-        return darkest
+        return bitmap
     }
 
     private static func verifyKeyboard(_ result: ToggleResult, in window: NSWindow, vertical: Bool, rightToLeft: Bool) async {
