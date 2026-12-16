@@ -23,6 +23,35 @@
     "swiftui-ios": "automated"
   },
   "components": {
+    "chart": {
+      "title": "Chart",
+      "variant": "example-axis",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "swiftuiDevice": "iPad-mini-A17-Pro",
+      "platformCases": {
+        "swiftui-ios": [
+          {"variant": "example-axis", "status": "initial", "viewport": [720, 520]}
+        ]
+      },
+      "reference": "apps/v4/examples/base/chart-example-axis.tsx",
+      "visual": "compare the six-month bar chart, horizontal guide lines and month labels",
+      "behavior": "optionally format the horizontal axis and set the minimum positive extent",
+      "accessibility": "existing adjustable point selection with full month and series names",
+      "motion": "static settled frames"
+    },
+    "sidebar": {
+      "title": "Sidebar",
+      "variant": "default",
+      "status": "initial",
+      "platforms": ["swiftui-ios"],
+      "reference": "apps/v4/examples/base/sidebar-demo.tsx",
+      "shadcnComparisonViewport": {"swiftui-ios": [402, 520]},
+      "visual": "compare the closed compact sidebar trigger",
+      "behavior": "toggle controlled sidebar with the trigger or keyboard shortcut",
+      "accessibility": "named sidebar trigger with expanded or collapsed value",
+      "motion": "compact rail appears from its logical edge"
+    },
     "chip": {
       "title": "Chip",
       "variant": "default",
