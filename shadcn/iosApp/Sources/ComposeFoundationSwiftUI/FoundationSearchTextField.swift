@@ -3,6 +3,7 @@ import UIKit
 
 final class FoundationSearchTextField: UITextField, UITextFieldDelegate {
     var activatesOnAttach = false
+    var expandsHorizontally = false
     var writeQuery: ((String) -> Void)?
     var move: ((Int) -> Bool)?
     var submit: (() -> Void)?
@@ -21,6 +22,11 @@ final class FoundationSearchTextField: UITextField, UITextFieldDelegate {
         ChoiceKeyTrace.record("search editing began")
     }
     #endif
+
+    override var intrinsicContentSize: CGSize {
+        let natural = super.intrinsicContentSize
+        return expandsHorizontally ? CGSize(width: UIView.noIntrinsicMetric, height: natural.height) : natural
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()

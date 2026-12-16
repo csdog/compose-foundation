@@ -132,6 +132,10 @@ Nova 在 iOS 16、macOS 13 起使用同一种原生文字布局绘制占位与�
 
 Nova 样式覆盖搜索栏、结果分组、高亮、禁用项和空状态。保留已有回调，支持可选查询绑定、结果图标与快捷键提示。iOS 17 和 macOS 14 及以上支持方向键跳过禁用项。iOS 与 Combobox 共用已有的原生搜索输入处理。iPad 深浅色采集初始、过滤、空状态。macOS 专项验证跨组、回车与结果循环。手动运行 Component baselines 的 `review`、`swiftui-ios`、`command` 可复验 iPhone 交互。当前提交的原生检查、iOS 外接键盘 Return 和 VoiceOver 待核验。
 
+### Command Dialog 焦点与查询复位
+
+Command Dialog 复用平台对话框。iOS 使用居中面板，macOS 使用系统 Sheet。打开时搜索可获取键盘焦点，VoiceOver 开启时保留标题焦点。选择动作或关闭后清空查询。调用方可在关闭回调中恢复触发器焦点。iPad 采集对话框收起与展开两态。macOS 专项覆盖 ⌘J、Return、Escape、外部绑定关闭与焦点归还。iPhone 专项覆盖打开即输入、筛选、选择后关闭、查询复位和 Close 按钮。当前提交原生验证与 iOS 硬件 Escape、VoiceOver 待核验。
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |

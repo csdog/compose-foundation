@@ -27,6 +27,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
     private let footer: AnyView?
     private let dialogContent: () -> DialogContent
     private var showsCloseButton = true
+    private var initiallyFocusClose = true
 
     public init(
         isPresented: Binding<Bool>,
@@ -95,6 +96,12 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         return dialog
     }
 
+    func commandPresentation(focusSearchOnOpen: Bool) -> Self {
+        var dialog = self
+        dialog.initiallyFocusClose = !focusSearchOnOpen
+        return dialog
+    }
+
     public func body(content: Content) -> some View {
         #if os(iOS)
         // SwiftUI can fail to resolve this generic modifier's body on iOS.
@@ -144,7 +151,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
         let subtitle = description.map { Text($0).font(.subheadline).foregroundColor(palette.mutedForeground) }
         if showsCloseButton {
             FoundationPresentationHeader(title: title, description: subtitle, alignment: .top,
-                                         close: closeButton, dismiss: close)
+                                         close: closeButton, dismiss: close, initiallyFocusClose: initiallyFocusClose)
         } else {
             FoundationPresentationHeader(title: title, description: subtitle, alignment: .top,
                                          close: EmptyView(), dismiss: close, initiallyFocusClose: false)
@@ -304,7 +311,7 @@ public struct Dialog<DialogContent: View>: ViewModifier {
             if #available(iOS 17, macOS 14, *) {
                 CenteredDialogFocus(
                     heading: heading, close: closeControl, onActivate: close,
-                    initiallyFocusClose: showsCloseButton
+                    initiallyFocusClose: showsCloseButton && initiallyFocusClose
                 ) { heading, close in
                     regions(heading: heading, close: close, palette: palette)
                 }
