@@ -2042,6 +2042,7 @@ private struct NumericInputOtpInteractionFixture: View {
     @State private var code = ""
     @State private var preset = StylePreset.nova
     private let verifiesPresetSwitch = ProcessInfo.processInfo.arguments.contains("--otp-preset-switch")
+    private let usesAccessibilitySize = ProcessInfo.processInfo.arguments.contains("--otp-accessibility-size")
 
     var body: some View {
         var light = Palette.neutralLight
@@ -2064,6 +2065,7 @@ private struct NumericInputOtpInteractionFixture: View {
             }
         }
         .environment(\.colorScheme, .light)
+        .environment(\.sizeCategory, usesAccessibilitySize ? .accessibilityExtraLarge : .large)
     }
 }
 
@@ -2084,9 +2086,7 @@ private struct InputOtpScreenshotFixture: View {
     }
 
     var body: some View {
-        var light = Palette.neutralLight
-        light.foreground = .black
-        let theme = Theme(preset: .nova, light: light)
+        let theme = Theme(preset: .nova)
         let disabled = example == .disabled
         return InputOTP(
             code: $code,
