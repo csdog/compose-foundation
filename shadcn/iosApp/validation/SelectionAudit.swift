@@ -14,6 +14,7 @@ enum SelectionAudit {
     static func main() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try require(TimeZone(identifier: "America/New_York"))
+        calendar.firstWeekday = 1
         // March 8 crosses the spring daylight-saving transition in this zone.
         let first = try date(6, calendar: calendar)
         let middle = try date(8, calendar: calendar)
@@ -37,19 +38,43 @@ enum SelectionAudit {
         try expect(range.value.presentation(of: middle, calendar: calendar) == .rangeInterior, "Interior is highlighted across DST")
         try expect(range.value.presentation(of: last, calendar: calendar) == .rangeEnd, "End has endpoint styling")
         try expect(range.value.presentation(of: outside, calendar: calendar) == .ordinary, "Outside days are not highlighted")
-        try expect(range.value.endpointConnection(for: .rangeStart, on: first, column: 5, calendar: calendar) == .next,
+        let march = try monthDate(2026, 3, calendar: calendar)
+        let grid = FoundationCalendarNavigation(calendar: calendar, bounds: nil, numberOfMonths: 1)
+        let marchDays = grid.gridDays(in: march, includesOutsideDays: true)
+        let firstIndex = try require(marchDays.firstIndex(of: first))
+        let middleIndex = try require(marchDays.firstIndex(of: middle))
+        let lastIndex = try require(marchDays.firstIndex(of: last))
+        try expect(range.value.endpointConnection(for: .rangeStart, at: firstIndex, in: marchDays, calendar: calendar) == .next,
                    "A range start connects to the following date in its week")
-        try expect(range.value.endpointConnection(for: .rangeEnd, on: last, column: 2, calendar: calendar) == .previous,
+        try expect(range.value.endpointConnection(for: .rangeEnd, at: lastIndex, in: marchDays, calendar: calendar) == .previous,
                    "A range end connects to the previous date in its week")
         let sundayEnd = FoundationCalendarSelection.range(.init(start: first, end: middle))
-        try expect(sundayEnd.endpointConnection(for: .rangeEnd, on: middle, column: 0, calendar: calendar) == nil,
+        try expect(sundayEnd.endpointConnection(for: .rangeEnd, at: middleIndex, in: marchDays, calendar: calendar) == nil,
                    "A Sunday endpoint does not connect across week rows")
         selectRange(laterOnMiddle)
         try expect(selectedRange == CalendarRange(start: middle), "A completed range starts over on the next click")
-        try expect(range.value.endpointConnection(for: .rangeStart, on: middle, column: 0, calendar: calendar) == nil,
+        try expect(range.value.endpointConnection(for: .rangeStart, at: middleIndex, in: marchDays, calendar: calendar) == nil,
                    "An unfinished range has no connection")
         selectRange(middle)
         try expect(range.value.presentation(of: middle, calendar: calendar) == .singleDayRange, "Same-day range is complete")
+
+        let march31 = try date(31, calendar: calendar)
+        let april1 = try monthDate(2026, 4, calendar: calendar)
+        let april2 = try require(calendar.date(byAdding: .day, value: 1, to: april1))
+        let march31Index = try require(marchDays.firstIndex(of: march31))
+        let acrossMonths = FoundationCalendarSelection.range(.init(start: march31, end: april2))
+        try expect(acrossMonths.endpointConnection(for: .rangeStart, at: march31Index, in: marchDays, calendar: calendar) == .next,
+                   "The March endpoint connects to its visible April neighbor")
+        let aprilDays = grid.gridDays(in: april1, includesOutsideDays: true)
+        let april1Index = try require(aprilDays.firstIndex(of: april1))
+        let adjacentEndpoints = FoundationCalendarSelection.range(.init(start: march31, end: april1))
+        try expect(adjacentEndpoints.endpointConnection(for: .rangeEnd, at: april1Index, in: aprilDays, calendar: calendar) == .previous,
+                   "The April endpoint connects to the visible March endpoint")
+        let aprilWithoutOutsideDays = grid.gridDays(in: april1, includesOutsideDays: false)
+        let unpaddedApril1Index = try require(aprilWithoutOutsideDays.firstIndex(of: april1))
+        try expect(adjacentEndpoints.endpointConnection(
+            for: .rangeEnd, at: unpaddedApril1Index, in: aprilWithoutOutsideDays, calendar: calendar
+        ) == nil, "Endpoints do not connect to placeholders")
 
         let multiple = FoundationCalendarSelection.multiple([first, laterOnMiddle])
         try expect(multiple.selecting(middle, calendar: calendar, bounds: bounds) == .multiple([first]), "Multiple selection removes by day")

@@ -80,17 +80,19 @@ enum FoundationCalendarSelection: Equatable {
     }
 
     func endpointConnection(
-        for presentation: DayPresentation, on date: Date, column: Int, calendar: Calendar
+        for presentation: DayPresentation, at index: Int, in days: [Date?], calendar: Calendar
     ) -> RangeConnection? {
         guard case let .range(range?) = self, range.end != nil else { return nil }
+        let column = index % 7
         let offset: Int
         switch presentation {
         case .rangeStart where column < 6: offset = 1
         case .rangeEnd where column > 0: offset = -1
         default: return nil
         }
-        guard let neighbor = calendar.date(byAdding: .day, value: offset, to: date),
-              calendar.isDate(neighbor, equalTo: date, toGranularity: .month) else { return nil }
+        let neighborIndex = index + offset
+        guard days.indices.contains(neighborIndex), let neighbor = days[neighborIndex],
+              self.presentation(of: neighbor, calendar: calendar) != .ordinary else { return nil }
         return offset == 1 ? .next : .previous
     }
 
