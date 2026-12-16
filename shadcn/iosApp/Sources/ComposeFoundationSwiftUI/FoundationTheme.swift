@@ -222,6 +222,17 @@ extension View {
             onChange(of: value, perform: action)
         }
     }
+
+    @ViewBuilder
+    func foundationOnChange<Value: Equatable>(
+        of value: Value, perform action: @escaping (Value, Value) -> Void
+    ) -> some View {
+        if #available(iOS 17, macOS 14, *) {
+            onChange(of: value) { oldValue, newValue in action(oldValue, newValue) }
+        } else {
+            onChange(of: value) { [value] newValue in action(value, newValue) }
+        }
+    }
 }
 
 private extension Color {

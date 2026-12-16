@@ -153,6 +153,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--command-interaction") {
+            window.rootViewController = UIHostingController(rootView: CommandInteractionFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--overlay-focus") {
             window.rootViewController = UIHostingController(rootView: OverlayFocusInteractionFixture())
             window.makeKeyAndVisible()
@@ -306,11 +312,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "checkbox", "collapsible", "chart", "context-menu", "dropdown-menu", "input", "radio-group", "switch", "table", "textarea", "toast"].contains(name),
+        guard ["accordion", "checkbox", "collapsible", "chart", "command", "context-menu", "dropdown-menu", "input", "radio-group", "switch", "table", "textarea", "toast"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && name != "toast" {
             // These viewports require the tablet selected by the capture plan.
-            if ["chart", "context-menu", "dropdown-menu", "input", "table", "textarea"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            if ["chart", "command", "context-menu", "dropdown-menu", "input", "table", "textarea"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -340,6 +346,18 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 else { throw invalidCase }
                 return ("table-\(item.caseName)", item.viewport, {
                     AnyView(TableScreenshotFixture(example: example))
+                })
+            case "command":
+                guard item.variant == "default" else { throw invalidCase }
+                let query: String
+                switch item.status {
+                case "initial": query = ""
+                case "filtered": query = "Calendar"
+                case "empty": query = "xyz"
+                default: throw invalidCase
+                }
+                return ("command-\(item.caseName)", item.viewport, {
+                    AnyView(CommandScreenshotFixture(query: query))
                 })
             case "context-menu":
                 guard item.status == "initial", ["default", "rtl"].contains(item.variant) else { throw invalidCase }
@@ -1247,6 +1265,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let table: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
+        case "command":
+            struct Components: Decodable { let command: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.command?.platformCases?.swiftUIiOS ?? []
         case "context-menu":
             struct Components: Decodable {
                 let contextMenu: Component?
@@ -2178,6 +2200,64 @@ private struct ContextMenuInteractionFixture: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
+private struct CommandInteractionFixture: View {
+    @State private var result = "No action"
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Command(sections: [
+                .init(id: "suggestions", title: "Suggestions", actions: [
+                    .init("Calendar", value: "Calendar"),
+                    .init("Calculator", value: "Calculator", isEnabled: false),
+                ]),
+                .init(id: "settings", title: "Settings", actions: [
+                    .init("Profile", value: "Profile"), .init("Billing", value: "Billing"),
+                ]),
+            ]) { result = $0 }
+            Text(result).accessibilityIdentifier("command-result")
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
+private struct CommandScreenshotFixture: View {
+    let query: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let sections: [Command<String>.Section] = [
+            .init(id: "suggestions", title: "Suggestions", actions: [
+                .init("Calendar", value: "calendar"), .init("Search Emoji", value: "emoji"),
+                .init("Calculator", value: "calculator", isEnabled: false),
+            ]),
+            .init(id: "settings", title: "Settings", actions: [
+                .init("Profile", value: "profile"), .init("Billing", value: "billing"),
+                .init("Settings", value: "settings"),
+            ]),
+        ]
+        return Command(sections: sections, query: .constant(query),
+                                 searchPrompt: "Type a command or search...", emptyMessage: "No results found.",
+                                 actionAppearance: [
+                                    "calendar": .init(systemImage: "calendar"),
+                                    "emoji": .init(systemImage: "face.smiling"),
+                                    "calculator": .init(systemImage: "plus.forwardslash.minus"),
+                                    "profile": .init(systemImage: "person", shortcutLabel: "⌘P"),
+                                    "billing": .init(systemImage: "creditcard", shortcutLabel: "⌘B"),
+                                    "settings": .init(systemImage: "gearshape", shortcutLabel: "⌘S"),
+                                 ]) { _ in }
+            .shadcnTheme(theme)
+            .frame(width: 384)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
     }
 }
 

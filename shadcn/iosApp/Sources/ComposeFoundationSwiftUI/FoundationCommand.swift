@@ -1,4 +1,9 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 public struct Command<Value: Hashable>: View {
     public struct Section: Identifiable {
@@ -13,64 +18,277 @@ public struct Command<Value: Hashable>: View {
         }
     }
 
+    public struct ActionAppearance {
+        public let systemImage: String?
+        public let shortcutLabel: String?
+
+        public init(systemImage: String? = nil, shortcutLabel: String? = nil) {
+            self.systemImage = systemImage
+            self.shortcutLabel = shortcutLabel
+        }
+    }
+
+    private struct RowID: Hashable {
+        let section: String
+        let value: Value
+    }
+
+    private struct Highlight {
+        let query: String
+        let row: RowID
+    }
+
+    private enum ResultsAnchor { case top }
+
+    private struct ResultsLayout: Equatable {
+        let query: String
+        let rows: [RowID]
+    }
+
+    private struct ResultsViewport: Equatable {
+        let layout: ResultsLayout
+        let highlighted: RowID?
+    }
+
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
-    @State private var query = ""
+    @Environment(\.isEnabled) private var isEnabled
+    @ScaledMetric(relativeTo: .subheadline) private var novaFontSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .subheadline) private var novaRowHeight: CGFloat = 32
+    @ScaledMetric(relativeTo: .caption) private var novaHeadingHeight: CGFloat = 28
+    @State private var localQuery = ""
+    @State private var activeHighlight: Highlight?
+
     private let sections: [Section]
+    private let boundQuery: Binding<String>?
+    private let searchPrompt: String
+    private let emptyMessage: String
+    private let actionAppearance: [Value: ActionAppearance]
     private let onAction: (Value) -> Void
 
     public init(sections: [Section], onAction: @escaping (Value) -> Void) {
+        self.init(sections: sections, query: nil, onAction: onAction)
+    }
+
+    public init(
+        sections: [Section],
+        query: Binding<String>?,
+        searchPrompt: String = "Search commands",
+        emptyMessage: String = "No matching commands",
+        actionAppearance: [Value: ActionAppearance] = [:],
+        onAction: @escaping (Value) -> Void
+    ) {
         self.sections = sections
+        self.boundQuery = query
+        self.searchPrompt = searchPrompt
+        self.emptyMessage = emptyMessage
+        self.actionAppearance = actionAppearance
         self.onAction = onAction
     }
 
     public var body: some View {
         let palette = theme.palette(for: colorScheme)
-        let matches = filteredSections
-        let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
+        let query = search.wrappedValue
+        let matches = filteredSections(matching: query)
+        let enabled = enabledRows(in: matches)
+        let highlighted = highlightedRow(in: enabled, query: query)
+        let shape = RoundedRectangle(cornerRadius: nova ? theme.cardCornerRadius : theme.cornerRadius)
 
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: "magnifyingglass").accessibilityHidden(true)
-                TextField("Search commands", text: $query, onCommit: activateFirstMatch)
-                    .textFieldStyle(PlainTextFieldStyle())
-            }
-            .padding(8)
-            .background(shape.fill(palette.secondary))
+        VStack(alignment: .leading, spacing: nova ? 0 : 8) {
+            searchField(palette)
             if matches.isEmpty {
-                Text("No matching commands").font(.subheadline).foregroundColor(palette.mutedForeground)
+                Text(emptyMessage)
+                    .font(nova ? .system(size: novaFontSize) : .subheadline)
+                    .foregroundColor(palette.mutedForeground)
+                    .frame(maxWidth: nova ? .infinity : nil)
+                    .padding(.vertical, nova ? 24 : 0)
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 3) {
-                        ForEach(matches) { section in
-                            if let title = section.title {
-                                Text(title).font(.caption).foregroundColor(palette.mutedForeground)
-                                    .accessibilityAddTraits(.isHeader)
-                            }
-                            ForEach(section.actions) { choice in
-                                Button {
-                                    onAction(choice.value)
-                                } label: {
-                                    Text(choice.title)
-                                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                                .disabled(!choice.isEnabled)
-                            }
-                        }
-                    }
-                }
-                .frame(maxHeight: 280)
+                results(matches, query: query, highlighted: highlighted, palette: palette)
             }
         }
-        .padding(10)
+        .padding(nova ? 5 : 10)
         .foregroundColor(palette.foreground)
         .background(shape.fill(palette.card))
         .overlay(shape.strokeBorder(palette.border).allowsHitTesting(false))
+        .foundationOnChange(of: query) { query in
+            if let activeHighlight, activeHighlight.query != query { self.activeHighlight = nil }
+        }
     }
 
-    private var filteredSections: [Section] {
+    private var nova: Bool { theme.preset == .nova }
+    private var search: Binding<String> { boundQuery ?? $localQuery }
+
+    private var rowHeight: CGFloat {
+        #if os(iOS)
+        return max(44, novaRowHeight)
+        #else
+        return max(32, novaRowHeight)
+        #endif
+    }
+
+    private func searchField(_ palette: Palette) -> some View {
+        let shape = RoundedRectangle(cornerRadius: nova ? theme.popoverCornerRadius : theme.cornerRadius)
+        let fill = colorScheme == .dark ? palette.novaDarkOutlineFill : palette.secondary.opacity(0.8)
+        return HStack(spacing: nova ? 7 : 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundColor(nova ? palette.mutedForeground.opacity(0.65) : palette.foreground)
+                .accessibilityHidden(true)
+            keyboardSearch(palette)
+                .textFieldStyle(PlainTextFieldStyle())
+        }
+        .font(nova ? .system(size: novaFontSize) : nil)
+        .padding(.horizontal, 8)
+        .padding(.vertical, nova ? 0 : 8)
+        .frame(minHeight: nova ? max(32, novaRowHeight) : nil)
+        .background(shape.fill(nova ? fill : palette.secondary))
+        .overlay(shape.strokeBorder(nova ? palette.input.opacity(0.3) : .clear).allowsHitTesting(false))
+        .padding(.horizontal, nova ? 4 : 0)
+        .padding(.top, nova ? 4 : 0)
+    }
+
+    @ViewBuilder
+    private func keyboardSearch(_ palette: Palette) -> some View {
+        if #available(iOS 17, macOS 14, *) {
+            #if os(iOS)
+            CommandSearch(prompt: searchPrompt, query: search, fontSize: nova ? novaFontSize : nil,
+                          foreground: palette.foreground, move: moveHighlight, submit: submitHighlighted)
+            #else
+            CommandSearch(prompt: searchPrompt, query: search, move: moveHighlight, submit: submitHighlighted(matching:))
+            #endif
+        } else {
+            TextField(searchPrompt, text: search, onCommit: submitHighlighted)
+        }
+    }
+
+    private func highlightedRow(in enabled: [RowID], query: String) -> RowID? {
+        if let activeHighlight, activeHighlight.query == query, enabled.contains(activeHighlight.row) {
+            return activeHighlight.row
+        }
+        return query.isEmpty ? nil : enabled.first
+    }
+
+    private func moveHighlight(_ offset: Int) -> Bool {
+        let query = search.wrappedValue
+        let enabled = enabledRows(in: filteredSections(matching: query))
+        guard isEnabled, !enabled.isEmpty else { return false }
+        let row: RowID
+        if let highlighted = highlightedRow(in: enabled, query: query), let index = enabled.firstIndex(of: highlighted) {
+            row = enabled[(index + offset + enabled.count) % enabled.count]
+        } else {
+            row = enabled[offset > 0 ? 0 : enabled.count - 1]
+        }
+        activeHighlight = Highlight(query: query, row: row)
+        return true
+    }
+
+    private func submitHighlighted() {
+        submitHighlighted(matching: search.wrappedValue)
+    }
+
+    private func submitHighlighted(matching query: String) {
+        let enabled = enabledRows(in: filteredSections(matching: query))
+        guard isEnabled, let target = highlightedRow(in: enabled, query: query) ?? enabled.first else { return }
+        onAction(target.value)
+    }
+
+    private func results(_ matches: [Section], query: String, highlighted: RowID?, palette: Palette) -> some View {
+        let layout = ResultsLayout(query: query, rows: matches.flatMap { section in
+            section.actions.map { RowID(section: section.id, value: $0.value) }
+        })
+        let viewport = ResultsViewport(layout: layout, highlighted: highlighted)
+        return ScrollViewReader { scroll in
+            ScrollView(showsIndicators: !nova) {
+                VStack(alignment: .leading, spacing: 0) {
+                    // Keep the start addressable when the lazy sections have scrolled away.
+                    Color.clear.frame(height: 0).accessibilityHidden(true).id(ResultsAnchor.top)
+                    LazyVStack(alignment: .leading, spacing: nova ? 0 : 3) {
+                        resultRows(matches, highlighted: highlighted, palette: palette)
+                    }
+                }
+            }
+            .frame(height: nova ? min(288, resultsHeight(matches)) : nil)
+            .frame(maxHeight: nova ? nil : 280)
+            .foundationOnChange(of: viewport) { previous, current in
+                let layoutChanged = previous.layout != current.layout
+                if let target = current.highlighted, !layoutChanged || target != current.layout.rows.first {
+                    scroll.scrollTo(target, anchor: layoutChanged ? .top : nil)
+                } else {
+                    scroll.scrollTo(ResultsAnchor.top, anchor: .top)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func resultRows(_ matches: [Section], highlighted: RowID?, palette: Palette) -> some View {
+        // Emit rows directly into the lazy stack so ScrollViewReader can find offscreen targets.
+        ForEach(matches) { section in
+            if nova && section.id != matches.first?.id {
+                Rectangle().fill(palette.border).frame(height: 1).accessibilityHidden(true)
+            }
+            if let title = section.title {
+                Text(title)
+                    .font(.caption.weight(nova ? .medium : .regular))
+                    .foregroundColor(palette.mutedForeground)
+                    .padding(.horizontal, nova ? 8 : 0)
+                    .frame(minHeight: nova ? novaHeadingHeight : nil)
+                    .padding(.horizontal, nova ? 4 : 0)
+                    .padding(.top, nova ? 4 : 0)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            ForEach(section.actions) { choice in
+                let id = RowID(section: section.id, value: choice.value)
+                row(choice, highlighted: highlighted == id, palette: palette)
+                    .padding(.horizontal, nova ? 4 : 0)
+                    .padding(.top, nova && section.title == nil && choice.id == section.actions.first?.id ? 4 : 0)
+                    .padding(.bottom, nova && choice.id == section.actions.last?.id ? 4 : 0)
+                    .id(id)
+            }
+        }
+    }
+
+    private func row(_ choice: Choice<Value>, highlighted: Bool, palette: Palette) -> some View {
+        let appearance = actionAppearance[choice.value]
+        return SwiftUI.Button {
+            onAction(choice.value)
+        } label: {
+            HStack(spacing: 8) {
+                if let image = appearance?.systemImage {
+                    Image(systemName: image).font(.system(size: 14))
+                        .frame(width: 16)
+                        .accessibilityHidden(true)
+                }
+                Text(choice.title).lineLimit(nova ? 1 : nil)
+                Spacer(minLength: 0)
+                if let shortcut = appearance?.shortcutLabel {
+                    Text(shortcut).font(.caption)
+                        .foregroundColor(highlighted ? palette.foreground : palette.mutedForeground)
+                        .accessibilityHidden(true)
+                }
+            }
+            .font(nova ? .system(size: novaFontSize) : nil)
+            .padding(.horizontal, nova ? 8 : 0)
+            .frame(minHeight: nova ? rowHeight : 44)
+            .background(
+                RoundedRectangle(cornerRadius: max(0, theme.cornerRadius - 4))
+                    .fill(highlighted ? palette.secondary : .clear)
+                    .frame(height: nova ? max(32, novaRowHeight) : nil)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+        .disabled(!choice.isEnabled)
+        .opacity(nova && !choice.isEnabled ? 0.5 : 1)
+        .accessibilityAddTraits(highlighted ? .isSelected : [])
+    }
+
+    private func resultsHeight(_ matches: [Section]) -> CGFloat {
+        matches.reduce(CGFloat(max(0, matches.count - 1))) { height, section in
+            height + rowHeight * CGFloat(section.actions.count) + (section.title == nil ? 0 : novaHeadingHeight) + 8
+        }
+    }
+
+    private func filteredSections(matching query: String) -> [Section] {
         sections.compactMap { section in
             let actions = section.actions.filter { query.isEmpty || $0.title.localizedStandardContains(query) }
             guard !actions.isEmpty else { return nil }
@@ -78,9 +296,89 @@ public struct Command<Value: Hashable>: View {
         }
     }
 
-    private func activateFirstMatch() {
-        if let match = filteredSections.lazy.flatMap(\.actions).first(where: \.isEnabled) {
-            onAction(match.value)
+    private func enabledRows(in sections: [Section]) -> [RowID] {
+        sections.flatMap { section in
+            section.actions.filter(\.isEnabled).map { RowID(section: section.id, value: $0.value) }
         }
     }
 }
+
+#if os(iOS)
+@available(iOS 17, *)
+private struct CommandSearch: UIViewRepresentable {
+    @Environment(\.isEnabled) private var isEnabled
+    let prompt: String
+    @Binding var query: String
+    let fontSize: CGFloat?
+    let foreground: Color
+    let move: (Int) -> Bool
+    let submit: () -> Void
+
+    func makeUIView(context: Context) -> FoundationSearchTextField {
+        let field = FoundationSearchTextField()
+        field.borderStyle = .none
+        field.autocapitalizationType = .none
+        field.returnKeyType = .search
+        field.delegate = field
+        field.addTarget(field, action: #selector(FoundationSearchTextField.updateQuery), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ field: FoundationSearchTextField, context: Context) {
+        if field.text != query { field.text = query }
+        field.font = fontSize.map { UIFont.systemFont(ofSize: $0) } ?? .preferredFont(forTextStyle: .body)
+        field.adjustsFontForContentSizeCategory = fontSize == nil
+        field.textColor = UIColor(foreground)
+        field.placeholder = prompt
+        field.accessibilityLabel = prompt
+        field.isEnabled = isEnabled
+        field.writeQuery = { query = $0 }
+        field.move = move
+        field.submit = submit
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: FoundationSearchTextField, context: Context) -> CGSize? {
+        guard let width = proposal.width else { return nil }
+        return CGSize(width: width, height: uiView.intrinsicContentSize.height)
+    }
+}
+#else
+@available(macOS 14, *)
+private struct CommandSearch: View {
+    @FocusState private var focused: Bool
+    let prompt: String
+    @Binding var query: String
+    let move: (Int) -> Bool
+    let submit: (String) -> Void
+
+    private var fieldEditor: NSTextView? {
+        guard let editor = NSApplication.shared.keyWindow?.firstResponder as? NSTextView,
+              editor.isFieldEditor else { return nil }
+        return editor
+    }
+
+    private var hasMarkedText: Bool { fieldEditor?.hasMarkedText() == true }
+
+    private func submitCurrentText() {
+        // Return can arrive before the field's latest text reaches the SwiftUI binding.
+        submit(fieldEditor?.string ?? query)
+    }
+
+    var body: some View {
+        TextField(prompt, text: $query)
+            .focused($focused)
+            .onSubmit {
+                if !hasMarkedText { submitCurrentText() }
+            }
+            .onKeyPress(keys: [.upArrow, .downArrow, .return], phases: [.down, .repeat]) { press in
+                guard !hasMarkedText,
+                      press.modifiers.intersection([.control, .command, .option, .shift]).isEmpty else { return .ignored }
+                if press.key == .return {
+                    if press.phase == .down { submitCurrentText() }
+                    return .handled
+                }
+                return move(press.key == .downArrow ? 1 : -1) ? .handled : .ignored
+            }
+    }
+}
+#endif

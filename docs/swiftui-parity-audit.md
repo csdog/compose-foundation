@@ -128,6 +128,10 @@ Nova 在 iOS 16、macOS 13 起使用同一种原生文字布局绘制占位与�
 
 `Shadcn.ContextMenu(triggerStyle: .outline)` 提供 16:9 主题虚线触发区。iPad 截图覆盖默认及阿拉伯语 RTL 深浅色。macOS 窗口专项覆盖右键唤出菜单、方向键跳过禁用项并执行 Reload。iPhone 触控专项覆盖长按、子菜单、禁用动作与外点关闭。手动运行 Component baselines 时选 `update=review`、`platform=swiftui-ios`、`component=context-menu` 可复验。展开面板使用系统样式。当前提交的原生检查、iOS 键盘和 VoiceOver 待验收。
 
+### Command 搜索与键盘选择
+
+Nova 样式覆盖搜索栏、结果分组、高亮、禁用项和空状态。保留已有回调，支持可选查询绑定、结果图标与快捷键提示。iOS 17 和 macOS 14 及以上支持方向键跳过禁用项。iOS 与 Combobox 共用已有的原生搜索输入处理。iPad 深浅色采集初始、过滤、空状态。macOS 专项验证跨组、回车与结果循环。手动运行 Component baselines 的 `review`、`swiftui-ios`、`command` 可复验 iPhone 交互。当前提交的原生检查、iOS 外接键盘 Return 和 VoiceOver 待核验。
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |

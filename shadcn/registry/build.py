@@ -22,6 +22,7 @@ SWIFT_SUPPORT_FILES = {
     "calendar": ("FoundationCalendarSelection.swift", "FoundationCalendarNavigation.swift"),
     "code-block": ("FoundationButtonStyle.swift",),
     "combobox": ("FoundationSearchTextField.swift",),
+    "command": ("FoundationSearchTextField.swift",),
     "dialog": ("FoundationPresentationHeader.swift",),
     "drawer": ("FoundationPresentationHeader.swift", "FoundationButtonStyle.swift"),
     "menubar": ("FoundationMenuGroups.swift", "FoundationPopover.swift"),

@@ -632,8 +632,28 @@ jobs:
           cat "$log"
           grep -q '^PASS:' "$log"
 
+      - name: Verify Command search and keyboard selection on macOS
+        if: contains(needs.baseline.outputs.matrix, '"command"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/CommandAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string CommandAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.command-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,Command}.swift \
+            "$swiftui/validation/MacCommandAudit.swift" -o "$app/Contents/MacOS/CommandAudit"
+          log="$RUNNER_TEMP/command.log"
+          open -n -W --stdout "$log" --stderr "$log" "$app" || true
+          cat "$log"
+          grep -q '^PASS:' "$log"
+
       - name: Verify menu touch interaction on iOS
-        if: github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu"]'), inputs.component)
+        if: github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu","command"]'), inputs.component)
         timeout-minutes: 7
         env:
           MENU_COMPONENT: ${{ inputs.component }}
@@ -642,6 +662,7 @@ jobs:
           case "$MENU_COMPONENT" in
             dropdown-menu) test_class=DropdownMenuUITests ;;
             context-menu) test_class=ContextMenuUITests ;;
+            command) test_class=CommandUITests ;;
             *) exit 1 ;;
           esac
           validation=shadcn/iosApp/validation
@@ -655,14 +676,14 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/menu-interaction.xcresult" \
             CODE_SIGNING_ALLOWED=NO
       - name: Export menu interaction screenshots
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu"]'), inputs.component) }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu","command"]'), inputs.component) }}
         run: |
           result="$RUNNER_TEMP/menu-interaction.xcresult"
           if [[ -d "$result" ]]; then
             xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/menu-interaction-attachments"
           fi
       - name: Upload menu interaction screenshots
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu"]'), inputs.component) }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu","command"]'), inputs.component) }}
         uses: actions/upload-artifact@v7
         with:
           name: swiftui-${{ inputs.component }}-interaction
