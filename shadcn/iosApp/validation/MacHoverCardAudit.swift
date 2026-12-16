@@ -6,9 +6,14 @@ import SwiftUI
 private final class HoverCardResult: ObservableObject {
     @Published var presented = false
     var triggerClicks = 0
+    var acceptsPresentationChanges = true
     let interaction = FoundationHoverCardInteraction()
 
-    var presentation: Binding<Bool> { Binding(get: { self.presented }, set: { self.presented = $0 }) }
+    var presentation: Binding<Bool> {
+        Binding(get: { self.presented }, set: { next in
+            if self.acceptsPresentationChanges { self.presented = next }
+        })
+    }
 
     func hover(_ inside: Bool, trigger: Bool) {
         interaction.pointerChanged(inside, isTrigger: trigger, presented: presentation, closeDelay: 100_000_000)
@@ -54,6 +59,8 @@ enum MacHoverCardAudit {
             try? await Task.sleep(for: .milliseconds(380))
             require(window.isKeyWindow && !state.presented, "The parent starts key with no card")
 
+            await verifyRejectedBindingChanges()
+
             state.hover(true, trigger: true)
             state.hover(false, trigger: true)
             try? await Task.sleep(for: .milliseconds(300))
@@ -84,6 +91,15 @@ enum MacHoverCardAudit {
             try? await Task.sleep(for: .milliseconds(200))
             require(state.presented && card.isVisible && window.isKeyWindow, "Entering the card cancels delayed close")
 
+            state.hover(true, trigger: true)
+            state.hover(false, trigger: false)
+            try? await Task.sleep(for: .milliseconds(160))
+            require(state.presented, "A late panel exit must leave the card open over the trigger")
+            state.hover(true, trigger: false)
+            state.hover(false, trigger: true)
+            try? await Task.sleep(for: .milliseconds(160))
+            require(state.presented, "A late trigger exit must leave the hovered panel open")
+
             state.presented = false
             state.hover(true, trigger: true)
             state.hover(false, trigger: false)
@@ -93,9 +109,11 @@ enum MacHoverCardAudit {
             }), "Outgoing panel events must not cancel a new trigger hover")
             require(window.isKeyWindow, "Hover re-entry keeps the parent key")
 
+            state.hover(true, trigger: false)
+            state.hover(false, trigger: true)
             state.hover(false, trigger: false)
             require(await waitUntil({ !state.presented && window.childWindows?.isEmpty != false }),
-                    "Leaving the card dismisses it")
+                    "Leaving both hover regions dismisses the card")
             state.hover(true, trigger: true)
             require(await waitUntil({ state.presented && window.childWindows?.first != nil }),
                     "The card is available for outside-click verification")
@@ -128,6 +146,30 @@ enum MacHoverCardAudit {
             exit(0)
         }
         app.run()
+    }
+
+    private static func verifyRejectedBindingChanges() async {
+        let state = HoverCardResult()
+        state.acceptsPresentationChanges = false
+        state.hover(true, trigger: true)
+        try? await Task.sleep(for: .milliseconds(350))
+        require(!state.presented && !state.interaction.openedByHover,
+                "A rejected opening must not claim hover ownership")
+
+        state.acceptsPresentationChanges = true
+        state.hover(true, trigger: true)
+        require(await waitUntil({ state.presented && state.interaction.openedByHover }),
+                "An accepted hover opening owns dismissal")
+        state.acceptsPresentationChanges = false
+        state.hover(false, trigger: true)
+        try? await Task.sleep(for: .milliseconds(180))
+        require(state.presented && state.interaction.openedByHover, "A rejected close must retain hover ownership")
+
+        state.acceptsPresentationChanges = true
+        state.hover(true, trigger: true)
+        state.hover(false, trigger: true)
+        require(await waitUntil({ !state.presented && !state.interaction.openedByHover }),
+                "A later exit must retry the close")
     }
 
     private static func verifyNativePointerTransfer(in window: NSWindow, state: HoverCardResult) async {

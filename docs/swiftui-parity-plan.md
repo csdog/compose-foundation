@@ -25,6 +25,16 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 `CodeBlockCopyButton` 使用 Compose 的 slot 名称，可放入调用方的代码块标题或操作区。用 Swift Package 和独立 SwiftUI registry 验证公开入口。保留 iOS 14、macOS 11 的部署目标。用包含空白、换行和 Unicode 的内容验证剪贴板逐字节一致。核对复制后的可访问性标签和反馈，反馈应在超时、视图离开或输入字节改变时复位。输入替换用 Unicode 规范等价但 UTF-8 字节不同的文本。禁用后激活按钮，剪贴板应保留原内容。在 iPhone 模拟器和 macOS 原生窗口分别验收适用行为。
 
+## Tooltip 验收
+
+在 macOS 验证 Nova 提示的悬停延迟、移出取消、Escape 关闭以及按键透传，并保留非 Nova 调用的系统帮助。在 iOS 核对短按、长按、超时关闭、禁用和无障碍提示，分别采集深浅色的展开与收起画面。RTL、窄窗口避让和实际 VoiceOver 分别记录结果。 [PR #34](https://github.com/csdog/compose-foundation/pull/34)
+
+对照上游禁用按钮示例，区分按钮本身和 Tooltip 触发区域的禁用状态。SwiftUI 在按钮上先应用 `.disabled(true)`，再将 Tooltip 附加到它的外层区域，悬停仍显示不可用原因。把 `.disabled(true)` 应用到整个 Tooltip 组合，则禁止提示出现。macOS 用实际指针分别核对这两种边界。 [固定上游示例](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/examples/base/tooltip-disabled.tsx)
+
+## Chart 轴线验收
+
+用 iPad mini 对照六个月柱形图的五条等距水平线、纵轴范围和月份缩写。网格使用当前主题边框色的 50% 不透明度。另用 300 pt 宽度、完整月份名和大字体检查截断后的仍可读文字与刻度居中对齐，标签不会重叠或超出图表。未配置轴线的调用保持既有布局。选点和无障碍摘要继续使用完整月份及序列名。 [PR #73](https://github.com/csdog/compose-foundation/pull/73)
+
 ## Sidebar 验收
 
 在紧凑和宽窗口中分别检查 LTR／RTL 的逻辑起止边。通过鼠标和默认 Command-B 核对受控状态切换，验证紧凑态 Escape 和点遮罩关闭，并保留原初始化器以及关闭快捷键的配置。iOS 采集收起态的深浅色截图。 [PR #69](https://github.com/csdog/compose-foundation/pull/69)
@@ -65,5 +75,6 @@ Popover 的 iOS 候选沿用单一托管窗口，只对定位后的 SwiftUI 面�
 | Tabs 默认态，Nova 横向轨道 | 上游 Nova 默认轨道为 32 CSS px，标签用 `text-sm`。iPhone 17 Pro（iOS 26.2）默认字号下，加入字号缩放和最小触控宽度前后的 Home / Disabled 浅色和深色截图逐像素一致。 [上游样式](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/styles/style-nova.css) | SwiftUI 让默认 14 pt 文字按 Dynamic Type 缩放，轨道随标签增高。标签背景外的触控区域至少为 44 × 44 pt。 |
 | Tabs 默认态，深色 Nova 选中填充 | 将 `input` 的 15% 白色乘以 0.3 后叠在 `#262626` 轨道上。选中填充内部 `(34, 32)` 在 shadcn 参考图中为 `#2f2f2f`，在 iPhone 17 Pro（iOS 26.2）中为 `#303030`。 [shadcn 参考图](https://github.com/csdog/shadcn-baselines/blob/3d48a3317291a3d33ae3102542b3120973aad043/tabs/tabs-default-initial-dark.png) | SwiftUI 继续用 `input.opacity(0.3)`，让自定义 `input` 和轨道配色参与合成。接受渲染的一灰阶差。 |
 | Button 与 Tabs 默认态，浅色 Nova 前景 | shadcn 参考图的文字实心像素可见 `#000000`。SwiftUI 使用默认前景 token `#0a0a0a`，iPhone 17 Pro 实拍的 Button 箭头内部可采到同一色值。字形像素另受各平台抗锯齿影响。 [Button 参考图](https://github.com/csdog/shadcn-baselines/blob/3d48a3317291a3d33ae3102542b3120973aad043/button/button-variants-initial-light.png) · [Tabs 参考图](https://github.com/csdog/shadcn-baselines/blob/3d48a3317291a3d33ae3102542b3120973aad043/tabs/tabs-default-initial-light.png) | 浅色截图使用默认 Nova 配色，保留前景 token 的差异。 |
+| Input Group 默认、上附加区域与下附加区域，Nova | 固定上游的 `input-group-demo.tsx`、`input-group-block-start.tsx` 和 `input-group-block-end.tsx` 分别展示行内搜索、上标题与操作、下计数与操作。iPhone 17 Pro Max（iOS 26.2）深浅色复拍中，横向组边界相差最多 2 pt，上附加区域示例底部低 36–37 pt，下附加区域示例底部低 28–29 pt。搜索占位文字灰阶相差 2–4，填色取样一致。 [固定上游示例](https://github.com/shadcn-ui/ui/tree/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/examples/base) · [实测报告](https://github.com/csdog/compose-foundation/actions/runs/46062487554/artifacts/15229552092) | 接受纵向示例因原生编辑器和附加按钮保留至少 44 pt 操作高度产生的布局差。记录的差值用于复核对应示例，其他布局变化单独核对。审核候选时复拍上述三个示例的深浅色，核对源码规定的附加区域顺序、平行对齐、边框包围内容、主题填色、编辑焦点及附加操作独立性，再以已发布 iOS 基准做原生回归。iOS 的实际触控、RTL 和 VoiceOver 分别留待原生验收。 |
 
 新增记录时标明组件和状态、固定的参考来源、同一采样区域的实测值、已确认的原因和处理决定。复核时只在证据支持的范围内确认差异。
