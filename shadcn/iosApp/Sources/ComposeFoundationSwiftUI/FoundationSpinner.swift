@@ -19,8 +19,8 @@ public struct Spinner: View {
 
     public var body: some View {
         let palette = theme.palette(for: colorScheme)
+        let rotates = animates && !reduceMotion
         if theme.preset == .nova {
-            let rotates = animates && !reduceMotion
             if #available(iOS 15, macOS 12, *) {
                 Group {
                     if rotates {
@@ -41,7 +41,7 @@ public struct Spinner: View {
                     .progressViewStyle(LegacyRingStyle(color: palette.foreground, rotates: rotates))
                     .accessibilityLabel(Text(label))
             }
-        } else if animates {
+        } else if rotates {
             ProgressView()
                 .progressViewStyle(CircularProgressViewStyle(tint: palette.primary))
                 .accessibilityLabel(Text(label))

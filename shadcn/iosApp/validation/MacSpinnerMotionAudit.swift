@@ -29,11 +29,14 @@ private struct SpinnerAuditTab: View {
 
 private struct SpinnerAuditView: View {
     @ObservedObject var state: SpinnerAuditState
+    let usesNova: Bool
 
     var body: some View {
         var palette = Theme(preset: .nova).light
         // Isolate the ring from the native tab controls in the bitmap.
-        palette.foreground = Color(red: 0.8, green: 0, blue: 0.8)
+        let marker = Color(red: 0.8, green: 0, blue: 0.8)
+        palette.foreground = marker
+        palette.primary = marker
         return TabView(selection: $state.showsSpinner) {
             SpinnerAuditTab(state: state)
                 .tabItem { Text("Spinner") }
@@ -42,7 +45,7 @@ private struct SpinnerAuditView: View {
                 .tabItem { Text("Blank") }
                 .tag(false)
         }
-        .shadcnTheme(Theme(preset: .nova, light: palette))
+        .shadcnTheme(usesNova ? Theme(preset: .nova, light: palette) : Theme(light: palette))
         .environment(\.colorScheme, .light)
         .frame(width: 240, height: 160)
     }
@@ -53,7 +56,7 @@ struct MacSpinnerMotionAudit {
     static func main() {
         let arguments = CommandLine.arguments
         guard arguments.count == 3 else {
-            fail("Provide a path and choose normal, reduced, save-preference, or restore-preference")
+            fail("Provide a path and choose normal, reduced, reduced-legacy, save-preference, or restore-preference")
         }
         let mode = arguments[2]
         if mode == "save-preference" || mode == "restore-preference" {
@@ -65,9 +68,10 @@ struct MacSpinnerMotionAudit {
             }
             return
         }
-        guard mode == "normal" || mode == "reduced" else { fail("Unknown mode: \(mode)") }
+        guard ["normal", "reduced", "reduced-legacy"].contains(mode) else { fail("Unknown mode: \(mode)") }
         let output = URL(fileURLWithPath: arguments[1], isDirectory: true)
-        let expectsReducedMotion = mode == "reduced"
+        let expectsReducedMotion = mode != "normal"
+        let usesNova = mode != "reduced-legacy"
         do {
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         } catch {
@@ -76,10 +80,10 @@ struct MacSpinnerMotionAudit {
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
         let state = SpinnerAuditState()
-        let host = NSHostingView(rootView: SpinnerAuditView(state: state))
+        let host = NSHostingView(rootView: SpinnerAuditView(state: state, usesNova: usesNova))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 240, height: 160),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "Nova Spinner Motion Audit"
+        window.title = usesNova ? "Nova Spinner Motion Audit" : "Legacy Spinner Motion Audit"
         window.contentView = host
         window.center()
         app.activate()
@@ -98,7 +102,7 @@ struct MacSpinnerMotionAudit {
                       reduced.dropFirst().allSatisfy({ $0 == first }) else {
                     fail("The ring was hidden or continued to rotate with Reduce Motion")
                 }
-                print("PASS: visible Nova Spinner stays static with system Reduce Motion")
+                print("PASS: visible \(usesNova ? "Nova" : "legacy") Spinner stays static with system Reduce Motion")
                 exit(0)
             }
 

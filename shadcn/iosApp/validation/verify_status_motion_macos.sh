@@ -36,6 +36,11 @@ for mode in normal reduced; do
   if ! "$build_dir/spinner" "$output_dir/spinner/$mode" "$mode" 2>&1 | tee "$output_dir/spinner-$mode.log"; then
     result=1
   fi
+  if [[ "$mode" == reduced ]]; then
+    if ! "$build_dir/spinner" "$output_dir/spinner/reduced-legacy" reduced-legacy 2>&1 | tee "$output_dir/spinner-reduced-legacy.log"; then
+      result=1
+    fi
+  fi
   if ! "$build_dir/skeleton" "$mode" 2>&1 | tee "$output_dir/skeleton-$mode.log"; then
     result=1
   fi
