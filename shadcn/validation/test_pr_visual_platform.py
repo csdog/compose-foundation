@@ -40,11 +40,29 @@ jobs:
 """
 SWIFT_WORKFLOW = WORKFLOW.replace(b"      - run: swift build\n", b"      - run: swift build\n      - run: test-swiftui\n")
 
+CAPTURE = b"""#!/usr/bin/env bash
+if [[ "$platform" == swiftui-ios ]]; then
+  build-ios-app
+fi
+
+capture_ios_group() {
+  run-simulator
+}
+
+if [[ "$platform" == swiftui-ios ]]; then
+  capture_ios_group
+fi
+run-platform-report
+"""
+SWIFT_CAPTURE = CAPTURE.replace(b"  build-ios-app\n", b"  build-ios-app\n  stage-assets\n").replace(
+    b"  run-simulator\n", b"  run-simulator\n  run-ios-review\n"
+)
+
 
 class VisualPlatformTest(unittest.TestCase):
     def selected(self, paths, *, registry=FIELD, mode=b"100644",
                  parents=b"base head", checkout=b"merge", shared_plan=False, github_ref=None,
-                 workflow=SWIFT_WORKFLOW):
+                 workflow=SWIFT_WORKFLOW, capture=SWIFT_CAPTURE, capture_mode=b"100644"):
         plan = {"platforms": {"swiftui-ios": "automated", "cmp-android": "automated"}, "components": {}}
         changed_plan = {
             **plan, "components": {"field": {"platforms": ["cmp-android" if shared_plan else "swiftui-ios"]}},
@@ -65,6 +83,10 @@ class VisualPlatformTest(unittest.TestCase):
             ("ls-tree", "merge", "--", scope.COMPONENT_WORKFLOW): b"100644 blob current",
             ("show", f"{first_parent}:{scope.COMPONENT_WORKFLOW}"): WORKFLOW,
             ("show", f"merge:{scope.COMPONENT_WORKFLOW}"): workflow,
+            ("ls-tree", first_parent, "--", scope.CAPTURE_SCRIPT): b"100644 blob previous",
+            ("ls-tree", "merge", "--", scope.CAPTURE_SCRIPT): capture_mode + b" blob current",
+            ("show", f"{first_parent}:{scope.CAPTURE_SCRIPT}"): CAPTURE,
+            ("show", f"merge:{scope.CAPTURE_SCRIPT}"): capture,
         }
         with patch.object(scope, "git", side_effect=lambda *args: results[args]):
             return scope.selected_platform("merge", "base", "head", github_ref)
@@ -116,6 +138,22 @@ class VisualPlatformTest(unittest.TestCase):
         ):
             with self.subTest(workflow=workflow):
                 self.assertEqual(self.selected([SWIFT_FILE, scope.COMPONENT_WORKFLOW], workflow=workflow), "")
+
+    def test_swiftui_capture_setup_and_simulator_changes_keep_swiftui_scope(self):
+        paths = [SWIFT_FILE, scope.CAPTURE_SCRIPT]
+        self.assertEqual(self.selected(paths), scope.SWIFTUI)
+
+    def test_shared_or_unrecognized_capture_changes_keep_the_full_matrix(self):
+        paths = [SWIFT_FILE, scope.CAPTURE_SCRIPT]
+        for capture in (
+            SWIFT_CAPTURE.replace(b"run-platform-report", b"run-other-report"),
+            SWIFT_CAPTURE.replace(b'if [[ "$platform" == swiftui-ios ]]; then', b'if true; then', 1),
+            SWIFT_CAPTURE.replace(b"  capture_ios_group", b"  other_handler"),
+            SWIFT_CAPTURE.replace(b"capture_ios_group() {", b"new_capture_ios_group() {"),
+        ):
+            with self.subTest(capture=capture):
+                self.assertEqual(self.selected(paths, capture=capture), "")
+        self.assertEqual(self.selected(paths, capture_mode=b"100755"), "")
 
     def test_merge_must_be_the_checked_out_pr_with_matching_parents(self):
         paths = [SWIFT_FILE, scope.REGISTRY]

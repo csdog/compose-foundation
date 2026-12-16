@@ -288,11 +288,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "chart", "collapsible", "empty", "switch", "table", "toast", "tooltip"].contains(name),
+        guard ["accordion", "chart", "aspect-ratio", "avatar", "breadcrumb", "collapsible", "empty",
+               "hover-card", "item", "pagination", "scroll-area", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && !["toast", "tooltip"].contains(name) {
-            // The Table comparison viewport requires the tablet selected by the capture plan.
-            if ["chart", "empty", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            // These cases require the simulator selected by the capture plan.
+            if ["chart", "aspect-ratio", "avatar", "empty", "item", "pagination", "scroll-area", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -322,6 +323,49 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 else { throw invalidCase }
                 return ("table-\(item.caseName)", item.viewport, {
                     AnyView(TableScreenshotFixture(example: example))
+                })
+            case "aspect-ratio":
+                guard item.status == "initial", let example = AspectRatioScreenshotFixture.Example(rawValue: item.variant)
+                else { throw invalidCase }
+                return ("aspect-ratio-\(item.caseName)", item.viewport, {
+                    AnyView(AspectRatioScreenshotFixture(example: example))
+                })
+            case "avatar":
+                guard item.status == "initial", let example = AvatarScreenshotFixture.Example(rawValue: item.variant)
+                else { throw invalidCase }
+                return ("avatar-\(item.caseName)", item.viewport, {
+                    AnyView(AvatarScreenshotFixture(example: example))
+                })
+            case "breadcrumb":
+                guard item.status == "initial", let example = BreadcrumbScreenshotFixture.Example(rawValue: item.variant)
+                else { throw invalidCase }
+                return ("breadcrumb-\(item.caseName)", item.viewport, {
+                    AnyView(BreadcrumbScreenshotFixture(example: example))
+                })
+            case "item":
+                guard item.status == "initial", let example = ItemScreenshotFixture.Example(rawValue: item.variant)
+                else { throw invalidCase }
+                return ("item-\(item.caseName)", item.viewport, {
+                    AnyView(ItemScreenshotFixture(example: example))
+                })
+            case "pagination":
+                guard item.status == "initial", let example = PaginationScreenshotFixture.Example(rawValue: item.variant)
+                else { throw invalidCase }
+                return ("pagination-\(item.caseName)", item.viewport, {
+                    AnyView(PaginationScreenshotFixture(example: example))
+                })
+            case "scroll-area":
+                guard item.status == "initial", let example = ScrollAreaScreenshotFixture.Example(rawValue: item.variant)
+                else { throw invalidCase }
+                return ("scroll-area-\(item.caseName)", item.viewport, {
+                    AnyView(ScrollAreaScreenshotFixture(example: example))
+                })
+            case "hover-card":
+                guard item.variant == "default", item.status == "initial" || item.status == "open" else {
+                    throw invalidCase
+                }
+                return ("hover-card-\(item.caseName)", item.viewport, {
+                    AnyView(HoverCardScreenshotFixture(isOpen: item.status == "open"))
                 })
             case "empty":
                 guard item.status == "initial", ["default", "outline"].contains(item.variant) else { throw invalidCase }
@@ -368,7 +412,15 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             host.removeFromParent()
         }
         root.view.layoutIfNeeded()
-        try await Task.sleep(nanoseconds: 32_000_000)
+        let capturesHoverCard = item.filename.hasPrefix("hover-card-")
+        try await Task.sleep(nanoseconds: capturesHoverCard ? 200_000_000 : 32_000_000)
+        let surfaces = capturesHoverCard ? popoverWindows(relativeTo: window) : []
+        let expectsPopover = capturesHoverCard && item.filename.hasSuffix("-open")
+        guard surfaces.count == (expectsPopover ? 1 : 0) else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Unexpected overlay window count for \(item.filename): \(surfaces.count)"
+            ])
+        }
 
         var bounds = root.view.bounds
         guard CGFloat(item.viewport[0]) <= bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
@@ -384,6 +436,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         var captureSucceeded = false
         let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
             captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+            captureSucceeded = drawPopoverWindows(surfaces, in: bounds) && captureSucceeded
         }
         guard captureSucceeded, let data = image.pngData() else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: item.filename])
@@ -626,9 +679,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         root.view.layoutIfNeeded()
         try await Task.sleep(nanoseconds: 200_000_000)
 
-        let surfaces = window.windowScene?.windows.filter {
-            $0 !== window && !$0.isHidden && $0.windowLevel.rawValue == window.windowLevel.rawValue + 1
-        } ?? []
+        let surfaces = popoverWindows(relativeTo: window)
         guard surfaces.count == (item.status.isOpen ? 1 : 0),
               item.viewport.count == 2,
               item.viewport[0] == Int(root.view.bounds.width),
@@ -643,20 +694,33 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         var rendered = false
         let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             rendered = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
-            for surface in surfaces {
-                let overlayFormat = UIGraphicsImageRendererFormat()
-                overlayFormat.scale = 1
-                overlayFormat.preferredRange = .standard
-                let overlay = UIGraphicsImageRenderer(size: size, format: overlayFormat).image { _ in
-                    rendered = surface.drawHierarchy(in: surface.bounds, afterScreenUpdates: true) && rendered
-                }
-                overlay.draw(at: .zero)
-            }
+            rendered = drawPopoverWindows(surfaces, in: CGRect(origin: .zero, size: size)) && rendered
         }
         guard rendered, let data = image.pngData() else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
         }
         try data.write(to: outputDirectory.appendingPathComponent(name + ".png"))
+    }
+
+    private func popoverWindows(relativeTo window: UIWindow) -> [UIWindow] {
+        window.windowScene?.windows.filter {
+            $0 !== window && !$0.isHidden && $0.windowLevel.rawValue == window.windowLevel.rawValue + 1
+        } ?? []
+    }
+
+    private func drawPopoverWindows(_ surfaces: [UIWindow], in viewport: CGRect) -> Bool {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = false
+        var drawn = true
+        for surface in surfaces {
+            let overlay = UIGraphicsImageRenderer(bounds: viewport, format: format).image { _ in
+                drawn = surface.drawHierarchy(in: surface.bounds, afterScreenUpdates: true) && drawn
+            }
+            overlay.draw(at: viewport.origin)
+        }
+        return drawn
     }
 }
 
@@ -798,6 +862,342 @@ private struct ToastScreenshotFixture: View {
     private static func showEvent(in toasts: ToastState) {
         toasts.show("Event created", message: "Sunday, December 3 at 9:00 AM", durationMilliseconds: 0,
                     action: ToastAction("Undo") {})
+    }
+}
+
+private struct AspectRatioScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case `default`, square, portrait
+
+        var ratio: CGFloat {
+            switch self {
+            case .default: 16 / 9
+            case .square: 1
+            case .portrait: 9 / 16
+            }
+        }
+
+        var width: CGFloat {
+            switch self {
+            case .default: 384
+            case .square: 192
+            case .portrait: 160
+            }
+        }
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        let side = max(example.width, example.width / example.ratio)
+        let brightness = scheme == .dark ? 0.2 : 1.0
+        let theme = Theme(preset: .nova)
+        return AspectRatio(example.ratio) {
+            LinearGradient(
+                gradient: Gradient(colors: [Color(white: 214.0 / 255 * brightness), Color(white: 195.0 / 255 * brightness)]),
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            .frame(width: side, height: side)
+            .accessibilityLabel(Text("Photo"))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius))
+        .frame(width: example.width)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+}
+
+private struct AvatarScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case `default`, size, badgeIcon = "badge-icon", groupCount = "group-count"
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let onlineColor = scheme == .dark
+            ? Color(.sRGB, red: 1 / 255, green: 102 / 255, blue: 48 / 255, opacity: 1)
+            : Color(.sRGB, red: 0, green: 166 / 255, blue: 62 / 255, opacity: 1)
+        let online = Avatar.Badge("Online", color: onlineColor)
+
+        return Group {
+            switch example {
+            case .default:
+                HStack(spacing: 24) {
+                    Avatar("@shadcn", size: .regular, fallback: "CN")
+                    Avatar("@evilrabbit", size: .regular, fallback: "ER", badge: online)
+                    avatarGroup
+                }
+            case .size:
+                HStack(spacing: 8) {
+                    Avatar("@shadcn", size: .small, fallback: "CN")
+                    Avatar("@shadcn", size: .regular, fallback: "CN")
+                    Avatar("@shadcn", size: .large, fallback: "CN")
+                }
+            case .badgeIcon:
+                Avatar("@pranathip", size: .regular, fallback: "PP", badge: .init("Add", symbol: "plus"))
+            case .groupCount:
+                avatarGroup
+            }
+        }
+        .shadcnTheme(theme)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+
+    private var avatarGroup: some View {
+        AvatarGroup {
+            Avatar("@shadcn", size: .regular, fallback: "CN")
+            Avatar("@maxleiter", size: .regular, fallback: "LR")
+            Avatar("@evilrabbit", size: .regular, fallback: "ER")
+            AvatarGroupCount(3)
+        }
+    }
+}
+
+private struct HoverCardScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    let isOpen: Bool
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        return Button("Hover Here") {}
+            .font(.custom("Geist-Medium", size: 14))
+            .foregroundColor(palette.foreground)
+            .buttonStyle(PlainButtonStyle())
+            .frame(width: 96, height: 44)
+            .modifier(HoverCard(isPresented: .constant(isOpen)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("@nextjs").font(.custom("Geist-Medium", size: 14))
+                        .accessibilityAddTraits(.isHeader)
+                    Text("The React Framework – created and maintained by @vercel.")
+                        .font(.custom("Geist-Regular", size: 14))
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Joined December 2021")
+                        .font(.custom("Geist-Regular", size: 12))
+                        .foregroundColor(palette.mutedForeground)
+                        .padding(.top, 4)
+                }
+                .multilineTextAlignment(.leading)
+            })
+            .shadcnTheme(theme)
+            .padding(.leading, 24)
+            .padding(.top, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.background)
+            .ignoresSafeArea()
+    }
+}
+
+private struct BreadcrumbScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, ellipsis, separator }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let separator = example == .separator
+        return Breadcrumb(entries, separatorSymbol: separator ? "circle.fill" : "chevron.forward",
+                                    separatorSize: separator ? 4 : nil)
+            .shadcnTheme(theme)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+
+    private var entries: [Breadcrumb.Entry] {
+        var entries: [Breadcrumb.Entry] = [.init(id: "home", title: "Home", action: {})]
+        switch example {
+        case .default:
+            entries.append(.ellipsis(id: "more", title: "Toggle menu", items: [
+                .init(id: "docs", title: "Documentation", action: {}),
+                .init(id: "themes", title: "Themes", action: {}),
+                .init(id: "github", title: "GitHub", action: {}),
+            ]))
+        case .ellipsis:
+            entries.append(.ellipsis(id: "more", title: "More"))
+        case .separator:
+            break
+        }
+        entries.append(.init(id: "components", title: "Components", action: {}))
+        entries.append(.init(id: "current", title: "Breadcrumb"))
+        return entries
+    }
+}
+
+private struct ItemScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, variant, size }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+
+        return VStack(spacing: 24) {
+            switch example {
+            case .default:
+                Item("Basic Item", description: "A simple item with title and description.", variant: .outline) {
+                    EmptyView()
+                } actions: {
+                    Button("Action") {}
+                        .buttonStyle(Shadcn.ButtonStyle(.outline, size: .small))
+                }
+                Button {} label: {
+                    Item("Your profile has been verified.", variant: .outline, size: .small) {
+                        Image(systemName: "checkmark.seal").font(.system(size: 20)).frame(width: 20, height: 20)
+                            .accessibilityHidden(true)
+                    } actions: {
+                        Image(systemName: "chevron.forward").font(.system(size: 11)).frame(width: 16)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .buttonStyle(PlainButtonStyle())
+            case .variant:
+                item("Default Variant", "Transparent background with no border.", variant: .standard)
+                item("Outline Variant", "Outlined style with a visible border.", variant: .outline)
+                item("Muted Variant", "Muted background for secondary content.", variant: .muted)
+            case .size:
+                item("Default Size", "The standard size for most use cases.", variant: .outline)
+                item("Small Size", "A compact size for dense layouts.", variant: .outline, size: .small)
+                item("Extra Small Size", "The most compact size available.", variant: .outline, size: .extraSmall)
+            }
+        }
+        .foregroundColor(theme.palette(for: scheme).foreground)
+        .shadcnTheme(theme)
+        .frame(width: 448)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+
+    private func item(
+        _ title: String, _ description: String, variant: ItemVariant, size: ItemSize = .regular
+    ) -> some View {
+        Item(title, description: description, variant: variant, size: size) {
+            Image(systemName: "tray").font(.system(size: 16)).frame(width: 16, height: 16)
+                .accessibilityHidden(true)
+        } actions: {
+            EmptyView()
+        }
+    }
+}
+
+private struct PaginationScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, simple, rtl }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var page = 2
+    let example: Example
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let controls: PaginationControls = switch example {
+        case .default: .labels(previous: "Previous", next: "Next")
+        case .simple: .none
+        case .rtl: .labels(previous: "السابق", next: "التالي")
+        }
+
+        return Pagination(pageCount: example == .simple ? 5 : 10, page: $page,
+                                    controls: controls, window: example == .simple ? .standard : .compact)
+            .font(.custom("Geist-Medium", size: 14))
+            .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+            .environment(\.locale, Locale(identifier: example == .rtl ? "ar@numbers=arab" : "en_US"))
+            .shadcnTheme(theme)
+            .padding(.top, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+}
+
+private struct ScrollAreaScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, horizontal = "horizontal-demo", rtl }
+
+    @Environment(\.colorScheme) private var scheme
+    let example: Example
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        return Group {
+            if example == .horizontal {
+                artwork(palette: palette)
+                    .frame(width: 384, height: 458)
+            } else {
+                tags(palette: palette)
+                    .frame(width: 192, height: 288)
+                    .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+            }
+        }
+        .foregroundColor(palette.foreground)
+        .shadcnTheme(theme)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func tags(palette: Palette) -> some View {
+        ScrollArea(showsBorder: true) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(example == .rtl ? "العلامات" : "Tags")
+                    .font(.custom("Geist-Medium", size: 14))
+                    .frame(height: 14)
+                    .padding(.bottom, 16)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach((1...50).reversed(), id: \.self) { tag in
+                    Text("v1.2.0-beta.\(tag)")
+                        .font(.custom("Geist-Regular", size: 14))
+                        .frame(height: 20)
+                    Rectangle().fill(palette.border)
+                        .frame(height: 1)
+                        .padding(.vertical, 8)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+        }
+    }
+
+    private func artwork(palette: Palette) -> some View {
+        let artists = ["Ornella Binni", "Tom Byrom", "Vladimir Malyavko"]
+        return ScrollArea(.horizontal, showsBorder: true) {
+            HStack(spacing: 16) {
+                ForEach(artists.indices, id: \.self) { index in
+                    let artist = artists[index]
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let photo = UIImage(named: "scroll_area_art_\(index).jpg") {
+                            Image(uiImage: photo)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 300, height: 400)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .accessibilityLabel(Text("Photo by \(artist)"))
+                        }
+                        (Text("Photo by ").foregroundColor(palette.mutedForeground)
+                            + Text(artist).font(.custom("Geist-Medium", size: 12)))
+                            .font(.custom("Geist-Regular", size: 12))
+                            .frame(height: 16)
+                    }
+                    .frame(width: 300, alignment: .leading)
+                }
+            }
+            .padding(16)
+        }
     }
 }
 
@@ -1242,6 +1642,51 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let table: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
+        case "aspect-ratio":
+            struct Components: Decodable {
+                let aspectRatio: Component?
+                enum CodingKeys: String, CodingKey { case aspectRatio = "aspect-ratio" }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.aspectRatio?.platformCases?.swiftUIiOS ?? []
+        case "avatar":
+            struct Components: Decodable {
+                let avatar: Component?
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.avatar?.platformCases?.swiftUIiOS ?? []
+        case "breadcrumb":
+            struct Components: Decodable {
+                let breadcrumb: Component?
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.breadcrumb?.platformCases?.swiftUIiOS ?? []
+        case "item":
+            struct Components: Decodable {
+                let item: Component?
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.item?.platformCases?.swiftUIiOS ?? []
+        case "pagination":
+            struct Components: Decodable {
+                let pagination: Component?
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.pagination?.platformCases?.swiftUIiOS ?? []
+        case "scroll-area":
+            struct Components: Decodable {
+                let scrollArea: Component?
+                enum CodingKeys: String, CodingKey { case scrollArea = "scroll-area" }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.scrollArea?.platformCases?.swiftUIiOS ?? []
+        case "hover-card":
+            struct Components: Decodable {
+                let hoverCard: Component?
+                enum CodingKeys: String, CodingKey { case hoverCard = "hover-card" }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.hoverCard?.platformCases?.swiftUIiOS ?? []
         case "empty":
             struct Components: Decodable { let empty: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
