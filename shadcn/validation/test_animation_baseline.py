@@ -1,8 +1,14 @@
+from contextlib import redirect_stdout
+import io
+import json
+import sys
 import unittest
+from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
-from animation_baseline import aligned_sheet_pixels, matching_sheet_text, sheet_panel_top
+from animation_baseline import (InvalidDisplayTimestamps, aligned_sheet_pixels, main, matching_sheet_text,
+                                presentation_times, sheet_panel_top)
 
 
 class ClippedSheetAlignmentTests(unittest.TestCase):
@@ -80,6 +86,42 @@ class ClippedSheetAlignmentTests(unittest.TestCase):
             # A mark away from the center leaves the panel-edge recognizer unchanged.
             ImageDraw.Draw(sample).rectangle((8, 0, 34, 3), fill="red")
         self.assertGreater(aligned_sheet_pixels(self.panel(300), samples, 8), 0)
+
+
+class RecordingTimestampTests(unittest.TestCase):
+    def test_ordered_and_repeated_display_times_are_preserved(self):
+        frames = [{"pts_time": seconds} for seconds in ("0.016", "0.032", "0.032", "0.05")]
+        with patch("animation_baseline.subprocess.check_output", return_value=json.dumps({"frames": frames})):
+            self.assertEqual(presentation_times("sheet.mov"), [16000, 32000, 32000, 50000])
+
+    def test_unusable_display_times_are_rejected(self):
+        for frames, message in (
+            ([{"pts_time": "0.032"}, {"pts_time": "0.016"}], "out of order"),
+            ([{"pts_time": "0.016"}, {}], "must contain"),
+            ([{"pts_time": "0.016"}, {"pts_time": "inf"}], "invalid display timestamp"),
+        ):
+            with self.subTest(frames=frames), patch("animation_baseline.subprocess.check_output",
+                                                    return_value=json.dumps({"frames": frames})):
+                with self.assertRaisesRegex(InvalidDisplayTimestamps, message):
+                    presentation_times("sheet.mov")
+
+    def test_timestamp_retry_is_limited_to_configured_capture_only(self):
+        common = ["sheet-open", "--video", "sheet.mov", "--trigger-marker", "24", "216", "--output", "unused"]
+        frames = [{"pts_time": "0.032"}, {"pts_time": "0.016"}]
+        with patch("animation_baseline.subprocess.check_output", return_value=json.dumps({"frames": frames})):
+            with patch.object(sys, "argv", ["audit", "swiftui-ios", *common, "--capture-only"]):
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(main(), 75)
+                self.assertIn("out of order", output.getvalue())
+            for platform, options in (
+                ("swiftui-ios", ["--baselines", "unused"]),
+                ("cmp-android", ["--capture-only"]),
+            ):
+                with self.subTest(platform=platform, options=options), patch.object(
+                    sys, "argv", ["audit", platform, *common, *options]
+                ):
+                    with self.assertRaisesRegex(InvalidDisplayTimestamps, "out of order"):
+                        main()
 
 
 if __name__ == "__main__":
