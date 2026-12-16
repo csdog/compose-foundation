@@ -32,11 +32,16 @@ def ring_edges(image):
 
 
 def expect_ring(device, visible):
+    deadline = time.monotonic() + 5
     with tempfile.TemporaryDirectory() as directory:
         screenshot = Path(directory) / "otp.png"
-        subprocess.run(["xcrun", "simctl", "io", device, "screenshot", str(screenshot)], check=True, timeout=15)
-        with Image.open(screenshot) as image:
-            edges = ring_edges(image)
+        while True:
+            subprocess.run(["xcrun", "simctl", "io", device, "screenshot", str(screenshot)], check=True, timeout=15)
+            with Image.open(screenshot) as image:
+                edges = ring_edges(image)
+            if not visible or edges is not None or time.monotonic() >= deadline:
+                break
+            time.sleep(0.12)
     if not visible:
         assert edges is None, f"An unfocused slot must not draw its focus ring: {edges}"
         return
@@ -86,7 +91,6 @@ def main():
         x = round(frame["x"] + frame["width"] * fraction)
         y = round(frame["y"] + frame["height"] / 2)
         subprocess.run([*client, "tap", str(x), str(y)], check=True, timeout=10)
-        time.sleep(0.5)
         first_ring = expect_ring(args.device, visible=True)
         subprocess.run([*client, "text", "12-34567"], check=True, timeout=10)
         expect("123456")
