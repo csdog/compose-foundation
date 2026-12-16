@@ -231,8 +231,9 @@ enum MacRadioGroupKeyboardAudit {
         let itemDisabled = await darkestPixel(of: opacityGroup(itemEnabled: false), in: window)
         let groupDisabled = await darkestPixel(of: opacityGroup(itemEnabled: true).disabled(true), in: window)
         require(enabled < 0.1, "The enabled radio row should render black ink")
-        for opacity in [itemDisabled, groupDisabled] {
-            require(abs(opacity - expected) < 0.05, "Disabled radio rows must apply one 50% fade: \(opacity)")
+        for (mode, ink) in [("item", itemDisabled), ("group", groupDisabled)] {
+            require(abs(ink - expected) < 0.05,
+                    "Disabled radio \(mode) must apply one 50% fade: expected \(expected), observed \(ink)")
         }
     }
 

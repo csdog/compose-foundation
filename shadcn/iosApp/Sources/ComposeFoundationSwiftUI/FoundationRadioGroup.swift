@@ -51,7 +51,8 @@ public struct RadioGroup<Value: Hashable>: View {
         let selected = choice.value == selection
         let description = descriptions[choice.value]
         let focusVisible = focused && isEnabled && choice.isEnabled
-        return SwiftUI.Button(action: activate) {
+        let enabled = isEnabled && choice.isEnabled
+        let button = SwiftUI.Button(action: activate) {
             HStack(alignment: description == nil ? .center : .top, spacing: nova && description == nil ? 12 : 8) {
                 indicator(selected: selected, nova: nova, palette: palette, focused: focusVisible)
                     .overlay(Group {
@@ -78,10 +79,16 @@ public struct RadioGroup<Value: Hashable>: View {
             .frame(minWidth: nova ? 44 : nil, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PlainButtonStyle())
+        return Group {
+            if enabled {
+                button.buttonStyle(PlainButtonStyle())
+            } else {
+                button.buttonStyle(DisabledRadioRowStyle())
+            }
+        }
         .disabled(!choice.isEnabled)
         .compositingGroup()
-        .opacity(isEnabled && choice.isEnabled ? 1 : 0.5)
+        .opacity(enabled ? 1 : 0.5)
         .accessibilityLabel(Text(description.map { "\(choice.title), \($0)" } ?? choice.title))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -97,6 +104,13 @@ public struct RadioGroup<Value: Hashable>: View {
             .overlay(Circle().fill(selected ? dot : Color.clear).frame(width: 8, height: 8))
             .frame(width: 16, height: 16)
             .accessibilityHidden(true)
+    }
+}
+
+private struct DisabledRadioRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        // The row owns the disabled fade, while the button retains its disabled semantics.
+        configuration.label
     }
 }
 
