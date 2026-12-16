@@ -147,6 +147,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--context-menu-interaction") {
+            window.rootViewController = UIHostingController(rootView: ContextMenuInteractionFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--overlay-focus") {
             window.rootViewController = UIHostingController(rootView: OverlayFocusInteractionFixture())
             window.makeKeyAndVisible()
@@ -300,11 +306,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "chart", "dropdown-menu", "checkbox", "collapsible", "input", "radio-group", "switch", "table", "textarea", "toast"].contains(name),
+        guard ["accordion", "checkbox", "collapsible", "chart", "context-menu", "dropdown-menu", "input", "radio-group", "switch", "table", "textarea", "toast"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && name != "toast" {
             // These viewports require the tablet selected by the capture plan.
-            if ["chart", "dropdown-menu", "input", "table", "textarea"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            if ["chart", "context-menu", "dropdown-menu", "input", "table", "textarea"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -334,6 +340,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 else { throw invalidCase }
                 return ("table-\(item.caseName)", item.viewport, {
                     AnyView(TableScreenshotFixture(example: example))
+                })
+            case "context-menu":
+                guard item.status == "initial", ["default", "rtl"].contains(item.variant) else { throw invalidCase }
+                return ("context-menu-\(item.caseName)", item.viewport, {
+                    AnyView(ContextMenuScreenshotFixture(rtl: item.variant == "rtl"))
                 })
             case "dropdown-menu":
                 guard item.status == "initial", ["default", "rtl"].contains(item.variant) else { throw invalidCase }
@@ -1236,6 +1247,13 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let table: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
+        case "context-menu":
+            struct Components: Decodable {
+                let contextMenu: Component?
+                enum CodingKeys: String, CodingKey { case contextMenu = "context-menu" }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.contextMenu?.platformCases?.swiftUIiOS ?? []
         case "dropdown-menu":
             struct Components: Decodable {
                 let dropdownMenu: Component?
@@ -2134,6 +2152,57 @@ private enum TextareaPlaceholderProbe {
 
     private static func failure(_ message: String) -> CocoaError {
         CocoaError(.validationMissingMandatoryProperty, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+}
+
+private struct ContextMenuInteractionFixture: View {
+    @State private var result = "No action"
+
+    var body: some View {
+        VStack {
+            Text("Long press here")
+                .modifier(Shadcn.ContextMenu(triggerStyle: .outline) {
+                    SwiftUI.Button("Back") { result = "Back selected" }
+                    SwiftUI.Button("Forward") { result = "Forward selected" }
+                        .disabled(true)
+                    SwiftUI.Button("Reload") { result = "Reload selected" }
+                    Menu("More Tools") {
+                        SwiftUI.Button("Save Page") { result = "Save Page selected" }
+                    }
+                })
+                .accessibilityIdentifier("context-menu-trigger")
+            Spacer()
+            Text(result)
+                .accessibilityIdentifier("context-menu-result")
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
+private struct ContextMenuScreenshotFixture: View {
+    let rtl: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return Text(rtl ? "انقر بزر الماوس الأيمن هنا" : "Right click here")
+            .modifier(Shadcn.ContextMenu(triggerStyle: .outline) {
+                SwiftUI.Button(rtl ? "رجوع" : "Back") {}
+                SwiftUI.Button(rtl ? "تقدم" : "Forward") {}.disabled(true)
+                SwiftUI.Button(rtl ? "إعادة تحميل" : "Reload") {}
+                Menu(rtl ? "المزيد من الأدوات" : "More Tools") {
+                    SwiftUI.Button(rtl ? "حفظ الصفحة..." : "Save Page...") {}
+                }
+            })
+            .font(.custom("Geist-Regular", size: 14))
+            .shadcnTheme(theme)
+            .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
     }
 }
 

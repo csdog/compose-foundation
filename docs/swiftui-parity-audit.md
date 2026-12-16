@@ -124,6 +124,10 @@ Nova 在 iOS 16、macOS 13 起使用同一种原生文字布局绘制占位与�
 
 上一版 iOS HID 探针确认 Escape 关闭菜单，Down 跳过禁用项并可用 Return 选择。当前提交的原生测试、键盘关闭后的焦点归还和 VoiceOver 待核验。可用 `python3 shadcn/iosApp/validation/verify_dropdown_menu_keyboard.py --device "$device" --companion "$companion"` 复验 HID 路径。[上一版 iOS HID 日志](https://github.com/csdog/compose-foundation/actions/runs/46101756296/job/140845596818)
 
+### Context Menu 虚线触发器与 RTL
+
+`Shadcn.ContextMenu(triggerStyle: .outline)` 提供 16:9 主题虚线触发区。iPad 截图覆盖默认及阿拉伯语 RTL 深浅色。macOS 窗口专项覆盖右键唤出菜单、方向键跳过禁用项并执行 Reload。iPhone 触控专项覆盖长按、子菜单、禁用动作与外点关闭。手动运行 Component baselines 时选 `update=review`、`platform=swiftui-ios`、`component=context-menu` 可复验。展开面板使用系统样式。当前提交的原生检查、iOS 键盘和 VoiceOver 待验收。
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
