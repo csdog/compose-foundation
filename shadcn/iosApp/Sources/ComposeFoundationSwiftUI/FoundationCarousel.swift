@@ -33,7 +33,15 @@ enum CarouselDragBounds {
         guard abs(releaseOffset) > threshold else { return selectedPage }
         // A re-grab starts at the visible position, which can be between pages.
         let next = releaseOffset > 0 ? floor(origin) + 1 : ceil(origin) - 1
-        return Int(min(max(0, next), CGFloat(lastPage)))
+        return clampedPage(next, lastPage: lastPage)
+    }
+
+    static func clampedPage(_ position: CGFloat, lastPage: Int) -> Int {
+        let page = floor(position)
+        guard page > 0 else { return 0 }
+        // For a very large page count CGFloat(lastPage) may round above Int.max.
+        if page >= CGFloat(lastPage) { return lastPage }
+        return Int(page)
     }
 }
 
@@ -128,7 +136,7 @@ public struct Carousel<Page: View>: View {
 
     private func viewport(at index: Int) -> some View {
         let novaPage = usesNovaMotion ? novaDisplayedPage : nil
-        let shown = Int(floor(min(max(0, novaPage ?? CGFloat(index)), CGFloat(pageCount - 1))))
+        let shown = CarouselDragBounds.clampedPage(novaPage ?? CGFloat(index), lastPage: pageCount - 1)
         let visible = Set(max(0, index - 1)...min(pageCount - 1, index + 1))
             .union(shown...min(pageCount - 1, shown + 1)).sorted()
         let translation = drag?.index == index ? drag?.translation ?? 0 : 0

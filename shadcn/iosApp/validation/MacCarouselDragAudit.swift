@@ -97,6 +97,13 @@ enum MacCarouselDragAudit {
     private static func verifyDragBounds() {
         let pull = CGFloat(200) / 272
         let edgeOffset = (pull - 0.1) * 0.26
+        let veryLargeLastPage = Int.max - 1
+        let roundedLastPage = CGFloat(veryLargeLastPage)
+        require(CarouselDragBounds.clampedPage(roundedLastPage, lastPage: veryLargeLastPage) == veryLargeLastPage,
+                "A page that rounds above Int.max must map to the last page without trapping")
+        require(CarouselDragBounds.destination(from: roundedLastPage, releaseOffset: 0.5, threshold: 0.25,
+                                               selectedPage: veryLargeLastPage, lastPage: veryLargeLastPage) == veryLargeLastPage,
+                "A release at the last page must stay within the integer range")
         let first = CarouselDragBounds.position(from: 0.1, offset: -pull, lastPage: 2)
         let last = CarouselDragBounds.position(from: 1.9, offset: pull, lastPage: 2)
         require(abs(first + edgeOffset) < 0.0001, "An interrupted drag resists beyond the first page")
