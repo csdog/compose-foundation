@@ -292,8 +292,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                "hover-card", "item", "pagination", "scroll-area", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && !["toast", "tooltip"].contains(name) {
-            // The Table comparison viewport requires the tablet selected by the capture plan.
-            if ["chart", "avatar", "empty", "item", "pagination", "scroll-area", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            // These cases require the simulator selected by the capture plan.
+            if ["chart", "aspect-ratio", "avatar", "empty", "item", "pagination", "scroll-area", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
