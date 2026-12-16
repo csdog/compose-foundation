@@ -42,6 +42,7 @@ struct MacStatusControlsAudit {
         precondition(staticReference != render(EmptyView(), theme: nova), "The static Spinner ring is missing")
         precondition(staticReference == render(spinner, theme: nova), "The static Spinner ring changed")
         verifyStaticSpinnerTint(spinner)
+        verifyStaticSpinnerSize(spinner)
         print("PASS: Nova Kbd typography, muted surfaces and radii, and both static Spinner styles")
     }
 
@@ -61,6 +62,23 @@ struct MacStatusControlsAudit {
                      "The static legacy Spinner did not update its primary tint")
         precondition(nova == render(spinner, theme: Theme(preset: .nova, light: palette)),
                      "The static Nova Spinner picked up a change to primary")
+    }
+
+    @MainActor
+    private static func verifyStaticSpinnerSize(_ spinner: Spinner) {
+        for size in [ControlSize.mini, .small, .regular, .large] {
+            let native = NSHostingView(rootView: ProgressView()
+                .progressViewStyle(CircularProgressViewStyle())
+                .controlSize(size))
+            let stationary = NSHostingView(rootView: spinner
+                .shadcnTheme(Theme())
+                .controlSize(size))
+            let expected = native.fittingSize
+            let actual = stationary.fittingSize
+            precondition(expected.width > 0 && expected.height > 0 &&
+                         abs(actual.width - expected.width) <= 0.5 && abs(actual.height - expected.height) <= 0.5,
+                         "Static Spinner should match native layout at \(size): expected \(expected), observed \(actual)")
+        }
     }
 
     @MainActor

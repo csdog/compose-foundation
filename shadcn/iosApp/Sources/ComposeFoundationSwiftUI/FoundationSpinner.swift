@@ -56,18 +56,27 @@ public struct Spinner: View {
         let color: Color
 
         func makeBody(configuration: Configuration) -> some View {
-            // The system SwiftUI style has no pause control. Keep a stationary circular activity glyph.
-            let spokes = 8
-            return ZStack {
-                ForEach(0..<spokes, id: \.self) { index in
-                    Capsule()
-                        .fill(color.opacity(Double(index + 1) / Double(spokes)))
-                        .frame(width: 2, height: 4)
-                        .offset(y: -5.5)
-                        .rotationEffect(.degrees(Double(index) * 360 / Double(spokes)))
-                }
-            }
-            .frame(width: 16, height: 16)
+            // Keep native layout, including the caller's controlSize, while drawing a still glyph.
+            ProgressView()
+                .progressViewStyle(CircularProgressViewStyle(tint: color))
+                .hidden()
+                .accessibilityHidden(true)
+                .overlay(
+                    GeometryReader { geometry in
+                        let scale = min(geometry.size.width, geometry.size.height) / 16
+                        let spokes = 8
+                        ZStack {
+                            ForEach(0..<spokes, id: \.self) { index in
+                                Capsule()
+                                    .fill(color.opacity(Double(index + 1) / Double(spokes)))
+                                    .frame(width: 2 * scale, height: 4 * scale)
+                                    .offset(y: -5.5 * scale)
+                                    .rotationEffect(.degrees(Double(index) * 360 / Double(spokes)))
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                )
         }
     }
 
