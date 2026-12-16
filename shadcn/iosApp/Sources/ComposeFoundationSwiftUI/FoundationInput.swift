@@ -4,6 +4,7 @@ public struct Input: View {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.foundationInputGroupDimsDisabledControls) private var groupDimsDisabledControls
     @ScaledMetric(relativeTo: .subheadline) private var scaledFieldHeight: CGFloat = 32
     @State private var isEditing = false
     @Binding private var text: String
@@ -66,7 +67,7 @@ public struct Input: View {
                 .allowsHitTesting(false),
                 alignment: fieldHeight == nil ? .bottom : .center
             )
-            .opacity(isEnabled ? 1 : 0.5)
+            .opacity(isEnabled || groupDimsDisabledControls ? 1 : 0.5)
     }
 }
 

@@ -71,6 +71,7 @@ public extension Shadcn {
         @Environment(\.shadcnTheme) private var theme
         @Environment(\.colorScheme) private var colorScheme
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.foundationInputGroupDimsDisabledControls) private var groupDimsDisabledControls
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
         @Environment(\.textCase) private var textCase
         @ScaledMetric(relativeTo: .subheadline) private var horizontalPadding: CGFloat = 12
@@ -124,7 +125,7 @@ public extension Shadcn {
                     }
                 })
                 .overlay(shape.strokeBorder(darkNovaOutline ? palette.input : colors.border))
-                .opacity(isEnabled ? 1 : 0.5)
+                .opacity(isEnabled || groupDimsDisabledControls ? 1 : 0.5)
                 .offset(y: pressed ? 1 : 0)
                 .animation(reduceMotion ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.15), value: pressed)
                 .frame(minWidth: iconOnly ? 44 : nil, minHeight: 44)

@@ -289,11 +289,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
         guard ["accordion", "chart", "aspect-ratio", "avatar", "breadcrumb", "collapsible", "empty",
-               "hover-card", "item", "pagination", "scroll-area", "switch", "table", "toast", "tooltip"].contains(name),
+               "hover-card", "input-group", "item", "pagination", "scroll-area", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && !["toast", "tooltip"].contains(name) {
             // These cases require the simulator selected by the capture plan.
-            if ["chart", "aspect-ratio", "avatar", "empty", "item", "pagination", "scroll-area", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            if ["chart", "aspect-ratio", "avatar", "empty", "input-group", "item", "pagination", "scroll-area", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -359,6 +359,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 else { throw invalidCase }
                 return ("scroll-area-\(item.caseName)", item.viewport, {
                     AnyView(ScrollAreaScreenshotFixture(example: example))
+                })
+            case "input-group":
+                guard item.status == "initial",
+                      let example = InputGroupScreenshotFixture.Example(rawValue: item.variant) else { throw invalidCase }
+                return ("input-group-\(item.caseName)", item.viewport, {
+                    AnyView(InputGroupScreenshotFixture(example: example))
                 })
             case "hover-card":
                 guard item.variant == "default", item.status == "initial" || item.status == "open" else {
@@ -959,6 +965,125 @@ private struct AvatarScreenshotFixture: View {
             Avatar("@evilrabbit", size: .regular, fallback: "ER")
             AvatarGroupCount(3)
         }
+    }
+}
+
+private struct InputGroupScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, blockStart = "block-start", blockEnd = "block-end" }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var input = ""
+    @State private var message = ""
+    let example: Example
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        return Group {
+            if example == .default {
+                InputGroup {
+                    textField("Search...", palette: palette)
+                } leading: {
+                    Image(systemName: "magnifyingglass").font(.system(size: 14)).accessibilityHidden(true)
+                } trailing: {
+                    Text("12 results").font(.custom("Geist-Medium", size: 14))
+                }
+                .frame(width: 320)
+                .padding(.top, 18)
+            } else {
+                blockExamples(palette: palette)
+                    .frame(width: 384)
+                    .padding(.top, 24)
+            }
+        }
+        .foregroundColor(palette.foreground)
+        .shadcnTheme(theme)
+        .padding(.leading, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func textField(_ placeholder: String, palette: Palette) -> some View {
+        Group {
+            if #available(iOS 15, *) {
+                TextField(placeholder, text: $input, prompt: Text(placeholder).foregroundColor(palette.mutedForeground))
+            } else {
+                TextField(placeholder, text: $input)
+            }
+        }
+        .textFieldStyle(.plain)
+        .font(.custom("Geist-Regular", size: 16))
+        .frame(minHeight: 44)
+    }
+
+    private func blockExamples(palette: Palette) -> some View {
+        let above = example == .blockStart
+        return VStack(spacing: 24) {
+            field("Input", description: "\(above ? "Header positioned above" : "Footer positioned below") the input.", palette: palette) {
+                InputGroup(axis: .vertical) {
+                    textField(above ? "Enter your name" : "Enter amount", palette: palette)
+                } leading: {
+                    if above { Text("Full Name").font(.custom("Geist-Medium", size: 14)) }
+                } trailing: {
+                    if !above { Text("USD").font(.custom("Geist-Medium", size: 14)) }
+                }
+            }
+            field("Textarea", description: "\(above ? "Header positioned above" : "Footer positioned below") the textarea.", palette: palette) {
+                InputGroup(axis: .vertical) {
+                    editor(above ? "console.log('Hello, world!');" : "Write a comment...", monospaced: above, palette: palette)
+                } leading: {
+                    if above {
+                        HStack(spacing: 8) {
+                            Image(systemName: "doc.badge.gearshape").accessibilityHidden(true)
+                            Text("script.js").font(.system(size: 14, design: .monospaced))
+                            Spacer()
+                            Button {} label: { Image(systemName: "doc.on.doc").foregroundColor(palette.mutedForeground) }
+                                .accessibilityLabel(Text("Copy"))
+                                .buttonStyle(Shadcn.ButtonStyle(.ghost, size: .iconExtraSmall))
+                        }
+                    }
+                } trailing: {
+                    if !above {
+                        HStack(spacing: 8) {
+                            Text("0/280").font(.custom("Geist-Medium", size: 14))
+                            Spacer()
+                            Button("Post") {}
+                                .buttonStyle(Shadcn.ButtonStyle(.primary, size: .small))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func field<Content: View>(
+        _ title: String, description: String, palette: Palette, @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.custom("Geist-Medium", size: 14))
+            content()
+            Text(description).font(.custom("Geist-Regular", size: 14)).foregroundColor(palette.mutedForeground)
+        }
+    }
+
+    private func editor(_ placeholder: String, monospaced: Bool, palette: Palette) -> some View {
+        let font: Font = monospaced ? .system(size: 14, design: .monospaced) : .custom("Geist-Regular", size: 16)
+        return Group {
+            if #available(iOS 16, *) { TextEditor(text: $message).scrollContentBackground(.hidden) }
+            else { TextEditor(text: $message) }
+        }
+        .font(font)
+        .accessibilityLabel(Text(placeholder))
+        .frame(height: 64)
+        .overlay(Group {
+            if message.isEmpty {
+                Text(placeholder).font(font).foregroundColor(palette.mutedForeground)
+                    .padding(.top, 8)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        }, alignment: .topLeading)
     }
 }
 
@@ -1680,6 +1805,13 @@ private struct PlannedScreenshotCase: Decodable {
             }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.scrollArea?.platformCases?.swiftUIiOS ?? []
+        case "input-group":
+            struct Components: Decodable {
+                let inputGroup: Component?
+                enum CodingKeys: String, CodingKey { case inputGroup = "input-group" }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.inputGroup?.platformCases?.swiftUIiOS ?? []
         case "hover-card":
             struct Components: Decodable {
                 let hoverCard: Component?

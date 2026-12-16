@@ -97,7 +97,7 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 | hover-card | 触发器和卡片有延迟打开、指针离开后延迟关闭，并支持触摸长按。Compose 另有共享 provider、位置和更完整的指针过渡控制。 |
 | icon | 支持 SF Symbols、动态字号和可选无障碍标签。Compose 可传入任意 ImageVector 并选择图标变体。 |
 | input | 原生单行输入，支持错误、禁用和编辑时的边框反馈。预设控制绘制高度并随 Dynamic Type 放大，整体最小高度为 44 pt。iOS 15 起，未绘制的上下触控区域也能聚焦。iPhone 已验证 Mira 外缘输入、中心点击和外部 `.focused` 聚焦及清除。密码、数字等内建类型和其余 Compose 输入样式另见待验能力。 [iPhone 焦点 A/B](https://github.com/csdog/compose-foundation/actions/runs/47258720411/artifacts/15806273572) · [几何与字号](https://github.com/csdog/compose-foundation/actions/runs/47261720590/artifacts/15806858467) |
-| input-group | 横向 leading/content/trailing slots。Compose 还支持上下 addon、组合焦点及明确的 input/textarea/button slots。 |
+| input-group | 支持横向和纵向附加区域、共用边框与由调用方控制的焦点/错误外观。输入和操作可通过原生 SwiftUI 控件组合。 |
 | input-otp | 数字规整、定长槽位、iOS 自动填码。缺少 Compose 的字母数字输入类型、分组分隔符和逐槽状态控制。 |
 | item | 支持媒体、标题、说明、操作、三种表面样式和三种尺寸。群组、图片媒体尺寸和独立 header/footer 待对齐。 |
 | kbd | 显示单个键符及 themed 键帽。Compose 另有组合键分组 slot。 |
@@ -474,3 +474,15 @@ iPhone 17 Pro（iOS 26.2）使用 402 × 520 共同比较区域，收起与展�
 macOS 实际窗口调用悬停回调，验证配置的延迟、提前移出取消、已打开后移出关闭和禁用关闭。气泡显示在按钮下方，窗口保持 key 状态。SwiftUI 包构建与 Tabs 导航回归通过。系统指针路径、iOS 实际长按、Escape 和 VoiceOver 待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46067416555/job/140736147725)
 
 后续 macOS 检查补齐了 Escape、修饰键透传及同窗键盘焦点。最新候选增加了系统指针进入、停留时按 Escape、重新进入与离开，以及长文本在 288 pt 上限内换行的回归，待对应提交的 macOS 运行确认。窄窗气泡避让、iOS 实际长按及 VoiceOver 仍待验收。 [Escape 检查](https://github.com/csdog/compose-foundation/actions/runs/46666302610/job/143161359132) · [PR #34](https://github.com/csdog/compose-foundation/pull/34)
+
+### Input Group 行内与上下附加区域
+
+对照 shadcn Base UI / Nova 的 `input-group-demo.tsx`、`input-group-block-start.tsx` 和 `input-group-block-end.tsx`。示例保留搜索图标和结果计数、单行输入、带标题的代码编辑器及带计数与发布按钮的评论编辑器。原有横向初始化器继续可用，`axis: .vertical` 将首尾附加区域放在编辑器上下。组级 `isFocused` 和 `isInvalid` 可由调用方的原生焦点或校验状态驱动，输入和附加按钮保留各自的原生控件语义。
+
+iPhone 17 Pro Max（iOS 26.2）以 440 × 520 画布复拍六张深浅色图，逐字节一致。横向组边界与参考最多相差 2 pt，填色取样在两种主题一致，搜索占位文字的灰阶取样与参考相差 2–4。保留 44 pt 操作区后，上附加区域和下附加区域示例的底部分别低 36–37 pt 和 28–29 pt。[最终截图报告](https://github.com/csdog/compose-foundation/actions/runs/46062487554/artifacts/15229552092)
+
+macOS 实际窗口回归以 AppKit 点击和按键验证编辑器获得焦点、组边框外出现焦点环、按键更新原生输入绑定、附加按钮独立运行以及移出焦点后焦点环消失。iOS 实际输入、键盘、VoiceOver、RTL 和错误样式仍待进一步验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46062487554/job/140719888964)
+
+Nova 整组禁用时，现有 SwiftUI `.disabled` 继续阻止编辑和按钮激活。组统一降低不透明度，嵌套的 `Input` 和 `Shadcn.ButtonStyle` 继承组的透明度。组启用时，控件单独禁用仍保留原样式。现有 macOS 检查新增了对两种禁用方式和恢复后颜色的比对，待当前提交运行。 [PR #31](https://github.com/csdog/compose-foundation/pull/31)
+
+当前提交保留主线 Input 的触控和布局，组级禁用统一降低不透明度。待复验 iOS 深浅色截图和 macOS 焦点、纵向间距与单独禁用。
