@@ -141,6 +141,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--dropdown-menu-interaction") {
+            window.rootViewController = UIHostingController(rootView: DropdownMenuInteractionFixture())
+            window.makeKeyAndVisible()
+            return
+        }
+
         if #available(iOS 17, *), ProcessInfo.processInfo.arguments.contains("--overlay-focus") {
             window.rootViewController = UIHostingController(rootView: OverlayFocusInteractionFixture())
             window.makeKeyAndVisible()
@@ -294,11 +300,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "chart", "checkbox", "collapsible", "input", "radio-group", "switch", "table", "textarea", "toast"].contains(name),
+        guard ["accordion", "chart", "dropdown-menu", "checkbox", "collapsible", "input", "radio-group", "switch", "table", "textarea", "toast"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && name != "toast" {
             // These viewports require the tablet selected by the capture plan.
-            if ["chart", "input", "table", "textarea"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            if ["chart", "dropdown-menu", "input", "table", "textarea"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -328,6 +334,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 else { throw invalidCase }
                 return ("table-\(item.caseName)", item.viewport, {
                     AnyView(TableScreenshotFixture(example: example))
+                })
+            case "dropdown-menu":
+                guard item.status == "initial", ["default", "rtl"].contains(item.variant) else { throw invalidCase }
+                return ("dropdown-menu-\(item.caseName)", item.viewport, {
+                    AnyView(DropdownMenuScreenshotFixture(rtl: item.variant == "rtl"))
                 })
             case "input", "textarea":
                 let example: TextFieldScreenshotFixture.Example
@@ -1225,6 +1236,13 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let table: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
+        case "dropdown-menu":
+            struct Components: Decodable {
+                let dropdownMenu: Component?
+                enum CodingKeys: String, CodingKey { case dropdownMenu = "dropdown-menu" }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.dropdownMenu?.platformCases?.swiftUIiOS ?? []
         case "input":
             struct Components: Decodable { let input: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
@@ -2116,6 +2134,67 @@ private enum TextareaPlaceholderProbe {
 
     private static func failure(_ message: String) -> CocoaError {
         CocoaError(.validationMissingMandatoryProperty, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+}
+
+private struct DropdownMenuInteractionFixture: View {
+    @State private var result = "No action"
+
+    var body: some View {
+        VStack(spacing: 24) {
+            DropdownMenu {
+                Section(header: Text("My Account")) {
+                    SwiftUI.Button("Profile") { result = "Profile selected" }
+                    SwiftUI.Button("API") { result = "API selected" }
+                        .disabled(true)
+                    SwiftUI.Button("Settings") { result = "Settings selected" }
+                }
+                Menu("Invite users") {
+                    SwiftUI.Button("Email") { result = "Email selected" }
+                }
+            } trigger: {
+                Text("Open actions")
+            }
+            Spacer()
+            Text(result)
+                .accessibilityIdentifier("dropdown-result")
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
+private struct DropdownMenuScreenshotFixture: View {
+    let rtl: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return DropdownMenu {
+            Section(header: Text(rtl ? "الحساب" : "My Account")) {
+                SwiftUI.Button(rtl ? "الملف الشخصي" : "Profile") {}
+                SwiftUI.Button(rtl ? "الفوترة" : "Billing") {}
+                SwiftUI.Button(rtl ? "الإعدادات" : "Settings") {}
+            }
+            Divider()
+            SwiftUI.Button(rtl ? "الفريق" : "Team") {}
+            Menu(rtl ? "دعوة المستخدمين" : "Invite users") {
+                SwiftUI.Button(rtl ? "البريد الإلكتروني" : "Email") {}
+                SwiftUI.Button(rtl ? "رسالة" : "Message") {}
+            }
+            SwiftUI.Button("API") {}.disabled(true)
+        } trigger: {
+            Text(rtl ? "افتح القائمة" : "Open")
+        }
+        .font(.custom("Geist-Medium", size: 14))
+        .shadcnTheme(theme)
+        .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+        .padding(.leading, 24)
+        .padding(.top, 18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
     }
 }
 

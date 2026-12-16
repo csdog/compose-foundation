@@ -118,6 +118,12 @@ Nova 在 iOS 16、macOS 13 起使用同一种原生文字布局绘制占位与�
 
 当前截图使用默认 Nova 配色。Input 占位文字限制在单行，沿用上游单行输入框的行为。当前提交的深浅色截图、窄屏下的长占位文字、实际输入、安全遮蔽、错误和焦点态及 VoiceOver 待验收。 [上游 Input 源码](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/input.tsx)
 
+### Dropdown Menu Nova 触发器与 RTL
+
+保留系统菜单的分组、子菜单和禁用行为。Nova 触发器使用主题描边和深色底色 token，字号随动态字体调整，点按区域至少为 44 × 44 pt。iPad 采集默认及阿拉伯语 RTL 深浅色。macOS 窗口验证触发器标签即时更新和禁用外观可恢复。手动运行 Component baselines 时选 `update=review`、`platform=swiftui-ios`、`component=dropdown-menu` 可复验 iPhone 触控。
+
+上一版 iOS HID 探针确认 Escape 关闭菜单，Down 跳过禁用项并可用 Return 选择。当前提交的原生测试、键盘关闭后的焦点归还和 VoiceOver 待核验。可用 `python3 shadcn/iosApp/validation/verify_dropdown_menu_keyboard.py --device "$device" --companion "$companion"` 复验 HID 路径。[上一版 iOS HID 日志](https://github.com/csdog/compose-foundation/actions/runs/46101756296/job/140845596818)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
