@@ -62,6 +62,12 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 
 较早的 Geist 和调色板覆盖用例在 iPhone 17 Pro（iOS 26.2）对深浅色各拍两遍，四个用例均可复拍。当前用例使用默认 Nova 配色和原生字体。Badge 从 12 pt / medium 起按 Dynamic Type 缩放，macOS 排版回归检查祖先字号和标签自己的字体。默认 Nova 的 Badge 和 Separator 深浅色四张实拍已复拍一致。macOS 排版回归确认 Badge 组件字号不会被祖先字体覆盖，并保留标签显式字体。 [iOS 复拍](https://github.com/csdog/compose-foundation/actions/runs/46393385036/job/141761281483) · [macOS 排版](https://github.com/csdog/compose-foundation/actions/runs/46394588148/job/141783562307)
 
+### Radio Group 键盘导航
+
+原生方向键在可用选项间循环并同步选择。左右键随布局方向切换，禁用项跳过。组内只有一个 Tab 停靠点，进入空选择的组时按 Space 才写入选项。Nova 使用主题焦点环，保留 44 pt 触控目标。iOS 17 和 macOS 14 起启用自定义按键。
+
+macOS 专项覆盖 LTR、RTL、Tab 与 Shift-Tab、整组禁用及绑定写入次数。iPhone 截图覆盖默认、Compact 选中和首项禁用的深浅色。当前提交的原生运行、iPad 触控和硬件键盘、VoiceOver 仍待验收。[先前 macOS 验证](https://github.com/csdog/compose-foundation/actions/runs/46120905530/job/140905026114) · [先前 iPad 验证](https://github.com/csdog/compose-foundation/actions/runs/46121823678/job/140907836094)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |

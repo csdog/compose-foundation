@@ -290,11 +290,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "chart", "collapsible", "switch", "table", "toast", "tooltip"].contains(name),
+        guard ["accordion", "chart", "collapsible", "radio-group", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && !["toast", "tooltip"].contains(name) {
-            // The Table comparison viewport requires the tablet selected by the capture plan.
-            if ["chart", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            // Table and Chart viewports require the tablet configured in the capture plan.
+            if ["table", "chart"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -324,6 +324,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 else { throw invalidCase }
                 return ("table-\(item.caseName)", item.viewport, {
                     AnyView(TableScreenshotFixture(example: example))
+                })
+            case "radio-group":
+                guard let example = RadioGroupScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
+                return ("radio-group-\(item.caseName)", item.viewport, {
+                    AnyView(RadioGroupScreenshotFixture(example: example))
                 })
             case "switch":
                 guard let example = SwitchScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
@@ -1044,6 +1049,49 @@ private struct CollapsibleScreenshotFixture: View {
     }
 }
 
+private struct RadioGroupScreenshotFixture: View {
+    enum Example: String, CaseIterable {
+        case initial = "default-initial"
+        case compactSelected = "default-compact"
+        case disabled = "disabled-initial"
+    }
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection: String?
+    let example: Example
+
+    init(example: Example) {
+        self.example = example
+        switch example {
+        case .initial: _selection = State(initialValue: "comfortable")
+        case .compactSelected: _selection = State(initialValue: "compact")
+        case .disabled: _selection = State(initialValue: "option2")
+        }
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let disabled = example == .disabled
+        let choices = disabled ? [
+            Choice("Disabled", value: "option1", isEnabled: false),
+            Choice("Option 2", value: "option2"),
+            Choice("Option 3", value: "option3"),
+        ] : [
+            Choice("Default", value: "default"),
+            Choice("Comfortable", value: "comfortable"),
+            Choice("Compact", value: "compact"),
+        ]
+        return RadioGroup(choices, selection: $selection)
+            .font(.custom(disabled ? "Geist-Regular" : "Geist-Medium", size: 14))
+            .shadcnTheme(theme)
+            .padding(.horizontal, 24)
+            .padding(.top, disabled ? 12 : 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+}
+
 private struct SwitchScreenshotFixture: View {
     enum Example: String {
         case off = "default-initial"
@@ -1191,6 +1239,13 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let table: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
+        case "radio-group":
+            struct Components: Decodable {
+                let radioGroup: Component?
+                enum CodingKeys: String, CodingKey { case radioGroup = "radio-group" }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.radioGroup?.platformCases?.swiftUIiOS ?? []
         case "switch":
             struct Components: Decodable {
                 let switchComponent: Component?

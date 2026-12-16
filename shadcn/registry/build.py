@@ -27,6 +27,7 @@ SWIFT_SUPPORT_FILES = {
     "menubar": ("FoundationMenuGroups.swift", "FoundationPopover.swift"),
     "navigation-menu": ("FoundationMenuGroups.swift", "FoundationPopover.swift"),
     "sheet": ("FoundationPresentationHeader.swift", "FoundationButtonStyle.swift"),
+    "radio-group": ("FoundationTabsNavigation.swift",),
     "tabs": ("FoundationTabsNavigation.swift",),
     "toast": ("FoundationButtonStyle.swift",),
 }
