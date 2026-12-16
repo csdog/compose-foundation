@@ -591,6 +591,29 @@ jobs:
           contains(needs.baseline.outputs.matrix, '"spinner"')
         run: bash shadcn/iosApp/validation/verify_status_motion_macos.sh "$RUNNER_TEMP/status-motion"
 
+      - name: Verify alphanumeric Input OTP typing on iPhone
+        if: github.event_name == 'workflow_dispatch' && inputs.update == 'review' && inputs.component == 'input-otp'
+        timeout-minutes: 7
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          validation=shadcn/iosApp/validation
+          xcodegen generate --spec "$validation/InputOtpUITests.yml"
+          device="$(xcrun simctl create 'Input OTP UI audit' com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)"
+          trap 'xcrun simctl delete "$device" || true' EXIT
+          xcrun simctl boot "$device"
+          xcodebuild test -project "$validation/ComposeFoundationAudit.xcodeproj" \
+            -scheme InputOtpAudit -destination "platform=iOS Simulator,id=$device" \
+            -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/input-otp.xcresult" \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Upload Input OTP typing evidence
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update == 'review' && inputs.component == 'input-otp' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: swiftui-input-otp-typing
+          path: ${{ runner.temp }}/input-otp.xcresult
+          retention-days: 7
+          if-no-files-found: ignore
+
   report:
     name: Component parity report
     needs: [baseline, capture, capture-animation, cmp-behavior, swift-logic, publish]

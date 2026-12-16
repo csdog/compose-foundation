@@ -45,6 +45,10 @@ Input 的绘制高度走每套固定 shadcn 样式的尺寸角色，并随 Dynam
 
 实时切换另行验证。在同一个原生编辑器内键入，保持调用方的 `.focused` 为 true，切换默认主题 → Mira → 默认主题，每次切换后继续键入。核对同一编辑器的标识、完整文本和开始／结束编辑的次数，最后显式清除焦点。先在原生 SwiftUI TextField 上确认模拟器能稳定接收带大小写的硬件键，再执行组件用例。记录 iPhone 实测、旧系统及实际辅助技术操作各自的验收结果。 [本次原生验收入口](https://github.com/csdog/compose-foundation/blob/84e16cd42f1598758b2f62ddadd6aaec85563fdb/.github/workflows/component-baselines.yml#L95-L159)
 
+## InputOTP 字母数字验收
+
+以原有数字模式为默认值，保留数字归一化和现有初始化器。显式选择 `.alphanumeric` 后，验证同一个原生编辑器接受 ASCII 英文字母和数字、保留大小写、过滤空白和符号，并限制总长度。用三加三分组核对分隔符与验证码语义，分别覆盖默认字号与辅助字号、禁用态和深浅色截图。用 iPhone 真正键入混合字符串，并核对过滤后的绑定值以及切换主题后的连续输入。另在适用的 macOS 原生窗口验证输入，并记录 iOS 14、macOS 11 兼容路径和 VoiceOver 的实测状态。 [PR #72](https://github.com/csdog/compose-foundation/pull/72)
+
 ## SwiftUI 动画对齐
 
 逐项核对同一固定版本的 shadcn Base UI / Nova，记录触发条件、起止状态、持续时间、延迟、缓动或弹簧、位移方向、缩放和透明度。先验证上游定义和运行结果，再复用 SwiftUI 的共享动效规则。有明确上游动效的状态按其语义实现。上游无动效的状态保持即时更新。记录原生手势和渲染差异及其原因，避免为逐帧像素匹配写死偏移、透明度或时长。
