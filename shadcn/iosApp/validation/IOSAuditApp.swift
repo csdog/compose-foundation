@@ -2031,16 +2031,29 @@ private struct SeparatorInitialScreenshotFixture: View {
 
 private struct NumericInputOtpInteractionFixture: View {
     @State private var code = ""
+    @State private var preset = StylePreset.nova
+    private let verifiesPresetSwitch = ProcessInfo.processInfo.arguments.contains("--otp-preset-switch")
 
     var body: some View {
         var light = Palette.neutralLight
         light.ring = Color(red: 1, green: 0, blue: 1)
         return VStack(spacing: 16) {
-            InputOTP(code: $code, groupBreaks: [3])
+            InputOTP(code: $code, groupBreaks: verifiesPresetSwitch ? [1] : [3])
+            if verifiesPresetSwitch {
+                Text("Preset: \(preset.rawValue)")
+            }
             Text("Accepted: \(code.isEmpty ? "empty" : code)")
         }
         .padding(24)
-        .shadcnTheme(Theme(preset: .nova, light: light))
+        .shadcnTheme(Theme(preset: preset, light: light))
+        .onChange(of: code) { value in
+            guard verifiesPresetSwitch else { return }
+            if value.count == 2 {
+                preset = .vega
+            } else if value.count == 4 {
+                preset = .nova
+            }
+        }
         .environment(\.colorScheme, .light)
     }
 }
