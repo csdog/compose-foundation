@@ -149,6 +149,17 @@ capture_ios_group() {
     printf '%s\n' "$(cat "$mobile_output/result.txt")" >> "$output/$pass-render.txt"
     cp "$mobile_output"/*.png "$work/$pass/"
   done
+  if [[ "${UPDATE_MODE:-}" == review ]]; then
+    for component in "$@"; do
+      if [[ "$component" == chart ]]; then
+        if ! command -v xcodegen >/dev/null; then
+          brew install xcodegen
+        fi
+        bash "$swiftui/validation/verify_code_block_copy_ios.sh" "$device" "$output/chart-interaction" ChartUITests
+        break
+      fi
+    done
+  fi
   xcrun simctl shutdown "$device"
   xcrun simctl delete "$device"
   device=''

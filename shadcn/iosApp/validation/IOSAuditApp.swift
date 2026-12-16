@@ -73,6 +73,14 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--chart-interaction") {
+            window.rootViewController = UIHostingController(rootView: ChartAxesScreenshotFixture(
+                showsLegend: true, fixedViewport: false
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--combobox-interaction") {
             window.rootViewController = UIHostingController(rootView: ComboboxInteractionFixture())
             window.makeKeyAndVisible()
@@ -308,9 +316,10 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     AnyView(AccordionScreenshotFixture(example: example))
                 })
             case "chart":
-                guard item.variant == "example-axis", item.status == "initial" else { throw invalidCase }
+                guard item.status == "initial", ["example-axis", "example-legend"].contains(item.variant)
+                else { throw invalidCase }
                 return ("chart-\(item.caseName)", item.viewport, {
-                    AnyView(ChartAxesScreenshotFixture())
+                    AnyView(ChartAxesScreenshotFixture(showsLegend: item.variant == "example-legend"))
                 })
             case "collapsible":
                 guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
@@ -1987,6 +1996,8 @@ private struct TooltipScreenshotFixture: View {
 }
 
 private struct ChartAxesScreenshotFixture: View {
+    let showsLegend: Bool
+    var fixedViewport = true
     @Environment(\.colorScheme) private var scheme
     @State private var selection: Int?
 
@@ -1995,10 +2006,12 @@ private struct ChartAxesScreenshotFixture: View {
         Shadcn.Chart(labels: ["January", "February", "March", "April", "May", "June"], series: [
             .init("Desktop", values: [186, 305, 237, 73, 209, 214], color: Color(.sRGB, red: 37 / 255, green: 99 / 255, blue: 235 / 255)),
             .init("Mobile", values: [80, 200, 120, 190, 130, 140], color: Color(.sRGB, red: 96 / 255, green: 165 / 255, blue: 250 / 255)),
-        ], selection: $selection, axes: Shadcn.Chart.Axes(preferredUpperBound: 320) { String($0.prefix(3)) })
-            .frame(width: 662, height: 364)
+        ], selection: $selection, axes: Shadcn.Chart.Axes(preferredUpperBound: 320) { String($0.prefix(3)) },
+           showsLegend: showsLegend)
+            .frame(width: fixedViewport ? 662 : nil, height: fixedViewport ? 364 : 260)
             .padding(.leading, 29)
-            .padding(.top, 29)
+            .padding(.trailing, fixedViewport ? 0 : 29)
+            .padding(.top, fixedViewport ? 29 : 96)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(theme.palette(for: scheme).background)
             .shadcnTheme(theme)

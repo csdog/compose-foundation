@@ -45,6 +45,10 @@ Input 的绘制高度走每套固定 shadcn 样式的尺寸角色，并随 Dynam
 
 实时切换另行验证。在同一个原生编辑器内键入，保持调用方的 `.focused` 为 true，切换默认主题 → Mira → 默认主题，每次切换后继续键入。核对同一编辑器的标识、完整文本和开始／结束编辑的次数，最后显式清除焦点。先在原生 SwiftUI TextField 上确认模拟器能稳定接收带大小写的硬件键，再执行组件用例。记录 iPhone 实测、旧系统及实际辅助技术操作各自的验收结果。 [本次原生验收入口](https://github.com/csdog/compose-foundation/blob/84e16cd42f1598758b2f62ddadd6aaec85563fdb/.github/workflows/component-baselines.yml#L95-L159)
 
+## Chart 图例验收
+
+在常用宽度核对两组系列的图例位置、系列色和字号。用 160 pt 宽度、八个系列及辅助字号验证图例保持单行，可滚动查看每项，图例绘制不超出图表宽度。核对滚动分支保持图例行的内容高度，绘图区留出原有空间。固定 shadcn 图例同样是单行，SwiftUI 通过原生横向滚动容纳超宽内容。 [PR #74](https://github.com/csdog/compose-foundation/pull/74)
+
 ## SwiftUI 动画对齐
 
 逐项核对同一固定版本的 shadcn Base UI / Nova，记录触发条件、起止状态、持续时间、延迟、缓动或弹簧、位移方向、缩放和透明度。先验证上游定义和运行结果，再复用 SwiftUI 的共享动效规则。有明确上游动效的状态按其语义实现。上游无动效的状态保持即时更新。记录原生手势和渲染差异及其原因，避免为逐帧像素匹配写死偏移、透明度或时长。

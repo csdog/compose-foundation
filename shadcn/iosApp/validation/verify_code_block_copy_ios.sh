@@ -1,17 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-device=${1:?Usage: verify_code_block_copy_ios.sh SIMULATOR_UDID OUTPUT_DIRECTORY}
+device=${1:?Usage: verify_code_block_copy_ios.sh SIMULATOR_UDID OUTPUT_DIRECTORY [TEST_SUITE]}
 output=${2:?Provide an output directory}
+suite=${3:-CodeBlockCopyUITests}
+case "$suite" in
+  CodeBlockCopyUITests) project=CodeBlockCopyAudit; prefix=code-block-copy ;;
+  ChartUITests) project=ChartAudit; prefix=chart ;;
+  *) printf 'Unknown iOS audit suite %s\n' "$suite" >&2; exit 2 ;;
+esac
 validation=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 swiftui=$(dirname "$validation")
 mkdir -p "$output"
 output=$(cd "$output" && pwd)
-run=$(mktemp -d "$output/code-block-copy.XXXXXX")
+run=$(mktemp -d "$output/$prefix.XXXXXX")
 cd "$run"
 xcodebuild -version > environment.txt
 cat > project.yml <<YAML
-name: CodeBlockCopyAudit
+name: $project
 options:
   deploymentTarget:
     iOS: "14.0"
@@ -31,30 +37,30 @@ targets:
         INFOPLIST_FILE: "$validation/IOSAuditInfo.plist"
         PRODUCT_BUNDLE_IDENTIFIER: com.toutiaoyan.compose.foundation.audit
         OTHER_SWIFT_FLAGS: '\$(inherited) -parse-as-library'
-  CodeBlockCopyUITests:
+  $suite:
     type: bundle.ui-testing
     platform: iOS
     sources:
-      - "$validation/CodeBlockCopyUITests.swift"
+      - "$validation/$suite.swift"
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: ComposeFoundationAudit
 schemes:
-  CodeBlockCopyAudit:
+  $project:
     build:
       targets:
         ComposeFoundationAudit: all
-        CodeBlockCopyUITests: [test]
+        $suite: [test]
     test:
-      targets: [CodeBlockCopyUITests]
+      targets: [$suite]
 YAML
 xcodegen generate --spec project.yml
 xcrun simctl bootstatus "$device" -b | tee simulator-boot.log
-xcodebuild test -project CodeBlockCopyAudit.xcodeproj -scheme CodeBlockCopyAudit \
+xcodebuild test -project "$project.xcodeproj" -scheme "$project" \
     -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
-    -only-testing:CodeBlockCopyUITests -derivedDataPath "$run/build" \
+    "-only-testing:$suite" -derivedDataPath "$run/build" \
     -resultBundlePath "$run/tests.xcresult" CODE_SIGNING_ALLOWED=NO | tee xcodebuild.log
 xcrun xcresulttool get test-results summary --path tests.xcresult > summary.json
 printf 'Results: %s\n' "$run"
