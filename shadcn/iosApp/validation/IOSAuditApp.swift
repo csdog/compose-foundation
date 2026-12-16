@@ -436,7 +436,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         if #available(iOS 16, *), names.contains("button") {
             try ButtonTypographyProbe.verifyDynamicType()
         }
-        if names.contains("switch") {
+        if #available(iOS 15, *), names.contains("switch") {
             try await SwitchDisabledAppearanceProbe.verify(in: root)
         }
         if #available(iOS 16, *), names.contains("textarea") {
@@ -2367,6 +2367,7 @@ private struct SwitchDisabledAppearanceFixture: View {
     }
 }
 
+@available(iOS 15, *)
 @MainActor
 private enum SwitchDisabledAppearanceProbe {
     static func verify(in root: UIViewController) async throws {
