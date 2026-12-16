@@ -93,7 +93,7 @@ private struct NovaSlider: View {
             let thumbX = rightToLeft ? width - filledWidth : filledWidth
 
             let track = ZStack {
-                Capsule().fill(palette.secondary)
+                Capsule().fill(palette.muted)
                     .overlay(alignment: rightToLeft ? .trailing : .leading) {
                         Rectangle().fill(palette.primary).frame(width: filledWidth)
                     }
