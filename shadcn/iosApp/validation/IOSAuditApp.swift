@@ -73,6 +73,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--attachment-group-interaction") {
+            window.rootViewController = UIHostingController(rootView: RheaAttachmentStatesFixture(grouped: true))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--combobox-interaction") {
             window.rootViewController = UIHostingController(rootView: ComboboxInteractionFixture())
             window.makeKeyAndVisible()
@@ -467,6 +473,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 case "button": comparisonCases = [(name, AnyView(ButtonInitialScreenshotFixture()))]
                 case "badge": comparisonCases = [(name, AnyView(BadgeInitialScreenshotFixture()))]
                 case "separator": comparisonCases = [(name, AnyView(SeparatorInitialScreenshotFixture()))]
+                case "attachment", "bubble", "message": comparisonCases = [(name, fixture())]
                 case "sidebar": comparisonCases = [(name, AnyView(SidebarInitialScreenshotFixture()))]
                 case "progress" where hasComparisonPlan:
                     comparisonCases = ProgressScreenshotFixture.Example.allCases.map { example in
@@ -477,7 +484,8 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(palette.background)))]
                 }
-                let useComparisonViewport = ["tabs", "button", "badge", "separator", "sidebar"].contains(name)
+                let useComparisonViewport = ["tabs", "button", "badge", "separator", "attachment", "bubble", "message", "sidebar"]
+                    .contains(name)
                     || (name == "progress" && hasComparisonPlan)
                 for (key, content) in comparisonCases {
                     let host = UIHostingController(rootView: content

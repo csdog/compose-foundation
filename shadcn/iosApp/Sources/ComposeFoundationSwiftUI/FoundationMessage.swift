@@ -41,3 +41,16 @@ public struct Message<Content: View>: View {
         .accessibilityElement(children: .contain)
     }
 }
+
+/// A vertical group of consecutive messages. Each message retains its own alignment and accessibility.
+public struct MessageGroup<Content: View>: View {
+    private let content: Content
+
+    public init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 8) { content }
+    }
+}

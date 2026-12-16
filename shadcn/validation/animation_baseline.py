@@ -31,17 +31,24 @@ def sampling_timeline(platform, case_id, *, from_video=False):
     return case, times, names
 
 
+class InvalidDisplayTimestamps(ValueError):
+    pass
+
+
 def presentation_times(video):
     probe = subprocess.check_output([
         "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
         "-show_entries", "frame=pts_time", "-of", "json", str(video),
     ])
-    frames = json.loads(probe)["frames"]
+    frames = json.loads(probe).get("frames", [])
     if len(frames) < 2 or any("pts_time" not in frame for frame in frames):
-        raise ValueError("Recording must contain display frame timestamps")
-    times = [round(float(frame["pts_time"]) * 1_000_000) for frame in frames]
+        raise InvalidDisplayTimestamps("Recording must contain display frame timestamps")
+    try:
+        times = [round(float(frame["pts_time"]) * 1_000_000) for frame in frames]
+    except (TypeError, ValueError, OverflowError) as error:
+        raise InvalidDisplayTimestamps("Recording contains an invalid display timestamp") from error
     if any(first > second for first, second in zip(times, times[1:])):
-        raise ValueError("Recording display timestamps are out of order")
+        raise InvalidDisplayTimestamps("Recording display timestamps are out of order")
     return times
 
 
@@ -325,12 +332,19 @@ def main():
             parser.error("--video requires either --trigger-ms or --trigger-marker")
         if args.strict:
             parser.error("Live recordings are for visual review. Use test-clock PNGs with --strict.")
-        display_times = presentation_times(args.video)
+        if args.trigger_marker is not None:
+            gap_limit = case.get("maxDisplayGapMsByPlatform", {}).get(args.platform)
+        try:
+            display_times = presentation_times(args.video)
+        except InvalidDisplayTimestamps as error:
+            if args.capture_only and gap_limit is not None:
+                print(error)
+                return 75
+            raise
         if args.trigger_marker is None:
             trigger_us = display_times[0] + args.trigger_ms * 1000
         else:
             trigger_us = find_trigger(args.video, display_times, args.trigger_marker)
-            gap_limit = case.get("maxDisplayGapMsByPlatform", {}).get(args.platform)
             if args.capture_only and gap_limit is not None:
                 largest_gap = longest_display_gap(display_times, trigger_us, trigger_us + 1)
                 if largest_gap > gap_limit:
