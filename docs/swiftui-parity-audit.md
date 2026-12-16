@@ -70,6 +70,8 @@ Nova Kbd 按组件定义使用可缩放的 12 pt medium 字体，截图直接使
 
 当前修订的深浅色需重新 Review。Spinner 还需在模拟器和适用的 macOS 中确认重复切换页面后仍旋转，切换减少动态效果后静止，并通过实际 VoiceOver 核对不定进度角色和标签。iOS 14 和 macOS 11 使用同一外观的自定义进度样式，需单独记录兼容路径的结果。
 
+`KbdGroup` 使用 4 pt 间距组合键帽，跟随系统布局方向。组合内容合并为一个无障碍元素，调用方可设置读法。iPhone 默认与 RTL 各有深浅色截图，快捷键分隔符不参与朗读。当前版本的原生截图与 VoiceOver 待验收。[先前 RTL 截图](https://github.com/csdog/compose-foundation/actions/runs/46126808324/artifacts/15256331515)
+
 ### Progress 默认示例
 
 官方示例在 500 ms 后从 13% 更新到 66%，归档参考图为更新后的状态。SwiftUI Nova 对照完整的 403.2 pt 宽进度条，在 iPhone 17 Pro Max（iOS 26.2）用 440 × 520 共用画布采集。上一轮深浅色各拍两遍，PNG 逐字节一致。原有 38 张 iPhone 17 Pro 截图与上一轮逐字节一致，macOS Swift Package 构建通过。 [上一轮 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46000170133/artifacts/15198731356)

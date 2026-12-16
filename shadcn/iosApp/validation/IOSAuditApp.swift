@@ -288,9 +288,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "chart", "collapsible", "switch", "table", "toast", "tooltip"].contains(name),
+        guard ["accordion", "chart", "collapsible", "kbd", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
-        if !explicit && !["toast", "tooltip"].contains(name) {
+        if !explicit && !["toast", "kbd", "tooltip"].contains(name) {
             // The Table comparison viewport requires the tablet selected by the capture plan.
             if ["chart", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
@@ -322,6 +322,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 else { throw invalidCase }
                 return ("table-\(item.caseName)", item.viewport, {
                     AnyView(TableScreenshotFixture(example: example))
+                })
+            case "kbd":
+                guard item.status == "initial", ["default", "rtl"].contains(item.variant) else { throw invalidCase }
+                return ("kbd-\(item.caseName)", item.viewport, {
+                    AnyView(StatusInitialScreenshotFixture(example: .kbd)
+                        .environment(\.layoutDirection, item.variant == "rtl" ? .rightToLeft : .leftToRight))
                 })
             case "switch":
                 guard let example = SwitchScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
@@ -421,7 +427,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         for name in names.sorted() {
             let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
             if !plannedCaptures.isEmpty {
-                if !["chart", "table", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
+                if !["chart", "kbd", "table", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in plannedCaptures {
                     for dark in [false, true] {
                         try await capturePlannedScreenshot(item, dark: dark, root: root, window: window,
@@ -1193,6 +1199,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let table: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.table?.platformCases?.swiftUIiOS ?? []
+        case "kbd":
+            struct Components: Decodable { let kbd: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.kbd?.platformCases?.swiftUIiOS ?? []
         case "switch":
             struct Components: Decodable {
                 let switchComponent: Component?
@@ -1981,12 +1991,12 @@ private struct StatusInitialScreenshotFixture: View {
             switch example {
             case .kbd:
                 VStack(spacing: 16) {
-                    HStack(spacing: 4) {
+                    KbdGroup {
                         ForEach(["⌘", "⇧", "⌥", "⌃"], id: \.self) { Kbd($0) }
                     }
-                    HStack(spacing: 4) {
+                    KbdGroup {
                         Kbd("Ctrl")
-                        Text("+").font(.system(size: 14, design: .monospaced))
+                        Text("+").font(.system(size: 14, design: .monospaced)).accessibilityHidden(true)
                         Kbd("B")
                     }
                 }
