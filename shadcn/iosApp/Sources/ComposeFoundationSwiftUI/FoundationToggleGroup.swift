@@ -9,6 +9,9 @@ public struct ToggleGroup<Value: Hashable>: View {
     private let choices: [Choice<Value>]
     private let allowsMultiple: Bool
     private let allowsEmpty: Bool
+    private let variant: ToggleVariant?
+    private let size: ToggleSize
+    private let label: ((Choice<Value>) -> AnyView)?
 
     public init(
         _ choices: [Choice<Value>],
@@ -20,35 +23,69 @@ public struct ToggleGroup<Value: Hashable>: View {
         self._selection = selection
         self.allowsMultiple = allowsMultiple
         self.allowsEmpty = allowsEmpty
+        self.variant = nil
+        self.size = .regular
+        self.label = nil
+    }
+
+    public init<Label: View>(
+        _ choices: [Choice<Value>],
+        selection: Binding<Set<Value>>,
+        variant: ToggleVariant,
+        size: ToggleSize = .regular,
+        allowsMultiple: Bool = false,
+        allowsEmpty: Bool = true,
+        @ViewBuilder label: @escaping (Choice<Value>) -> Label
+    ) {
+        self.choices = choices
+        self._selection = selection
+        self.allowsMultiple = allowsMultiple
+        self.allowsEmpty = allowsEmpty
+        self.variant = variant
+        self.size = size
+        self.label = { AnyView(label($0)) }
     }
 
     public var body: some View {
         let palette = theme.palette(for: colorScheme)
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
+        let appearance = variant ?? (theme.preset == .nova ? .plain : nil)
 
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 2) {
                 ForEach(choices) { choice in
-                    let selected = selection.contains(choice.value)
-                    Button {
-                        toggle(choice.value)
-                    } label: {
-                        Text(choice.title)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundColor(selected ? palette.primaryForeground : palette.foreground)
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 44)
-                            .background(shape.fill(selected ? palette.primary : .clear))
-                            .contentShape(Rectangle())
+                    if let appearance {
+                        let pressed = Binding(
+                            get: { selection.contains(choice.value) },
+                            set: { if $0 != selection.contains(choice.value) { toggle(choice.value) } }
+                        )
+                        Shadcn.Toggle(isOn: pressed, variant: appearance, size: size) {
+                            if let label { label(choice) } else { Text(choice.title) }
+                        }
+                        .accessibilityLabel(Text(choice.title))
+                        .disabled(!choice.isEnabled)
+                    } else {
+                        let selected = selection.contains(choice.value)
+                        Button {
+                            toggle(choice.value)
+                        } label: {
+                            Text(choice.title)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundColor(selected ? palette.primaryForeground : palette.foreground)
+                                .padding(.horizontal, 10)
+                                .frame(minHeight: 44)
+                                .background(shape.fill(selected ? palette.primary : .clear))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        .disabled(!choice.isEnabled)
+                        .opacity(isEnabled && choice.isEnabled ? 1 : 0.5)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
                     }
-                    .buttonStyle(PlainButtonStyle())
-                    .disabled(!choice.isEnabled)
-                    .opacity(isEnabled && choice.isEnabled ? 1 : 0.5)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
-            .padding(3)
-            .background(shape.fill(palette.secondary))
+            .padding(appearance == nil ? 3 : 0)
+            .background(shape.fill(appearance == nil ? palette.secondary : .clear))
         }
     }
 
