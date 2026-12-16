@@ -288,9 +288,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "chart", "collapsible", "switch", "table", "toast", "tooltip"].contains(name),
+        guard ["accordion", "chart", "alert-dialog", "collapsible", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
-        if !explicit && !["toast", "tooltip"].contains(name) {
+        if !explicit && !["alert-dialog", "toast", "tooltip"].contains(name) {
             // The Table comparison viewport requires the tablet selected by the capture plan.
             if ["chart", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
@@ -333,6 +333,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let viewport = CGSize(width: item.viewport[0], height: item.viewport[1])
                 return ("toast-\(item.caseName)", item.viewport, {
                     AnyView(ToastScreenshotFixture(example: example, viewport: viewport))
+                })
+            case "alert-dialog":
+                guard item.variant == "default", item.status == "initial" || item.status == "open" else {
+                    throw invalidCase
+                }
+                return ("alert-dialog-\(item.caseName)", item.viewport, {
+                    AnyView(AlertDialogScreenshotFixture(isOpen: item.status == "open"))
                 })
             case "tooltip":
                 guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
@@ -421,7 +428,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         for name in names.sorted() {
             let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
             if !plannedCaptures.isEmpty {
-                if !["chart", "table", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
+                if !["chart", "alert-dialog", "table", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in plannedCaptures {
                     for dark in [false, true] {
                         try await capturePlannedScreenshot(item, dark: dark, root: root, window: window,
@@ -1203,6 +1210,13 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let toast: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.toast?.platformCases?.swiftUIiOS ?? []
+        case "alert-dialog":
+            struct Components: Decodable {
+                let alertDialog: Component?
+                enum CodingKeys: String, CodingKey { case alertDialog = "alert-dialog" }
+            }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.alertDialog?.platformCases?.swiftUIiOS ?? []
         case "tooltip":
             struct Components: Decodable { let tooltip: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
@@ -1961,6 +1975,34 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct AlertDialogScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen: Bool
+
+    init(isOpen: Bool) {
+        _isOpen = State(initialValue: isOpen)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return Button("Show Dialog") { isOpen = true }
+            .buttonStyle(Shadcn.ButtonStyle(.outline))
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+            .frame(width: 720, height: 520, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .modifier(AlertDialog(
+                isPresented: $isOpen, title: "Are you absolutely sure?",
+                message: "This action cannot be undone. This will permanently delete your account from our servers.",
+                size: .regular, onConfirm: {}
+            ))
+            .shadcnTheme(theme)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
     }
 }
 

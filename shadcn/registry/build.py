@@ -19,6 +19,7 @@ SWIFT_FILENAMES = {
     "switch": "FoundationSwitchStyle.swift",
 }
 SWIFT_SUPPORT_FILES = {
+    "alert-dialog": ("FoundationButtonStyle.swift",),
     "calendar": ("FoundationCalendarSelection.swift", "FoundationCalendarNavigation.swift"),
     "code-block": ("FoundationButtonStyle.swift",),
     "combobox": ("FoundationSearchTextField.swift",),
