@@ -113,6 +113,24 @@ def main():
         subprocess.run([*client, "text", text], check=True, timeout=10)
         expect(value, preset=preset)
     expect_ring(args.device, visible=True)
+    subprocess.run(
+        ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
+         "--numeric-otp-interaction", "--otp-accessibility-size", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+        check=True,
+        timeout=15,
+    )
+    accessible_field = expect("empty")
+    accessible_frame = accessible_field["frame"]
+    assert accessible_frame["height"] > frame["height"], (accessible_frame, frame)
+    x = round(accessible_frame["x"] + accessible_frame["width"] / 2)
+    y = round(accessible_frame["y"] + accessible_frame["height"] / 2)
+    subprocess.run([*client, "tap", str(x), str(y)], check=True, timeout=10)
+    accessible_ring = expect_ring(args.device, visible=True)
+    assert accessible_ring[3] - accessible_ring[1] > first_ring[3] - first_ring[1], (accessible_ring, first_ring)
+    subprocess.run([*client, "text", "123456"], check=True, timeout=10)
+    expect("123456")
+    print("PASS: Accessibility text size grows the Nova slots and preserves numeric entry.")
+
     print("PASS: The OTP field continues accepting input after Nova → Vega → Nova without another tap.")
     print("PASS: One named numeric OTP field accepts touch and updates its binding from either group.")
     print("PASS: The first and last active slots show both horizontal focus edges above the group border.")
