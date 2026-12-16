@@ -171,7 +171,7 @@
       },
       "reference": "apps/v4/examples/base/calendar-demo.tsx",
       "visual": "compare the Nova day grid, month/year captions, the two-month range, and Arabic RTL",
-      "behavior": "navigate through reachable month and year options while preserving the selected range and bounds",
+      "behavior": "navigate through month and year menus without changing the date selection, and preserve navigation bounds",
       "accessibility": "named caption controls with current values, selected menu options, and selected dates",
       "motion": "static settled frames"
     },

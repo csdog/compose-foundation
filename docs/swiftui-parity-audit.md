@@ -140,6 +140,12 @@ Command Dialog 复用平台对话框。iOS 使用居中面板，macOS 使用系�
 
 内联 Command 和 Command Dialog 可设置加载文字与固定页脚。加载中保留已匹配动作，没有匹配时以加载提示替代空状态，页脚仍可操作。逐项注册的快捷键可触发视口外的匹配项，过滤掉或禁用的动作不会触发。iPad 增加加载、页脚和快捷键面板深浅色截图。当前提交的 macOS 快捷键及 iPhone 搜索、加载和页脚回归，以及 VoiceOver 朗读仍待验收。
 
+### Calendar 月份与年份选择回归
+
+Calendar 的原生月份和年份选择已由 #110 合入。本次补齐 iPhone 触控专项，验证当前项勾选、双月视口边界，以及切换月份和年份后保留日期范围。末尾视口验证首个月份菜单会为第二个月留出空间。手动运行 Component baselines 的 `review`、`swiftui-ios`、`calendar` 可复验。
+
+保留已合入旧分支的 Command Dialog 快速重开及关闭回调回归。用 `command` 的 SwiftUI Review 验证退出动画中重开后恢复搜索焦点、最终关闭回调只触发一次，以及关闭后画面复原。当前提交的 iOS 原生回归与 VoiceOver 待验收。
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |

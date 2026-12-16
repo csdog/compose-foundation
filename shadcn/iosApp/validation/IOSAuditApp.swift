@@ -159,11 +159,14 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
-        let compactCommandDialog = ProcessInfo.processInfo.arguments.contains("--command-dialog-footer-interaction")
-        if compactCommandDialog || ProcessInfo.processInfo.arguments.contains("--command-dialog-interaction") {
-            window.rootViewController = UIHostingController(
-                rootView: CommandDialogInteractionFixture(compact: compactCommandDialog)
-            )
+        let commandDialogArguments = ProcessInfo.processInfo.arguments
+        let compactCommandDialog = commandDialogArguments.contains("--command-dialog-footer-interaction")
+        if compactCommandDialog || commandDialogArguments.contains("--command-dialog-interaction") {
+            window.rootViewController = UIHostingController(rootView: CommandDialogInteractionFixture(
+                reopenAfterAction: commandDialogArguments.contains("--command-dialog-reopen"),
+                focusSearchOnOpen: !commandDialogArguments.contains("--command-dialog-focus-close"),
+                compact: compactCommandDialog
+            ))
             window.makeKeyAndVisible()
             return
         }
@@ -2263,22 +2266,50 @@ private struct CommandInteractionFixture: View {
 }
 
 private struct CommandDialogInteractionFixture: View {
+    let reopenAfterAction: Bool
+    let focusSearchOnOpen: Bool
     let compact: Bool
     @State private var presented = false
     @State private var result = "No action"
+    @State private var actionCount = 0
+    @State private var dismissalCount = 0
+    @State private var reopenDelayMilliseconds = 0
+    @State private var dismissalsBeforeFinalClose = -1
+
+    private var presentation: Binding<Bool> {
+        Binding(get: { presented }, set: { value, transaction in
+            if !value && presented && reopenDelayMilliseconds > 0 {
+                dismissalsBeforeFinalClose = dismissalCount
+            }
+            $presented.transaction(transaction).wrappedValue = value
+        })
+    }
 
     var body: some View {
         let entries: [Choice<String>] = compact ? (1...30).map {
             Choice("Command \($0)", value: "Command \($0)")
         } : [.init("Calendar", value: "Calendar")]
-        let dialog = CommandDialog(isPresented: $presented, sections: [
+        let dialog = CommandDialog(isPresented: presentation, sections: [
             .init(id: "suggestions", title: "Suggestions", actions: entries),
             .init(id: "settings", title: "Settings", actions: [.init("Billing", value: "Billing")]),
-        ]) { result = $0 }
+        ], focusSearchOnOpen: focusSearchOnOpen, onDismiss: { dismissalCount += 1 }) { selection in
+            result = selection
+            actionCount += 1
+            if reopenAfterAction && actionCount == 1 {
+                let start = ProcessInfo.processInfo.systemUptime
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(48)) {
+                    reopenDelayMilliseconds = Int((ProcessInfo.processInfo.systemUptime - start) * 1_000)
+                    presented = true
+                }
+            }
+        }
         return VStack(spacing: 16) {
             SwiftUI.Button("Open command palette") { presented = true }
                 .keyboardShortcut("j")
-            Text(result).accessibilityIdentifier("command-dialog-result")
+                .accessibilityValue("\(actionCount),\(dismissalsBeforeFinalClose),\(dismissalCount),\(reopenDelayMilliseconds)")
+            if !reopenAfterAction {
+                Text(result).accessibilityIdentifier("command-dialog-result")
+            }
             Spacer(minLength: 0)
         }
         .padding(24)

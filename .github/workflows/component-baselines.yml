@@ -676,7 +676,7 @@ jobs:
           grep -Fxq 'PASS: Command shortcuts respect filtering and disabled states; loading preserves results and its fixed footer' "$log"
 
       - name: Verify menu touch interaction on iOS
-        if: github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu","command"]'), inputs.component)
+        if: github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu","command","calendar"]'), inputs.component)
         timeout-minutes: ${{ inputs.component == 'command' && 10 || 7 }}
         env:
           MENU_COMPONENT: ${{ inputs.component }}
@@ -686,6 +686,7 @@ jobs:
             dropdown-menu) test_class=DropdownMenuUITests ;;
             context-menu) test_class=ContextMenuUITests ;;
             command) test_class=CommandUITests ;;
+            calendar) test_class=CalendarUITests ;;
             *) exit 1 ;;
           esac
           validation=shadcn/iosApp/validation
@@ -699,14 +700,14 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/menu-interaction.xcresult" \
             CODE_SIGNING_ALLOWED=NO
       - name: Export menu interaction screenshots
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu","command"]'), inputs.component) }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu","command","calendar"]'), inputs.component) }}
         run: |
           result="$RUNNER_TEMP/menu-interaction.xcresult"
           if [[ -s "$result/Info.plist" ]]; then
             xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/menu-interaction-attachments"
           fi
       - name: Upload menu interaction screenshots
-        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu","command"]'), inputs.component) }}
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.update == 'review' && contains(fromJSON('["dropdown-menu","context-menu","command","calendar"]'), inputs.component) }}
         uses: actions/upload-artifact@v7
         with:
           name: swiftui-${{ inputs.component }}-interaction
