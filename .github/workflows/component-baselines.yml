@@ -519,6 +519,34 @@ jobs:
         if: contains(needs.baseline.outputs.matrix, '"progress"')
         run: bash shadcn/iosApp/validation/verify_progress_motion_macos.sh "$RUNNER_TEMP/progress-motion" hosted-modes
 
+      - name: Verify Menubar and Navigation Menu keyboard interaction on macOS
+        if: contains(needs.baseline.outputs.matrix, '"menubar"')
+        timeout-minutes: 3
+        run: |
+          swiftui=shadcn/iosApp
+          sources="$swiftui/Sources/ComposeFoundationSwiftUI"
+          app="$RUNNER_TEMP/MenuKeyboardAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string MenuKeyboardAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.menu-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$sources"/*.swift \
+            "$swiftui/validation/MacMenuKeyboardAudit.swift" -o "$app/Contents/MacOS/MenuKeyboardAudit"
+          failed=0
+          for mode in ltr rtl navigation navigation-rtl; do
+            args=(--ltr)
+            if [[ "$mode" == navigation* ]]; then args+=(--navigation); fi
+            if [[ "$mode" == *rtl ]]; then args+=(--rtl); fi
+            log="$RUNNER_TEMP/menu-$mode.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "${args[@]}" || failed=1
+            cat "$log"
+            grep -q '^PASS ' "$log" || failed=1
+          done
+          exit "$failed"
+
       - name: Verify Tooltip hover timing and dismissal on macOS
         if: contains(needs.baseline.outputs.matrix, '"tooltip"')
         timeout-minutes: 2

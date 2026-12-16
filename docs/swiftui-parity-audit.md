@@ -387,6 +387,16 @@ bash shadcn/iosApp/validation/with_simulator_hid.sh "$simulator_udid" \
 
 iPhone 17 Pro／iOS 26.2 实测暂停跟随时，第 44 条消息保持在 y=502.8 pt。继续追加期间可以暂停。停止后点击“跳到最新”，第 1,364 条消息完整可见并恢复跟随。 [iPhone 实测日志](https://github.com/csdog/compose-foundation/actions/runs/47025365829/artifacts/15682285093)
 
+### Menubar Nova 默认和阿拉伯语 RTL
+
+对照 shadcn Base UI / Nova 的 `menubar-demo.tsx`、RTL 示例及同版本样式。Nova 菜单栏使用 3 pt 水平内边距、2 pt 触发器间距和可缩放的 14 pt Medium 字号。展开及指针悬停使用次要表面色，键盘焦点由现有焦点环显示。iOS 触发器保留至少 44 pt 高的点击区域，macOS 菜单栏至少高 32 pt。
+
+历史 macOS 实际窗口的 Menubar LTR、Menubar RTL 和 Navigation Menu LTR 均通过完整键盘回归。三个启用组与一个禁用组验证了正确的移动方向、禁用组及禁用项跳过、Return 只执行目标操作、Escape 归还焦点、整组禁用后关闭。[macOS 键盘日志](https://github.com/csdog/compose-foundation/actions/runs/46085948252/job/140795596981)
+
+历史集成在 iPad mini（A17 Pro，iOS 26.2）上的 4 张 720 × 520 候选图复拍逐字节一致。LTR 与阿拉伯语 RTL 审核用例的菜单栏宽 288 pt，高 44 pt，shadcn 对照为 288 × 32 CSS px。两边浅色画布为 `#FFFFFF`，深色为 `#0A0A0A`。截图应用以 iOS 14 模拟器部署目标编译。[iOS 截图与参考图](https://github.com/csdog/compose-foundation/actions/runs/46085948252/artifacts/15239227471)
+
+当前候选使用 Nova 主题配色，需复验 iOS 默认与 RTL 截图及 macOS 的两种布局方向。
+
 ### Tooltip 样式、悬停与关闭
 
 对照 shadcn Base UI / Nova 的 `tooltip-demo.tsx`，保留 Hover 按钮和 Add to library 提示。Nova 使用反色圆角气泡、指向触发器的箭头和可配置的悬停延迟。原初始化器继续可用。iOS 保留长按和原生无障碍提示，macOS 的非 Nova 原有调用沿用系统帮助。调用方也可以绑定显示状态，例如在已有键盘焦点状态变化时显示提示。
