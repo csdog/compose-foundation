@@ -814,7 +814,7 @@ private struct NavigationMenuScreenshotFixture: View {
                          actions: [.init(id: "resources", title: rightToLeft ? "الموارد" : "Resources") {}])),
             .link(id: "docs", title: rightToLeft ? "الوثائق" : "Docs", destination: URL(string: "https://ui.shadcn.com/docs")!),
         ])
-        .frame(width: rightToLeft ? 216 : 320)
+        .frame(width: 320)
         .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
         .shadcnTheme(theme)
         .padding(24)
