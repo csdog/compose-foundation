@@ -206,11 +206,29 @@ enum MacProgressMotionAudit {
     }
 
     private static func matchingStockReversal(_ state: ProgressMotionState, at width: CGFloat) async -> Reversal? {
-        // Retry if the presentation layer advances past the matching width between reads.
+        var lastIncompleteReversal: Reversal?
         for _ in 0..<4 {
-            if let reversal = await captureReversal(state, at: width) { return reversal }
+            guard let reversal = await captureReversal(state, at: width) else { continue }
+            if !missedTurnSample(reversal.samples, startingAt: reversal.before) { return reversal }
+            lastIncompleteReversal = reversal
+            print("Retrying the stock reversal after a sampling gap around the turn")
         }
-        return nil
+        return lastIncompleteReversal
+    }
+
+    private static func missedTurnSample(_ samples: [WidthSample], startingAt width: CGFloat) -> Bool {
+        let deadline = Duration.milliseconds(80)
+        var previous: WidthSample = (.zero, width)
+        var peak = width
+        for sample in samples {
+            if sample.width < peak - 3 {
+                return previous.elapsed <= deadline && sample.elapsed > deadline
+                    && sample.elapsed - previous.elapsed > .milliseconds(32)
+            }
+            peak = max(peak, sample.width)
+            previous = sample
+        }
+        return false
     }
 
     private static func qualifyingStockRise(_ samples: [WidthSample], from initial: CGFloat) -> Bool {

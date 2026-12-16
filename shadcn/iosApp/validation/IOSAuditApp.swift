@@ -289,11 +289,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
         guard ["accordion", "chart", "aspect-ratio", "avatar", "breadcrumb", "collapsible", "empty",
-               "hover-card", "input-group", "item", "pagination", "scroll-area", "switch", "table", "toast"].contains(name),
+               "hover-card", "input-group", "item", "pagination", "scroll-area", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
-        if !explicit && name != "toast" {
-            // The Table comparison viewport requires the tablet selected by the capture plan.
-            if ["chart", "avatar", "empty", "input-group", "item", "pagination", "scroll-area", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+        if !explicit && !["toast", "tooltip"].contains(name) {
+            // These cases require the simulator selected by the capture plan.
+            if ["chart", "aspect-ratio", "avatar", "empty", "input-group", "item", "pagination", "scroll-area", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -389,6 +389,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 return ("toast-\(item.caseName)", item.viewport, {
                     AnyView(ToastScreenshotFixture(example: example, viewport: viewport))
                 })
+            case "tooltip":
+                guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
+                return ("tooltip-\(item.caseName)", item.viewport, {
+                    AnyView(TooltipScreenshotFixture(isOpen: item.status == "open"))
+                })
             default:
                 throw invalidCase
             }
@@ -413,7 +418,15 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             host.removeFromParent()
         }
         root.view.layoutIfNeeded()
-        try await Task.sleep(nanoseconds: 32_000_000)
+        let capturesHoverCard = item.filename.hasPrefix("hover-card-")
+        try await Task.sleep(nanoseconds: capturesHoverCard ? 200_000_000 : 32_000_000)
+        let surfaces = capturesHoverCard ? popoverWindows(relativeTo: window) : []
+        let expectsPopover = capturesHoverCard && item.filename.hasSuffix("-open")
+        guard surfaces.count == (expectsPopover ? 1 : 0) else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [
+                NSLocalizedDescriptionKey: "Unexpected overlay window count for \(item.filename): \(surfaces.count)"
+            ])
+        }
 
         var bounds = root.view.bounds
         guard CGFloat(item.viewport[0]) <= bounds.width, CGFloat(item.viewport[1]) <= bounds.height else {
@@ -429,6 +442,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         var captureSucceeded = false
         let image = UIGraphicsImageRenderer(bounds: bounds, format: format).image { _ in
             captureSucceeded = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
+            captureSucceeded = drawPopoverWindows(surfaces, in: bounds) && captureSucceeded
         }
         guard captureSucceeded, let data = image.pngData() else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: item.filename])
@@ -471,7 +485,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         for name in names.sorted() {
             let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
             if !plannedCaptures.isEmpty {
-                if !["chart", "table", "toast"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
+                if !["chart", "table", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in plannedCaptures {
                     for dark in [false, true] {
                         try await capturePlannedScreenshot(item, dark: dark, root: root, window: window,
@@ -671,9 +685,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         root.view.layoutIfNeeded()
         try await Task.sleep(nanoseconds: 200_000_000)
 
-        let surfaces = window.windowScene?.windows.filter {
-            $0 !== window && !$0.isHidden && $0.windowLevel.rawValue == window.windowLevel.rawValue + 1
-        } ?? []
+        let surfaces = popoverWindows(relativeTo: window)
         guard surfaces.count == (item.status.isOpen ? 1 : 0),
               item.viewport.count == 2,
               item.viewport[0] == Int(root.view.bounds.width),
@@ -688,20 +700,33 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         var rendered = false
         let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             rendered = root.view.drawHierarchy(in: root.view.bounds, afterScreenUpdates: true)
-            for surface in surfaces {
-                let overlayFormat = UIGraphicsImageRendererFormat()
-                overlayFormat.scale = 1
-                overlayFormat.preferredRange = .standard
-                let overlay = UIGraphicsImageRenderer(size: size, format: overlayFormat).image { _ in
-                    rendered = surface.drawHierarchy(in: surface.bounds, afterScreenUpdates: true) && rendered
-                }
-                overlay.draw(at: .zero)
-            }
+            rendered = drawPopoverWindows(surfaces, in: CGRect(origin: .zero, size: size)) && rendered
         }
         guard rendered, let data = image.pngData() else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: name])
         }
         try data.write(to: outputDirectory.appendingPathComponent(name + ".png"))
+    }
+
+    private func popoverWindows(relativeTo window: UIWindow) -> [UIWindow] {
+        window.windowScene?.windows.filter {
+            $0 !== window && !$0.isHidden && $0.windowLevel.rawValue == window.windowLevel.rawValue + 1
+        } ?? []
+    }
+
+    private func drawPopoverWindows(_ surfaces: [UIWindow], in viewport: CGRect) -> Bool {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        format.opaque = false
+        var drawn = true
+        for surface in surfaces {
+            let overlay = UIGraphicsImageRenderer(bounds: viewport, format: format).image { _ in
+                drawn = surface.drawHierarchy(in: surface.bounds, afterScreenUpdates: true) && drawn
+            }
+            overlay.draw(at: viewport.origin)
+        }
+        return drawn
     }
 }
 
@@ -1812,6 +1837,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let toast: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.toast?.platformCases?.swiftUIiOS ?? []
+        case "tooltip":
+            struct Components: Decodable { let tooltip: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.tooltip?.platformCases?.swiftUIiOS ?? []
         default:
             return []
         }
@@ -2566,6 +2595,28 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct TooltipScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen: Bool
+
+    init(isOpen: Bool) {
+        _isOpen = State(initialValue: isOpen)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return Button("Hover") {}
+            .buttonStyle(Shadcn.ButtonStyle(.outline))
+            .modifier(Tooltip("Add to library", isPresented: $isOpen, side: .bottom))
+            .shadcnTheme(theme)
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
     }
 }
 
