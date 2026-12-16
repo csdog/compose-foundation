@@ -21,6 +21,8 @@ SwiftUI 的公开组件和 slot 使用 Compose 的拼写，例如 `SheetTrigger`
 
 验收 Nova Calendar 多月布局时，在 LTR 和 RTL 中分别切换同排与堆叠。月份标题在同排对齐，前后两枚按钮位于首行的逻辑起点和终点。键盘聚焦下一月按钮后实际拖动 macOS 窗口边缘，检查原焦点保持、一次按键只推进一个月、所选日期保持原值。月份和年份菜单分别验证范围过滤、方向键高亮、Return 选择和 Escape 退出。
 
+iPad 的 Calendar 日期网格需分别复验普通硬件键盘和系统「完全键盘控制」。旧版在普通模式下通过方向键跨月、Return 和 Space 提交，开启完全键盘控制后日期网格未通过同样的焦点和激活路径。普通模式复验使用 `shadcn/iosApp/validation/verify_calendar_keyboard.py`，传入模拟器 UDID 和 idb companion 地址。完全键盘控制和 VoiceOver 按当前版本实测更新。[普通硬件键盘记录](https://github.com/csdog/compose-foundation/actions/runs/46114246221/job/140884398533) · [完全键盘控制对照](https://github.com/csdog/compose-foundation/actions/runs/46128710323/job/140929013721)
+
 ## Code Block 复制按钮验收
 
 `CodeBlockCopyButton` 使用 Compose 的 slot 名称，可放入调用方的代码块标题或操作区。用 Swift Package 和独立 SwiftUI registry 验证公开入口。保留 iOS 14、macOS 11 的部署目标。用包含空白、换行和 Unicode 的内容验证剪贴板逐字节一致。核对复制后的可访问性标签和反馈，反馈应在超时、视图离开或输入字节改变时复位。输入替换用 Unicode 规范等价但 UTF-8 字节不同的文本。禁用后激活按钮，剪贴板应保留原内容。在 iPhone 模拟器和 macOS 原生窗口分别验收适用行为。
