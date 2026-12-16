@@ -62,13 +62,17 @@ Badge 对照官方 Nova 示例的 Badge、Secondary、Destructive、Outline 整�
 
 较早的 Geist 和调色板覆盖用例在 iPhone 17 Pro（iOS 26.2）对深浅色各拍两遍，四个用例均可复拍。当前用例使用默认 Nova 配色和原生字体。Badge 从 12 pt / medium 起按 Dynamic Type 缩放，macOS 排版回归检查祖先字号和标签自己的字体。默认 Nova 的 Badge 和 Separator 深浅色四张实拍已复拍一致。macOS 排版回归确认 Badge 组件字号不会被祖先字体覆盖，并保留标签显式字体。 [iOS 复拍](https://github.com/csdog/compose-foundation/actions/runs/46393385036/job/141761281483) · [macOS 排版](https://github.com/csdog/compose-foundation/actions/runs/46394588148/job/141783562307)
 
+### Alert Dialog 退场动效复核
+
+macOS 专项验证退出动画仍挂载面板时会拦截鼠标按下和抬起，移除后恢复背景交互。其余用例验证更换预设、退出中重开并恢复面板焦点、最终关闭只通知一次，以及系统减少动态效果与调用方禁用动画。原生日志由 Component baselines 保留七天。本地可执行 `bash shadcn/iosApp/validation/verify_alert_dialog_exit_macos.sh <日志目录> normal` 或 `reduced`，按所选用例启用相应的系统设置。当前提交的原生检查待验收。[先前 iPhone 快速重开](https://github.com/csdog/compose-foundation/actions/runs/46635357154)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
 | --- | --- |
 | accordion | 支持单开或多开、禁用项、绑定展开集合。Compose 另有横向布局和独立组装的触发器、面板。 |
 | alert | 标题、说明、图标、操作和 destructive 样式齐备。Compose 可用多个独立 slot 自定义排布。 |
-| alert-dialog | 支持系统确认框及可选的居中面板。常规、紧凑、媒体和紧凑媒体示例覆盖深浅色。RTL、iOS 触控、关闭后的焦点恢复和 VoiceOver 待验收。 |
+| alert-dialog | 支持系统确认框及可选的居中面板。常规、紧凑、媒体、紧凑媒体和阿拉伯语 RTL 示例覆盖深浅色。调用方可以在 dismiss 后归还触发器焦点。iOS 触控、iOS 焦点恢复和 VoiceOver 待验收。 |
 | aspect-ratio | 固定宽高比、裁剪，非法比例回退到 1:1。窄容器和无界布局的精确测量规则需另行比较。 |
 | attachment | 有上传进度、处理、失败和完成状态，并支持移除。缺少 Compose 的尺寸、纵向布局、附件组与预览触发器。 |
 | avatar | 支持本地 `Image` 和姓名首字母回退。缺少内建异步 URL 加载、错误状态、徽标和头像组。 |
@@ -420,3 +424,15 @@ Nova 纵排媒体与标题的间距来自 6 pt 标题组行距与 8 pt 媒体下
 历史 macOS 实际窗口复跑遮罩点击、初始 Return 取消、Escape 和单次确认。RTL、iOS 触控、触发器焦点恢复和 VoiceOver 待验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46070366785/job/140745676384)
 
 2026-12-03，macOS 15.8.2 的同机审核用显式 sRGB 位图复验了媒体角色。Nova 的 `muted` 测试色在窗口缓存和独立渲染中分别命中 1387 和 1385 个像素，Vega 的 `secondary` 测试色分别命中 1427 和 1425 个像素，两种方案中的非预期颜色均为零。常规回归采用同一采样方式，覆盖两个主题的颜色角色。[macOS 同机验证](https://github.com/csdog/compose-foundation/actions/runs/47008817889/job/143921030594)
+
+### Alert Dialog 阿拉伯语和关闭后的焦点
+
+对照 `alert-dialog-rtl.tsx`。两个触发器右对齐，原生 RTL 布局镜像常规面板的文字和操作顺序，紧凑面板使用居中蓝牙图标及并排操作。对应的四张 shadcn 展开参考通过官方示例采集，复拍逐字节一致。[上游参考 PR](https://github.com/csdog/compose-foundation-baselines/pull/10)
+
+面板的 `.onDismiss { ... }` 在关闭并重新启用背景后回调，调用方可以把键盘焦点归还给实际触发器。确认和取消仍各自使用原回调，外部绑定关闭只报告 dismiss。
+
+历史集成在 iPad mini（A17 Pro，iOS 26.2）上以 720 × 520 画布采集 22 张深浅色图，复拍逐字节一致。此前 16 张图也与上一轮逐字节一致。RTL 两种展开图的确认按钮都在取消按钮左侧。紧凑版阿拉伯语说明在 SwiftUI 折成两行，参考为一行，面板上下边缘各相差约 11–13 pt。使用参考 PR 的图生成了所有 22 个用例的 shadcn 差异图。[iOS 截图附件](https://github.com/csdog/compose-foundation/actions/runs/46071762772/artifacts/15232789578)
+
+历史 macOS 实际窗口验证初始 Return 执行取消、Escape 关闭、确认以及外部绑定关闭。每次关闭后，触发器重新收到用于打开面板的键盘事件。回归还通过了遮罩拦截及确认和取消回调次数检查。iOS 触控、iOS 键盘焦点恢复和 VoiceOver 待验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46071762772/job/140750197594)
+
+当前提交需复验阿拉伯语截图和 macOS 关闭后的焦点恢复。
