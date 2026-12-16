@@ -288,11 +288,11 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "chart", "alert-dialog", "collapsible", "switch", "table", "toast", "tooltip"].contains(name),
+        guard ["accordion", "alert-dialog", "chart", "collapsible", "drawer", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && !["alert-dialog", "toast", "tooltip"].contains(name) {
-            // The Table comparison viewport requires the tablet selected by the capture plan.
-            if ["chart", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
+            // These comparison viewports require the tablet selected by the capture plan.
+            if ["chart", "drawer", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
             }) {
                 return []
@@ -333,6 +333,13 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let viewport = CGSize(width: item.viewport[0], height: item.viewport[1])
                 return ("toast-\(item.caseName)", item.viewport, {
                     AnyView(ToastScreenshotFixture(example: example, viewport: viewport))
+                })
+            case "drawer":
+                guard item.variant == "default", item.status == "initial" || item.status == "open" else {
+                    throw invalidCase
+                }
+                return ("drawer-\(item.caseName)", item.viewport, {
+                    AnyView(DrawerScreenshotFixture(isOpen: item.status == "open"))
                 })
             case "alert-dialog":
                 switch (item.variant, item.status) {
@@ -440,7 +447,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         for name in names.sorted() {
             let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
             if !plannedCaptures.isEmpty {
-                if !["chart", "alert-dialog", "table", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
+                if !["alert-dialog", "chart", "drawer", "table", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in plannedCaptures {
                     for dark in [false, true] {
                         try await capturePlannedScreenshot(item, dark: dark, root: root, window: window,
@@ -1222,6 +1229,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let toast: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.toast?.platformCases?.swiftUIiOS ?? []
+        case "drawer":
+            struct Components: Decodable { let drawer: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.drawer?.platformCases?.swiftUIiOS ?? []
         case "alert-dialog":
             struct Components: Decodable {
                 let alertDialog: Component?
@@ -1987,6 +1998,99 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct DrawerScreenshotFixture: View {
+    private struct Delivery: Identifiable {
+        let id: String
+        let title: String
+        let description: String
+    }
+
+    private let deliveries = [
+        Delivery(id: "asap", title: "Standard delivery", description: "25–35 min · Driver assigned now"),
+        Delivery(id: "5-00", title: "5:00 PM – 5:15 PM", description: "Prep starts at 4:45 PM"),
+        Delivery(id: "5-30", title: "5:30 PM – 5:45 PM", description: "Good if you're heading home"),
+        Delivery(id: "6-00", title: "6:00 PM – 6:15 PM", description: "Most popular · High demand"),
+        Delivery(id: "6-30", title: "6:30 PM – 6:45 PM", description: "Last slot before kitchen closes"),
+    ]
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var isOpen: Bool
+    @State private var selection = "asap"
+
+    init(isOpen: Bool) {
+        _isOpen = State(initialValue: isOpen)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .rhea)
+        let palette = theme.palette(for: scheme)
+        return DrawerTrigger("Open Drawer", isPresented: $isOpen, variant: .secondary)
+            .padding(.top, 18)
+            .padding(.horizontal, 24)
+            .frame(width: 720, height: 520, alignment: .topLeading)
+            .background(palette.background)
+            .modifier(Drawer(
+                isPresented: $isOpen, title: "Pick a delivery time",
+                description: "We'll prepare your order as soon as possible.", closeTitle: "Cancel"
+            ) {
+                DrawerClose {
+                    Text("Confirm Delivery Time").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(Shadcn.ButtonStyle(.primary))
+            } panel: {
+                VStack(spacing: 8) {
+                    ForEach(deliveries) { delivery in
+                        deliveryRow(delivery, palette: palette)
+                    }
+                }
+            })
+            .shadcnTheme(theme)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.background)
+            .ignoresSafeArea()
+    }
+
+    private func deliveryRow(_ delivery: Delivery, palette: Palette) -> some View {
+        let selected = selection == delivery.id
+        let shape = RoundedRectangle(cornerRadius: 20)
+        return Button {
+            selection = delivery.id
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(delivery.title).font(.system(size: 14, weight: .medium))
+                        if delivery.id == "asap" {
+                            Text("Fastest")
+                                .font(.system(size: 12, weight: .medium))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(palette.secondary))
+                        }
+                    }
+                    Text(delivery.description)
+                        .font(.system(size: 14))
+                        .foregroundColor(palette.mutedForeground)
+                }
+                Spacer(minLength: 8)
+                Circle()
+                    .fill(selected ? palette.card : palette.border)
+                    .overlay(Circle().strokeBorder(selected ? palette.primary : .clear, lineWidth: 4))
+                    .frame(width: 16, height: 16)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .padding(16)
+            .foregroundColor(palette.foreground)
+            .background(shape.fill(selected ? palette.secondary : palette.card))
+            .overlay(shape.strokeBorder(palette.border))
+            .contentShape(shape)
+        }
+        .buttonStyle(PlainButtonStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

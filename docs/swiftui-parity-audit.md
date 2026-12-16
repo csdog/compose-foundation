@@ -436,3 +436,13 @@ Nova 纵排媒体与标题的间距来自 6 pt 标题组行距与 8 pt 媒体下
 历史 macOS 实际窗口验证初始 Return 执行取消、Escape 关闭、确认以及外部绑定关闭。每次关闭后，触发器重新收到用于打开面板的键盘事件。回归还通过了遮罩拦截及确认和取消回调次数检查。iOS 触控、iOS 键盘焦点恢复和 VoiceOver 待验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46071762772/job/140750197594)
 
 当前提交需复验阿拉伯语截图和 macOS 关闭后的焦点恢复。
+
+### Drawer 底部面板与固定页脚
+
+对照 shadcn 的 `drawer-demo.tsx`。该发布示例使用 Base UI / Rhea，配送卡片保留五个时段、默认选择、确认和取消。带说明文字的初始化器将关闭操作放在固定页脚，内容超出时单独滚动。Rhea 使用内缩圆角面板，Nova 使用贴底面板。原初始化器继续提供原有布局。两种布局复用关闭焦点、向下拖动阈值和减少动态效果设置。
+
+历史集成在 iPad mini（A17 Pro，iOS 26.2）上以 720 × 520 画布拍摄开合的四张深浅色图，复拍逐字节一致。Rhea 面板纵向边界为 y=88–511 pt，与参考一致。浅色遮罩取样相同，深色每通道相差 1。原生页脚保留 44 pt 操作区，第三行的说明需要滚动后完整显示。[截图与差异报告](https://github.com/csdog/compose-foundation/actions/runs/46073531801/artifacts/15233608259)
+
+历史 macOS 实际窗口复跑原版 Drawer、Nova Drawer、Rhea Drawer、Dialog 和 Sheet。五种面板均通过初始 Return、Escape、单次回调和触发器焦点归还。Drawer 回调在关闭及背景更新后执行，触发器可再次从键盘打开面板。新版布局的触控拖动和 VoiceOver 待单独验收。[macOS 回归日志](https://github.com/csdog/compose-foundation/actions/runs/46073531801/job/140755923260)
+
+当前候选使用 Rhea 主题配色和 `DrawerTrigger`、`DrawerClose`，需要复验两种主题及五组 macOS 焦点检查。
