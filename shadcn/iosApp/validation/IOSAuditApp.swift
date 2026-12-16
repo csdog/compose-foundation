@@ -336,6 +336,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 case ("input", "basic-initial"): example = .basicInput
                 case ("textarea", "default-initial"): example = .textarea
                 case ("textarea", "field-initial"): example = .textareaField
+                case ("textarea", "rtl-initial"): example = .textareaRTL
+                case ("textarea", "invalid-initial"): example = .textareaInvalid
+                case ("textarea", "disabled-initial"): example = .textareaDisabled
                 default: throw invalidCase
                 }
                 return ("\(name)-\(item.caseName)", item.viewport, {
@@ -2117,7 +2120,7 @@ private enum TextareaPlaceholderProbe {
 }
 
 private struct TextFieldScreenshotFixture: View {
-    enum Example { case input, basicInput, textarea, textareaField }
+    enum Example { case input, basicInput, textarea, textareaField, textareaDisabled, textareaInvalid, textareaRTL }
 
     let example: Example
     @State private var value = ""
@@ -2164,12 +2167,32 @@ private struct TextFieldScreenshotFixture: View {
                     .font(fieldFont)
                     .frame(height: 64)
                     .padding(.top, 8)
+            case .textareaDisabled, .textareaInvalid, .textareaRTL:
+                let rtl = example == .textareaRTL
+                let disabled = example == .textareaDisabled
+                let invalid = example == .textareaInvalid
+                let title = rtl ? "التعليقات" : "Message"
+                fieldLabel(title)
+                    .foregroundColor(invalid ? palette.destructive : palette.foreground)
+                    .opacity(disabled ? 0.5 : 1)
+                Textarea(title, text: $value,
+                                   placeholder: rtl ? "تعليقاتك تساعدنا على التحسين..." : "Type your message here.",
+                                   invalid: invalid)
+                    .font(fieldFont)
+                    .frame(height: 64)
+                    .disabled(disabled)
+                    .padding(.top, 8)
+                if rtl || invalid {
+                    description(rtl ? "شاركنا أفكارك حول خدمتنا." : "Please enter a valid message.", palette: palette)
+                        .padding(.top, 7)
+                }
             }
         }
         .font(.custom("Geist-Regular", size: 14))
         .foregroundColor(palette.foreground)
         .shadcnTheme(theme)
-        .frame(width: 672, alignment: .leading)
+        .frame(width: example == .textareaRTL ? 320 : 672, alignment: .leading)
+        .environment(\.layoutDirection, example == .textareaRTL ? .rightToLeft : .leftToRight)
         .padding(.leading, 24)
         .padding(.top, example == .basicInput ? 18 : 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

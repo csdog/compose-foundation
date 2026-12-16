@@ -184,7 +184,7 @@ Nova 在 iOS 16、macOS 13 起使用同一种原生文字布局绘制占位与�
 | table | 支持标题、数据行、列宽、排序与水平滚动。Compose 有任意内容单元格、caption/footer 和独立表结构 slots。 |
 | tabs | 支持选择绑定、禁用、横向 tabs 与内容切换。iOS 17 / macOS 14 起提供左右键、Home / End、禁用项跳过，以及自动或手动激活。iOS 26.2 模拟器已验证 LTR、RTL、跨组 Tab、长列表滚动、自动激活及手动模式的独立焦点与提交。macOS 15.6.1 已验证自动模式跳过禁用项、跨组 Tab 和手动激活。Compose 另有纵向、list variant 和独立焦点移动 API。 |
 | text | 支持标题、headline、正文、caption 和 muted 文本。Compose 有更多主题字体角色及自定义内容和样式参数。 |
-| textarea | 原生 TextEditor 支持多行绑定、独立占位文字及错误边框。Nova 最小高 64 pt，iOS 16 和 macOS 13 起隐藏系统滚动背景。自动增高和自定义焦点样式仍待补齐。 |
+| textarea | 原生 TextEditor 多行绑定与独立占位文字。Nova 覆盖焦点环、错误和禁用状态。iOS 16 和 macOS 13 起隐藏系统滚动背景。自动增高待补齐。 |
 | theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、输入框绘制高度、卡片和 Popover 间距、部分字体和动效提供默认值。iPhone 已验证八套预设在深浅色下保留编辑和保存状态，并验证默认主题 → Mira → 默认主题时原编辑器、已输入文字和调用方焦点持续有效。Compose 的配色集合、图表色及各组件状态样式仍有差别。 [原生切换记录](https://github.com/csdog/compose-foundation/actions/runs/47273083592/artifacts/15814732157) |
 | toast | 支持原有单条通知和 `ToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。面板目前纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 |
 | toggle | 可绑定选中、禁用及 slot 内容。Compose 还提供多种样式、尺寸和图标位置。 |
@@ -203,6 +203,8 @@ Nova 在 iOS 16、macOS 13 起使用同一种原生文字布局绘制占位与�
 验收范围为 Nova 默认变体的收起态，覆盖浅色和深色。SwiftUI 审计应用用 `Shadcn.ButtonStyle(.outline)` 和 `Popover` 组装可打开的触发器。审计应用复用仓库内的 Geist Medium 字体。按钮外观与点击区域分别高 32 pt 和 44 pt。
 
 iPhone 17 Pro（iOS 26.2、Xcode 26.2）每个主题各渲染两次。每对原生 PNG 完全一致。将上游 720 × 520 画布裁到同一 402 × 520 区域，按 1 pt 对 1 CSS px 比较，保留全部可见控件。浅色和深色的按钮均位于左上角 24 pt，文字位置和背景一致。像素差异限于按钮区域，涉及边缘及字形抗锯齿和深色填充的 1 级灰度差。展开态和键盘激活态有独立的参考图，本次审核覆盖收起态。[shadcn 参考与来源](https://github.com/csdog/compose-foundation-baselines/blob/df707eeb146db4b3bb2b23ba8306444039f6e541/shadcn/popover/Index.md) · [浅色与深色审核附件](https://github.com/csdog/compose-foundation/actions/runs/45975773617/artifacts/15187598129)
+
+Textarea 的复核增加禁用、错误和 RTL 三个 iPad 用例。Nova 使用主题输入色表达禁用底色，文字和底色一起淡化。macOS 专项验证焦点环随点击出现并在移至其他字段后清除、回车写入多行绑定、错误态保留输入、禁用时阻止输入及颜色仍可见。焦点样式从 iOS 15 和 macOS 12 启用，RTL 编辑器在支持布局方向对齐的新 SDK 上使用原生接口。合并后的原生验证待运行。
 
 ### 扩展 Popover 截图验收
 
