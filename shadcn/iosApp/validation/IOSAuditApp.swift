@@ -292,9 +292,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "chart", "collapsible", "switch", "table", "toast", "tooltip"].contains(name),
+        guard ["accordion", "chart", "carousel", "collapsible", "switch", "table", "theme", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
-        if !explicit && !["toast", "tooltip"].contains(name) {
+        if !explicit && !["carousel", "theme", "toast", "tooltip"].contains(name) {
             // The Table comparison viewport requires the tablet selected by the capture plan.
             if ["chart", "table"].contains(name) || ["geist_regular", "geist_medium"].contains(where: {
                 Bundle.main.url(forResource: $0, withExtension: "ttf") == nil
@@ -331,6 +331,16 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 guard let example = SwitchScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
                 return ("switch-\(item.caseName)", item.viewport, {
                     AnyView(SwitchScreenshotFixture(example: example))
+                })
+            case "carousel":
+                guard item.status == "initial", ["default", "rtl"].contains(item.variant) else { throw invalidCase }
+                return ("carousel-\(item.caseName)", item.viewport, {
+                    AnyView(CarouselScreenshotFixture(rightToLeft: item.variant == "rtl"))
+                })
+            case "theme":
+                guard item.status == "initial", let preset = StylePreset(rawValue: item.variant) else { throw invalidCase }
+                return ("theme-\(item.caseName)", item.viewport, {
+                    AnyView(ThemePresetScreenshotFixture(preset: preset))
                 })
             case "toast":
                 guard let example = ToastScreenshotFixture.Example(rawValue: item.caseName) else { throw invalidCase }
@@ -425,7 +435,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
         for name in names.sorted() {
             let plannedCaptures = try loadPlannedCaptures(name, explicit: requested.contains(name))
             if !plannedCaptures.isEmpty {
-                if !["chart", "table", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
+                if !["chart", "carousel", "table", "theme", "toast", "tooltip"].contains(name), !comparisonFontsRegistered { try registerComparisonFonts() }
                 for item in plannedCaptures {
                     for dark in [false, true] {
                         try await capturePlannedScreenshot(item, dark: dark, root: root, window: window,
@@ -724,6 +734,52 @@ private struct IOSProgressMotionFixture: View {
         self.marker = marker
         self.value = value
     }
+}
+
+private struct ThemePresetScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    let preset: StylePreset
+
+    var body: some View {
+        let theme = Theme(preset: preset)
+        ThemePresetSample()
+            .frame(width: 360)
+            .shadcnTheme(theme)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(theme.palette(for: scheme).background)
+            .ignoresSafeArea()
+    }
+}
+
+private struct CarouselScreenshotFixture: View {
+    @Environment(\.colorScheme) private var scheme
+    @State private var selection = 0
+    let rightToLeft: Bool
+
+    private let arabicPageNumbers = ["١", "٢", "٣", "٤", "٥"]
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        return Carousel(pageCount: 5, selection: $selection, navigation: .sides) { index in
+            Card {
+                Text(rightToLeft ? arabicPageNumbers[index] : String(index + 1))
+                    .font(.system(size: 36, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 312)
+            }
+            .padding(4)
+        }
+        .frame(width: 432)
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+        .shadcnTheme(theme)
+        .offset(x: -32)
+        .padding(.top, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(theme.palette(for: scheme).background)
+        .ignoresSafeArea()
+    }
+
 }
 
 private struct ToastScreenshotFixture: View {
@@ -1203,6 +1259,14 @@ private struct PlannedScreenshotCase: Decodable {
             }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.switchComponent?.platformCases?.swiftUIiOS ?? []
+        case "carousel":
+            struct Components: Decodable { let carousel: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.carousel?.platformCases?.swiftUIiOS ?? []
+        case "theme":
+            struct Components: Decodable { let theme: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.theme?.platformCases?.swiftUIiOS ?? []
         case "toast":
             struct Components: Decodable { let toast: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
