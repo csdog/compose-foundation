@@ -30,47 +30,40 @@ public struct InputOTP: View {
         self.label = accessibilityLabel
     }
 
-    @ViewBuilder
     public var body: some View {
         let palette = theme.palette(for: colorScheme)
         let digits = Array(sanitized(code))
         let shape = RoundedRectangle(cornerRadius: theme.cornerRadius)
 
-        if theme.preset == .nova {
-            HStack(spacing: 0) {
-                ForEach(groups, id: \.lowerBound) { group in
-                    if group.lowerBound > 0 { separator(palette: palette) }
-                    novaGroup(group, digits: digits, palette: palette, shape: shape)
-                }
-            }
-            .compositingGroup()
-            .opacity(isEnabled ? 1 : 0.5)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .frame(minHeight: 44)
-            .background(field)
-        } else {
-            ZStack {
-                field
-                HStack(spacing: 5) {
+        ZStack {
+            if theme.preset == .nova {
+                HStack(spacing: 0) {
                     ForEach(groups, id: \.lowerBound) { group in
                         if group.lowerBound > 0 { separator(palette: palette) }
-                        HStack(spacing: 5) {
-                            ForEach(group, id: \.self) { index in
-                                Text(index < digits.count ? String(digits[index]) : " ")
-                                    .font(.body.monospacedDigit())
-                                    .frame(maxWidth: .infinity, minHeight: 44)
-                                    .foregroundColor(palette.foreground)
-                                    .background(shape.fill(palette.card))
-                                    .overlay(shape.strokeBorder(index == digits.count ? palette.ring : palette.border))
-                            }
-                        }
+                        novaGroup(group, digits: digits, palette: palette, shape: shape)
                     }
                 }
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+                .compositingGroup()
+                .opacity(isEnabled ? 1 : 0.5)
+            } else {
+                let breaks = Set(groupBreaks)
+                HStack(spacing: 5) {
+                    ForEach(0..<length, id: \.self) { index in
+                        if breaks.contains(index) { separator(palette: palette) }
+                        Text(index < digits.count ? String(digits[index]) : " ")
+                            .font(.body.monospacedDigit())
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundColor(palette.foreground)
+                            .background(shape.fill(palette.card))
+                            .overlay(shape.strokeBorder(index == digits.count ? palette.ring : palette.border))
+                    }
+                }
             }
         }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .frame(minHeight: 44)
+        .background(field)
     }
 
     private var groups: [Range<Int>] {

@@ -58,16 +58,17 @@ def main():
     args = parser.parse_args()
     client = [args.idb, "--companion", args.companion, "ui"]
 
-    def expect(value):
+    def expect(value, *, preset=None):
         deadline = time.monotonic() + 5
         while True:
             rows = json.loads(subprocess.check_output([*client, "describe-all", "--api", "ax"], timeout=10))
             fields = [row for row in rows if row.get("AXLabel") == "Verification code"]
             labels = {row.get("AXLabel") for row in rows}
-            if len(fields) == 1 and f"Accepted: {value}" in labels:
+            has_preset = preset is None or f"Preset: {preset}" in labels
+            if len(fields) == 1 and f"Accepted: {value}" in labels and has_preset:
                 return fields[0]
             if time.monotonic() >= deadline:
-                raise AssertionError(f"Expected one Verification code and Accepted: {value}, got {fields} and {labels}")
+                raise AssertionError(f"Expected one Verification code, Accepted: {value}, preset={preset}; got {fields} and {labels}")
             time.sleep(0.12)
 
     for fraction in (0.1, 0.9):
@@ -92,6 +93,23 @@ def main():
         last_ring = expect_ring(args.device, visible=True)
         assert first_ring[2] < last_ring[0], f"Focus did not advance to the last slot: {first_ring}, {last_ring}"
 
+    subprocess.run(
+        ["xcrun", "simctl", "launch", "--terminate-running-process", args.device, args.bundle,
+         "--numeric-otp-interaction", "--otp-preset-switch", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"],
+        check=True,
+        timeout=15,
+    )
+    field = expect("empty", preset="nova")
+    frame = field["frame"]
+    x = round(frame["x"] + frame["width"] / 2)
+    y = round(frame["y"] + frame["height"] / 2)
+    subprocess.run([*client, "tap", str(x), str(y)], check=True, timeout=10)
+    expect_ring(args.device, visible=True)
+    for text, value, preset in (("12", "12", "vega"), ("34", "1234", "nova"), ("56", "123456", "nova")):
+        subprocess.run([*client, "text", text], check=True, timeout=10)
+        expect(value, preset=preset)
+    expect_ring(args.device, visible=True)
+    print("PASS: The OTP field continues accepting input after Nova → Vega → Nova without another tap.")
     print("PASS: One named numeric OTP field accepts touch and updates its binding from either group.")
     print("PASS: The first and last active slots show both horizontal focus edges above the group border.")
 
