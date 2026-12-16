@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 private final class CommandAuditState: ObservableObject {
     @Published var query = ""
+    @Published var loading = false
+    @Published var enabled = true
     var actions: [String] = []
 }
 
@@ -18,9 +20,21 @@ private struct CommandAuditFixture: View {
                     .init("Calculator", value: "calculator", isEnabled: false),
                 ]),
                 .init(id: "settings", title: "Settings", actions: [
-                    .init("Profile", value: "profile"), .init("Billing", value: "billing"),
+                    .init("Profile", value: "profile"),
+                ] + (1...8).map { .init("Preferences \($0)", value: "preferences-\($0)") } + [
+                    .init("Billing", value: "billing"),
                 ]),
-            ], query: $state.query) { state.actions.append($0) }
+            ], query: $state.query, actionAppearance: [
+                "profile": .init(shortcutLabel: "⌘P", shortcut: KeyboardShortcut("p")),
+                "billing": .init(shortcutLabel: "⌘B", shortcut: KeyboardShortcut("b")),
+                "calculator": .init(shortcutLabel: "⌘R", shortcut: KeyboardShortcut("r")),
+            ]) { state.actions.append($0) }
+            .loading(state.loading ? "Loading commands" : nil)
+            .footer {
+                Button("Command help") { state.actions.append("help") }
+                    .keyboardShortcut("l", modifiers: [.command, .option])
+            }
+            .disabled(!state.enabled)
             .frame(width: 360)
             Spacer()
         }
@@ -69,7 +83,8 @@ enum MacCommandAudit {
             window.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .milliseconds(350))
             require(window.isKeyWindow, "Audit window is not active")
-            await focusSearch(in: window)
+            await clickSearch(in: window)
+            require((window.firstResponder as? NSTextView)?.isFieldEditor == true, "Search did not receive native focus")
             sendKey(125, "\u{F701}", in: window)
             sendKey(125, "\u{F701}", in: window)
             await press(36, "\r", in: window)
@@ -91,8 +106,38 @@ enum MacCommandAudit {
             await press(126, "\u{F700}", in: window)
             await press(36, "\r", in: window)
             require(state.actions == ["profile", "billing", "billing"], "Up did not wrap to the last enabled result")
-            await verifyScrollReset(in: window)
             print("PASS: Command filters live, skips disabled rows, wraps, and activates one eligible result")
+
+            state.query = "Calendar"
+            try? await Task.sleep(for: .milliseconds(180))
+            await press(11, "b", flags: .command, in: window)
+            require(state.actions.count == 3, "A filtered-out shortcut was active")
+
+            state.query = ""
+            try? await Task.sleep(for: .milliseconds(180))
+            await press(11, "b", flags: .command, in: window)
+            await press(15, "r", flags: .command, in: window)
+            require(state.actions == ["profile", "billing", "billing", "billing"],
+                    "The offscreen shortcut did not execute, or a disabled shortcut executed: \(state.actions)")
+
+            state.loading = true
+            state.query = "Profile"
+            try? await Task.sleep(for: .milliseconds(180))
+            await press(35, "p", flags: .command, in: window)
+            require(state.actions.last == "profile", "A matching command became unavailable during loading")
+
+            state.query = "no results"
+            try? await Task.sleep(for: .milliseconds(180))
+            await press(37, "l", flags: [.command, .option], in: window)
+            require(state.actions.last == "help", "The footer was unavailable while loading")
+
+            state.query = "Profile"
+            state.enabled = false
+            try? await Task.sleep(for: .milliseconds(180))
+            await press(35, "p", flags: .command, in: window)
+            require(state.actions.last == "help", "A shortcut executed while the command palette was disabled")
+            await verifyScrollReset(in: window)
+            print("PASS: Command shortcuts respect filtering and disabled states; loading preserves results and its fixed footer")
             exit(0)
         }
         app.run()
@@ -104,7 +149,9 @@ enum MacCommandAudit {
         let view = NSHostingView(rootView: CommandScrollAuditFixture(state: state))
         window.contentView = view
         try? await Task.sleep(for: .milliseconds(150))
-        await focusSearch(in: window)
+        await clickSearch(in: window)
+        require((window.firstResponder as? NSTextView)?.isFieldEditor == true,
+                "The long Command list search must have focus")
         guard let results = resultsScrollView(in: view) else {
             require(false, "The long Command results must be scrollable")
             return
@@ -136,19 +183,17 @@ enum MacCommandAudit {
         require(false, "\(message), last offset: \(String(describing: lastOffset))")
     }
 
-    private static func focusSearch(in window: NSWindow) async {
+    private static func clickSearch(in window: NSWindow) async {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             guard let event = NSEvent.mouseEvent(
                 with: type, location: NSPoint(x: 240, y: 351), modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                 eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
             ) else { continue }
-            // AppKit can track the mouse synchronously during mouse-down.
-            // Queue both events so mouse-up remains available to that event loop.
+            // AppKit may track mouse-up while handling mouse-down.
             NSApp.postEvent(event, atStart: false)
         }
         try? await Task.sleep(for: .milliseconds(250))
-        require((window.firstResponder as? NSTextView)?.isFieldEditor == true, "Search did not receive native focus")
     }
 
     private static func resultsScrollView(in view: NSView) -> NSScrollView? {
@@ -160,15 +205,19 @@ enum MacCommandAudit {
         return view.subviews.lazy.compactMap { resultsScrollView(in: $0) }.first
     }
 
-    private static func press(_ code: UInt16, _ characters: String, in window: NSWindow) async {
-        sendKey(code, characters, in: window)
+    private static func press(
+        _ code: UInt16, _ characters: String, flags: NSEvent.ModifierFlags = [], in window: NSWindow
+    ) async {
+        sendKey(code, characters, flags: flags, in: window)
         try? await Task.sleep(for: .milliseconds(120))
     }
 
-    private static func sendKey(_ code: UInt16, _ characters: String, in window: NSWindow) {
+    private static func sendKey(
+        _ code: UInt16, _ characters: String, flags: NSEvent.ModifierFlags = [], in window: NSWindow
+    ) {
         for type in [NSEvent.EventType.keyDown, .keyUp] {
             guard let event = NSEvent.keyEvent(
-                with: type, location: .zero, modifierFlags: [],
+                with: type, location: .zero, modifierFlags: flags,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                 characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
             ) else { continue }

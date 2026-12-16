@@ -13,6 +13,8 @@ public struct CommandDialog<Value: Hashable>: ViewModifier {
     private let focusSearchOnOpen: Bool
     private let onDismiss: () -> Void
     private let onAction: (Value) -> Void
+    private var loadingMessage: String?
+    private var footerContent: AnyView?
 
     public init(
         isPresented: Binding<Bool>,
@@ -36,20 +38,37 @@ public struct CommandDialog<Value: Hashable>: ViewModifier {
         self.onAction = onAction
     }
 
+    public func loading(_ message: String?) -> Self {
+        var dialog = self
+        dialog.loadingMessage = message
+        return dialog
+    }
+
+    public func footer<Footer: View>(@ViewBuilder _ content: () -> Footer) -> Self {
+        var dialog = self
+        dialog.footerContent = AnyView(content())
+        return dialog
+    }
+
     public func body(content: Content) -> some View {
-        let presentation: DialogPresentation
         #if os(macOS)
-        presentation = .sheet
+        let presentation = DialogPresentation.sheet
+        let fixedFooter: AnyView? = nil
+        let embeddedFooter = footerContent
         #else
-        presentation = .centered
+        let presentation = DialogPresentation.centered
+        let fixedFooter = footerContent.map { AnyView($0.frame(maxWidth: .infinity, alignment: .leading)) }
+        let embeddedFooter: AnyView? = nil
         #endif
-        return content.modifier(Dialog(isPresented: $isPresented, title: title, presentation: presentation,
-                                                 onDismiss: onDismiss) {
+        return content.modifier(Dialog(isPresented: $isPresented, title: title, description: nil,
+                                      presentation: presentation, onDismiss: onDismiss, footer: fixedFooter) {
             Command(sections: sections, query: $query, searchPrompt: searchPrompt,
                               emptyMessage: emptyMessage, actionAppearance: actionAppearance) { value in
                 close()
                 onAction(value)
             }
+            .loading(loadingMessage)
+            .settingFooter(embeddedFooter)
             .presentedInDialog(focusSearch: focusSearchOnOpen, dismiss: close)
             .id(presentationID)
         }.commandPresentation(focusSearchOnOpen: focusSearchOnOpen))

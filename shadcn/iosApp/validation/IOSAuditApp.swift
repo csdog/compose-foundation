@@ -159,8 +159,17 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
-        if ProcessInfo.processInfo.arguments.contains("--command-dialog-interaction") {
-            window.rootViewController = UIHostingController(rootView: CommandDialogInteractionFixture())
+        let compactCommandDialog = ProcessInfo.processInfo.arguments.contains("--command-dialog-footer-interaction")
+        if compactCommandDialog || ProcessInfo.processInfo.arguments.contains("--command-dialog-interaction") {
+            window.rootViewController = UIHostingController(
+                rootView: CommandDialogInteractionFixture(compact: compactCommandDialog)
+            )
+            window.makeKeyAndVisible()
+            return
+        }
+
+        if ProcessInfo.processInfo.arguments.contains("--command-states-interaction") {
+            window.rootViewController = UIHostingController(rootView: CommandStatesInteractionFixture())
             window.makeKeyAndVisible()
             return
         }
@@ -354,6 +363,21 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                     AnyView(TableScreenshotFixture(example: example))
                 })
             case "command":
+                switch (item.variant, item.status) {
+                case ("default", "loading"):
+                    return ("command-\(item.caseName)", item.viewport, {
+                        AnyView(CommandScreenshotFixture(query: "xyz", loading: true, showsFooter: true))
+                    })
+                case ("footer", "initial"):
+                    return ("command-\(item.caseName)", item.viewport, {
+                        AnyView(CommandScreenshotFixture(query: "", showsFooter: true))
+                    })
+                case ("shortcuts", "open"):
+                    return ("command-\(item.caseName)", item.viewport, {
+                        AnyView(CommandShortcutsScreenshotFixture())
+                    })
+                default: break
+                }
                 if item.variant == "dialog" {
                     guard ["initial", "open"].contains(item.status) else { throw invalidCase }
                     return ("command-\(item.caseName)", item.viewport, {
@@ -2239,22 +2263,31 @@ private struct CommandInteractionFixture: View {
 }
 
 private struct CommandDialogInteractionFixture: View {
+    let compact: Bool
     @State private var presented = false
     @State private var result = "No action"
 
     var body: some View {
-        VStack(spacing: 16) {
+        let entries: [Choice<String>] = compact ? (1...30).map {
+            Choice("Command \($0)", value: "Command \($0)")
+        } : [.init("Calendar", value: "Calendar")]
+        let dialog = CommandDialog(isPresented: $presented, sections: [
+            .init(id: "suggestions", title: "Suggestions", actions: entries),
+            .init(id: "settings", title: "Settings", actions: [.init("Billing", value: "Billing")]),
+        ]) { result = $0 }
+        return VStack(spacing: 16) {
             SwiftUI.Button("Open command palette") { presented = true }
                 .keyboardShortcut("j")
             Text(result).accessibilityIdentifier("command-dialog-result")
             Spacer(minLength: 0)
         }
         .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(CommandDialog(isPresented: $presented, sections: [
-            .init(id: "suggestions", title: "Suggestions", actions: [.init("Calendar", value: "Calendar")]),
-            .init(id: "settings", title: "Settings", actions: [.init("Billing", value: "Billing")]),
-        ]) { result = $0 })
+        .frame(maxWidth: .infinity, maxHeight: compact ? 320 : .infinity)
+        .modifier(compact ? dialog.footer {
+            SwiftUI.Button(result == "Help selected" ? result : "Command Dialog help") {
+                result = "Help selected"
+            }
+        } : dialog)
         .shadcnTheme(Theme(preset: .nova))
     }
 }
@@ -2312,8 +2345,65 @@ private struct CommandDialogScreenshotFixture: View {
     }
 }
 
+private struct CommandShortcutsScreenshotFixture: View {
+    @State private var presented = true
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        return SwiftUI.Button("Open Menu") { presented = true }
+            .buttonStyle(Shadcn.ButtonStyle(.outline))
+            .padding(.top, 18)
+            .padding(.horizontal, 24)
+            .frame(width: 720, height: 520, alignment: .topLeading)
+            .background(palette.background)
+            .modifier(CommandDialog(isPresented: $presented, sections: [
+                .init(id: "settings", title: "Settings", actions: [
+                    .init("Profile", value: "profile"), .init("Billing", value: "billing"),
+                    .init("Settings", value: "settings"),
+                ]),
+            ], searchPrompt: "Type a command or search...", actionAppearance: [
+                "profile": .init(systemImage: "person", shortcutLabel: "⌘P", shortcut: KeyboardShortcut("p")),
+                "billing": .init(systemImage: "creditcard", shortcutLabel: "⌘B", shortcut: KeyboardShortcut("b")),
+                "settings": .init(systemImage: "gearshape", shortcutLabel: "⌘S", shortcut: KeyboardShortcut("s")),
+            ], focusSearchOnOpen: false) { _ in })
+            .shadcnTheme(theme)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(palette.background)
+            .ignoresSafeArea()
+    }
+}
+
+private struct CommandStatesInteractionFixture: View {
+    @State private var loading = true
+    @State private var result = "No action"
+
+    var body: some View {
+        VStack(spacing: 14) {
+            SwiftUI.Button("Finish loading") { loading = false }
+            Command(sections: loading ? [] : [
+                .init(id: "settings", title: "Settings", actions: [.init("Profile", value: "Profile")]),
+            ], query: nil, actionAppearance: [
+                "Profile": .init(shortcutLabel: "⌘P", shortcut: KeyboardShortcut("p")),
+            ]) { result = $0 }
+            .loading(loading ? "Loading commands" : nil)
+            .footer {
+                SwiftUI.Button("Command help") { result = "Help selected" }
+            }
+            Text(result).accessibilityIdentifier("command-state-result")
+            Spacer(minLength: 0)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
 private struct CommandScreenshotFixture: View {
     let query: String
+    var loading = false
+    var showsFooter = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -2328,7 +2418,7 @@ private struct CommandScreenshotFixture: View {
                 .init("Settings", value: "settings"),
             ]),
         ]
-        return Command(sections: sections, query: .constant(query),
+        let command = Command(sections: sections, query: .constant(query),
                                  searchPrompt: "Type a command or search...", emptyMessage: "No results found.",
                                  actionAppearance: [
                                     "calendar": .init(systemImage: "calendar"),
@@ -2338,6 +2428,20 @@ private struct CommandScreenshotFixture: View {
                                     "billing": .init(systemImage: "creditcard", shortcutLabel: "⌘B"),
                                     "settings": .init(systemImage: "gearshape", shortcutLabel: "⌘S"),
                                  ]) { _ in }
+            .loading(loading ? "Loading commands" : nil)
+        return Group {
+            if showsFooter {
+                command.footer {
+                    HStack {
+                        Text("Command palette").font(.caption)
+                        Spacer()
+                        Text("↑ ↓  Navigate   ↵  Select").font(.system(.caption, design: .monospaced))
+                    }
+                }
+            } else {
+                command
+            }
+        }
             .shadcnTheme(theme)
             .frame(width: 384)
             .padding(24)
