@@ -43,7 +43,8 @@ public struct Textarea: View {
         let ring = nova ? novaRing(palette, isFocused: isFocused) : Color.clear
         let editorFont = nova ? (font ?? .system(size: novaFontSize)) : theme.font(.body)
 
-        let usesNativePlaceholder = if #available(iOS 16, macOS 13, *) {
+        // Use a text overlay on iOS 16, where TextEditor cannot opt out of keyboard focus.
+        let usesNativePlaceholder = if #available(iOS 17, macOS 13, *) {
             nova
         } else {
             false
@@ -51,7 +52,7 @@ public struct Textarea: View {
 
         return editor
             .background(Group {
-                if #available(iOS 16, macOS 13, *), usesNativePlaceholder, text.isEmpty, !placeholder.isEmpty {
+                if #available(iOS 17, macOS 13, *), usesNativePlaceholder, text.isEmpty, !placeholder.isEmpty {
                     // Typeset the placeholder in the same native layout, behind the editable caret.
                     placeholderEditor
                         .foregroundColor(palette.mutedForeground)
@@ -103,19 +104,10 @@ public struct Textarea: View {
         return isEnabled && isFocused ? palette.ring.opacity(0.5) : .clear
     }
 
-    @available(iOS 16, macOS 13, *)
-    @ViewBuilder
+    @available(iOS 17, macOS 13, *)
     private var placeholderEditor: some View {
-        let editor = alignedEditor(text: .constant(placeholder), nova: true)
-        #if os(macOS)
-        editor.focusable(false)
-        #else
-        if #available(iOS 17, *) {
-            editor.focusable(false)
-        } else {
-            editor
-        }
-        #endif
+        alignedEditor(text: .constant(placeholder), nova: true)
+            .focusable(false)
     }
 
     @ViewBuilder
