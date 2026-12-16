@@ -73,6 +73,17 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
             return
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--resizable-interaction") {
+            let arguments = ProcessInfo.processInfo.arguments
+            window.rootViewController = UIHostingController(rootView: ResizableInteractionFixture(
+                vertical: arguments.contains("--resizable-vertical"),
+                rightToLeft: arguments.contains("--resizable-rtl"),
+                enabled: !arguments.contains("--resizable-disabled")
+            ))
+            window.makeKeyAndVisible()
+            return
+        }
+
         if ProcessInfo.processInfo.arguments.contains("--combobox-interaction") {
             window.rootViewController = UIHostingController(rootView: ComboboxInteractionFixture())
             window.makeKeyAndVisible()
@@ -288,7 +299,7 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     private typealias PlannedCapture = (filename: String, viewport: [Int], comparison: () -> AnyView)
 
     private func loadPlannedCaptures(_ name: String, explicit: Bool) throws -> [PlannedCapture] {
-        guard ["accordion", "chart", "collapsible", "switch", "table", "toast", "tooltip"].contains(name),
+        guard ["accordion", "chart", "collapsible", "resizable", "switch", "table", "toast", "tooltip"].contains(name),
               let manifest = Bundle.main.url(forResource: "parity-plan", withExtension: "json") else { return [] }
         if !explicit && !["toast", "tooltip"].contains(name) {
             // The Table comparison viewport requires the tablet selected by the capture plan.
@@ -333,6 +344,12 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
                 let viewport = CGSize(width: item.viewport[0], height: item.viewport[1])
                 return ("toast-\(item.caseName)", item.viewport, {
                     AnyView(ToastScreenshotFixture(example: example, viewport: viewport))
+                })
+            case "resizable":
+                guard item.status == "initial",
+                      let example = ResizableScreenshotFixture.Example(rawValue: item.variant) else { throw invalidCase }
+                return ("resizable-\(item.caseName)", item.viewport, {
+                    AnyView(ResizableScreenshotFixture(example: example))
                 })
             case "tooltip":
                 guard item.variant == "default", item.status == "initial" || item.status == "open" else { throw invalidCase }
@@ -524,7 +541,9 @@ final class IOSAuditSceneDelegate: NSObject, UIWindowSceneDelegate {
     }
 
     private func registerComparisonFonts() throws {
-        for name in ["geist_regular", "geist_medium"] {
+        let fonts = ["geist_regular", "geist_medium"]
+            + (Bundle.main.url(forResource: "geist_semibold", withExtension: "ttf") == nil ? [] : ["geist_semibold"])
+        for name in fonts {
             guard let font = Bundle.main.url(forResource: name, withExtension: "ttf"),
                   CTFontManagerRegisterFontsForURL(font as CFURL, .process, nil) else {
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: name])
@@ -1203,6 +1222,10 @@ private struct PlannedScreenshotCase: Decodable {
             struct Components: Decodable { let toast: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
             cases = plan.components.toast?.platformCases?.swiftUIiOS ?? []
+        case "resizable":
+            struct Components: Decodable { let resizable: Component? }
+            let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
+            cases = plan.components.resizable?.platformCases?.swiftUIiOS ?? []
         case "tooltip":
             struct Components: Decodable { let tooltip: Component? }
             let plan = try JSONDecoder().decode(Plan<Components>.self, from: data)
@@ -1961,6 +1984,88 @@ private struct SeparatorInitialScreenshotFixture: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
         .ignoresSafeArea()
+    }
+}
+
+private struct ResizableInteractionFixture: View {
+    let vertical: Bool
+    let rightToLeft: Bool
+    let enabled: Bool
+    @State private var fraction: CGFloat = 0.25
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("First pane: \(Int((fraction * 100).rounded()))%")
+            Rectangle()
+                .fill(Color.secondary)
+                .frame(width: 320, height: 1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Resize audit ruler"))
+            ResizablePanelGroup(vertical ? .vertical : .horizontal, fraction: $fraction, limits: 0.2...0.8) {
+                Text("First")
+            } second: {
+                Text("Second")
+            }
+            .frame(width: 320, height: 180)
+            .disabled(!enabled)
+        }
+        .environment(\.layoutDirection, rightToLeft ? .rightToLeft : .leftToRight)
+        .shadcnTheme(Theme(preset: .nova))
+    }
+}
+
+private struct ResizableScreenshotFixture: View {
+    enum Example: String, CaseIterable { case `default`, handle, vertical, rtl }
+    let example: Example
+    @Environment(\.colorScheme) private var scheme
+    @State private var primaryFraction: CGFloat
+    @State private var nestedFraction: CGFloat = 0.25
+
+    init(example: Example) {
+        self.example = example
+        _primaryFraction = State(initialValue: example == .handle || example == .vertical ? 0.25 : 0.5)
+    }
+
+    var body: some View {
+        let theme = Theme(preset: .nova)
+        let palette = theme.palette(for: scheme)
+        let nested = example == .default || example == .rtl
+        return Group {
+            if nested {
+                ResizablePanelGroup(fraction: $primaryFraction) {
+                    label(example == .rtl ? "واحد" : "One")
+                } second: {
+                    ResizablePanelGroup(.vertical, fraction: $nestedFraction) {
+                        label(example == .rtl ? "اثنان" : "Two")
+                    } second: {
+                        label(example == .rtl ? "ثلاثة" : "Three")
+                    }
+                }
+            } else {
+                ResizablePanelGroup(example == .vertical ? .vertical : .horizontal, fraction: $primaryFraction,
+                                     showsHandle: example == .handle) {
+                    label(example == .vertical ? "Header" : "Sidebar")
+                } second: {
+                    label("Content")
+                }
+            }
+        }
+        .padding(1)
+        .frame(width: 384, height: nested ? 202 : 200)
+        .foregroundColor(palette.foreground)
+        .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius))
+        .overlay(RoundedRectangle(cornerRadius: theme.cornerRadius).strokeBorder(palette.border).allowsHitTesting(false))
+        .shadcnTheme(theme)
+        .environment(\.layoutDirection, example == .rtl ? .rightToLeft : .leftToRight)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.background)
+        .ignoresSafeArea()
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text)
+            .font(example == .rtl ? .system(size: 16, weight: .semibold) : .custom("Geist-SemiBold", size: 16))
     }
 }
 

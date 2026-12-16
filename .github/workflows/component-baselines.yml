@@ -284,6 +284,25 @@ jobs:
           fi
           python shadcn/validation/report.py build/component-parity --run --platform "$PLATFORM" \
             --baselines build/component-baselines --baseline-revision "$BASELINE_REVISION" "${flags[@]}"
+      - name: Verify Resizable touch interactions on iOS
+        if: matrix.platform == 'swiftui-ios' && inputs.update == 'review' && contains(matrix.components, 'resizable')
+        timeout-minutes: 18
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          device=$(xcrun simctl create ResizableReview com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+          trap 'xcrun simctl delete "$device"' EXIT
+          xcrun simctl boot "$device"
+          bash shadcn/iosApp/validation/verify_code_block_copy_ios.sh "$device" "$RUNNER_TEMP/resizable-touch" resizable
+      - uses: actions/upload-artifact@v7
+        if: always() && matrix.platform == 'swiftui-ios' && inputs.update == 'review' && contains(matrix.components, 'resizable')
+        with:
+          name: resizable-ios-touch-review
+          path: |
+            ${{ runner.temp }}/resizable-touch/*/*.log
+            ${{ runner.temp }}/resizable-touch/*/summary.json
+            ${{ runner.temp }}/resizable-touch/*/tests.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Print the platform result
         if: always()
         run: |
@@ -518,6 +537,28 @@ jobs:
       - name: Verify native SwiftUI Progress motion
         if: contains(needs.baseline.outputs.matrix, '"progress"')
         run: bash shadcn/iosApp/validation/verify_progress_motion_macos.sh "$RUNNER_TEMP/progress-motion" hosted-modes
+
+      - name: Verify Nova Resizable keyboard and drag on macOS
+        if: contains(needs.baseline.outputs.matrix, '"resizable"')
+        timeout-minutes: 2
+        run: |
+          swiftui=shadcn/iosApp
+          app="$RUNNER_TEMP/ResizableAudit.app"
+          mkdir -p "$app/Contents/MacOS"
+          plist="$app/Contents/Info.plist"
+          plutil -create xml1 "$plist"
+          plutil -insert CFBundleExecutable -string ResizableAudit "$plist"
+          plutil -insert CFBundleIdentifier -string com.composefoundation.resizable-audit "$plist"
+          plutil -insert CFBundlePackageType -string APPL "$plist"
+          xcrun swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos14.0" \
+            "$swiftui"/Sources/ComposeFoundationSwiftUI/Foundation{Theme,Resizable}.swift \
+            "$swiftui/validation/MacResizableInteractionAudit.swift" -o "$app/Contents/MacOS/ResizableAudit"
+          for mode in ltr rtl vertical; do
+            log="$RUNNER_TEMP/resizable-$mode.log"
+            open -n -W --stdout "$log" --stderr "$log" "$app" --args "--$mode"
+            cat "$log"
+            grep -q '^PASS:' "$log"
+          done
 
       - name: Verify Tooltip hover timing and dismissal on macOS
         if: contains(needs.baseline.outputs.matrix, '"tooltip"')

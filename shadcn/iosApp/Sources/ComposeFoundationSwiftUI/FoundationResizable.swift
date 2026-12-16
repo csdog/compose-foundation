@@ -4,11 +4,14 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
     @Environment(\.shadcnTheme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.isEnabled) private var isEnabled
     @Binding private var fraction: CGFloat
     @GestureState private var displacement: CGFloat = 0
 
+    private let adjustmentStep: CGFloat = 0.05
     private let axis: Axis
     private let limits: ClosedRange<CGFloat>
+    private let showsHandle: Bool
     private let first: First
     private let second: Second
 
@@ -19,11 +22,23 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
         @ViewBuilder first: () -> First,
         @ViewBuilder second: () -> Second
     ) {
+        self.init(axis, fraction: fraction, limits: limits, showsHandle: true, first: first, second: second)
+    }
+
+    public init(
+        _ axis: Axis = .horizontal,
+        fraction: Binding<CGFloat>,
+        limits: ClosedRange<CGFloat> = 0.15...0.85,
+        showsHandle: Bool,
+        @ViewBuilder first: () -> First,
+        @ViewBuilder second: () -> Second
+    ) {
         self.axis = axis
         self._fraction = fraction
         self.limits = limits.lowerBound.isFinite && limits.upperBound.isFinite
             ? min(max(limits.lowerBound, 0), 1)...min(max(limits.upperBound, 0), 1)
             : 0.15...0.85
+        self.showsHandle = showsHandle
         self.first = first()
         self.second = second()
     }
@@ -32,22 +47,35 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
         GeometryReader { geometry in
             let horizontal = axis == .horizontal
             let full = horizontal ? geometry.size.width : geometry.size.height
-            let handle = min(16, full)
+            let nova = theme.preset == .nova
+            let handle = min(nova ? 1 : 16, full)
             let available = max(full - handle, 0)
             let firstSize = available * clamped(clamped(fraction) + delta(displacement, available: available))
 
-            if horizontal {
-                HStack(spacing: 0) {
-                    first.frame(width: firstSize).clipped()
-                    separator(available: available).frame(width: handle)
-                    second.frame(width: available - firstSize).clipped()
-                }
-            } else {
-                VStack(spacing: 0) {
-                    first.frame(height: firstSize).clipped()
-                    separator(available: available).frame(height: handle)
-                    second.frame(height: available - firstSize).clipped()
-                }
+            split(size: geometry.size, firstSize: firstSize, available: available, divider: handle, nova: nova)
+        }
+    }
+
+    @ViewBuilder
+    private func split(size: CGSize, firstSize: CGFloat, available: CGFloat, divider: CGFloat, nova: Bool) -> some View {
+        // Keep the divider in the stack while the Nova hit area extends beyond its layout slot.
+        if axis == .horizontal {
+            HStack(spacing: 0) {
+                first.frame(width: firstSize, height: nova ? size.height : nil).clipped()
+                separator(available: available)
+                    .frame(width: nova ? min(44, size.width) : divider, height: nova ? size.height : nil)
+                    .frame(width: divider)
+                    .zIndex(1)
+                second.frame(width: available - firstSize, height: nova ? size.height : nil).clipped()
+            }
+        } else {
+            VStack(spacing: 0) {
+                first.frame(width: nova ? size.width : nil, height: firstSize).clipped()
+                separator(available: available)
+                    .frame(width: nova ? size.width : nil, height: nova ? min(44, size.height) : divider)
+                    .frame(height: divider)
+                    .zIndex(1)
+                second.frame(width: nova ? size.width : nil, height: available - firstSize).clipped()
             }
         }
     }
@@ -55,16 +83,22 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
     private func separator(available: CGFloat) -> some View {
         let palette = theme.palette(for: colorScheme)
         let horizontal = axis == .horizontal
-
-        return ZStack {
+        let surface = ZStack {
             Rectangle().fill(palette.border)
                 .frame(width: horizontal ? 1 : nil, height: horizontal ? nil : 1)
-            Image(systemName: "ellipsis")
-                .font(.caption2)
-                .foregroundColor(palette.mutedForeground)
-                .rotationEffect(.degrees(horizontal ? 90 : 0))
-                .padding(2)
-                .background(palette.card)
+            if showsHandle {
+                if theme.preset == .nova {
+                    Capsule().fill(palette.border)
+                        .frame(width: horizontal ? 4 : 24, height: horizontal ? 24 : 4)
+                } else {
+                    Image(systemName: "ellipsis")
+                        .font(.caption2)
+                        .foregroundColor(palette.mutedForeground)
+                        .rotationEffect(.degrees(horizontal ? 90 : 0))
+                        .padding(2)
+                        .background(palette.card)
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
@@ -76,17 +110,52 @@ public struct ResizablePanelGroup<First: View, Second: View>: View {
                 .onEnded { event in
                     let translation = horizontal ? event.translation.width : event.translation.height
                     fraction = clamped(clamped(fraction) + delta(translation, available: available))
-                }
+                },
+            including: isEnabled ? .all : .none
         )
         .accessibilityLabel(Text("Resize panels"))
         .accessibilityValue(Text(NumberFormatter.localizedString(from: NSNumber(value: Double(clamped(fraction))), number: .percent)))
         .accessibilityAdjustableAction { direction in
+            guard isEnabled, available > 0 else { return }
             switch direction {
-            case .increment: fraction = clamped(clamped(fraction) + 0.05)
-            case .decrement: fraction = clamped(clamped(fraction) - 0.05)
+            case .increment: adjust(by: adjustmentStep)
+            case .decrement: adjust(by: -adjustmentStep)
             @unknown default: break
             }
         }
+        return keyboardResize(surface, available: available)
+    }
+
+    @ViewBuilder
+    private func keyboardResize<Content: View>(_ content: Content, available: CGFloat) -> some View {
+        if #available(iOS 17, macOS 14, *) {
+            content
+                .focusable(isEnabled && available > 0)
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .home, .end],
+                            phases: [.down, .repeat]) { press in
+                    guard isEnabled, available > 0,
+                          press.modifiers.intersection([.control, .command, .option]).isEmpty else {
+                        return .ignored
+                    }
+                    let forward = layoutDirection == .rightToLeft ? -adjustmentStep : adjustmentStep
+                    switch press.key {
+                    case .leftArrow where axis == .horizontal: adjust(by: -forward)
+                    case .rightArrow where axis == .horizontal: adjust(by: forward)
+                    case .upArrow where axis == .vertical: adjust(by: -adjustmentStep)
+                    case .downArrow where axis == .vertical: adjust(by: adjustmentStep)
+                    case .home: fraction = limits.lowerBound
+                    case .end: fraction = limits.upperBound
+                    default: return .ignored
+                    }
+                    return .handled
+                }
+        } else {
+            content
+        }
+    }
+
+    private func adjust(by delta: CGFloat) {
+        fraction = clamped(clamped(fraction) + delta)
     }
 
     private func delta(_ displacement: CGFloat, available: CGFloat) -> CGFloat {
