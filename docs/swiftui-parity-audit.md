@@ -108,6 +108,16 @@ iPhone 17 Pro（iOS 26.2）对照确认，单项和父级禁用下，Checkbox �
 
 使用已安装的 SwiftUI 审计应用，启动参数传 `--disabled-indicator-compositing`。结果位于应用容器的 `Documents/ParityAudit/result.txt`，四个状态的 PNG 保存到其下的 `disabled-indicator-compositing/` 子目录。
 
+### Input 和 Textarea 初始态
+
+Input 覆盖完整的 API Key 字段和独立输入框。API Key 示例使用系统 SecureField。Textarea 覆盖独立编辑器和含标题说明的编辑器。iPad mini（A17 Pro，iPadOS 26.2）使用 720 × 520 画布，完整保留 672 pt 宽的输入框及边框。输入与占位文字为 16 pt，外部标签和说明为 14 pt。
+
+上一轮深浅色共八张新图，复拍逐字节一致。原有 60 张 iPhone 图也与前一轮一致。浅色占位文字的可见边界与参考图最多差 1 px。Textarea 使用原生滚动编辑器，上游网页有拖拽调整尺寸的手柄。macOS Swift Package 构建和 Tabs 导航回归通过。 [上一轮 Review 报告](https://github.com/csdog/compose-foundation/actions/runs/46016882459/artifacts/15207916190)
+
+Nova 在 iOS 16、macOS 13 起使用同一种原生文字布局绘制占位与输入内容，占位层位于可编辑区域和光标下方。较低版本和其他预设保留原生背景与原占位路径。iOS 用例增加默认字号、辅助功能字号和调用方字体的文字位置检查，待当前提交运行。 [PR #14](https://github.com/csdog/compose-foundation/pull/14)
+
+当前截图使用默认 Nova 配色。Input 占位文字限制在单行，沿用上游单行输入框的行为。当前提交的深浅色截图、窄屏下的长占位文字、实际输入、安全遮蔽、错误和焦点态及 VoiceOver 待验收。 [上游 Input 源码](https://github.com/shadcn-ui/ui/blob/0e5b2e621a9ee4cf6a604bbe6c5c0d5b70561eb4/apps/v4/registry/bases/base/ui/input.tsx)
+
 ## 各条目
 
 | 条目 | SwiftUI 实现与差异 |
@@ -174,7 +184,7 @@ iPhone 17 Pro（iOS 26.2）对照确认，单项和父级禁用下，Checkbox �
 | table | 支持标题、数据行、列宽、排序与水平滚动。Compose 有任意内容单元格、caption/footer 和独立表结构 slots。 |
 | tabs | 支持选择绑定、禁用、横向 tabs 与内容切换。iOS 17 / macOS 14 起提供左右键、Home / End、禁用项跳过，以及自动或手动激活。iOS 26.2 模拟器已验证 LTR、RTL、跨组 Tab、长列表滚动、自动激活及手动模式的独立焦点与提交。macOS 15.6.1 已验证自动模式跳过禁用项、跨组 Tab 和手动激活。Compose 另有纵向、list variant 和独立焦点移动 API。 |
 | text | 支持标题、headline、正文、caption 和 muted 文本。Compose 有更多主题字体角色及自定义内容和样式参数。 |
-| textarea | 原生 TextEditor，多行绑定与错误边框齐备。Compose 的变体、placeholder/尺寸参数及自定义焦点样式未对齐。 |
+| textarea | 原生 TextEditor 支持多行绑定、独立占位文字及错误边框。Nova 最小高 64 pt，iOS 16 和 macOS 13 起隐藏系统滚动背景。自动增高和自定义焦点样式仍待补齐。 |
 | theme | SwiftUI 环境支持自定义深浅色、圆角及 Vega、Nova、Maia、Lyra、Mira、Luma、Sera、Rhea 八种样式。预设为通用圆角、按钮尺寸、输入框绘制高度、卡片和 Popover 间距、部分字体和动效提供默认值。iPhone 已验证八套预设在深浅色下保留编辑和保存状态，并验证默认主题 → Mira → 默认主题时原编辑器、已输入文字和调用方焦点持续有效。Compose 的配色集合、图表色及各组件状态样式仍有差别。 [原生切换记录](https://github.com/csdog/compose-foundation/actions/runs/47273083592/artifacts/15814732157) |
 | toast | 支持原有单条通知和 `ToastState` 队列。队列默认显示最新三条，支持深浅色、变体图标、可选操作、逐条关闭、清空和独立计时。面板目前纵向展开。堆叠展开、滑动手势、优先级播报和多操作仍待对齐。 |
 | toggle | 可绑定选中、禁用及 slot 内容。Compose 还提供多种样式、尺寸和图标位置。 |
